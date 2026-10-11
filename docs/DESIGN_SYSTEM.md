@@ -89,5 +89,5 @@ Matching-specific components (`src/components/matching`): `EssentialBadge`, `Cri
 
 Open items:
 
-- **Input borders.** Text inputs use `#E2E8F0` on white (1.2:1). WCAG 1.4.11 asks for 3:1 where the border is what identifies the control. Inputs here are always labelled and have a shadow, but a stricter reading needs a darker border (≈ `#8A99AD`), which is a visible design change — to be decided with design.
+- **Input borders.** Text inputs use `#E2E8F0` on white (1.2:1). WCAG 1.4.11 asks for 3:1 where the border is what identifies the control. Inputs here are always labelled and have a shadow, but a stricter reading needs a darker border (≈ `#8A99AD`), which is a visible design change. Decision (2026-10-11): keep `#E2E8F0` for now; revisit during the accessibility audit.
 - A manual audit with screen readers and keyboard-only navigation has not been done yet; see `docs/IMPLEMENTATION_PLAN.md`.
