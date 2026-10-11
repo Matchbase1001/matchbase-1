@@ -9,6 +9,7 @@ import { requestAccountDeletion, respondToInvitation, setOrganisationHidden, wit
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/form-controls";
 import { ConfirmDialog, Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
+import { brand } from "@/config/brand";
 
 function useAction() {
   const router = useRouter();
@@ -62,7 +63,7 @@ export function InvitationActions({ invitationId, jobId, orgName }: { invitation
             <HelpCircle /> Ask a question
           </Button>
         </DialogTrigger>
-        <DialogContent title={`Ask ${orgName} a question`} description="They'll see your message in Matchflow. Your contact details stay private until you apply.">
+        <DialogContent title={`Ask ${orgName} a question`} description={`They'll see your message in ${brand.name}. Your contact details stay private until you apply.`}>
           <label htmlFor={`inv-${invitationId}`} className="sr-only">
             Your question
           </label>

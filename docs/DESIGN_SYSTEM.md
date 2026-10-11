@@ -42,6 +42,20 @@ Measured contrast for normal-size text must be at least 4.5:1. Three pairs from 
 
 `.dark` on `<html>` swaps every token (navy-black background `#0B1220`, surfaces `#111A2E`, lighter blue `#5B82F0`, teal `#14B8A6`). All text pairs were checked at ≥ 4.5:1. Light is the default; a theme toggle sits in the top bar of the marketing site, employer app and candidate app.
 
+## Logo
+
+`src/components/brand/logo.tsx` renders the Matchbase mark as inline SVG: two figures forming an "M", with heads above each peak. Logo colours are fixed brand-asset values, separate from the UI tokens:
+
+| Part                       | Colour                                 |
+| -------------------------- | -------------------------------------- |
+| Left figure                | `#0A6BF0`                              |
+| Right figure               | `#25CEAF`                              |
+| Overlap where figures meet | `#073475`                              |
+| Wordmark "match"           | `--navy` (white on dark surfaces)      |
+| Wordmark "base"            | `#0B57DE` (`#5B8DF5` on dark surfaces) |
+
+The wordmark is lowercase, bold Inter. `src/app/icon.svg` and `src/app/apple-icon.png` are the browser and home-screen icons.
+
 ## Typography
 
 Geist Sans for UI, Geist Mono for codes and identifiers (loaded via the `geist` package, no external font requests). The brief allows Inter or Geist; Geist was chosen for its tabular figures and compact width in dense tables.

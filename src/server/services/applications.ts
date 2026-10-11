@@ -1,4 +1,5 @@
 import "server-only";
+import { brand } from "@/config/brand";
 import { checkLimit, getPlan, hasFeature, subscriptionGrantsAccess, type EntitlementCheck } from "@/lib/billing/plans";
 import type { AnswerValue, Application, ApplicationDocument, ApplicationSource, Candidate, ClarificationRequest, Facts, Job, MatchResult } from "@/lib/domain/types";
 import { commit, db } from "@/server/demo/store";
@@ -31,7 +32,7 @@ export function orgAcceptingApplications(orgId: string): EntitlementCheck {
 export function jobOpenForApplications(job: Job): { open: true } | { open: false; reason: string } {
   if (job.status !== "open") return { open: false, reason: "This job is no longer accepting applications." };
   if (job.deadline && Date.parse(job.deadline) + 86_400_000 < Date.now()) return { open: false, reason: "The application deadline for this job has passed." };
-  if (!orgAcceptingApplications(job.orgId).allowed) return { open: false, reason: "This employer isn't accepting new applications through Matchflow right now. Please check back later." };
+  if (!orgAcceptingApplications(job.orgId).allowed) return { open: false, reason: `This employer isn't accepting new applications through ${brand.name} right now. Please check back later.` };
   return { open: true };
 }
 

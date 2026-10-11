@@ -6,7 +6,7 @@ High-volume employers (retail, hospitality, health, logistics, education) receiv
 
 ## Product
 
-Matchflow has two modes that share one data model.
+Matchbase has two modes that share one data model.
 
 **Mode A — Recruitment intelligence (employer-first, useful with zero marketplace liquidity).**
 Employers publish jobs with structured essential and preferred requirements, collect applications through hosted forms or CSV import, and get deterministic, explainable match results. Missing information becomes a targeted question to the candidate instead of a rejection.

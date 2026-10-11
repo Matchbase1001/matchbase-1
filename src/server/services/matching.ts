@@ -17,8 +17,8 @@ interface CacheEntry {
   results: Map<string, MatchResult>;
 }
 
-const g = globalThis as unknown as { __matchflowMatchCache?: Map<string, CacheEntry> };
-const cache: Map<string, CacheEntry> = (g.__matchflowMatchCache ??= new Map());
+const g = globalThis as unknown as { __matchbaseMatchCache?: Map<string, CacheEntry> };
+const cache: Map<string, CacheEntry> = (g.__matchbaseMatchCache ??= new Map());
 
 export function evaluateOptions(job: Job): EvaluateOptions {
   return { jobCountry: job.location.country, hoursPerWeek: (job.weeklyHours.min + job.weeklyHours.max) / 2 || 38 };

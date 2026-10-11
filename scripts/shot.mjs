@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = process.env.SMOKE_BASE ?? "http://localhost:3100";
-const secret = process.env.SESSION_SECRET ?? "matchflow-local-dev-session-secret-change-me";
+const secret = process.env.SESSION_SECRET ?? "matchbase-local-dev-session-secret-change-me";
 const [userId, maybeOrg, ...rest] = process.argv.slice(2);
 const orgId = maybeOrg?.startsWith("org_") ? maybeOrg : undefined;
 const paths = orgId ? rest : [maybeOrg, ...rest].filter(Boolean);

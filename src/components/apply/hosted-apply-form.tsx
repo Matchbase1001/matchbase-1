@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
 import { Checkbox } from "@/components/ui/primitives";
 import { CopyButton } from "@/components/ui/copy-button";
+import { brand } from "@/config/brand";
 import { QuestionFields } from "./question-fields";
 
 type Done = { statusUrl?: string; questionsAsked: number };
@@ -155,7 +156,7 @@ export function HostedApplyForm({
         </section>
       ) : (
         <p className="text-[13px] text-muted-foreground">
-          Your Matchflow profile (experience, skills, qualifications, availability and contact details) will be shared with {orgName} for this application only.
+          Your {brand.name} profile (experience, skills, qualifications, availability and contact details) will be shared with {orgName} for this application only.
         </p>
       )}
       <Button type="submit" size="lg" disabled={pending} className="w-full sm:w-auto">

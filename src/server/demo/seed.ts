@@ -38,7 +38,7 @@ import { createRng, type Rng } from "./random";
 import { CITIES, FIRST_NAMES, LAST_NAMES, PREVIOUS_EMPLOYERS, SKILLS_BY_INDUSTRY, TITLES_BY_INDUSTRY, type DemoCity } from "./catalog";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
 
-export const DEMO_PASSWORD = "matchflow-demo";
+export const DEMO_PASSWORD = "matchbase-demo";
 
 export const DEMO_IDS = {
   northwind: "org_northwind",
@@ -156,7 +156,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     mkUser(DEMO_IDS.daniel, "Daniel Okafor", "daniel@northwind.demo"),
     mkUser(DEMO_IDS.priya, "Priya Raman", "priya@northwind.demo"),
     mkUser(DEMO_IDS.sam, "Sam Rivera", "sam.rivera@example.demo", { candidateId: DEMO_IDS.samCandidate }),
-    mkUser(DEMO_IDS.alex, "Alex Morgan", "alex@matchflow.demo", { platformRole: "platform_admin" }),
+    mkUser(DEMO_IDS.alex, "Alex Morgan", "alex@matchbase.demo", { platformRole: "platform_admin" }),
     mkUser(DEMO_IDS.grace, "Grace Nakamura", "grace@harbourline.demo"),
     mkUser(DEMO_IDS.oliver, "Oliver Hughes", "oliver@kestrel.demo"),
     mkUser(DEMO_IDS.lena, "Lena Moreau", "lena@brightpath.demo"),

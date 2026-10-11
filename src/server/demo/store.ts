@@ -22,8 +22,8 @@ interface Holder {
   jobEpochs: Map<string, number>;
 }
 
-const g = globalThis as unknown as { __matchflowDemo?: Holder };
-const holder: Holder = (g.__matchflowDemo ??= { state: null, writeTimer: null, revision: 0, generation: 0, jobEpochs: new Map() });
+const g = globalThis as unknown as { __matchbaseDemo?: Holder };
+const holder: Holder = (g.__matchbaseDemo ??= { state: null, writeTimer: null, revision: 0, generation: 0, jobEpochs: new Map() });
 holder.generation ??= 0;
 
 function dataFile() {

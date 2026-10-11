@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 
 const base = process.env.SMOKE_BASE ?? "http://localhost:3100";
-const secret = process.env.SESSION_SECRET ?? "matchflow-local-dev-session-secret-change-me";
+const secret = process.env.SESSION_SECRET ?? "matchbase-local-dev-session-secret-change-me";
 const cookie = (uid) => {
   const body = Buffer.from(JSON.stringify({ uid, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url");
   return { name: "mf_session", value: `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`, url: base };

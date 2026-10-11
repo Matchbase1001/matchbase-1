@@ -56,7 +56,7 @@ if (raw.NODE_ENV === "production" && !raw.SESSION_SECRET && process.env.NEXT_PHA
 
 export const env = {
   ...raw,
-  SESSION_SECRET: raw.SESSION_SECRET ?? "matchflow-local-dev-session-secret-change-me",
+  SESSION_SECRET: raw.SESSION_SECRET ?? "matchbase-local-dev-session-secret-change-me",
 };
 
 export const integrations = {

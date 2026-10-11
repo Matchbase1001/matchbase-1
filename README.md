@@ -1,8 +1,8 @@
-# Matchflow
+# Matchbase
 
 Recruitment intelligence and two-sided workforce matching. Employers turn high-volume applications into explainable shortlists; candidates apply once, answer short follow-up questions instead of being silently rejected, and decide whether other employers can discover them.
 
-"Matchflow" is a placeholder name. All branding is read from `src/config/brand.ts` (overridable with `NEXT_PUBLIC_BRAND_*` variables).
+All branding (name, two-tone wordmark, legal name) is read from `src/config/brand.ts` and can be overridden with `NEXT_PUBLIC_BRAND_*` variables. The logo mark lives in `src/components/brand/logo.tsx`.
 
 > **Status: working product slice on local demo data — not production-ready.** The Supabase schema and row-level security are written and tested, but the runtime still serves data from a local JSON-backed adapter. Billing is simulated unless Stripe keys are set. No email provider or AI model is called. See [What is real and what is simulated](#what-is-real-and-what-is-simulated).
 
@@ -23,7 +23,7 @@ Open `/login` and pick a demo persona. No setup or credentials are needed; demo 
 | Sam Rivera    | Candidate                        | Candidate dashboard                           |
 | Alex Morgan   | Platform administrator           | `/admin` (aggregates only, no candidate data) |
 
-Seeded demo accounts also accept email + password sign-in with the password `matchflow-demo` (e.g. `maya@northwind.demo`). One-click persona sign-in is disabled outside demo mode.
+Seeded demo accounts also accept email + password sign-in with the password `matchbase-demo` (e.g. `maya@northwind.demo`). One-click persona sign-in is disabled outside demo mode.
 
 Reset the demo data at any time with `npm run demo:reset`, or from **Settings → Reset demo data** as an organisation owner.
 

@@ -8,6 +8,7 @@ import { UrlSelect } from "@/components/ui/url-filters";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { requireCandidate } from "@/server/auth/session";
+import { brand } from "@/config/brand";
 import { db } from "@/server/demo/store";
 import { browsableJobs, jobFit } from "@/server/queries/candidate";
 
@@ -33,7 +34,7 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
 
   return (
     <>
-      <PageHeader title="Jobs" description="Open roles from employers on Matchflow, sorted by two-way fit with your profile." />
+      <PageHeader title="Jobs" description={`Open roles from employers on ${brand.name}, sorted by two-way fit with your profile.`} />
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <form className="relative min-w-60 flex-1 sm:max-w-sm" role="search">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />

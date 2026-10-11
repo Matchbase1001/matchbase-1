@@ -1,4 +1,4 @@
--- Matchflow schema.
+-- Matchbase schema.
 -- Mirrors src/lib/domain/types.ts. IDs are text so application-generated,
 -- prefixed IDs (e.g. "job_…") and database-generated UUIDs can coexist.
 -- User references are auth.users UUIDs.
