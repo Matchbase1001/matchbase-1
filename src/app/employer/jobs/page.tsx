@@ -1,0 +1,172 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { BriefcaseBusiness, MapPin, Plus } from "lucide-react";
+import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
+import { Button } from "@/components/ui/button";
+import { EmptyState, PageHeader } from "@/components/ui/misc";
+import { EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
+import type { JobStatus } from "@/lib/domain/types";
+import { formatSalaryRange } from "@/lib/matching/units";
+import { cn, formatDate, formatNumber } from "@/lib/utils";
+import { requireEmployer, visibleJobs } from "@/server/auth/session";
+import { summariseJob } from "@/server/queries/employer";
+
+export const metadata: Metadata = { title: "Jobs" };
+
+const TABS: { value: JobStatus | "all"; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "open", label: "Open" },
+  { value: "draft", label: "Drafts" },
+  { value: "paused", label: "Paused" },
+  { value: "closed", label: "Closed" },
+];
+
+export default async function JobsPage({ searchParams }: PageProps<"/employer/jobs">) {
+  const ctx = await requireEmployer();
+  const sp = await searchParams;
+  const status = (TABS.find((t) => t.value === sp.status)?.value ?? "all") as JobStatus | "all";
+  const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
+  const all = visibleJobs(ctx);
+  const jobs = all
+    .filter((j) => status === "all" || j.status === status)
+    .filter((j) => !q || `${j.title} ${j.department} ${j.location.label} ${j.reference ?? ""}`.toLowerCase().includes(q))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map(summariseJob);
+
+  return (
+    <>
+      <PageHeader
+        title="Jobs"
+        description="Vacancies, their requirements and live matching outcomes."
+        actions={
+          ctx.can("jobs:create") ? (
+            <Button asChild>
+              <Link href="/employer/jobs/new">
+                <Plus /> New job
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <nav aria-label="Filter by status" className="flex gap-1 overflow-x-auto">
+          {TABS.map((t) => {
+            const count = t.value === "all" ? all.length : all.filter((j) => j.status === t.value).length;
+            const active = status === t.value;
+            return (
+              <Link
+                key={t.value}
+                href={`/employer/jobs${t.value === "all" ? "" : `?status=${t.value}`}`}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap",
+                  active ? "bg-surface text-foreground shadow-xs ring-1 ring-border" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {t.label} <span className="ml-1 text-xs text-muted-foreground">{count}</span>
+              </Link>
+            );
+          })}
+        </nav>
+        <form className="w-full sm:w-72" role="search">
+          {status !== "all" ? <input type="hidden" name="status" value={status} /> : null}
+          <label htmlFor="job-search" className="sr-only">
+            Search jobs
+          </label>
+          <input
+            id="job-search"
+            name="q"
+            defaultValue={q}
+            type="search"
+            placeholder="Search jobs…"
+            className="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary/30"
+          />
+        </form>
+      </div>
+
+      {jobs.length === 0 ? (
+        <EmptyState
+          icon={<BriefcaseBusiness />}
+          title={q ? "No jobs match your search" : "No jobs here yet"}
+          description="Create a vacancy, define essential and preferred requirements, and share the application link."
+          action={
+            ctx.can("jobs:create") ? (
+              <Button asChild>
+                <Link href="/employer/jobs/new">Create a job</Link>
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-surface-subtle text-left text-xs text-muted-foreground">
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    Job
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-medium">
+                    Applications
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-medium">
+                    Meet essentials
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 text-right font-medium">
+                    Missing info
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 font-medium">
+                    Pay
+                  </th>
+                  <th scope="col" className="px-3 py-2.5 font-medium">
+                    Created
+                  </th>
+                  <th scope="col" className="px-3 py-2.5">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {jobs.map(({ job, applications, counts, newLast7d }) => (
+                  <tr key={job.id} className="border-b border-border last:border-0 hover:bg-surface-subtle">
+                    <td className="px-4 py-3">
+                      <Link href={`/employer/jobs/${job.id}`} className="font-medium hover:text-primary hover:underline">
+                        {job.title}
+                      </Link>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="size-3" aria-hidden /> {job.location.label}
+                        </span>
+                        <span>{EMPLOYMENT_TYPE_LABELS[job.employmentType]}</span>
+                        {job.reference ? <span>Ref {job.reference}</span> : null}
+                      </p>
+                    </td>
+                    <td className="px-3 py-3">
+                      <JobStatusBadge status={job.status} />
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums">
+                      <Link href={`/employer/jobs/${job.id}/applications`} className="hover:text-primary hover:underline">
+                        {formatNumber(applications)}
+                      </Link>
+                      {newLast7d ? <span className="ml-1 text-xs text-primary">+{newLast7d}</span> : null}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums">{formatNumber(counts.meets)}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{formatNumber(counts.insufficient_info)}</td>
+                    <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">{formatSalaryRange(job.salary)}</td>
+                    <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">{formatDate(job.createdAt)}</td>
+                    <td className="px-3 py-3 text-right">
+                      <JobActions jobId={job.id} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

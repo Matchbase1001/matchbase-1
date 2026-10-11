@@ -1,0 +1,787 @@
+/**
+ * Core domain model. Pure types only: no framework or storage dependencies.
+ * Mirrors the PostgreSQL schema in supabase/migrations (see docs/DATABASE_SCHEMA.md).
+ */
+
+export type ID = string;
+export type ISODate = string; // ISO-8601 timestamp or date (YYYY-MM-DD)
+
+// ---------------------------------------------------------------------------
+// Identity & organisations
+// ---------------------------------------------------------------------------
+
+export type OrgRole = "owner" | "admin" | "recruiter" | "hiring_manager";
+
+export interface User {
+  id: ID;
+  email: string;
+  name: string;
+  platformRole?: "platform_admin";
+  candidateId?: ID;
+  createdAt: ISODate;
+  isDemo: boolean;
+}
+
+export interface Organisation {
+  id: ID;
+  name: string;
+  slug: string;
+  industry: string;
+  headquarters: string;
+  planId: PlanId;
+  createdAt: ISODate;
+  isDemo: boolean;
+  settings: OrganisationSettings;
+}
+
+export interface OrganisationSettings {
+  defaultCurrency: string;
+  timezone: string;
+  clarificationAutopilot: boolean;
+  clarificationResponseDays: number;
+  clarificationMaxReminders: number;
+  pipelineStages: PipelineStageDef[];
+}
+
+export interface OrgMember {
+  id: ID;
+  orgId: ID;
+  userId: ID;
+  role: OrgRole;
+  title: string;
+  /** Hiring managers only see these jobs. Empty for other roles. */
+  assignedJobIds: ID[];
+  joinedAt: ISODate;
+}
+
+export interface OrgInvitation {
+  id: ID;
+  orgId: ID;
+  email: string;
+  role: OrgRole;
+  invitedBy: ID;
+  createdAt: ISODate;
+  status: "pending" | "accepted" | "revoked";
+  title?: string;
+  assignedJobIds?: ID[];
+}
+
+// ---------------------------------------------------------------------------
+// Shared value objects
+// ---------------------------------------------------------------------------
+
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+export const WEEKDAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/** Minutes since midnight (0–1440). */
+export type Minutes = number;
+
+export interface TimeBlock {
+  start: Minutes;
+  /** null = candidate said they are available from `start` but gave no finish time. */
+  end: Minutes | null;
+}
+
+export interface DayAvailability {
+  status: "available" | "unavailable" | "unknown";
+  blocks: TimeBlock[];
+}
+
+export interface SlotConfirmation {
+  day: Weekday;
+  start: Minutes;
+  end: Minutes;
+  available: boolean;
+  confirmedAt: ISODate;
+}
+
+export interface WeeklyAvailability {
+  timezone: string;
+  days: Record<Weekday, DayAvailability>;
+  maxWeeklyHours?: number;
+  minWeeklyHours?: number;
+  /** Explicit answers to slot-level clarification questions take precedence. */
+  confirmations: SlotConfirmation[];
+  exceptions: { date: ISODate; note: string }[];
+}
+
+export interface Money {
+  amount: number;
+  currency: string;
+  period: PayPeriod;
+}
+
+export type PayPeriod = "hour" | "week" | "month" | "year";
+
+export interface GeoPoint {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
+export type EmploymentType = "full_time" | "part_time" | "casual" | "contract" | "temporary" | "internship" | "other";
+
+export type WorkArrangement = "onsite" | "hybrid" | "remote";
+
+// ---------------------------------------------------------------------------
+// Evidence & facts
+// ---------------------------------------------------------------------------
+
+/**
+ * Provenance of a piece of candidate information. "verified" is only ever set
+ * by an actual verification process (none is integrated in the MVP).
+ */
+export type EvidenceSource = "self_reported" | "resume_extracted" | "clarification" | "evidence_uploaded" | "employer_confirmed" | "verified";
+
+export interface QualificationFact {
+  name: string;
+  issuer?: string;
+  expiresAt?: ISODate;
+  source: EvidenceSource;
+}
+
+export type FactValue =
+  | { kind: "boolean"; value: boolean }
+  | { kind: "number"; value: number }
+  | { kind: "text"; value: string }
+  | { kind: "choices"; value: string[] }
+  | { kind: "date"; value: ISODate }
+  | { kind: "availability"; value: WeeklyAvailability }
+  | { kind: "money"; value: Money }
+  | { kind: "location"; value: GeoPoint }
+  | { kind: "qualifications"; value: QualificationFact[] }
+  | { kind: "documents"; value: string[] };
+
+export interface Fact {
+  value: FactValue;
+  source: EvidenceSource;
+  /** 0–1. Only meaningful for extracted information. */
+  confidence?: number;
+  evidence?: string;
+  updatedAt: ISODate;
+}
+
+/**
+ * Standard attribute keys. Custom attributes use `custom:<slug>`.
+ * Protected characteristics are deliberately absent and rejected by validation.
+ */
+export const STANDARD_ATTRIBUTES = {
+  work_rights: { label: "Work authorisation for this role", kind: "boolean" },
+  years_experience: { label: "Years of relevant experience", kind: "number" },
+  skills: { label: "Skills", kind: "choices" },
+  qualifications: { label: "Qualifications & licences", kind: "qualifications" },
+  availability: { label: "Weekly availability", kind: "availability" },
+  salary_expectation: { label: "Salary expectation", kind: "money" },
+  location: { label: "Location", kind: "location" },
+  start_date: { label: "Earliest start date", kind: "date" },
+  weekly_hours: { label: "Desired weekly hours", kind: "number" },
+  documents: { label: "Supporting documents", kind: "documents" },
+  industry_experience: { label: "Industry experience", kind: "choices" },
+  drivers_licence: { label: "Driver's licence", kind: "boolean" },
+} as const satisfies Record<string, { label: string; kind: FactValue["kind"] }>;
+
+export type StandardAttribute = keyof typeof STANDARD_ATTRIBUTES;
+export type AttributeKey = StandardAttribute | `custom:${string}`;
+
+export type Facts = Partial<Record<AttributeKey, Fact>>;
+
+// ---------------------------------------------------------------------------
+// Jobs & requirements
+// ---------------------------------------------------------------------------
+
+export type CriterionType =
+  "yes_no" | "single_choice" | "multi_choice" | "numeric" | "date" | "time_range" | "weekly_availability" | "location_radius" | "text" | "qualification" | "document" | "salary_range";
+
+export interface AvailabilitySlot {
+  day: Weekday;
+  start: Minutes;
+  end: Minutes;
+}
+
+export type RequirementSpec =
+  | { type: "yes_no"; expected: boolean }
+  | { type: "single_choice"; options: string[]; accepted: string[] }
+  | { type: "multi_choice"; options: string[]; accepted: string[]; minMatches: number }
+  | { type: "numeric"; min?: number; max?: number; unit?: string }
+  | { type: "date"; latest?: ISODate; earliest?: ISODate }
+  | { type: "time_range"; slot: AvailabilitySlot }
+  | { type: "weekly_availability"; slots: AvailabilitySlot[]; minSlots: number }
+  | { type: "location_radius"; center: GeoPoint; radiusKm: number }
+  | { type: "text"; keywords: string[] }
+  | { type: "qualification"; names: string[]; mustBeCurrent: boolean; requireEvidence: boolean }
+  | { type: "document"; documentType: string }
+  | { type: "salary_range"; min: number; max: number; currency: string; period: PayPeriod };
+
+export type RequirementKind = "essential" | "preferred";
+
+export interface Requirement {
+  id: ID;
+  label: string;
+  kind: RequirementKind;
+  /** Relative weight for preferred criteria (0–100). Ignored for essential. */
+  weight: number;
+  attribute: AttributeKey;
+  spec: RequirementSpec;
+  /** Short plain-language reason shown to candidates. Must be job-related. */
+  rationale?: string;
+  order: number;
+}
+
+export type JobStatus = "draft" | "open" | "paused" | "closed";
+
+export interface Job {
+  id: ID;
+  orgId: ID;
+  slug: string;
+  title: string;
+  department: string;
+  industry: string;
+  employmentType: EmploymentType;
+  positions: number;
+  description: string;
+  responsibilities: string[];
+  location: GeoPoint & { city: string; country: string };
+  arrangement: WorkArrangement;
+  salary: { min: number; max: number; currency: string; period: PayPeriod };
+  weeklyHours: { min: number; max: number };
+  contractDuration?: string;
+  startDate?: ISODate;
+  deadline?: ISODate;
+  hiringManagerId?: ID;
+  reference?: string;
+  status: JobStatus;
+  requirements: Requirement[];
+  /** Incremented whenever requirements change; used to invalidate match results. */
+  requirementsVersion: number;
+  questions: ApplicationQuestion[];
+  staffingPlanId?: ID;
+  marketplaceVisible: boolean;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+  publishedAt?: ISODate;
+}
+
+// ---------------------------------------------------------------------------
+// Application forms
+// ---------------------------------------------------------------------------
+
+export type QuestionType = "short_text" | "long_text" | "single_choice" | "multi_choice" | "yes_no" | "number" | "date" | "time_range" | "availability_grid" | "file";
+
+export interface ApplicationQuestion {
+  id: ID;
+  label: string;
+  help?: string;
+  type: QuestionType;
+  required: boolean;
+  options?: string[];
+  /** Answer populates this candidate attribute (so requirements can evaluate it). */
+  attribute?: AttributeKey;
+  /** Only show when another question has a given answer. */
+  showIf?: { questionId: ID; equals: string | boolean };
+  /** For yes/no and time-range questions about a specific day: the answer updates that day's availability. */
+  day?: Weekday;
+  order: number;
+}
+
+export type AnswerValue = string | number | boolean | string[] | WeeklyAvailability | null;
+
+// ---------------------------------------------------------------------------
+// Candidates
+// ---------------------------------------------------------------------------
+
+export type SearchStatus = "actively_looking" | "open_to_opportunities" | "not_looking" | "temporarily_unavailable";
+
+export interface ExperienceEntry {
+  id: ID;
+  title: string;
+  employer: string;
+  industry: string;
+  startDate: ISODate;
+  endDate?: ISODate;
+  responsibilities: string;
+  source: EvidenceSource;
+}
+
+export interface CandidatePreferences {
+  desiredTitles: string[];
+  industries: string[];
+  employmentTypes: EmploymentType[];
+  arrangements: WorkArrangement[];
+  salary?: Money;
+  weeklyHours?: { min: number; max: number };
+  preferredLocations: string[];
+  maxCommuteKm?: number;
+  startDate?: ISODate;
+  willingToRelocate: boolean;
+}
+
+export type ConsentType = "marketplace_discovery" | "application_processing" | "marketing_email" | "clarification_messages";
+
+export interface ConsentEvent {
+  id: ID;
+  type: ConsentType;
+  granted: boolean;
+  at: ISODate;
+  context: string;
+}
+
+export interface NotificationPreferences {
+  inApp: boolean;
+  email: boolean;
+  clarificationRequests: boolean;
+  invitations: boolean;
+  jobRecommendations: boolean;
+  maxClarificationsPerWeek: number;
+}
+
+export interface Candidate {
+  id: ID;
+  userId?: ID;
+  fullName: string;
+  preferredName: string;
+  email: string;
+  phone?: string;
+  location: GeoPoint & { city: string; country: string };
+  headline: string;
+  summary: string;
+  searchStatus: SearchStatus;
+  experience: ExperienceEntry[];
+  skills: string[];
+  qualifications: QualificationFact[];
+  yearsExperience: number;
+  availability: WeeklyAvailability;
+  preferences: CandidatePreferences;
+  workRights?: boolean;
+  marketplace: {
+    discoverable: boolean;
+    paused: boolean;
+    hiddenOrgIds: ID[];
+  };
+  consents: ConsentEvent[];
+  notificationPrefs: NotificationPreferences;
+  profileUpdatedAt: ISODate;
+  availabilityUpdatedAt: ISODate;
+  salaryUpdatedAt: ISODate;
+  createdAt: ISODate;
+  /** Lightweight applicant created from an import or high-volume form, with no reusable profile. */
+  applicantOnly: boolean;
+  isDemo: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Applications & pipeline
+// ---------------------------------------------------------------------------
+
+export type PipelineStage = "applied" | "screening" | "clarification" | "ready_for_review" | "shortlisted" | "interview" | "offer" | "hired" | "closed";
+
+export interface PipelineStageDef {
+  id: PipelineStage;
+  label: string;
+  /** Moving into these stages requires recruiter-level permission. */
+  sensitive: boolean;
+}
+
+export type ApplicationSource = "hosted_form" | "csv_import" | "marketplace_invite" | "seek" | "indeed" | "linkedin" | "referral" | "website" | "qr_code";
+
+export interface StageChange {
+  from: PipelineStage | null;
+  to: PipelineStage;
+  at: ISODate;
+  by: ID | "system";
+  note?: string;
+}
+
+export interface RecruiterNote {
+  id: ID;
+  authorId: ID;
+  body: string;
+  at: ISODate;
+}
+
+export interface MatchOverride {
+  decision: "advance" | "hold" | "not_progressing";
+  reason: string;
+  by: ID;
+  at: ISODate;
+}
+
+export interface ApplicationDocument {
+  id: ID;
+  kind: "resume" | "certificate" | "other";
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: ISODate;
+  /** Storage key in a private bucket. Never a public URL. */
+  storageKey: string;
+}
+
+export interface Application {
+  id: ID;
+  orgId: ID;
+  jobId: ID;
+  candidateId: ID;
+  source: ApplicationSource;
+  stage: PipelineStage;
+  stageHistory: StageChange[];
+  facts: Facts;
+  answers: Record<ID, AnswerValue>;
+  documents: ApplicationDocument[];
+  notes: RecruiterNote[];
+  assignedRecruiterId?: ID;
+  override?: MatchOverride;
+  markedForReview: boolean;
+  appliedAt: ISODate;
+  updatedAt: ISODate;
+  firstReviewedAt?: ISODate;
+  importJobId?: ID;
+}
+
+// ---------------------------------------------------------------------------
+// Matching results
+// ---------------------------------------------------------------------------
+
+export type CriterionStatus = "met" | "partial" | "not_met" | "unknown" | "needs_review";
+
+export interface MissingInfo {
+  requirementId: ID;
+  attribute: AttributeKey;
+  question: string;
+  reason: string;
+  answerType: ClarificationAnswerType;
+  options?: string[];
+  /** For availability questions: the exact slot being asked about. */
+  slot?: AvailabilitySlot;
+}
+
+export interface CriterionResult {
+  requirementId: ID;
+  label: string;
+  kind: RequirementKind;
+  weight: number;
+  status: CriterionStatus;
+  /** 0–1 contribution for preferred criteria. */
+  score: number;
+  explanation: string;
+  evidence?: { source: EvidenceSource; detail: string };
+  missing: MissingInfo[];
+  compromise?: string;
+}
+
+export type EssentialOutcome = "meets" | "does_not_meet" | "insufficient_info" | "needs_review";
+
+export interface MatchResult {
+  applicationId: ID;
+  jobId: ID;
+  requirementsVersion: number;
+  essential: EssentialOutcome;
+  /** 0–100, only over preferred criteria selected for the job. Null if none. */
+  preferenceScore: number | null;
+  /** Share (0–1) of preferred weight backed by known information. */
+  preferenceCoverage: number;
+  criteria: CriterionResult[];
+  missing: MissingInfo[];
+  compromises: string[];
+  summary: string;
+  computedAt: ISODate;
+}
+
+// ---------------------------------------------------------------------------
+// Clarifications
+// ---------------------------------------------------------------------------
+
+export type ClarificationAnswerType = "yes_no" | "number" | "date" | "text" | "choice" | "money";
+
+export interface ClarificationRequest {
+  id: ID;
+  orgId: ID;
+  jobId: ID;
+  applicationId: ID;
+  candidateId: ID;
+  requirementId: ID;
+  attribute: AttributeKey;
+  question: string;
+  reason: string;
+  answerType: ClarificationAnswerType;
+  options?: string[];
+  slot?: AvailabilitySlot;
+  status: "pending" | "answered" | "expired" | "cancelled" | "declined";
+  createdBy: ID | "autopilot";
+  createdAt: ISODate;
+  dueAt: ISODate;
+  remindersSent: number;
+  lastReminderAt?: ISODate;
+  response?: { value: string | number | boolean; answeredAt: ISODate };
+  outcomeChange?: { before: EssentialOutcome; after: EssentialOutcome };
+}
+
+// ---------------------------------------------------------------------------
+// Hiring
+// ---------------------------------------------------------------------------
+
+export interface Shortlist {
+  id: ID;
+  orgId: ID;
+  jobId?: ID;
+  name: string;
+  applicationIds: ID[];
+  createdBy: ID;
+  createdAt: ISODate;
+}
+
+export interface SavedFilter {
+  id: ID;
+  orgId: ID;
+  userId: ID;
+  name: string;
+  query: string;
+  createdAt: ISODate;
+}
+
+export type InterviewFormat = "video" | "phone" | "onsite";
+export type InterviewStatus = "proposed" | "confirmed" | "reschedule_requested" | "completed" | "cancelled";
+
+export interface InterviewFeedback {
+  id: ID;
+  authorId: ID;
+  recommendation: "strong_yes" | "yes" | "no" | "strong_no";
+  notes: string;
+  at: ISODate;
+}
+
+export interface Interview {
+  id: ID;
+  orgId: ID;
+  jobId: ID;
+  applicationId: ID;
+  candidateId: ID;
+  scheduledAt: ISODate;
+  durationMinutes: number;
+  timezone: string;
+  format: InterviewFormat;
+  locationOrLink: string;
+  interviewerIds: ID[];
+  status: InterviewStatus;
+  feedback: InterviewFeedback[];
+  /** External calendar sync state. Always "not_connected" until an adapter exists. */
+  calendarSync: "not_connected" | "synced" | "failed";
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface TalentPool {
+  id: ID;
+  orgId: ID;
+  name: string;
+  description: string;
+  candidateIds: ID[];
+  createdBy: ID;
+  createdAt: ISODate;
+}
+
+export interface CandidateInvitation {
+  id: ID;
+  orgId: ID;
+  jobId: ID;
+  candidateId: ID;
+  message: string;
+  status: "pending" | "accepted" | "declined" | "info_requested" | "expired";
+  sentBy: ID;
+  sentAt: ISODate;
+  respondedAt?: ISODate;
+  candidateMessage?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Workforce planning
+// ---------------------------------------------------------------------------
+
+export interface StaffingShift {
+  id: ID;
+  label: string;
+  day: Weekday;
+  start: Minutes;
+  end: Minutes;
+  required: number;
+  skills: string[];
+}
+
+export interface StaffingPlan {
+  id: ID;
+  orgId: ID;
+  jobId: ID;
+  name: string;
+  shifts: StaffingShift[];
+  hiresTarget: number;
+  weeklyBudget: number;
+  currency: string;
+  defaultHourlyRate: number;
+  maxHoursPerWeek: number;
+  minRestHours: number;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface WorkforceScenario {
+  id: ID;
+  orgId: ID;
+  planId: ID;
+  name: string;
+  candidateIds: ID[];
+  objective: OptimisationObjective;
+  createdBy: ID;
+  createdAt: ISODate;
+}
+
+export type OptimisationObjective = "max_coverage" | "min_cost" | "balanced";
+
+// ---------------------------------------------------------------------------
+// What-if scenarios
+// ---------------------------------------------------------------------------
+
+export interface HiringScenario {
+  id: ID;
+  orgId: ID;
+  jobId: ID;
+  name: string;
+  /** Full replacement requirement list. Never applied to the job automatically. */
+  requirements: Requirement[];
+  baseRequirementsVersion: number;
+  createdBy: ID;
+  createdAt: ISODate;
+  appliedAt?: ISODate;
+}
+
+// ---------------------------------------------------------------------------
+// Billing
+// ---------------------------------------------------------------------------
+
+export type PlanId = "free" | "growth" | "business" | "enterprise";
+
+export type FeatureKey =
+  | "matching_explanations"
+  | "clarification_autopilot"
+  | "saved_shortlists"
+  | "basic_analytics"
+  | "advanced_analytics"
+  | "what_if_simulator"
+  | "workforce_puzzle"
+  | "team_collaboration"
+  | "marketplace_discovery"
+  | "csv_import"
+  | "advanced_permissions";
+
+export interface SubscriptionPlan {
+  id: PlanId;
+  name: string;
+  priceMonthly: number | null;
+  currency: string;
+  limits: { activeJobs: number | null; applicationsPerMonth: number | null; seats: number | null };
+  features: FeatureKey[];
+  highlights: string[];
+  stripePriceEnv?: string;
+}
+
+export interface Subscription {
+  id: ID;
+  orgId: ID;
+  planId: PlanId;
+  status: "trialing" | "active" | "past_due" | "canceled";
+  provider: "mock" | "stripe";
+  currentPeriodStart: ISODate;
+  currentPeriodEnd: ISODate;
+  cancelAtPeriodEnd: boolean;
+  trialEndsAt?: ISODate;
+  stripeCustomerId?: string;
+  stripeSubscriptionId?: string;
+}
+
+export interface UsageEvent {
+  id: ID;
+  orgId: ID;
+  kind: "application_processed" | "matching_run" | "clarification_sent" | "ai_extraction";
+  quantity: number;
+  at: ISODate;
+}
+
+export interface Invoice {
+  id: ID;
+  orgId: ID;
+  amount: number;
+  currency: string;
+  status: "paid" | "open" | "void";
+  periodLabel: string;
+  issuedAt: ISODate;
+  provider: "mock" | "stripe";
+}
+
+// ---------------------------------------------------------------------------
+// Operations
+// ---------------------------------------------------------------------------
+
+export interface Notification {
+  id: ID;
+  userId: ID;
+  kind: "clarification_request" | "clarification_answered" | "status_change" | "interview" | "invitation" | "system" | "match_update";
+  title: string;
+  body: string;
+  href?: string;
+  readAt?: ISODate;
+  createdAt: ISODate;
+}
+
+export interface AuditLog {
+  id: ID;
+  orgId?: ID;
+  actorId: ID | "system";
+  action: string;
+  targetType: string;
+  targetId: ID;
+  detail?: string;
+  at: ISODate;
+}
+
+export interface DataAccessLog {
+  id: ID;
+  orgId: ID;
+  actorId: ID;
+  candidateId: ID;
+  purpose: "marketplace_profile_view" | "application_review" | "export";
+  at: ISODate;
+}
+
+export interface ImportJob {
+  id: ID;
+  orgId: ID;
+  jobId: ID;
+  fileName: string;
+  status: "completed" | "completed_with_errors" | "failed";
+  totalRows: number;
+  importedRows: number;
+  duplicateRows: number;
+  errorRows: number;
+  errors: { row: number; message: string }[];
+  createdBy: ID;
+  createdAt: ISODate;
+}
+
+export interface MatchingRun {
+  id: ID;
+  orgId: ID;
+  jobId: ID;
+  requirementsVersion: number;
+  trigger: "requirements_changed" | "manual" | "clarification_answered" | "import" | "initial";
+  applicationsEvaluated: number;
+  durationMs: number;
+  counts: Record<EssentialOutcome, number>;
+  at: ISODate;
+}
+
+export interface SupportIssue {
+  id: ID;
+  orgId?: ID;
+  subject: string;
+  status: "open" | "resolved";
+  kind: "support" | "abuse_report";
+  createdAt: ISODate;
+}

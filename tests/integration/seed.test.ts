@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { seedDemoState, DEMO_IDS } from "@/server/demo/seed";
+import { evaluateApplication } from "@/lib/matching/evaluate";
+
+describe("demo seed", () => {
+  const started = performance.now();
+  const state = seedDemoState(new Date("2026-10-11T10:00:00Z"));
+  const ms = performance.now() - started;
+
+  it("produces the documented volumes", () => {
+    expect(state.organisations).toHaveLength(5);
+    expect(state.jobs).toHaveLength(15);
+    expect(state.candidates.filter((c) => !c.applicantOnly).length).toBeGreaterThanOrEqual(300);
+    expect(state.applications.length).toBeGreaterThan(3400);
+    expect(state.applications.filter((a) => a.jobId === DEMO_IDS.flagshipJob).length).toBeGreaterThanOrEqual(2400);
+    expect(ms).toBeLessThan(15_000);
+  });
+
+  it("never closes applications without a human decision", () => {
+    for (const app of state.applications.filter((a) => a.stage === "closed")) {
+      const last = app.stageHistory[app.stageHistory.length - 1];
+      expect(last.by).not.toBe("system");
+    }
+  });
+
+  it("never marks seeded credentials as independently verified", () => {
+    for (const c of state.candidates) for (const q of c.qualifications) expect(q.source).not.toBe("verified");
+  });
+
+  it("sets up Sam's flagship application with missing Saturday finish time", () => {
+    const job = state.jobs.find((j) => j.id === DEMO_IDS.flagshipJob)!;
+    const app = state.applications.find((a) => a.id === "app_sam_flagship")!;
+    const r = evaluateApplication(
+      { applicationId: app.id, jobId: job.id, requirementsVersion: 1, requirements: job.requirements, facts: app.facts },
+      { now: new Date("2026-10-11T10:00:00Z"), jobCountry: "Australia" },
+    );
+    expect(r.essential).toBe("insufficient_info");
+    expect(r.missing.map((m) => m.question)).toContain("Are you available to work on Saturdays until 8 PM?");
+  });
+
+  it("has a realistic outcome mix for the high-volume job", () => {
+    const job = state.jobs.find((j) => j.id === DEMO_IDS.flagshipJob)!;
+    const counts: Record<string, number> = {};
+    for (const app of state.applications.filter((a) => a.jobId === job.id)) {
+      const r = evaluateApplication({ applicationId: app.id, jobId: job.id, requirementsVersion: 1, requirements: job.requirements, facts: app.facts }, { jobCountry: "Australia" });
+      counts[r.essential] = (counts[r.essential] ?? 0) + 1;
+    }
+    console.info("flagship outcomes", counts, `seed ${Math.round(ms)}ms`);
+    expect(counts.meets).toBeGreaterThan(200);
+    expect(counts.insufficient_info).toBeGreaterThan(50);
+    expect(counts.does_not_meet).toBeGreaterThan(50);
+  });
+});

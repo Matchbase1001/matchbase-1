@@ -1,0 +1,33 @@
+import { LogOut } from "lucide-react";
+import { Logo } from "@/components/brand/logo";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { logout } from "@/server/actions/auth";
+import { requirePlatformAdmin } from "@/server/auth/session";
+
+export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
+  const user = await requirePlatformAdmin();
+  return (
+    <div className="min-h-dvh bg-background">
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-6">
+          <div className="flex items-center gap-3">
+            <Logo href="/admin" />
+            <Badge tone="navy">Platform admin</Badge>
+          </div>
+          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+            <span>{user.name}</span>
+            <form action={logout}>
+              <Button type="submit" variant="ghost" size="sm">
+                <LogOut aria-hidden /> Sign out
+              </Button>
+            </form>
+          </div>
+        </div>
+      </header>
+      <main id="main" className="mx-auto max-w-7xl px-6 py-8">
+        {children}
+      </main>
+    </div>
+  );
+}

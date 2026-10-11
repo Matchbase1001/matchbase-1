@@ -1,0 +1,347 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { sanitizeAvailability } from "@/lib/domain/time";
+import type { ConsentType, Weekday } from "@/lib/domain/types";
+import { LOCATION_PRESETS } from "@/lib/jobs/details";
+import { requireCandidate } from "@/server/auth/session";
+import { commit, db } from "@/server/demo/store";
+import { audit, notify } from "@/server/services/audit";
+import { answerClarification, declineClarification, moveStage } from "@/server/services/clarifications";
+import { newId } from "@/server/util/ids";
+import { run, UserFacingError, type ActionResult } from "./result";
+
+function refresh() {
+  revalidatePath("/candidate", "layout");
+}
+
+// ---------------------------------------------------------------------------
+// Clarifications
+// ---------------------------------------------------------------------------
+
+export async function answerMyClarification(clarificationId: string, value: string | number | boolean): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    answerClarification({ clarificationId: String(clarificationId), candidateId: candidate.id, value });
+    refresh();
+    return undefined;
+  });
+}
+
+export async function declineMyClarification(clarificationId: string): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    declineClarification({ clarificationId: String(clarificationId), candidateId: candidate.id });
+    refresh();
+    return undefined;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Profile
+// ---------------------------------------------------------------------------
+
+const isoDate = z.iso.date();
+const optionalDate = isoDate.optional().or(z.literal("").transform(() => undefined));
+const shortList = (max: number, len = 60) => z.array(z.string().trim().min(1).max(len)).max(max);
+
+const profileSchema = z.object({
+  fullName: z.string().trim().min(2, "Enter your name").max(120),
+  preferredName: z.string().trim().min(1).max(60),
+  phone: z.string().trim().max(40).optional(),
+  headline: z.string().trim().max(160),
+  summary: z.string().trim().max(2000),
+  locationLabel: z.string().trim().min(2, "Enter your suburb or area").max(80),
+  locationPreset: z
+    .number()
+    .int()
+    .min(0)
+    .max(LOCATION_PRESETS.length - 1),
+  searchStatus: z.enum(["actively_looking", "open_to_opportunities", "not_looking", "temporarily_unavailable"]),
+  skills: shortList(40),
+  yearsExperience: z.number().min(0).max(60),
+  workRights: z.boolean().nullable(),
+  qualifications: z.array(z.object({ name: z.string().trim().min(2).max(80), issuer: z.string().trim().max(80).optional(), expiresAt: optionalDate })).max(20),
+  experience: z
+    .array(
+      z.object({
+        id: z.string().max(40).optional(),
+        title: z.string().trim().min(2).max(100),
+        employer: z.string().trim().min(1).max(100),
+        industry: z.string().trim().min(2).max(60),
+        startDate: isoDate,
+        endDate: optionalDate,
+        responsibilities: z.string().trim().max(1000),
+      }),
+    )
+    .max(20),
+});
+export type ProfileInput = z.input<typeof profileSchema>;
+
+export async function updateProfile(input: ProfileInput): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = profileSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your profile.");
+    const v = parsed.data;
+    for (const e of v.experience) if (e.endDate && e.endDate < e.startDate) throw new UserFacingError(`“${e.title}”: the end date is before the start date.`);
+    const preset = LOCATION_PRESETS[v.locationPreset];
+    candidate.fullName = v.fullName;
+    candidate.preferredName = v.preferredName;
+    candidate.phone = v.phone || undefined;
+    candidate.headline = v.headline;
+    candidate.summary = v.summary;
+    candidate.location = { lat: preset.lat, lng: preset.lng, label: v.locationLabel, city: preset.city, country: preset.country };
+    candidate.searchStatus = v.searchStatus;
+    candidate.skills = Array.from(new Set(v.skills));
+    candidate.yearsExperience = v.yearsExperience;
+    candidate.workRights = v.workRights ?? undefined;
+    // Keep provenance for entries that didn't change; anything edited becomes self-reported.
+    const day = (d?: string) => d?.slice(0, 10) || undefined;
+    candidate.qualifications = v.qualifications.map((q) => {
+      const next = { name: q.name, issuer: q.issuer || undefined, expiresAt: day(q.expiresAt) };
+      const prior = candidate.qualifications.find((p) => p.name === next.name && day(p.expiresAt) === next.expiresAt && (p.issuer || undefined) === next.issuer);
+      return { ...next, expiresAt: prior?.expiresAt ?? next.expiresAt, source: prior?.source ?? "self_reported" };
+    });
+    candidate.experience = v.experience.map((e) => {
+      const prior = candidate.experience.find((p) => p.id === e.id);
+      const next = { ...e, endDate: day(e.endDate) };
+      const unchanged =
+        prior &&
+        prior.title === next.title &&
+        prior.employer === next.employer &&
+        prior.industry === next.industry &&
+        day(prior.startDate) === next.startDate &&
+        day(prior.endDate) === next.endDate &&
+        prior.responsibilities === next.responsibilities;
+      return { ...next, startDate: unchanged ? prior.startDate : next.startDate, id: prior?.id ?? newId("exp"), source: unchanged ? prior.source : "self_reported" };
+    });
+    candidate.profileUpdatedAt = new Date().toISOString();
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+/** Active applications that can receive an availability update. */
+function activeApplications(candidateId: string) {
+  return db().applications.filter((a) => a.candidateId === candidateId && a.stage !== "closed" && a.stage !== "hired");
+}
+
+export async function updateAvailability(input: unknown, shareWithApplicationIds: string[]): Promise<ActionResult<{ updatedApplications: number }>> {
+  return run(async () => {
+    const { candidate, user } = await requireCandidate();
+    const prior = candidate.availability;
+    const next = sanitizeAvailability(input);
+    if (!next) throw new UserFacingError("Please check your availability times.");
+    // Earlier answers about specific shifts stay valid only for days that didn't change.
+    const unchanged = (d: Weekday) => JSON.stringify(prior.days[d]) === JSON.stringify(next.days[d]);
+    next.confirmations = prior.confirmations.filter((c) => unchanged(c.day));
+    next.exceptions = prior.exceptions;
+    next.timezone = prior.timezone || next.timezone;
+    candidate.availability = next;
+    const now = new Date().toISOString();
+    candidate.availabilityUpdatedAt = now;
+
+    const ids = new Set(Array.isArray(shareWithApplicationIds) ? shareWithApplicationIds.map(String).slice(0, 50) : []);
+    const apps = activeApplications(candidate.id).filter((a) => ids.has(a.id));
+    for (const app of apps) {
+      const existing = app.facts.availability?.value.kind === "availability" ? app.facts.availability.value.value : undefined;
+      const merged = structuredClone(next);
+      // Keep confirmations the employer already received for days that are unchanged on this application.
+      merged.confirmations = (existing?.confirmations ?? []).filter((c) => existing && JSON.stringify(existing.days[c.day]) === JSON.stringify(next.days[c.day]));
+      app.facts = { ...app.facts, availability: { value: { kind: "availability", value: merged }, source: "self_reported", updatedAt: now, evidence: "Updated by the candidate" } };
+      app.updatedAt = now;
+      audit({ orgId: app.orgId, actorId: user.id, action: "application.availability_updated", targetType: "application", targetId: app.id });
+    }
+    commit(Array.from(new Set(apps.map((a) => a.jobId))));
+    refresh();
+    return { updatedApplications: apps.length };
+  });
+}
+
+const preferencesSchema = z.object({
+  desiredTitles: shortList(10, 80),
+  industries: shortList(10),
+  employmentTypes: z.array(z.enum(["full_time", "part_time", "casual", "contract", "temporary", "internship", "other"])).max(7),
+  arrangements: z.array(z.enum(["onsite", "hybrid", "remote"])).max(3),
+  salary: z.object({ amount: z.number().min(0).max(10_000_000), currency: z.string().length(3), period: z.enum(["hour", "week", "month", "year"]) }).optional(),
+  weeklyHours: z.object({ min: z.number().min(0).max(80), max: z.number().min(0).max(80) }).optional(),
+  preferredLocations: shortList(10, 80),
+  maxCommuteKm: z.number().min(0).max(500).optional(),
+  startDate: optionalDate,
+  willingToRelocate: z.boolean(),
+});
+export type PreferencesInput = z.input<typeof preferencesSchema>;
+
+export async function updatePreferences(input: PreferencesInput): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = preferencesSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your preferences.");
+    const v = parsed.data;
+    if (v.weeklyHours && v.weeklyHours.min > v.weeklyHours.max) throw new UserFacingError("Minimum hours must not exceed maximum hours.");
+    const salaryChanged = JSON.stringify(v.salary) !== JSON.stringify(candidate.preferences.salary);
+    candidate.preferences = { ...v, salary: v.salary ? { ...v.salary, currency: v.salary.currency.toUpperCase() } : undefined };
+    const now = new Date().toISOString();
+    if (salaryChanged) candidate.salaryUpdatedAt = now;
+    candidate.profileUpdatedAt = now;
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Privacy & consent
+// ---------------------------------------------------------------------------
+
+export async function setMarketplaceSettings(input: { discoverable: boolean; paused: boolean }): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate, user } = await requireCandidate();
+    const discoverable = input.discoverable === true;
+    const paused = input.paused === true;
+    if (discoverable !== candidate.marketplace.discoverable) {
+      candidate.consents.push({
+        id: newId("con"),
+        type: "marketplace_discovery",
+        granted: discoverable,
+        at: new Date().toISOString(),
+        context: discoverable ? "Opted in from privacy settings" : "Opted out from privacy settings",
+      });
+      audit({ actorId: user.id, action: discoverable ? "candidate.marketplace_opt_in" : "candidate.marketplace_opt_out", targetType: "candidate", targetId: candidate.id });
+    }
+    candidate.marketplace = { ...candidate.marketplace, discoverable, paused };
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+export async function setOrganisationHidden(orgId: string, hidden: boolean): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    if (!db().organisations.some((o) => o.id === orgId)) throw new UserFacingError("That employer could not be found.");
+    const set = new Set(candidate.marketplace.hiddenOrgIds);
+    if (hidden) set.add(orgId);
+    else set.delete(orgId);
+    candidate.marketplace.hiddenOrgIds = Array.from(set);
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+const CANDIDATE_CONSENTS: ConsentType[] = ["marketing_email", "clarification_messages"];
+
+export async function setConsent(type: ConsentType, granted: boolean): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    if (!CANDIDATE_CONSENTS.includes(type)) throw new UserFacingError("This consent can't be changed here.");
+    candidate.consents.push({ id: newId("con"), type, granted: granted === true, at: new Date().toISOString(), context: "Changed in privacy settings" });
+    if (type === "clarification_messages") candidate.notificationPrefs.clarificationRequests = granted === true;
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+const notificationSchema = z.object({
+  inApp: z.boolean(),
+  email: z.boolean(),
+  clarificationRequests: z.boolean(),
+  invitations: z.boolean(),
+  jobRecommendations: z.boolean(),
+  maxClarificationsPerWeek: z.number().int().min(0).max(10),
+});
+
+export async function updateNotificationPrefs(input: z.input<typeof notificationSchema>): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = notificationSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError("Please check your notification settings.");
+    const changedClar = parsed.data.clarificationRequests !== candidate.notificationPrefs.clarificationRequests;
+    candidate.notificationPrefs = parsed.data;
+    if (changedClar)
+      candidate.consents.push({
+        id: newId("con"),
+        type: "clarification_messages",
+        granted: parsed.data.clarificationRequests,
+        at: new Date().toISOString(),
+        context: "Changed in notification settings",
+      });
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+export async function requestAccountDeletion(): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate, user } = await requireCandidate();
+    const state = db();
+    if (state.deletionRequests.some((r) => r.userId === user.id && r.status === "pending")) throw new UserFacingError("You already have a pending deletion request.");
+    state.deletionRequests.push({ id: newId("del"), userId: user.id, candidateId: candidate.id, requestedAt: new Date().toISOString(), status: "pending" });
+    // Stop discovery immediately while the request is processed.
+    candidate.marketplace = { ...candidate.marketplace, discoverable: false, paused: true };
+    candidate.consents.push({ id: newId("con"), type: "marketplace_discovery", granted: false, at: new Date().toISOString(), context: "Account deletion requested" });
+    audit({ actorId: user.id, action: "candidate.deletion_requested", targetType: "candidate", targetId: candidate.id });
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Applications & invitations
+// ---------------------------------------------------------------------------
+
+export async function withdrawApplication(applicationId: string): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate, user } = await requireCandidate();
+    const state = db();
+    const app = state.applications.find((a) => a.id === applicationId && a.candidateId === candidate.id);
+    if (!app) throw new UserFacingError("This application could not be found.");
+    if (app.stage === "closed" || app.stage === "hired") throw new UserFacingError("This application is already closed.");
+    moveStage(app, "closed", user.id, "Withdrawn by the candidate");
+    for (const c of state.clarifications) if (c.applicationId === app.id && c.status === "pending") c.status = "cancelled";
+    const job = state.jobs.find((j) => j.id === app.jobId);
+    const recipients = new Set<string>(
+      app.assignedRecruiterId ? [app.assignedRecruiterId] : state.members.filter((m) => m.orgId === app.orgId && (m.role === "owner" || m.role === "recruiter")).map((m) => m.userId),
+    );
+    for (const userId of recipients)
+      notify({ userId, kind: "status_change", title: `${candidate.fullName} withdrew their application`, body: job?.title ?? "", href: `/employer/candidates/${app.id}` });
+    audit({ orgId: app.orgId, actorId: user.id, action: "application.withdrawn", targetType: "application", targetId: app.id });
+    commit([app.jobId]);
+    refresh();
+    return undefined;
+  });
+}
+
+export async function respondToInvitation(invitationId: string, response: "declined" | "info_requested", message?: string): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const state = db();
+    const inv = state.candidateInvitations.find((i) => i.id === invitationId && i.candidateId === candidate.id);
+    if (!inv) throw new UserFacingError("This invitation could not be found.");
+    if (inv.status !== "pending" && inv.status !== "info_requested") throw new UserFacingError("You've already responded to this invitation.");
+    if (response !== "declined" && response !== "info_requested") throw new UserFacingError("Unknown response.");
+    const note = (message ?? "").trim().slice(0, 1000);
+    if (response === "info_requested" && note.length < 5) throw new UserFacingError("Tell the employer what you'd like to know.");
+    inv.status = response;
+    inv.respondedAt = new Date().toISOString();
+    inv.candidateMessage = note || undefined;
+    const job = state.jobs.find((j) => j.id === inv.jobId);
+    notify({
+      userId: inv.sentBy,
+      kind: "invitation",
+      title: response === "declined" ? `${candidate.preferredName} declined your invitation` : `${candidate.preferredName} asked a question about ${job?.title ?? "your role"}`,
+      body: note || (job?.title ?? ""),
+      href: "/employer/talent-pool?tab=invitations",
+    });
+    commit();
+    refresh();
+    return undefined;
+  });
+}

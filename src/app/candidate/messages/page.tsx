@@ -1,0 +1,115 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Bell, CheckCircle2 } from "lucide-react";
+import { ClarificationCard } from "@/components/candidate/clarification-card";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/misc";
+import { formatDate, isPast, relativeTime } from "@/lib/utils";
+import { requireCandidate } from "@/server/auth/session";
+import { db } from "@/server/demo/store";
+
+export const metadata: Metadata = { title: "Messages" };
+
+const STATUS_TEXT = { answered: "Answered", declined: "Not answered", expired: "Expired", cancelled: "Withdrawn by employer", pending: "Waiting" } as const;
+
+export default async function MessagesPage() {
+  const { candidate, user } = await requireCandidate();
+  const state = db();
+  const mine = state.clarifications.filter((c) => c.candidateId === candidate.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const pending = mine.filter((c) => c.status === "pending");
+  const history = mine.filter((c) => c.status !== "pending").slice(0, 30);
+  const org = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "Employer";
+  const job = (id: string) => state.jobs.find((j) => j.id === id)?.title ?? "Role";
+  const notifications = state.notifications.filter((n) => n.userId === user.id).slice(0, 15);
+
+  return (
+    <>
+      <PageHeader title="Messages" description="Questions from employers about your applications, and updates." />
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-6">
+          <section className="space-y-3" aria-labelledby="pending-h">
+            <h2 id="pending-h" className="text-base font-semibold">
+              Questions waiting for you {pending.length ? <Badge tone="warning">{pending.length}</Badge> : null}
+            </h2>
+            {pending.length ? (
+              pending.map((c) => (
+                <ClarificationCard
+                  key={c.id}
+                  item={{
+                    id: c.id,
+                    question: c.question,
+                    reason: c.reason,
+                    answerType: c.answerType,
+                    options: c.options,
+                    dueAt: c.dueAt,
+                    overdue: isPast(c.dueAt),
+                    orgName: org(c.orgId),
+                    jobTitle: job(c.jobId),
+                  }}
+                />
+              ))
+            ) : (
+              <p className="flex items-center gap-2 rounded-lg bg-positive-bg p-3 text-sm text-positive-fg">
+                <CheckCircle2 className="size-4" aria-hidden /> You&apos;re all caught up.
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Employers can ask at most {candidate.notificationPrefs.maxClarificationsPerWeek} questions per week.{" "}
+              <Link href="/candidate/settings" className="text-primary hover:underline">
+                Change this limit
+              </Link>
+            </p>
+          </section>
+
+          {history.length ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Previous questions</CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <ul className="divide-y divide-border">
+                  {history.map((c) => (
+                    <li key={c.id} className="flex flex-wrap items-start justify-between gap-3 px-5 py-3 text-sm">
+                      <div className="min-w-0">
+                        <p>{c.question}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {org(c.orgId)} · {job(c.jobId)} · {formatDate(c.createdAt)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        {c.status === "answered" ? <p className="font-medium">{typeof c.response?.value === "boolean" ? (c.response.value ? "Yes" : "No") : String(c.response?.value ?? "")}</p> : null}
+                        <p className="text-xs text-muted-foreground">{STATUS_TEXT[c.status]}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+
+        <Card className="self-start">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Bell className="size-4" aria-hidden /> Updates
+            </CardTitle>
+            <CardDescription>In-app only. Email delivery isn&apos;t configured in this environment.</CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <ul className="divide-y divide-border">
+              {notifications.length === 0 ? <li className="px-5 py-6 text-center text-sm text-muted-foreground">No updates yet.</li> : null}
+              {notifications.map((n) => (
+                <li key={n.id} className="px-5 py-3">
+                  <p className="text-sm font-medium">{n.title}</p>
+                  <p className="line-clamp-2 text-[13px] text-muted-foreground">{n.body}</p>
+                  <p className="text-xs text-muted-foreground">{relativeTime(n.createdAt)}</p>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+    </>
+  );
+}

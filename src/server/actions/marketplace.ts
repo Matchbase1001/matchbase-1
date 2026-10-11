@@ -1,0 +1,94 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireEmployer, type EmployerContext } from "@/server/auth/session";
+import { commit, db } from "@/server/demo/store";
+import { isDiscoverableBy } from "@/server/queries/marketplace";
+import { audit, notify } from "@/server/services/audit";
+import { newId } from "@/server/util/ids";
+import { rateLimit } from "@/server/util/rate-limit";
+import { run, UserFacingError, type ActionResult } from "./result";
+
+const INVITES_PER_DAY = 40;
+
+function requireMarketplace(ctx: EmployerContext) {
+  if (!ctx.hasFeature("marketplace_discovery")) throw new UserFacingError("Talent marketplace discovery is included from the Business plan.");
+}
+
+function discoverableCandidate(ctx: EmployerContext, candidateId: string) {
+  const c = db().candidates.find((x) => x.id === candidateId);
+  // Same message whether the profile doesn't exist or isn't visible, so visibility can't be probed.
+  if (!c || !isDiscoverableBy(c, ctx.org.id)) throw new UserFacingError("This profile is no longer available.");
+  return c;
+}
+
+export async function inviteCandidate(candidateId: string, jobId: string, message: string): Promise<ActionResult> {
+  return run(async () => {
+    const ctx = await requireEmployer("marketplace:invite");
+    requireMarketplace(ctx);
+    const state = db();
+    const c = discoverableCandidate(ctx, candidateId);
+    const job = state.jobs.find((j) => j.id === jobId && j.orgId === ctx.org.id);
+    if (!job || job.status !== "open") throw new UserFacingError("Choose an open job to invite this candidate to.");
+    const text = z.string().trim().min(20, "Write a short personal message (at least 20 characters).").max(1000).parse(message);
+    if (state.candidateInvitations.some((i) => i.candidateId === c.id && i.jobId === job.id)) throw new UserFacingError("You've already invited this candidate to this job.");
+    if (state.applications.some((a) => a.candidateId === c.id && a.jobId === job.id)) throw new UserFacingError("This candidate has already applied to this job.");
+    if (!rateLimit(`invite:${ctx.org.id}`, INVITES_PER_DAY, 86_400_000).ok) throw new UserFacingError(`Your organisation can send up to ${INVITES_PER_DAY} invitations a day.`);
+
+    state.candidateInvitations.unshift({
+      id: newId("inv"),
+      orgId: ctx.org.id,
+      jobId: job.id,
+      candidateId: c.id,
+      message: text,
+      status: "pending",
+      sentBy: ctx.user.id,
+      sentAt: new Date().toISOString(),
+    });
+    if (c.userId && c.notificationPrefs.invitations) {
+      notify({ userId: c.userId, kind: "invitation", title: `${ctx.org.name} invited you to apply`, body: job.title, href: "/candidate/invitations" });
+    }
+    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "marketplace.invited", targetType: "candidate", targetId: c.id, detail: job.title });
+    commit();
+    revalidatePath("/employer/talent-pool");
+    return undefined;
+  });
+}
+
+export async function addToTalentPool(candidateId: string, poolId: string | null, newName?: string): Promise<ActionResult<{ poolId: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("marketplace:search");
+    requireMarketplace(ctx);
+    const c = discoverableCandidate(ctx, candidateId);
+    const state = db();
+    let pool = poolId ? state.talentPools.find((p) => p.id === poolId && p.orgId === ctx.org.id) : undefined;
+    if (poolId && !pool) throw new UserFacingError("Talent pool not found.");
+    if (!pool) {
+      const name = z
+        .string()
+        .trim()
+        .min(2, "Name the talent pool.")
+        .max(60)
+        .parse(newName ?? "");
+      pool = { id: newId("tp"), orgId: ctx.org.id, name, description: "", candidateIds: [], createdBy: ctx.user.id, createdAt: new Date().toISOString() };
+      state.talentPools.push(pool);
+    }
+    if (!pool.candidateIds.includes(c.id)) pool.candidateIds.push(c.id);
+    commit();
+    revalidatePath("/employer/talent-pool");
+    return { poolId: pool.id };
+  });
+}
+
+export async function removeFromTalentPool(candidateId: string, poolId: string): Promise<ActionResult> {
+  return run(async () => {
+    const ctx = await requireEmployer("marketplace:search");
+    const pool = db().talentPools.find((p) => p.id === poolId && p.orgId === ctx.org.id);
+    if (!pool) throw new UserFacingError("Talent pool not found.");
+    pool.candidateIds = pool.candidateIds.filter((id) => id !== candidateId);
+    commit();
+    revalidatePath("/employer/talent-pool");
+    return undefined;
+  });
+}

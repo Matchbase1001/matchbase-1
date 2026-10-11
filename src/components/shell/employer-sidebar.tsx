@@ -1,0 +1,159 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useSyncExternalStore } from "react";
+import {
+  BriefcaseBusiness,
+  CalendarDays,
+  ChartColumn,
+  ChevronsLeft,
+  ChevronsRight,
+  CreditCard,
+  FlaskConical,
+  LayoutDashboard,
+  Lock,
+  Puzzle,
+  Settings,
+  Sparkles,
+  UsersRound,
+  UserRoundSearch,
+  ShieldUser,
+} from "lucide-react";
+import { LogoMark } from "@/components/brand/logo";
+import { Tooltip } from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
+
+export type NavKey = "dashboard" | "jobs" | "candidates" | "matching" | "workforce" | "simulator" | "talent-pool" | "interviews" | "analytics" | "team" | "billing" | "settings";
+
+const MAIN: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
+  { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { key: "jobs", label: "Jobs", icon: BriefcaseBusiness },
+  { key: "candidates", label: "Candidates", icon: UsersRound },
+  { key: "matching", label: "Matching", icon: Sparkles, intelligence: true },
+  { key: "simulator", label: "Simulator", icon: FlaskConical, intelligence: true },
+  { key: "workforce", label: "Workforce Puzzle", icon: Puzzle, intelligence: true },
+  { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
+  { key: "interviews", label: "Interviews", icon: CalendarDays },
+  { key: "analytics", label: "Analytics", icon: ChartColumn },
+];
+const ADMIN: { key: NavKey; label: string; icon: typeof LayoutDashboard }[] = [
+  { key: "team", label: "Team", icon: ShieldUser },
+  { key: "billing", label: "Billing", icon: CreditCard },
+  { key: "settings", label: "Settings", icon: Settings },
+];
+
+const KEY = "mf-sidebar-collapsed";
+const listeners = new Set<() => void>();
+function subscribe(cb: () => void) {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+function getCollapsed() {
+  return typeof window !== "undefined" && window.localStorage.getItem(KEY) === "1";
+}
+function setCollapsed(v: boolean) {
+  window.localStorage.setItem(KEY, v ? "1" : "0");
+  listeners.forEach((l) => l());
+}
+
+export function EmployerSidebar({ locked, hidden, orgName, planName }: { locked: NavKey[]; hidden: NavKey[]; orgName: string; planName: string }) {
+  const pathname = usePathname();
+  const collapsed = useSyncExternalStore(subscribe, getCollapsed, () => false);
+
+  const item = (it: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }) => {
+    if (hidden.includes(it.key)) return null;
+    const href = `/employer/${it.key}`;
+    const active = pathname === href || pathname.startsWith(`${href}/`);
+    const isLocked = locked.includes(it.key);
+    const link = (
+      <Link
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "group flex h-9 items-center gap-3 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-white/60",
+          active ? "bg-sidebar-accent text-white" : "text-sidebar-muted hover:bg-sidebar-accent/60 hover:text-white",
+          collapsed && "justify-center px-0",
+        )}
+      >
+        <it.icon className={cn("size-[18px] shrink-0", active && (it.intelligence ? "text-intelligence" : "text-white"), !active && it.intelligence && "text-intelligence/80")} aria-hidden />
+        {collapsed ? <span className="sr-only">{it.label}</span> : <span className="flex-1 truncate">{it.label}</span>}
+        {!collapsed && isLocked ? <Lock className="size-3.5 text-sidebar-muted" aria-label="Upgrade required" /> : null}
+      </Link>
+    );
+    return (
+      <li key={it.key}>
+        {collapsed ? (
+          <Tooltip content={it.label} side="right">
+            {link}
+          </Tooltip>
+        ) : (
+          link
+        )}
+      </li>
+    );
+  };
+
+  return (
+    <aside
+      className={cn(
+        "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 lg:flex",
+        collapsed ? "w-16" : "w-60",
+      )}
+      aria-label="Employer navigation"
+    >
+      <div className={cn("flex h-14 items-center gap-2.5 border-b border-sidebar-border px-4", collapsed && "justify-center px-0")}>
+        <LogoMark className="size-7" />
+        {!collapsed ? (
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-white">{orgName}</p>
+            <p className="text-[11px] text-sidebar-muted">{planName} plan</p>
+          </div>
+        ) : null}
+      </div>
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3">
+        <ul className="space-y-0.5">{MAIN.map(item)}</ul>
+        <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Organisation</p>
+        <ul className="space-y-0.5">{ADMIN.map(item)}</ul>
+      </nav>
+      <div className="border-t border-sidebar-border p-2.5">
+        <button
+          type="button"
+          onClick={() => setCollapsed(!collapsed)}
+          className={cn(
+            "flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-sm text-sidebar-muted hover:bg-sidebar-accent/60 hover:text-white focus-visible:outline-2 focus-visible:outline-white/60",
+            collapsed && "justify-center px-0",
+          )}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {collapsed ? <ChevronsRight className="size-[18px]" aria-hidden /> : <ChevronsLeft className="size-[18px]" aria-hidden />}
+          {!collapsed ? "Collapse" : null}
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+export function EmployerMobileNav({ hidden }: { hidden: NavKey[] }) {
+  const pathname = usePathname();
+  return (
+    <nav aria-label="Employer navigation" className="flex gap-1 overflow-x-auto border-b border-border bg-surface px-3 py-2 lg:hidden">
+      {[...MAIN, ...ADMIN]
+        .filter((i) => !hidden.includes(i.key))
+        .map((i) => {
+          const href = `/employer/${i.key}`;
+          const active = pathname.startsWith(href);
+          return (
+            <Link
+              key={i.key}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              className={cn("flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium", active ? "bg-primary-soft text-primary" : "text-muted-foreground")}
+            >
+              <i.icon className="size-4" aria-hidden /> {i.label}
+            </Link>
+          );
+        })}
+    </nav>
+  );
+}

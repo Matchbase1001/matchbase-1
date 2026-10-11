@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Precision Blue design tokens. Components reference semantic tokens only
+ * (e.g. bg-surface, text-muted-foreground), never raw hex values, so the dark
+ * theme and future rebrands are a token change. See docs/DESIGN_SYSTEM.md.
+ */
+:root {
+  --background: #f5f7fb;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --foreground: #14213d;
+  /* Brief: #64748b. Darkened slightly so small text reaches 4.5:1 on every light tint. */
+  --muted-foreground: #5f6e84;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --navy: #14213d;
+  --navy-foreground: #ffffff;
+
+  --primary: #3563e9;
+  --primary-hover: #2a52c9;
+  --primary-foreground: #ffffff;
+  --primary-soft: #ebf1fd;
+
+  /* Teal = intelligence, compatibility, automation. #0d9488 is 3.7:1 on white: graphics only.
+     Use -text for teal text and -solid behind white text (AA). */
+  --intelligence: #0d9488;
+  --intelligence-text: #087b70;
+  --intelligence-solid: #087b70;
+  --intelligence-soft: #e1f5f1;
+
+  --positive-bg: #e1f5f1;
+  --positive-fg: #087b70;
+  --warning-bg: #fff4d6;
+  --warning-fg: #b45309;
+  --danger-bg: #fdebec;
+  /* Brief: #c24141 (4.43:1 on #fdebec). */
+  --danger-fg: #c04040;
+  --neutral-bg: #eef2f6;
+  --neutral-fg: #475569;
+
+  --sidebar: #14213d;
+  --sidebar-foreground: #e6ebf5;
+  --sidebar-muted: #9aa8c4;
+  --sidebar-accent: #1e2d4f;
+  --sidebar-border: #24355c;
+
+  --ring: #3563e9;
+  --chart-1: #3563e9;
+  --chart-2: #0d9488;
+  --chart-3: #14213d;
+  --chart-4: #94a3b8;
+  --chart-5: #b45309;
+  --radius: 10px;
+}
+
+.dark {
+  --background: #0b1220;
+  --surface: #111a2e;
+  --surface-subtle: #0f1729;
+  --foreground: #e6ebf5;
+  --muted-foreground: #9aa8c4;
+  --border: #23304a;
+  --border-strong: #334466;
+
+  --navy: #e6ebf5;
+  --navy-foreground: #0b1220;
+
+  --primary: #5b82f0;
+  --primary-hover: #7695f3;
+  --primary-foreground: #0b1220;
+  --primary-soft: #18264a;
+
+  --intelligence: #14b8a6;
+  --intelligence-text: #5eead4;
+  --intelligence-solid: #14b8a6;
+  --intelligence-soft: #0e2e2a;
+
+  --positive-bg: #0e2e2a;
+  --positive-fg: #5eead4;
+  --warning-bg: #33270d;
+  --warning-fg: #fbbf24;
+  --danger-bg: #3a1518;
+  --danger-fg: #f87171;
+  --neutral-bg: #1a2540;
+  --neutral-fg: #cbd5e1;
+
+  --sidebar: #0a1020;
+  --sidebar-foreground: #e6ebf5;
+  --sidebar-muted: #8b9abb;
+  --sidebar-accent: #16213b;
+  --sidebar-border: #1c2945;
+
+  --ring: #7695f3;
+  --chart-1: #5b82f0;
+  --chart-2: #14b8a6;
+  --chart-3: #cbd5e1;
+  --chart-4: #64748b;
+  --chart-5: #fbbf24;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-navy: var(--navy);
+  --color-navy-foreground: var(--navy-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-intelligence: var(--intelligence);
+  --color-intelligence-text: var(--intelligence-text);
+  --color-intelligence-solid: var(--intelligence-solid);
+  --color-intelligence-soft: var(--intelligence-soft);
+  --color-positive-bg: var(--positive-bg);
+  --color-positive-fg: var(--positive-fg);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-fg: var(--warning-fg);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-fg: var(--danger-fg);
+  --color-neutral-bg: var(--neutral-bg);
+  --color-neutral-fg: var(--neutral-fg);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: var(--radius);
+  --radius-xl: 12px;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--primary-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.animate-skeleton {
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}

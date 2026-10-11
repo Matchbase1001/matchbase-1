@@ -1,0 +1,63 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { UserRound } from "lucide-react";
+import { brand } from "@/config/brand";
+import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
+import { JobPublicSummary } from "@/components/jobs/job-public-summary";
+import { Button } from "@/components/ui/button";
+import { DemoNotice } from "@/components/ui/misc";
+import { getSessionUser } from "@/server/auth/session";
+import { db } from "@/server/demo/store";
+import { jobOpenForApplications } from "@/server/services/applications";
+
+function findJob(slug: string) {
+  const job = db().jobs.find((j) => j.slug === slug);
+  // Drafts are never public.
+  return job && job.status !== "draft" ? job : undefined;
+}
+
+export async function generateMetadata({ params }: PageProps<"/apply/[slug]">): Promise<Metadata> {
+  const job = findJob((await params).slug);
+  return { title: job ? `Apply: ${job.title}` : "Job not found", robots: { index: false } };
+}
+
+export default async function ApplyPage({ params, searchParams }: PageProps<"/apply/[slug]">) {
+  const { slug } = await params;
+  const sp = await searchParams;
+  const job = findJob(slug);
+  if (!job) notFound();
+  const state = db();
+  const org = state.organisations.find((o) => o.id === job.orgId)!;
+  const open = jobOpenForApplications(job);
+  const session = await getSessionUser();
+  const isCandidate = !!session?.user.candidateId;
+
+  return (
+    <div className="space-y-8">
+      {org.isDemo ? <DemoNotice>Fictional demo employer. Applications you submit here stay in this demo environment.</DemoNotice> : null}
+      <JobPublicSummary job={job} orgName={org.name} />
+      <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
+        {!open.open ? (
+          <p className="text-sm text-muted-foreground">{open.reason}</p>
+        ) : (
+          <>
+            {isCandidate ? (
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary-soft p-3 text-sm">
+                <span className="flex items-center gap-2">
+                  <UserRound className="size-4 text-primary" aria-hidden /> You&apos;re signed in. Apply with your saved profile instead of retyping it.
+                </span>
+                <Button asChild size="sm">
+                  <Link href={`/candidate/jobs/${job.id}`}>Apply with my profile</Link>
+                </Button>
+              </div>
+            ) : null}
+            <h2 className="mb-1 text-lg font-semibold">Apply for this role</h2>
+            <p className="mb-6 text-sm text-muted-foreground">Takes about 3 minutes. No account needed.</p>
+            <HostedApplyForm slug={job.slug} jobId={job.id} questions={job.questions} source={typeof sp.source === "string" ? sp.source : undefined} orgName={org.name} siteUrl={brand.siteUrl} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,149 @@
+import "server-only";
+import type { ApplicationSource, EssentialOutcome, PipelineStage } from "@/lib/domain/types";
+import { freshness } from "@/lib/domain/freshness";
+import type { EmployerContext } from "@/server/auth/session";
+import { visibleJobs } from "@/server/auth/session";
+import { db } from "@/server/demo/store";
+import { getJobMatches } from "@/server/services/matching";
+
+export interface ApplicationFilters {
+  jobId?: string;
+  q?: string;
+  essential?: EssentialOutcome;
+  stage?: PipelineStage;
+  source?: ApplicationSource;
+  missingOnly?: boolean;
+  minScore?: number;
+  shortlistId?: string;
+  sort: "score" | "recent" | "name" | "missing";
+  page: number;
+  pageSize: number;
+}
+
+export interface ApplicationRow {
+  id: string;
+  candidateId: string;
+  candidateName: string;
+  location: string;
+  headline: string;
+  jobId: string;
+  jobTitle: string;
+  stage: PipelineStage;
+  source: ApplicationSource;
+  appliedAt: string;
+  essential: EssentialOutcome;
+  score: number | null;
+  coverage: number;
+  missingCount: number;
+  firstMissing?: string;
+  summary: string;
+  compromises: string[];
+  availabilityFreshness: "fresh" | "ageing" | "stale";
+  markedForReview: boolean;
+  overridden: boolean;
+  pendingClarifications: number;
+}
+
+const ESSENTIAL_ORDER: Record<EssentialOutcome, number> = { meets: 0, needs_review: 1, insufficient_info: 2, does_not_meet: 3 };
+
+export function parseApplicationFilters(sp: Record<string, string | string[] | undefined>, jobId?: string): ApplicationFilters {
+  const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
+  const essential = s("essential");
+  const stage = s("stage");
+  const sort = s("sort");
+  return {
+    jobId: jobId ?? s("job"),
+    q: s("q")?.trim().slice(0, 100) || undefined,
+    essential: ["meets", "does_not_meet", "insufficient_info", "needs_review"].includes(essential ?? "") ? (essential as EssentialOutcome) : undefined,
+    stage: ["applied", "screening", "clarification", "ready_for_review", "shortlisted", "interview", "offer", "hired", "closed"].includes(stage ?? "") ? (stage as PipelineStage) : undefined,
+    source: (s("source") as ApplicationSource) || undefined,
+    missingOnly: s("missing") === "1",
+    minScore: s("min") ? Math.max(0, Math.min(100, Number(s("min")) || 0)) : undefined,
+    shortlistId: s("shortlist"),
+    sort: sort === "recent" || sort === "name" || sort === "missing" ? sort : "score",
+    page: Math.max(1, Number(s("page")) || 1),
+    pageSize: 50,
+  };
+}
+
+/** Server-side filtering, sorting and pagination so large jobs (thousands of applicants) stay fast in the browser. */
+export function queryApplications(ctx: EmployerContext, f: ApplicationFilters) {
+  const state = db();
+  const jobs = visibleJobs(ctx);
+  const scoped = f.jobId ? jobs.filter((j) => j.id === f.jobId) : jobs;
+  const jobIds = new Set(scoped.map((j) => j.id));
+  const jobById = new Map(scoped.map((j) => [j.id, j]));
+  const candById = new Map(state.candidates.map((c) => [c.id, c]));
+  const shortlist = f.shortlistId ? state.shortlists.find((s) => s.id === f.shortlistId && s.orgId === ctx.org.id) : undefined;
+  const inShortlist = shortlist ? new Set(shortlist.applicationIds) : null;
+  const pendingByApp = new Map<string, number>();
+  for (const c of state.clarifications) if (c.status === "pending" && jobIds.has(c.jobId)) pendingByApp.set(c.applicationId, (pendingByApp.get(c.applicationId) ?? 0) + 1);
+  const matchesByJob = new Map(scoped.map((j) => [j.id, getJobMatches(j)]));
+  const q = f.q?.toLowerCase();
+  const now = new Date();
+
+  const rows: ApplicationRow[] = [];
+  const facets = { essential: { meets: 0, does_not_meet: 0, insufficient_info: 0, needs_review: 0 } as Record<EssentialOutcome, number>, missing: 0 };
+  for (const a of state.applications) {
+    if (!jobIds.has(a.jobId)) continue;
+    if (inShortlist && !inShortlist.has(a.id)) continue;
+    const m = matchesByJob.get(a.jobId)?.get(a.id);
+    const c = candById.get(a.candidateId);
+    if (!m || !c) continue;
+    const job = jobById.get(a.jobId)!;
+    if (q) {
+      const skills = a.facts.skills?.value.kind === "choices" ? a.facts.skills.value.value.join(" ") : "";
+      if (!`${c.fullName} ${c.email} ${c.headline} ${c.location.label} ${skills} ${job.title}`.toLowerCase().includes(q)) continue;
+    }
+    if (f.stage && a.stage !== f.stage) continue;
+    if (f.source && a.source !== f.source) continue;
+    // Facets reflect all other filters, so counts stay meaningful while switching outcome.
+    facets.essential[m.essential]++;
+    if (m.missing.length) facets.missing++;
+    if (f.essential && m.essential !== f.essential) continue;
+    if (f.missingOnly && !m.missing.length) continue;
+    if (f.minScore !== undefined && (m.preferenceScore ?? 0) < f.minScore) continue;
+    const avFact = a.facts.availability;
+    rows.push({
+      id: a.id,
+      candidateId: c.id,
+      candidateName: c.fullName,
+      location: c.location.label,
+      headline: c.headline,
+      jobId: job.id,
+      jobTitle: job.title,
+      stage: a.stage,
+      source: a.source,
+      appliedAt: a.appliedAt,
+      essential: m.essential,
+      score: m.preferenceScore,
+      coverage: m.preferenceCoverage,
+      missingCount: m.missing.length,
+      firstMissing: m.missing[0]?.question,
+      summary: m.summary,
+      compromises: m.compromises,
+      availabilityFreshness: avFact ? freshness(avFact.updatedAt, "availability", now).status : "fresh",
+      markedForReview: a.markedForReview,
+      overridden: !!a.override,
+      pendingClarifications: pendingByApp.get(a.id) ?? 0,
+    });
+  }
+
+  rows.sort((x, y) => {
+    switch (f.sort) {
+      case "recent":
+        return y.appliedAt.localeCompare(x.appliedAt);
+      case "name":
+        return x.candidateName.localeCompare(y.candidateName);
+      case "missing":
+        return y.missingCount - x.missingCount || ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential];
+      default:
+        return ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential] || (y.score ?? -1) - (x.score ?? -1) || y.appliedAt.localeCompare(x.appliedAt);
+    }
+  });
+
+  const total = rows.length;
+  const pages = Math.max(1, Math.ceil(total / f.pageSize));
+  const page = Math.min(f.page, pages);
+  return { rows: rows.slice((page - 1) * f.pageSize, page * f.pageSize), allRows: rows, total, page, pages, facets, jobs };
+}
