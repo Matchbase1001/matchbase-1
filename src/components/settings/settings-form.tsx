@@ -41,7 +41,7 @@ export function SettingsForm({ initial, stages, timezones, autopilotAvailable }:
       <Card>
         <CardHeader>
           <CardTitle>Organisation</CardTitle>
-          <CardDescription>Time zone is used for interview times and analytics periods. Currency is the default for new jobs and staffing plans.</CardDescription>
+          <CardDescription>Time zone is used for interview times and analytics periods. Currency is the default for new jobs.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-3">
           <Field label="Name" htmlFor="org-name" className="sm:col-span-3">

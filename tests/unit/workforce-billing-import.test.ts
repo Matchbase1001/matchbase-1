@@ -1,69 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { assignShifts, generateAlternatives, validatePlan, type WorkforceCandidate, type WorkforcePlanInput } from "@/lib/workforce/optimise";
 import { DEFAULT_PLANS, checkLimit, getPlan, hasFeature, subscriptionGrantsAccess } from "@/lib/billing/plans";
 import { suggestMapping, validateRows } from "@/lib/import/csv";
 import { checkCriterionText } from "@/lib/fairness/guard";
 import { simulate } from "@/lib/simulator/simulate";
-import { availability, sat, hm, req, at, NOW } from "./fixtures";
-import type { StaffingShift } from "@/lib/domain/types";
-
-const shifts: StaffingShift[] = [
-  { id: "mon-am", label: "Mon morning", day: "mon", start: hm(8), end: hm(12), required: 2, skills: [] },
-  { id: "fri-pm", label: "Fri evening", day: "fri", start: hm(17), end: hm(21), required: 1, skills: [] },
-  { id: "sat-pm", label: "Sat afternoon", day: "sat", start: hm(12), end: hm(18), required: 2, skills: ["Cash handling"] },
-];
-
-const plan: WorkforcePlanInput = { shifts, hiresTarget: 3, weeklyBudget: 600, currency: "AUD", maxHoursPerWeek: 38, minRestHours: 10 };
-
-function cand(id: string, days: Parameters<typeof availability>[0], rate = 30, skills: string[] = ["Cash handling"], max = 20): WorkforceCandidate {
-  return { id, name: id.toUpperCase(), availability: availability(days), maxWeeklyHours: max, hourlyRate: rate, skills, eligible: true };
-}
-
-describe("workforce constraint validation", () => {
-  it("rejects invalid plans", () => {
-    expect(validatePlan({ ...plan, shifts: [] })).toContain("Add at least one shift.");
-    expect(validatePlan({ ...plan, shifts: [{ ...shifts[0], end: hm(7) }] })[0]).toMatch(/finish time/);
-  });
-
-  it("respects availability, skills, and max hours", () => {
-    const a = cand("a", { mon: sat(hm(7), hm(13)), sat: sat(hm(10), hm(19)) }, 30, ["Cash handling"], 6);
-    const b = cand("b", { mon: sat(hm(7), hm(13)), fri: sat(hm(16), hm(22)) }, 28, []);
-    const { coverage } = assignShifts(plan, [a, b]);
-    const sat_ = coverage.find((c) => c.shiftId === "sat-pm")!;
-    expect(sat_.assigned).toEqual(["a"]);
-    // a is capped at 6h so cannot also take the 4h Monday shift
-    expect(coverage.find((c) => c.shiftId === "mon-am")!.assigned).toEqual(["b"]);
-  });
-
-  it("never reports an infeasible plan as fully covered", () => {
-    const only = [cand("a", { mon: sat(hm(7), hm(13)) })];
-    const [best] = generateAlternatives(plan, only);
-    expect(best.status).not.toBe("fully_covered");
-    expect(best.uncovered.length).toBeGreaterThan(0);
-    expect(best.complianceNote).toMatch(/Verify/);
-  });
-
-  it("finds full coverage when the pool allows it and produces alternatives", () => {
-    const pool = [
-      cand("a", { mon: sat(hm(7), hm(13)), sat: sat(hm(10), hm(19)) }),
-      cand("b", { mon: sat(hm(7), hm(13)), sat: sat(hm(11), hm(20)) }),
-      cand("c", { fri: sat(hm(16), hm(22)) }, 25, []),
-      cand("d", { fri: sat(hm(16), hm(22)), sat: sat(hm(12), hm(18)) }, 40),
-    ];
-    const results = generateAlternatives({ ...plan, weeklyBudget: 900 }, pool);
-    expect(results[0].status).toBe("fully_covered");
-    expect(results[0].coveragePct).toBe(100);
-    expect(results.length).toBeGreaterThan(1);
-  });
-});
+import { req, at, NOW } from "./fixtures";
 
 describe("subscription entitlements", () => {
   it("gates features by plan and suggests an upgrade", () => {
     const growth = getPlan(DEFAULT_PLANS, "growth");
-    const check = hasFeature(growth, "workforce_puzzle");
+    const check = hasFeature(growth, "what_if_simulator");
     expect(check.allowed).toBe(false);
     if (!check.allowed) expect(check.upgradeTo).toBe("business");
-    expect(hasFeature(getPlan(DEFAULT_PLANS, "business"), "workforce_puzzle").allowed).toBe(true);
+    expect(hasFeature(getPlan(DEFAULT_PLANS, "business"), "what_if_simulator").allowed).toBe(true);
   });
 
   it("enforces numeric limits and unlimited enterprise", () => {

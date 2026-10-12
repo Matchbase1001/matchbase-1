@@ -19,7 +19,7 @@ const PERMISSION_GROUPS: { label: string; perms: (typeof ROLE_PERMISSIONS)["owne
   { label: "Review applications", perms: ["applications:view"] },
   { label: "Move to offer or hired", perms: ["applications:move_sensitive"] },
   { label: "Send clarification questions", perms: ["clarifications:send"] },
-  { label: "Run simulator and Workforce Puzzle", perms: ["scenarios:run", "workforce:run"] },
+  { label: "Run the What-if Simulator", perms: ["scenarios:run"] },
   { label: "Apply scenarios to live jobs", perms: ["scenarios:apply"] },
   { label: "Search and invite from marketplace", perms: ["marketplace:search", "marketplace:invite"] },
   { label: "Manage team and settings", perms: ["team:manage", "settings:manage"] },

@@ -13,7 +13,6 @@ import {
   FlaskConical,
   LayoutDashboard,
   Lock,
-  Puzzle,
   Settings,
   Sparkles,
   UsersRound,
@@ -24,7 +23,7 @@ import { LogoMark } from "@/components/brand/logo";
 import { Tooltip } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
-export type NavKey = "dashboard" | "jobs" | "candidates" | "matching" | "workforce" | "simulator" | "talent-pool" | "interviews" | "analytics" | "team" | "billing" | "settings";
+export type NavKey = "dashboard" | "jobs" | "candidates" | "matching" | "simulator" | "talent-pool" | "interviews" | "analytics" | "team" | "billing" | "settings";
 
 const MAIN: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -32,7 +31,6 @@ const MAIN: { key: NavKey; label: string; icon: typeof LayoutDashboard; intellig
   { key: "candidates", label: "Candidates", icon: UsersRound },
   { key: "matching", label: "Matching", icon: Sparkles, intelligence: true },
   { key: "simulator", label: "Simulator", icon: FlaskConical, intelligence: true },
-  { key: "workforce", label: "Workforce Puzzle", icon: Puzzle, intelligence: true },
   { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
   { key: "interviews", label: "Interviews", icon: CalendarDays },
   { key: "analytics", label: "Analytics", icon: ChartColumn },

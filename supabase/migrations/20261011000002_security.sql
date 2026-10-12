@@ -22,20 +22,20 @@ language sql immutable set search_path = '' as $$
     when 'owner' then array[
       'jobs:create','jobs:edit','jobs:publish','applications:view','applications:move','applications:move_sensitive',
       'applications:override','notes:write','clarifications:send','interviews:manage','feedback:write','scenarios:run',
-      'scenarios:apply','workforce:run','marketplace:search','marketplace:invite','import:run','export:run',
+      'scenarios:apply','marketplace:search','marketplace:invite','import:run','export:run',
       'analytics:view','team:manage','billing:manage','settings:manage']
     when 'admin' then array[
       'jobs:create','jobs:edit','jobs:publish','applications:view','applications:move','applications:move_sensitive',
       'applications:override','notes:write','clarifications:send','interviews:manage','feedback:write','scenarios:run',
-      'scenarios:apply','workforce:run','marketplace:search','marketplace:invite','import:run','export:run',
+      'scenarios:apply','marketplace:search','marketplace:invite','import:run','export:run',
       'analytics:view','team:manage','settings:manage']
     when 'recruiter' then array[
       'jobs:create','jobs:edit','jobs:publish','applications:view','applications:move','applications:move_sensitive',
       'applications:override','notes:write','clarifications:send','interviews:manage','feedback:write','scenarios:run',
-      'workforce:run','marketplace:search','marketplace:invite','import:run','export:run','analytics:view']
+      'marketplace:search','marketplace:invite','import:run','export:run','analytics:view']
     when 'hiring_manager' then array[
       'applications:view','applications:move','notes:write','feedback:write','interviews:manage','scenarios:run',
-      'workforce:run','analytics:view']
+      'analytics:view']
   end
 $$;
 
@@ -210,8 +210,8 @@ grant select on
   public.consent_events, public.import_jobs, public.applications, public.application_stage_changes,
   public.application_notes, public.application_documents, public.match_results, public.matching_runs,
   public.clarification_requests, public.shortlists, public.saved_filters, public.interviews, public.interview_feedback,
-  public.talent_pools, public.talent_pool_members, public.candidate_invitations, public.staffing_plans,
-  public.workforce_scenarios, public.hiring_scenarios, public.subscriptions, public.invoices, public.usage_events,
+  public.talent_pools, public.talent_pool_members, public.candidate_invitations,
+  public.hiring_scenarios, public.subscriptions, public.invoices, public.usage_events,
   public.notifications, public.audit_logs, public.data_access_logs, public.deletion_requests
 to authenticated;
 
@@ -219,14 +219,14 @@ grant update (name) on public.profiles to authenticated;
 grant update (name, settings) on public.organisations to authenticated;
 grant update (role, title, assigned_job_ids), delete on public.org_members to authenticated;
 grant insert (org_id, email, role, title, assigned_job_ids, invited_by), update (status) on public.org_invitations to authenticated;
-grant insert, update (title, department, industry, employment_type, positions, description, responsibilities, location, arrangement, salary, weekly_hours, contract_duration, start_date, deadline, hiring_manager_id, reference, status, requirements, questions, staffing_plan_id, marketplace_visible, published_at) on public.jobs to authenticated;
+grant insert, update (title, department, industry, employment_type, positions, description, responsibilities, location, arrangement, salary, weekly_hours, contract_duration, start_date, deadline, hiring_manager_id, reference, status, requirements, questions, marketplace_visible, published_at) on public.jobs to authenticated;
 grant update (full_name, preferred_name, phone, location, headline, summary, search_status, experience, skills, qualifications, years_experience, availability, preferences, work_rights, marketplace_discoverable, marketplace_paused, hidden_org_ids, notification_prefs, profile_updated_at, availability_updated_at, salary_updated_at) on public.candidates to authenticated;
 grant insert (candidate_id, type, granted, context) on public.consent_events to authenticated;
 grant update (stage, assigned_recruiter_id, override, marked_for_review, first_reviewed_at) on public.applications to authenticated;
 grant insert (application_id, from_stage, to_stage, by, note) on public.application_stage_changes to authenticated;
 grant insert (application_id, author_id, body) on public.application_notes to authenticated;
 grant insert, update (status) on public.clarification_requests to authenticated;
-grant insert, update, delete on public.shortlists, public.saved_filters, public.talent_pools, public.staffing_plans, public.workforce_scenarios, public.hiring_scenarios to authenticated;
+grant insert, update, delete on public.shortlists, public.saved_filters, public.talent_pools, public.hiring_scenarios to authenticated;
 grant insert, delete on public.talent_pool_members to authenticated;
 grant insert, update (scheduled_at, duration_minutes, timezone, format, location_or_link, interviewer_ids, status) on public.interviews to authenticated;
 grant insert (interview_id, author_id, recommendation, notes) on public.interview_feedback to authenticated;
@@ -244,7 +244,7 @@ begin
     'profiles','organisations','org_members','org_invitations','jobs','candidates','consent_events','import_jobs',
     'applications','application_stage_changes','application_notes','application_documents','match_results',
     'matching_runs','clarification_requests','shortlists','saved_filters','interviews','interview_feedback',
-    'talent_pools','talent_pool_members','candidate_invitations','staffing_plans','workforce_scenarios',
+    'talent_pools','talent_pool_members','candidate_invitations',
     'hiring_scenarios','subscription_plans','subscriptions','invoices','usage_events','stripe_events',
     'notifications','audit_logs','data_access_logs','support_issues','deletion_requests']
   loop
@@ -361,11 +361,6 @@ create policy candidate_invitations_employer on public.candidate_invitations for
 create policy candidate_invitations_candidate on public.candidate_invitations for select to authenticated using (candidate_id = app.current_candidate_id());
 
 -- Planning
-create policy staffing_plans_member on public.staffing_plans for all to authenticated
-  using (app.can_job_permission(job_id, 'workforce:run')) with check (app.can_job_permission(job_id, 'workforce:run'));
-create policy workforce_scenarios_member on public.workforce_scenarios for all to authenticated
-  using (exists (select 1 from public.staffing_plans p where p.id = plan_id and app.can_job_permission(p.job_id, 'workforce:run')))
-  with check (exists (select 1 from public.staffing_plans p where p.id = workforce_scenarios.plan_id and p.org_id = workforce_scenarios.org_id and app.can_job_permission(p.job_id, 'workforce:run')));
 create policy hiring_scenarios_member on public.hiring_scenarios for all to authenticated
   using (app.can_job_permission(job_id, 'scenarios:run')) with check (app.can_job_permission(job_id, 'scenarios:run') and applied_at is null);
 

@@ -18,7 +18,6 @@ import type {
   Requirement,
   RequirementSpec,
   StageChange,
-  StaffingPlan,
   User,
   WeeklyAvailability,
   Weekday,
@@ -1185,57 +1184,6 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       })),
   ];
 
-  // -------------------------------------------------------------------------
-  // Workforce planning
-  // -------------------------------------------------------------------------
-  const shift = (label: string, day: Weekday, s: number, e: number, required: number, skills: string[] = []) => ({ id: `sh_${day}_${s}`, label, day, start: hm(s), end: hm(e), required, skills });
-  const staffingPlans: StaffingPlan[] = [
-    {
-      id: "plan_flagship",
-      orgId: DEMO_IDS.northwind,
-      jobId: DEMO_IDS.flagshipJob,
-      name: "Pitt Street weekly roster",
-      shifts: [
-        shift("Monday morning", "mon", 8, 12, 2),
-        shift("Wednesday midday", "wed", 12, 17, 1),
-        shift("Thursday late night", "thu", 17, 21, 2),
-        shift("Friday evening", "fri", 17, 21, 3),
-        shift("Saturday afternoon", "sat", 12, 18, 4, ["Cash handling"]),
-        shift("Sunday afternoon", "sun", 12, 18, 3),
-      ],
-      hiresTarget: 7,
-      weeklyBudget: 2400,
-      currency: "AUD",
-      defaultHourlyRate: 30,
-      maxHoursPerWeek: 30,
-      minRestHours: 10,
-      createdAt: daysAgo(20),
-      updatedAt: daysAgo(3),
-    },
-    {
-      id: "plan_cafe",
-      orgId: DEMO_IDS.northwind,
-      jobId: DEMO_IDS.cafeJob,
-      name: "Northwind Kitchen supervisors",
-      shifts: [
-        shift("Saturday open", "sat", 7, 13, 1, ["Barista"]),
-        shift("Sunday open", "sun", 7, 13, 1, ["Barista"]),
-        shift("Weekday open", "tue", 7, 13, 1),
-        shift("Friday close", "fri", 14, 20, 1),
-      ],
-      hiresTarget: 3,
-      weeklyBudget: 900,
-      currency: "AUD",
-      defaultHourlyRate: 33,
-      maxHoursPerWeek: 35,
-      minRestHours: 10,
-      createdAt: daysAgo(15),
-      updatedAt: daysAgo(15),
-    },
-  ];
-  flagship.staffingPlanId = "plan_flagship";
-  jobs.find((j) => j.id === DEMO_IDS.cafeJob)!.staffingPlanId = "plan_cafe";
-
   const relaxedRequirements = flagship.requirements.map((req) => (req.spec.type === "time_range" ? { ...req, kind: "preferred" as const, weight: 15 } : req));
   const hiringScenarios = [
     {
@@ -1395,8 +1343,6 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     interviews,
     talentPools,
     candidateInvitations,
-    staffingPlans,
-    workforceScenarios: [],
     hiringScenarios,
     plans: DEFAULT_PLANS,
     subscriptions,

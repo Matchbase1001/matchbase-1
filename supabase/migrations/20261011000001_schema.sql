@@ -27,8 +27,6 @@ create type public.interview_format as enum ('video', 'phone', 'onsite');
 create type public.interview_status as enum ('proposed', 'confirmed', 'reschedule_requested', 'completed', 'cancelled');
 create type public.subscription_status as enum ('trialing', 'active', 'past_due', 'canceled');
 create type public.billing_provider as enum ('mock', 'stripe');
-create type public.optimisation_objective as enum ('max_coverage', 'min_cost', 'balanced');
-
 -- ---------------------------------------------------------------------------
 -- Identity & organisations
 -- ---------------------------------------------------------------------------
@@ -109,7 +107,6 @@ create table public.jobs (
   requirements jsonb not null default '[]',   -- Requirement[]
   requirements_version integer not null default 1,
   questions jsonb not null default '[]',      -- ApplicationQuestion[]
-  staffing_plan_id text,
   marketplace_visible boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -386,34 +383,6 @@ create index candidate_invitations_candidate_idx on public.candidate_invitations
 -- Planning
 -- ---------------------------------------------------------------------------
 
-create table public.staffing_plans (
-  id text primary key default gen_random_uuid()::text,
-  org_id text not null references public.organisations (id) on delete cascade,
-  job_id text not null references public.jobs (id) on delete cascade,
-  name text not null,
-  shifts jsonb not null default '[]',
-  hires_target integer not null check (hires_target between 1 and 200),
-  weekly_budget numeric(12, 2) not null check (weekly_budget >= 0),
-  currency text not null,
-  default_hourly_rate numeric(10, 2) not null check (default_hourly_rate >= 0),
-  max_hours_per_week integer not null check (max_hours_per_week between 1 and 80),
-  min_rest_hours integer not null check (min_rest_hours between 0 and 24),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-alter table public.jobs add constraint jobs_staffing_plan_fk foreign key (staffing_plan_id) references public.staffing_plans (id) on delete set null;
-
-create table public.workforce_scenarios (
-  id text primary key default gen_random_uuid()::text,
-  org_id text not null references public.organisations (id) on delete cascade,
-  plan_id text not null references public.staffing_plans (id) on delete cascade,
-  name text not null,
-  candidate_ids text[] not null,
-  objective public.optimisation_objective not null,
-  created_by uuid references public.profiles (id) on delete set null,
-  created_at timestamptz not null default now()
-);
-
 -- Saved what-if scenarios. Never applied to the job automatically.
 create table public.hiring_scenarios (
   id text primary key default gen_random_uuid()::text,
@@ -555,7 +524,6 @@ $$;
 create trigger jobs_touch before update on public.jobs for each row execute function app.touch_updated_at();
 create trigger applications_touch before update on public.applications for each row execute function app.touch_updated_at();
 create trigger interviews_touch before update on public.interviews for each row execute function app.touch_updated_at();
-create trigger staffing_plans_touch before update on public.staffing_plans for each row execute function app.touch_updated_at();
 
 -- Bump requirements_version whenever requirements change so cached match results are invalidated.
 create function app.bump_requirements_version() returns trigger

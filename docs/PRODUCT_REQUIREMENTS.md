@@ -22,7 +22,7 @@ Candidates with a profile can choose to be discoverable. Employers on eligible p
 | Organisation owner     | Everything in the organisation, including billing, team and settings.                                                                                                     |
 | Admin                  | Everything except billing.                                                                                                                                                |
 | Recruiter              | Jobs, applications, clarifications, interviews, imports, exports, marketplace. Cannot manage team, billing, settings or apply simulator scenarios to live jobs.           |
-| Hiring manager         | Only jobs they are assigned to: view and move applications (not into offer/hired), notes, interview feedback, run (not apply) simulations and workforce plans, analytics. |
+| Hiring manager         | Only jobs they are assigned to: view and move applications (not into offer/hired), notes, interview feedback, run (not apply) simulations, analytics. |
 | Candidate              | Own profile, applications, clarifications, invitations, availability, privacy and consent controls.                                                                       |
 
 The authoritative permission map is `src/server/auth/permissions.ts`, mirrored in SQL (`app.role_permissions`) and checked for parity by a unit test.
@@ -37,13 +37,12 @@ The authoritative permission map is `src/server/auth/permissions.ts`, mirrored i
 6. **Shortlists, pipeline, notes, overrides.** Recruiters make decisions; the system never auto-rejects. Overrides require a reason and are audited. Offer and hired stages need an elevated permission.
 7. **Interviews** with candidate confirmation / reschedule requests, feedback, and `.ics` download.
 8. **What-if Simulator.** Preview the effect of requirement changes on eligibility and identify the requirements restricting the pool. Saving a scenario never changes the live job; applying is a separate audited action.
-9. **Workforce Puzzle.** Choose a set of candidates that covers required shifts within budget and hour limits; compare alternatives. Results always state coverage gaps and that costs and compliance must be verified. An infeasible plan is never presented as compliant.
-10. **Two-way fit** for candidates: how a job matches their own preferences (pay, location, hours, arrangement), explained per dimension.
-11. **Talent marketplace** (opt-in): anonymised previews, talent pools, invitations, per-organisation hiding, pause, and a candidate-visible log of profile views.
-12. **Analytics** with CSV export, computed from the organisation's own data.
-13. **Billing** with plan entitlements enforced on the server (Free, Growth, Business, Enterprise). Prices and limits in `src/lib/billing/plans.ts` are initial hypotheses, not validated pricing.
-14. **Team management** with invitations, roles and job assignment for hiring managers.
-15. **Candidate privacy:** consent history, data export, deletion request, marketplace controls.
+9. **Two-way fit** for candidates: how a job matches their own preferences (pay, location, hours, arrangement), explained per dimension.
+10. **Talent marketplace** (opt-in): anonymised previews, talent pools, invitations, per-organisation hiding, pause, and a candidate-visible log of profile views.
+11. **Analytics** with CSV export, computed from the organisation's own data.
+12. **Billing** with plan entitlements enforced on the server (Free, Growth, Business, Enterprise). Prices and limits in `src/lib/billing/plans.ts` are initial hypotheses, not validated pricing.
+13. **Team management** with invitations, roles and job assignment for hiring managers.
+14. **Candidate privacy:** consent history, data export, deletion request, marketplace controls.
 
 ## Principles (non-negotiable)
 

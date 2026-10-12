@@ -20,7 +20,6 @@ src/
   lib/                 Pure domain logic, no I/O. Safe to unit test and to import from client code.
     matching/          evaluate.ts (two-stage engine), two-way.ts, clarification.ts, units.ts
     simulator/         Scenario levers and simulation
-    workforce/         Workforce solver (WorkforceSolver interface)
     fairness/          Protected-characteristic guard
     import/            CSV mapping and validation
     extraction/        Rule-based resume text suggestions
@@ -40,7 +39,7 @@ tests/                 unit/, integration/ (incl. RLS on PGlite), e2e/ (Playwrig
 
 Rules the code follows:
 
-- **Domain logic is pure.** `lib/` functions take data and return results. Matching, simulation and workforce optimisation have no knowledge of storage or UI.
+- **Domain logic is pure.** `lib/` functions take data and return results. Matching and simulation have no knowledge of storage or UI.
 - **Every entry point authorises on the server.** Pages call `requireEmployer(permission?)`, `requireCandidate()` or `requirePlatformAdmin()`; job-scoped access goes through `assertJobAccess` / `visibleJobs` (hiring managers only see assigned jobs). Server actions re-check permissions and plan entitlements, never trusting the client. `proxy.ts` only redirects signed-out users — it is not a security boundary.
 - **Server actions return `ActionResult`.** `run()` wraps each action; expected failures throw `UserFacingError` (shown to the user), unexpected failures are logged and reported generically. Nothing is silently swallowed.
 - **Entitlements come from the server-side subscription** (`ctx.plan`, `ctx.hasFeature`). A cancelled or lapsed subscription falls back to Free.
@@ -77,8 +76,6 @@ Until then `APP_DATA_MODE=supabase` throws at startup instead of half-working.
 3. Clarification answers are stored as facts with `clarification` provenance and invalidate the job's cache, so the employer sees the updated outcome on the next load.
 4. The simulator evaluates a candidate requirement set with the same engine without saving anything to the job.
 
-The workforce solver is a deterministic greedy + local-search heuristic behind a `WorkforceSolver` interface, so a MIP/CP solver can replace it later without changing callers.
-
 ## Billing
 
 `services/billing.ts` has three modes:
@@ -102,6 +99,5 @@ Not yet verified against a live Stripe account.
 | Build every feature on a local demo adapter first | Usable end-to-end without credentials; real behaviour instead of mocks | Not deployable to multi-instance hosting until the Supabase adapter exists                                |
 | Deterministic rules instead of ML/LLM scoring     | Explainable, testable, auditable; no hidden signals                    | Less tolerant of messy free text; relies on structured questions and clarifications                       |
 | On-demand matching with per-job cache             | Fast enough for thousands of applications, always consistent           | Very large jobs (≫10k) would need background workers and persisted results (`match_results` table exists) |
-| Heuristic workforce solver                        | Transparent and fast; good enough for a single site/week               | Not guaranteed optimal; no award/labour-law modelling                                                     |
 | Text IDs mirroring the demo store in SQL          | Seed and fixtures port directly                                        | Slightly larger indexes than uuid/bigint                                                                  |
 | Mock billing only in demo mode                    | Lets the gating be demonstrated end to end                             | Must be clearly labelled (it is) and is impossible outside demo mode                                      |

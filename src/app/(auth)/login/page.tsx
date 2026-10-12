@@ -13,7 +13,7 @@ import { DEMO_PASSWORD } from "@/server/demo/seed";
 export const metadata: Metadata = { title: "Sign in" };
 
 const PERSONAS = [
-  { id: "owner", name: "Maya Chen", role: "Employer · Owner", org: "Northwind Collective", icon: Briefcase, blurb: "Full access: jobs, matching, simulator, workforce, billing." },
+  { id: "owner", name: "Maya Chen", role: "Employer · Owner", org: "Northwind Collective", icon: Briefcase, blurb: "Full access: jobs, matching, simulator, billing." },
   { id: "recruiter", name: "Daniel Okafor", role: "Employer · Recruiter", org: "Northwind Collective", icon: ClipboardCheck, blurb: "Screens applicants, sends clarifications, schedules interviews." },
   { id: "hiring_manager", name: "Priya Raman", role: "Employer · Hiring manager", org: "Northwind Collective", icon: UsersRound, blurb: "Sees only assigned vacancies and leaves feedback." },
   { id: "candidate", name: "Sam Rivera", role: "Candidate", org: "Job seeker in Sydney", icon: UserRound, blurb: "Answers clarifications, manages availability and privacy." },

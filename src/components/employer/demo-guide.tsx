@@ -9,7 +9,6 @@ const STEPS = [
   { label: "Switch to Sam (user menu) and answer it", href: "/candidate/messages" },
   { label: "Return and see the updated compatibility", href: "/employer/candidates/app_sam_flagship" },
   { label: "Try the What-if Simulator", href: "/employer/simulator?job=job_flagship" },
-  { label: "Solve the Workforce Puzzle", href: "/employer/workforce?plan=plan_flagship" },
 ];
 
 export function DemoGuide() {

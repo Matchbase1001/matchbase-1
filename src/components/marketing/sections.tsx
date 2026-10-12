@@ -9,7 +9,6 @@ import {
   Inbox,
   ListChecks,
   MessageSquareText,
-  Puzzle,
   ShieldCheck,
   Sparkles,
   UsersRound,
@@ -66,7 +65,6 @@ export const CORE_FEATURES = [
     intelligence: true,
   },
   { icon: FlaskConical, title: "What-if Hiring Simulator", body: "Relax experience, adjust pay or availability and see — before publishing anything — how your pool changes.", intelligence: true },
-  { icon: Puzzle, title: "Workforce Puzzle", body: "Find combinations of candidates that collectively cover your roster within budget and working-hour limits.", intelligence: true },
   { icon: ArrowLeftRight, title: "Two-way matching", body: "Candidates see whether a role fits their preferences too: pay, hours, location and arrangement, side by side.", intelligence: false },
   {
     icon: FileSpreadsheet,
@@ -206,7 +204,7 @@ export const FAQS = [
   },
   {
     q: "Is this legal or compliance advice?",
-    a: "No. The platform includes privacy and fair-hiring safeguards, but employment and privacy laws vary by jurisdiction. Labour costs in the Workforce Puzzle exclude award and penalty rates and must be verified.",
+    a: "No. The platform includes privacy and fair-hiring safeguards, but employment and privacy laws vary by jurisdiction and must be verified independently.",
   },
 ];
 
@@ -272,7 +270,7 @@ export const EMPLOYER_BENEFITS = [
   { title: "Know who meets your essentials", body: "Instantly separate confirmed matches, missing information, and candidates needing review." },
   { title: "Stop chasing details by hand", body: "Autopilot asks candidates targeted questions and updates the shortlist when they answer." },
   { title: "See which requirements restrict your pool", body: "Find out how many strong applicants a single criterion is excluding." },
-  { title: "Plan teams, not just hires", body: "Cover a whole roster with the right combination of people, within budget." },
+  { title: "Move from shortlist to interview", body: "Track stages, notes and feedback, and schedule interviews candidates can confirm." },
 ];
 
 export const CANDIDATE_BENEFITS = [

@@ -18,12 +18,10 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   const ctx = await requireEmployer();
   const locked: NavKey[] = [];
   if (!ctx.hasFeature("what_if_simulator")) locked.push("simulator");
-  if (!ctx.hasFeature("workforce_puzzle")) locked.push("workforce");
   if (!ctx.hasFeature("marketplace_discovery")) locked.push("talent-pool");
   const hidden: NavKey[] = [];
   if (!ctx.can("billing:manage")) hidden.push("billing");
   if (!ctx.can("settings:manage")) hidden.push("settings");
-  if (!ctx.can("workforce:run")) hidden.push("workforce");
   if (!ctx.can("scenarios:run")) hidden.push("simulator");
   if (!ctx.can("marketplace:search")) hidden.push("talent-pool");
 

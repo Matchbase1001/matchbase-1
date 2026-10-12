@@ -14,7 +14,6 @@ export type Permission =
   | "feedback:write"
   | "scenarios:run"
   | "scenarios:apply"
-  | "workforce:run"
   | "marketplace:search"
   | "marketplace:invite"
   | "import:run"
@@ -38,7 +37,6 @@ const ALL: Permission[] = [
   "feedback:write",
   "scenarios:run",
   "scenarios:apply",
-  "workforce:run",
   "marketplace:search",
   "marketplace:invite",
   "import:run",
@@ -57,7 +55,7 @@ export const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
   owner: ALL,
   admin: ALL.filter((p) => p !== "billing:manage"),
   recruiter: ALL.filter((p) => !["billing:manage", "team:manage", "settings:manage", "scenarios:apply"].includes(p)),
-  hiring_manager: ["applications:view", "applications:move", "notes:write", "feedback:write", "interviews:manage", "scenarios:run", "workforce:run", "analytics:view"],
+  hiring_manager: ["applications:view", "applications:move", "notes:write", "feedback:write", "interviews:manage", "scenarios:run", "analytics:view"],
 };
 
 export function roleCan(role: OrgRole, permission: Permission): boolean {

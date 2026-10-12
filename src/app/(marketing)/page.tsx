@@ -46,7 +46,7 @@ export default function HomePage() {
           {[
             { k: "Screen", t: "Essentials first, evidence always", d: "Hard requirements are checked deterministically. Unknown information triggers a question — not a rejection." },
             { k: "Clarify", t: "Questions that unblock decisions", d: "Candidates are asked only for the specific detail that prevents a confident match." },
-            { k: "Plan", t: "From individual hires to whole rosters", d: "Simulate requirement changes and build candidate combinations that cover every shift." },
+            { k: "Plan", t: "Test a requirement before you change it", d: "The simulator shows who would newly meet your essentials, and which single requirement is restricting the pool." },
           ].map((v) => (
             <div key={v.k}>
               <p className="text-sm font-semibold text-primary">{v.k}</p>

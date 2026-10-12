@@ -45,7 +45,6 @@ Verification at the time of writing: `npm run lint`, `npm run typecheck`, `npm t
 ## Phase 4 — Differentiating features
 
 - [x] What-if Simulator: requirement levers, eligibility deltas, restricting-requirement analysis, saved scenarios, separate permission-checked apply
-- [x] Workforce Puzzle: staffing plans, heuristic solver, alternative combinations, coverage gaps, compliance caveat, saved options
 - [x] Two-way fit for candidates (pay, location, hours, arrangement)
 - [x] Talent marketplace: opt-in, pause, hide organisations, anonymised previews, talent pools, invitations, view logging
 - [x] Consent history, data export, deletion request
@@ -83,7 +82,6 @@ Verification at the time of writing: `npm run lint`, `npm run typecheck`, `npm t
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Local demo adapter first, Supabase schema in parallel | Supabase credentials weren't available; every feature needed real behaviour rather than mocks. The schema and RLS were written and tested so the adapter swap doesn't change the security model. |
 | Deterministic matching, no LLM                        | Explainability, auditability and fairness; no hidden signals. AI can later assist with extraction behind the same evidence-provenance model.                                                     |
-| Heuristic workforce solver behind an interface        | Transparent and fast; replaceable by a MIP/CP solver.                                                                                                                                            |
 | Mock billing restricted to demo mode                  | Demonstrates plan gating without pretending payments happened.                                                                                                                                   |
 | Geist over Inter                                      | Both allowed by the brief; Geist has better density in tables.                                                                                                                                   |
 | Minimal colour adjustments for AA                     | Three brief pairs measured below 4.5:1; adjusted text tokens by ~1 RGB step, kept all fills exact.                                                                                               |

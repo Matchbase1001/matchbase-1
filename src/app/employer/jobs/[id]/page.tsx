@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { ArrowRight, CircleCheck, CircleDashed, Inbox, Puzzle, Sparkles, Users } from "lucide-react";
+import { ArrowRight, CircleCheck, CircleDashed, Inbox, Sparkles, Users } from "lucide-react";
 import { brand } from "@/config/brand";
 import { CsvImport } from "@/components/jobs/csv-import";
 import { FormBuilder } from "@/components/jobs/form-builder";
@@ -220,8 +220,6 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   const pending = state.clarifications.filter((c) => c.jobId === job.id && c.status === "pending").length;
   const sources = new Map<string, number>();
   for (const a of apps) sources.set(a.source, (sources.get(a.source) ?? 0) + 1);
-  const plan = job.staffingPlanId ? state.staffingPlans.find((p) => p.id === job.staffingPlanId) : undefined;
-
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -371,23 +369,6 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
               </ul>
             </CardContent>
           </Card>
-          {plan ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Puzzle className="size-4 text-intelligence" aria-hidden /> Staffing plan
-                </CardTitle>
-                <CardDescription>
-                  {plan.shifts.length} shifts · {plan.hiresTarget} hires · {plan.currency} {plan.weeklyBudget.toLocaleString("en")}/week budget
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button asChild variant="intelligence" size="sm">
-                  <Link href={`/employer/workforce?plan=${plan.id}`}>Open Workforce Puzzle</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : null}
           <Card>
             <CardHeader>
               <CardTitle>About this role</CardTitle>

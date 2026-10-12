@@ -17,17 +17,15 @@ import type {
   Organisation,
   SavedFilter,
   Shortlist,
-  StaffingPlan,
   Subscription,
   SubscriptionPlan,
   SupportIssue,
   TalentPool,
   UsageEvent,
   User,
-  WorkforceScenario,
 } from "@/lib/domain/types";
 
-export const DEMO_STATE_VERSION = 4;
+export const DEMO_STATE_VERSION = 5;
 
 export interface Credential {
   userId: string;
@@ -64,8 +62,6 @@ export interface DemoState {
   interviews: Interview[];
   talentPools: TalentPool[];
   candidateInvitations: CandidateInvitation[];
-  staffingPlans: StaffingPlan[];
-  workforceScenarios: WorkforceScenario[];
   hiringScenarios: HiringScenario[];
   plans: SubscriptionPlan[];
   subscriptions: Subscription[];

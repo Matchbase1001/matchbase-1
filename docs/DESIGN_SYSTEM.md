@@ -86,7 +86,7 @@ Matching-specific components (`src/components/matching`): `EssentialBadge`, `Cri
 
 ## Semantic conventions
 
-- **Teal means "the system computed this"** — match scores, clarification autopilot, simulator, workforce puzzle. Blue means "you can act on this".
+- **Teal means "the system computed this"** — match scores, clarification autopilot, simulator. Blue means "you can act on this".
 - **Unknown is not red.** `unknown` / `insufficient_info` use the warning tone with a dashed-circle icon, never the error tone.
 - **Simulated activity is always labelled** with `DemoNotice` or an outline badge (e.g. "Simulated", "Calendar not connected").
 - Status is never conveyed by colour alone: every status badge has text and/or an icon.

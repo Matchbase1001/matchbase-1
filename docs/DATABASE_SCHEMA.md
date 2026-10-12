@@ -20,7 +20,7 @@ The TypeScript domain model in `src/lib/domain/types.ts` mirrors these tables (c
 
 ## Enums
 
-`org_role`, `plan_id`, `job_status`, `employment_type`, `work_arrangement`, `pipeline_stage`, `application_source`, `essential_outcome`, `search_status`, `consent_type`, `clarification_status`, `clarification_answer_type`, `interview_format`, `interview_status`, `subscription_status`, `billing_provider` (`mock` | `stripe`), `optimisation_objective`.
+`org_role`, `plan_id`, `job_status`, `employment_type`, `work_arrangement`, `pipeline_stage`, `application_source`, `essential_outcome`, `search_status`, `consent_type`, `clarification_status`, `clarification_answer_type`, `interview_format`, `interview_status`, `subscription_status`, `billing_provider` (`mock` | `stripe`).
 
 ## Tables
 
@@ -61,11 +61,9 @@ The TypeScript domain model in `src/lib/domain/types.ts` mirrors these tables (c
 
 ### Planning
 
-| Table                 | Purpose                                                                                                  |
-| --------------------- | -------------------------------------------------------------------------------------------------------- |
-| `staffing_plans`      | Shifts, hires target, weekly budget, default hourly rate, max hours per week and minimum rest for a job. |
-| `workforce_scenarios` | Saved solver results (candidate set, coverage, cost, objective).                                         |
-| `hiring_scenarios`    | Saved What-if requirement sets. Never modify the live job until explicitly applied.                      |
+| Table              | Purpose                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `hiring_scenarios` | Saved What-if requirement sets. Never modify the live job until explicitly applied. |
 
 ### Billing
 

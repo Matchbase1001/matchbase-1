@@ -43,11 +43,3 @@ test("simulator previews a relaxed requirement without changing the live job", a
   await expect(maya.getByText("Saturday availability until 8 PM").first()).toBeVisible();
   await expect(maya.getByText(/Essential/).first()).toBeVisible();
 });
-
-test("workforce puzzle recommends a plan and never claims compliance", async ({ browser }) => {
-  const maya = await signInAs(browser, "Maya Chen");
-  await maya.goto("/employer/workforce?plan=plan_flagship");
-  await expect(maya.getByRole("radio").first()).toBeVisible();
-  await expect(maya.getByText(/not a compliance check/i).first()).toBeVisible();
-  await expect(maya.getByText(/\bcompliant\b/i)).toHaveCount(0);
-});

@@ -12,7 +12,7 @@ export const brand = {
   /** Two-tone lowercase wordmark: lead renders in navy, accent in blue. */
   wordmark: { lead: wordmarkLead, accent: wordmarkAccent },
   tagline: "Recruit smarter. Match better. Hire faster.",
-  description: "Turn applications into actionable hiring decisions with intelligent screening, two-way matching, and workforce planning.",
+  description: "Turn applications into actionable hiring decisions with intelligent screening and two-way matching.",
   supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "support@example.com",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
 } as const;

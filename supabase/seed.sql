@@ -13,11 +13,11 @@ insert into public.subscription_plans (id, name, price_monthly, currency, limits
     array['Up to 5 active jobs', '500 applications / month', 'Advanced screening', 'Matching explanations', 'Clarification workflows', 'Saved shortlists', 'Basic analytics']),
   ('business', 'Business', 299, 'USD',
     '{"activeJobs": 20, "applicationsPerMonth": 3000, "seats": 25}',
-    array['csv_import', 'matching_explanations', 'clarification_autopilot', 'saved_shortlists', 'basic_analytics', 'advanced_analytics', 'what_if_simulator', 'workforce_puzzle', 'team_collaboration', 'marketplace_discovery'],
-    array['Up to 20 active jobs', '3,000 applications / month', 'Advanced automation', 'What-if Simulator', 'Workforce Puzzle', 'Team collaboration', 'Advanced analytics']),
+    array['csv_import', 'matching_explanations', 'clarification_autopilot', 'saved_shortlists', 'basic_analytics', 'advanced_analytics', 'what_if_simulator', 'team_collaboration', 'marketplace_discovery'],
+    array['Up to 20 active jobs', '3,000 applications / month', 'Advanced automation', 'What-if Simulator', 'Team collaboration', 'Advanced analytics']),
   ('enterprise', 'Enterprise', null, 'USD',
     '{"activeJobs": null, "applicationsPerMonth": null, "seats": null}',
-    array['csv_import', 'matching_explanations', 'clarification_autopilot', 'saved_shortlists', 'basic_analytics', 'advanced_analytics', 'what_if_simulator', 'workforce_puzzle', 'team_collaboration', 'marketplace_discovery', 'advanced_permissions'],
+    array['csv_import', 'matching_explanations', 'clarification_autopilot', 'saved_shortlists', 'basic_analytics', 'advanced_analytics', 'what_if_simulator', 'team_collaboration', 'marketplace_discovery', 'advanced_permissions'],
     array['Higher limits', 'Multiple departments', 'Advanced permissions', 'Custom integrations', 'Dedicated support', 'Enterprise reporting'])
 on conflict (id) do update set
   name = excluded.name, price_monthly = excluded.price_monthly, currency = excluded.currency,

@@ -254,7 +254,6 @@ export interface Job {
   /** Incremented whenever requirements change; used to invalidate match results. */
   requirementsVersion: number;
   questions: ApplicationQuestion[];
-  staffingPlanId?: ID;
   marketplaceVisible: boolean;
   createdAt: ISODate;
   updatedAt: ISODate;
@@ -593,49 +592,6 @@ export interface CandidateInvitation {
 }
 
 // ---------------------------------------------------------------------------
-// Workforce planning
-// ---------------------------------------------------------------------------
-
-export interface StaffingShift {
-  id: ID;
-  label: string;
-  day: Weekday;
-  start: Minutes;
-  end: Minutes;
-  required: number;
-  skills: string[];
-}
-
-export interface StaffingPlan {
-  id: ID;
-  orgId: ID;
-  jobId: ID;
-  name: string;
-  shifts: StaffingShift[];
-  hiresTarget: number;
-  weeklyBudget: number;
-  currency: string;
-  defaultHourlyRate: number;
-  maxHoursPerWeek: number;
-  minRestHours: number;
-  createdAt: ISODate;
-  updatedAt: ISODate;
-}
-
-export interface WorkforceScenario {
-  id: ID;
-  orgId: ID;
-  planId: ID;
-  name: string;
-  candidateIds: ID[];
-  objective: OptimisationObjective;
-  createdBy: ID;
-  createdAt: ISODate;
-}
-
-export type OptimisationObjective = "max_coverage" | "min_cost" | "balanced";
-
-// ---------------------------------------------------------------------------
 // What-if scenarios
 // ---------------------------------------------------------------------------
 
@@ -665,7 +621,6 @@ export type FeatureKey =
   | "basic_analytics"
   | "advanced_analytics"
   | "what_if_simulator"
-  | "workforce_puzzle"
   | "team_collaboration"
   | "marketplace_discovery"
   | "csv_import"

@@ -39,7 +39,6 @@ The 17-step flow from the product brief works end to end on demo data:
 6. Switch to **Sam Rivera** (`/login`) → **Messages** → answer the question.
 7. Switch back to Maya → Sam's application now shows the answered requirement as self-reported evidence and the updated outcome.
 8. Open **Simulator**: change a requirement and see how many applicants become eligible or ineligible and which single requirement is restricting the pool. Saving a scenario never changes the live job; applying one is a separate, permission-checked action.
-9. Open **Workforce Puzzle**: generate a staffing recommendation for the flagship plan and compare the alternative hiring combinations side by side. Every result states coverage gaps and that costs and award/labour compliance need verification.
 
 Automated coverage of this flow: `tests/e2e/demo-walkthrough.spec.ts`.
 
@@ -61,7 +60,7 @@ Automated coverage of this flow: `tests/e2e/demo-walkthrough.spec.ts`.
 
 | Area                                                  | Status                                                                                                                                                                                                             |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Matching, clarifications, simulator, workforce solver | Real, deterministic, rule-based. Unit tested.                                                                                                                                                                      |
+| Matching, clarifications, simulator                     | Real, deterministic, rule-based. Unit tested.                                                                                                                                                                      |
 | Resume suggestions                                    | Rule-based keyword/date extraction from pasted text, labelled as such. Not AI. Uploaded files are stored, not parsed.                                                                                              |
 | Authentication                                        | Demo adapter: scrypt passwords + HMAC-signed httpOnly session cookie. Supabase Auth not wired yet.                                                                                                                 |
 | Data                                                  | Local JSON file (`.data/`), single process. Supabase migrations + RLS exist and are tested on PGlite, but `APP_DATA_MODE=supabase` fails fast because the runtime adapter isn't built.                             |
