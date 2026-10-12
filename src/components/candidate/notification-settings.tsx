@@ -15,7 +15,7 @@ const ROWS: { key: keyof Omit<NotificationPreferences, "maxClarificationsPerWeek
   { key: "email", title: "Email notifications", description: "Email delivery isn't configured in this environment, so nothing is sent yet." },
   { key: "clarificationRequests", title: "Follow-up questions", description: "Let employers ask short questions about your applications." },
   { key: "invitations", title: "Invitations to apply", description: "From employers who find your marketplace preview." },
-  { key: "jobRecommendations", title: "Job recommendations", description: "Suggested jobs on your home page." },
+  { key: "jobRecommendations", title: "Job recommendations", description: "Suggested jobs on My Dashboard." },
 ];
 
 export function NotificationSettings({ initial }: { initial: NotificationPreferences }) {

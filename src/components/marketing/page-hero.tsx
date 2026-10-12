@@ -5,7 +5,7 @@ export function PageHero({
   eyebrow,
   title,
   description,
-  primary = { href: "/signup", label: "Start hiring smarter" },
+  primary = { href: "/signup", label: "Start Matching" },
   secondary = { href: "/login?demo=1", label: "Explore the demo" },
 }: {
   eyebrow: string;

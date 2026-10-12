@@ -237,7 +237,7 @@ export function FinalCta() {
         <p className="mx-auto mt-4 max-w-xl text-sidebar-muted">Explore the full product with realistic, fictional demo data — no setup or credit card required.</p>
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Button asChild size="lg">
-            <Link href="/signup">Start hiring smarter</Link>
+            <Link href="/signup">Start Matching</Link>
           </Button>
           <Button asChild size="lg" variant="secondary" className="border-sidebar-border bg-transparent text-white hover:bg-sidebar-accent">
             <Link href="/login?demo=1">Explore the demo</Link>

@@ -207,7 +207,7 @@ grant select on public.subscription_plans to anon, authenticated;
 
 grant select on
   public.profiles, public.organisations, public.org_members, public.org_invitations, public.jobs, public.candidates,
-  public.consent_events, public.import_jobs, public.applications, public.application_stage_changes,
+  public.candidate_resumes, public.candidate_photos, public.conversations, public.conversation_messages, public.consent_events, public.import_jobs, public.applications, public.application_stage_changes,
   public.application_notes, public.application_documents, public.match_results, public.matching_runs,
   public.clarification_requests, public.shortlists, public.saved_filters, public.interviews, public.interview_feedback,
   public.talent_pools, public.talent_pool_members, public.candidate_invitations,
@@ -220,7 +220,11 @@ grant update (name, settings) on public.organisations to authenticated;
 grant update (role, title, assigned_job_ids), delete on public.org_members to authenticated;
 grant insert (org_id, email, role, title, assigned_job_ids, invited_by), update (status) on public.org_invitations to authenticated;
 grant insert, update (title, department, industry, employment_type, positions, description, responsibilities, location, arrangement, salary, weekly_hours, contract_duration, start_date, deadline, hiring_manager_id, reference, status, requirements, questions, marketplace_visible, published_at) on public.jobs to authenticated;
-grant update (full_name, preferred_name, phone, location, headline, summary, search_status, experience, skills, qualifications, years_experience, availability, preferences, work_rights, marketplace_discoverable, marketplace_paused, hidden_org_ids, notification_prefs, profile_updated_at, availability_updated_at, salary_updated_at) on public.candidates to authenticated;
+grant update (full_name, preferred_name, phone, location, headline, summary, search_status, experience, skills, education, interests, qualifications, years_experience, availability, preferences, work_rights, work_rights_text, marketplace_discoverable, marketplace_paused, hidden_org_ids, notification_prefs, profile_updated_at, availability_updated_at, salary_updated_at) on public.candidates to authenticated;
+grant insert, update, delete on public.candidate_resumes to authenticated;
+grant insert, update, delete on public.candidate_photos to authenticated;
+grant insert, update (updated_at) on public.conversations to authenticated;
+grant insert on public.conversation_messages to authenticated;
 grant insert (candidate_id, type, granted, context) on public.consent_events to authenticated;
 grant update (stage, assigned_recruiter_id, override, marked_for_review, first_reviewed_at) on public.applications to authenticated;
 grant insert (application_id, from_stage, to_stage, by, note) on public.application_stage_changes to authenticated;
@@ -241,7 +245,7 @@ do $$
 declare t text;
 begin
   foreach t in array array[
-    'profiles','organisations','org_members','org_invitations','jobs','candidates','consent_events','import_jobs',
+    'profiles','organisations','org_members','org_invitations','jobs','candidates','candidate_resumes','candidate_photos','conversations','conversation_messages','consent_events','import_jobs',
     'applications','application_stage_changes','application_notes','application_documents','match_results',
     'matching_runs','clarification_requests','shortlists','saved_filters','interviews','interview_feedback',
     'talent_pools','talent_pool_members','candidate_invitations',
@@ -288,6 +292,94 @@ create policy candidates_applicants on public.candidates for select to authentic
 );
 create policy candidates_update_self on public.candidates for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+create policy candidate_resumes_self on public.candidate_resumes for all to authenticated
+  using (candidate_id = app.current_candidate_id()) with check (candidate_id = app.current_candidate_id());
+
+create policy candidate_photos_self on public.candidate_photos for all to authenticated
+  using (candidate_id = app.current_candidate_id()) with check (candidate_id = app.current_candidate_id());
+create policy candidate_photos_employer on public.candidate_photos for select to authenticated
+  using (
+    exists (
+      select 1 from public.applications a
+      where a.candidate_id = candidate_photos.candidate_id
+        and app.can_job_permission(a.job_id, 'applications:view')
+    )
+  );
+
+create policy conversations_candidate on public.conversations for select to authenticated
+  using (candidate_id = app.current_candidate_id());
+create policy conversations_employer on public.conversations for select to authenticated
+  using (
+    exists (
+      select 1 from public.applications a
+      where a.org_id = conversations.org_id
+        and a.candidate_id = conversations.candidate_id
+        and app.can_job_permission(a.job_id, 'applications:view')
+    )
+  );
+create policy conversations_employer_insert on public.conversations for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.applications a
+      where a.org_id = conversations.org_id
+        and a.candidate_id = conversations.candidate_id
+        and app.can_job_permission(a.job_id, 'applications:view')
+    )
+  );
+create policy conversations_touch on public.conversations for update to authenticated
+  using (
+    candidate_id = app.current_candidate_id()
+    or exists (
+      select 1 from public.applications a
+      where a.org_id = conversations.org_id
+        and a.candidate_id = conversations.candidate_id
+        and app.can_job_permission(a.job_id, 'applications:view')
+    )
+  )
+  with check (
+    candidate_id = app.current_candidate_id()
+    or exists (
+      select 1 from public.applications a
+      where a.org_id = conversations.org_id
+        and a.candidate_id = conversations.candidate_id
+        and app.can_job_permission(a.job_id, 'applications:view')
+    )
+  );
+
+create policy conversation_messages_read on public.conversation_messages for select to authenticated
+  using (
+    exists (
+      select 1 from public.conversations c
+      where c.id = conversation_id
+        and (
+          c.candidate_id = app.current_candidate_id()
+          or exists (
+            select 1 from public.applications a
+            where a.org_id = c.org_id
+              and a.candidate_id = c.candidate_id
+              and app.can_job_permission(a.job_id, 'applications:view')
+          )
+        )
+    )
+  );
+create policy conversation_messages_insert on public.conversation_messages for insert to authenticated
+  with check (
+    sender_user_id = (select auth.uid())
+    and exists (
+      select 1 from public.conversations c
+      where c.id = conversation_id
+        and (
+          c.candidate_id = app.current_candidate_id()
+          or exists (
+            select 1 from public.applications a
+            where a.org_id = c.org_id
+              and a.candidate_id = c.candidate_id
+              and app.can_job_permission(a.job_id, 'applications:view')
+          )
+        )
+    )
+  );
 
 create policy consent_events_self on public.consent_events for select to authenticated using (candidate_id = app.current_candidate_id());
 create policy consent_events_insert_self on public.consent_events for insert to authenticated with check (candidate_id = app.current_candidate_id());

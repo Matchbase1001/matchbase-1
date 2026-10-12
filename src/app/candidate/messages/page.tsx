@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/ui/misc";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { listConversations } from "@/server/services/chat";
 
 export const metadata: Metadata = { title: "Messages" };
 
@@ -22,12 +23,38 @@ export default async function MessagesPage() {
   const org = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "Employer";
   const job = (id: string) => state.jobs.find((j) => j.id === id)?.title ?? "Role";
   const notifications = state.notifications.filter((n) => n.userId === user.id).slice(0, 15);
+  const chats = listConversations()
+    .filter((c) => c.candidateId === candidate.id)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   return (
     <>
-      <PageHeader title="Messages" description="Questions from employers about your applications, and updates." />
+      <PageHeader title="Messages" description="Chats with employers, questions about your applications, and updates." />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
+          <section className="space-y-3" aria-labelledby="chats-h">
+            <h2 id="chats-h" className="text-base font-semibold">
+              Chats
+            </h2>
+            {chats.length ? (
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+                {chats.map((c) => {
+                  const last = c.messages[c.messages.length - 1];
+                  return (
+                    <li key={c.id}>
+                      <Link href={`/candidate/messages/${c.id}`} className="block px-5 py-3 hover:bg-surface-subtle">
+                        <p className="font-medium">{org(c.orgId)}</p>
+                        <p className="truncate text-sm text-muted-foreground">{last ? last.body : "No messages yet. Say hello."}</p>
+                        {last ? <p className="text-xs text-muted-foreground">{relativeTime(last.at)}</p> : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="rounded-lg bg-surface-subtle p-3 text-sm text-muted-foreground">No chats yet. An employer can message you from your application.</p>
+            )}
+          </section>
           <section className="space-y-3" aria-labelledby="pending-h">
             <h2 id="pending-h" className="text-base font-semibold">
               Questions waiting for you {pending.length ? <Badge tone="warning">{pending.length}</Badge> : null}

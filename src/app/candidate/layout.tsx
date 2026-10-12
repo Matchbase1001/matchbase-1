@@ -26,7 +26,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
           <div className="flex items-center gap-1">
             <ThemeToggle />
             <NotificationsBell items={notifications} />
-            <UserMenu name={candidate.fullName} email={user.email} subtitle="Candidate" demo={env.APP_DATA_MODE === "demo" && user.isDemo} currentPersona="candidate" />
+            <UserMenu name={candidate.fullName} email={user.email} subtitle="Candidate" demo={env.APP_DATA_MODE === "demo" && user.isDemo} currentPersona="candidate" profileHref="/candidate/dashboard" />
           </div>
         </div>
         <div className="mx-auto max-w-6xl px-2 sm:px-4">

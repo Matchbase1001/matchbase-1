@@ -20,6 +20,8 @@ import { requirementPressure } from "@/lib/simulator/simulate";
 import { formatDate, formatDateTime, formatNumber, pct } from "@/lib/utils";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { ScreeningFunnelCard } from "@/components/jobs/screening-funnel";
+import { screenApplicants } from "@/lib/matching/screen";
 import { getJobMatches, outcomeCounts } from "@/server/services/matching";
 import { userName } from "@/server/queries/employer";
 
@@ -211,11 +213,21 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   // Overview
   const apps = state.applications.filter((a) => a.jobId === job.id);
   const byCand = new Map(state.candidates.map((c) => [c.id, c]));
-  const top = apps
-    .map((a) => ({ app: a, m: matches.get(a.id)! }))
-    .filter((x) => x.m?.essential === "meets" && x.app.stage !== "closed")
-    .sort((a, b) => (b.m.preferenceScore ?? 0) - (a.m.preferenceScore ?? 0))
-    .slice(0, 6);
+  const funnel = screenApplicants({
+    requirements: job.requirements,
+    skippedDuplicates: state.importJobs.filter((i) => i.jobId === job.id).reduce((n, i) => n + i.duplicateRows, 0),
+    applicants: apps.flatMap((a) => {
+      const c = byCand.get(a.candidateId);
+      if (!c) return [];
+      return [{ id: a.id, email: c.email, appliedAt: a.appliedAt, updatedAt: a.updatedAt, stage: a.stage }];
+    }),
+    match: (id) => matches.get(id),
+  });
+  const byApp = new Map(apps.map((a) => [a.id, a]));
+  const top = funnel.ranked
+    .slice(0, 6)
+    .map((row) => ({ app: byApp.get(row.applicationId)!, m: matches.get(row.applicationId)!, rank: row.rank }))
+    .filter((x) => x.app && x.m);
   const pressure = requirementPressure(job.requirements, matches.values());
   const pending = state.clarifications.filter((c) => c.jobId === job.id && c.status === "pending").length;
   const sources = new Map<string, number>();
@@ -241,39 +253,42 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
           href={`/employer/jobs/${job.id}/applications?essential=insufficient_info`}
         />
         <Kpi
-          label="Shortlisted"
-          value={apps.filter((a) => a.stage === "shortlisted").length}
-          hint={`${job.positions} positions`}
+          label="Interview-ready"
+          value={formatNumber(funnel.interviewReady)}
+          hint={funnel.beyondShortlist > 0 ? `Top ${formatNumber(funnel.limit)} · hiring team decides` : "Illustrative shortlist · hiring team decides"}
           icon={Users}
           tone="intelligence"
-          href={`/employer/jobs/${job.id}/applications?stage=shortlisted`}
+          href={`/employer/jobs/${job.id}/applications?pool=ready`}
         />
       </div>
+
+      <ScreeningFunnelCard funnel={funnel} jobId={job.id} />
 
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <Card>
           <CardHeader className="flex-row items-start justify-between">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <Sparkles className="size-4 text-intelligence" aria-hidden /> Top matches
+                <Sparkles className="size-4 text-intelligence" aria-hidden /> Interview-ready shortlist
               </CardTitle>
-              <CardDescription>Meet every essential requirement, ranked by preference alignment.</CardDescription>
+              <CardDescription>Ranked after duplicates, eligibility and role fit. Each line is the explanation behind the score.</CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm">
-              <Link href={`/employer/jobs/${job.id}/applications?essential=meets&sort=score`}>
+              <Link href={`/employer/jobs/${job.id}/applications?pool=ready`}>
                 View all <ArrowRight />
               </Link>
             </Button>
           </CardHeader>
           <CardContent>
             {top.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No applicants meet all essentials yet. Check the missing-information queue — unknown details aren’t failures.</p>
+              <p className="text-sm text-muted-foreground">No interview-ready applicants yet. Unknown work rights or availability stay in the funnel until the candidate confirms them — missing information is not a rejection.</p>
             ) : (
               <ul className="divide-y divide-border">
-                {top.map(({ app, m }) => {
+                {top.map(({ app, m, rank }) => {
                   const c = byCand.get(app.candidateId)!;
                   return (
                     <li key={app.id} className="flex items-center gap-3 py-2.5">
+                      <span className="w-6 text-right text-xs font-semibold text-muted-foreground tabular-nums">{rank}</span>
                       <Avatar name={c.fullName} />
                       <div className="min-w-0 flex-1">
                         <Link href={`/employer/candidates/${app.id}`} className="text-sm font-medium hover:text-primary hover:underline">

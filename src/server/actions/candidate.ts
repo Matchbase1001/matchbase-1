@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { sanitizeAvailability } from "@/lib/domain/time";
 import type { ConsentType, Weekday } from "@/lib/domain/types";
-import { LOCATION_PRESETS } from "@/lib/jobs/details";
+import { AUSTRALIAN_REGIONS } from "@/lib/jobs/details";
 import { requireCandidate } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { audit, notify } from "@/server/services/audit";
+import { deleteStoredDocument, storeDocument, storeProfilePhoto, UploadError } from "@/server/services/storage";
 import { answerClarification, declineClarification, moveStage } from "@/server/services/clarifications";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -52,16 +53,18 @@ const profileSchema = z.object({
   phone: z.string().trim().max(40).optional(),
   headline: z.string().trim().max(160),
   summary: z.string().trim().max(2000),
-  locationLabel: z.string().trim().min(2, "Enter your suburb or area").max(80),
+  postcode: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "Enter a 4-digit Australian postcode"),
   locationPreset: z
     .number()
     .int()
     .min(0)
-    .max(LOCATION_PRESETS.length - 1),
+    .max(AUSTRALIAN_REGIONS.length - 1),
   searchStatus: z.enum(["actively_looking", "open_to_opportunities", "not_looking", "temporarily_unavailable"]),
   skills: shortList(40),
-  yearsExperience: z.number().min(0).max(60),
-  workRights: z.boolean().nullable(),
+  workRightsText: z.string().trim().max(200).default(""),
   qualifications: z.array(z.object({ name: z.string().trim().min(2).max(80), issuer: z.string().trim().max(80).optional(), expiresAt: optionalDate })).max(20),
   experience: z
     .array(
@@ -86,17 +89,16 @@ export async function updateProfile(input: ProfileInput): Promise<ActionResult> 
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your profile.");
     const v = parsed.data;
     for (const e of v.experience) if (e.endDate && e.endDate < e.startDate) throw new UserFacingError(`“${e.title}”: the end date is before the start date.`);
-    const preset = LOCATION_PRESETS[v.locationPreset];
+    const preset = AUSTRALIAN_REGIONS[v.locationPreset];
     candidate.fullName = v.fullName;
     candidate.preferredName = v.preferredName;
     candidate.phone = v.phone || undefined;
     candidate.headline = v.headline;
     candidate.summary = v.summary;
-    candidate.location = { lat: preset.lat, lng: preset.lng, label: v.locationLabel, city: preset.city, country: preset.country };
+    candidate.location = { lat: preset.lat, lng: preset.lng, label: `${preset.city} ${v.postcode}`, city: preset.city, country: "Australia" };
     candidate.searchStatus = v.searchStatus;
     candidate.skills = Array.from(new Set(v.skills));
-    candidate.yearsExperience = v.yearsExperience;
-    candidate.workRights = v.workRights ?? undefined;
+    candidate.workRightsText = v.workRightsText || undefined;
     // Keep provenance for entries that didn't change; anything edited becomes self-reported.
     const day = (d?: string) => d?.slice(0, 10) || undefined;
     candidate.qualifications = v.qualifications.map((q) => {
@@ -120,6 +122,211 @@ export async function updateProfile(input: ProfileInput): Promise<ActionResult> 
     candidate.profileUpdatedAt = new Date().toISOString();
     commit();
     refresh();
+    return undefined;
+  });
+}
+
+const profileFieldSchema = z.discriminatedUnion("field", [
+  z.object({ field: z.literal("fullName"), value: z.string().trim().min(2, "Enter your name").max(120) }),
+  z.object({ field: z.literal("headline"), value: z.string().trim().max(160) }),
+  z.object({ field: z.literal("summary"), value: z.string().trim().max(2000) }),
+]);
+
+/** Updates one public profile field from My Dashboard. */
+export async function updateProfileField(field: "fullName" | "headline" | "summary", value: string): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = profileFieldSchema.safeParse({ field, value });
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check that field.");
+    candidate[parsed.data.field] = parsed.data.value;
+    candidate.profileUpdatedAt = new Date().toISOString();
+    commit();
+    refresh();
+    revalidatePath("/employer/candidates", "layout");
+    return undefined;
+  });
+}
+
+const tagList = z.array(z.string().trim().min(1).max(60)).max(40);
+const experienceListSchema = z
+  .array(
+    z.object({
+      id: z.string().max(40).optional(),
+      title: z.string().trim().min(2, "Enter a job title").max(100),
+      employer: z.string().trim().min(1, "Enter an employer").max(100),
+      industry: z.string().trim().min(2, "Enter an industry").max(60),
+      startDate: isoDate,
+      endDate: optionalDate,
+      responsibilities: z.string().trim().max(1000).default(""),
+    }),
+  )
+  .max(20);
+const educationListSchema = z
+  .array(
+    z.object({
+      id: z.string().max(40).optional(),
+      school: z.string().trim().min(2, "Enter a school").max(120),
+      credential: z.string().trim().min(2, "Enter a qualification").max(120),
+      startDate: optionalDate,
+      endDate: optionalDate,
+      details: z.string().trim().max(500).default(""),
+    }),
+  )
+  .max(20);
+
+function uniqueTags(values: string[]) {
+  const seen = new Set<string>();
+  return values.filter((value) => {
+    const key = value.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function touchProfile(candidate: { profileUpdatedAt: string }) {
+  candidate.profileUpdatedAt = new Date().toISOString();
+  commit();
+  refresh();
+  revalidatePath("/employer/candidates", "layout");
+}
+
+export async function updateProfileSkills(skills: string[]): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = tagList.safeParse(skills);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your skills.");
+    candidate.skills = uniqueTags(parsed.data);
+    touchProfile(candidate);
+    return undefined;
+  });
+}
+
+export async function updateProfileInterests(interests: string[]): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = tagList.safeParse(interests);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your interests.");
+    candidate.interests = uniqueTags(parsed.data);
+    touchProfile(candidate);
+    return undefined;
+  });
+}
+
+export async function updateProfileExperience(experience: unknown): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = experienceListSchema.safeParse(experience);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your experience.");
+    const day = (d?: string) => d?.slice(0, 10) || undefined;
+    for (const e of parsed.data) if (e.endDate && e.endDate < e.startDate) throw new UserFacingError(`“${e.title}”: the end date is before the start date.`);
+    candidate.experience = parsed.data.map((e) => {
+      const prior = candidate.experience.find((p) => p.id === e.id);
+      const next = { ...e, endDate: day(e.endDate) };
+      const unchanged =
+        prior &&
+        prior.title === next.title &&
+        prior.employer === next.employer &&
+        prior.industry === next.industry &&
+        day(prior.startDate) === next.startDate &&
+        day(prior.endDate) === next.endDate &&
+        prior.responsibilities === next.responsibilities;
+      return { ...next, startDate: unchanged ? prior.startDate : next.startDate, id: prior?.id ?? newId("exp"), source: unchanged ? prior.source : ("self_reported" as const) };
+    });
+    touchProfile(candidate);
+    return undefined;
+  });
+}
+
+export async function updateProfileEducation(education: unknown): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = educationListSchema.safeParse(education);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your education.");
+    for (const e of parsed.data) if (e.startDate && e.endDate && e.endDate < e.startDate) throw new UserFacingError(`“${e.credential}”: the end date is before the start date.`);
+    candidate.education = parsed.data.map((e) => ({
+      id: candidate.education?.find((p) => p.id === e.id)?.id ?? newId("edu"),
+      school: e.school,
+      credential: e.credential,
+      startDate: e.startDate,
+      endDate: e.endDate,
+      details: e.details,
+    }));
+    touchProfile(candidate);
+    return undefined;
+  });
+}
+
+/** Stores a PDF or DOCX on the profile. Replaces any resume already saved. */
+export async function uploadProfileResume(form: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const file = form.get("resume");
+    if (!(file instanceof File) || file.size === 0) throw new UserFacingError("Choose a PDF or DOCX resume to upload.");
+    let stored;
+    try {
+      stored = await storeDocument(file, { orgId: candidate.id });
+    } catch (err) {
+      if (err instanceof UploadError) throw new UserFacingError(err.message);
+      throw err;
+    }
+    const previous = candidate.resume?.storageKey;
+    candidate.resume = { id: newId("doc"), kind: "resume", ...stored, uploadedAt: new Date().toISOString() };
+    candidate.profileUpdatedAt = new Date().toISOString();
+    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+export async function removeProfileResume(): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const previous = candidate.resume?.storageKey;
+    candidate.resume = undefined;
+    candidate.profileUpdatedAt = new Date().toISOString();
+    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+/** Stores a profile photo, converting formats we don't keep (such as HEIC) to JPEG. Replaces any photo already saved. */
+export async function uploadProfilePhoto(form: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const file = form.get("photo");
+    if (!(file instanceof File) || file.size === 0) throw new UserFacingError("Choose a photo to upload.");
+    let stored;
+    try {
+      stored = await storeProfilePhoto(file, { ownerId: candidate.id });
+    } catch (err) {
+      if (err instanceof UploadError) throw new UserFacingError(err.message);
+      throw err;
+    }
+    const previous = candidate.photo?.storageKey;
+    candidate.photo = { ...stored, uploadedAt: new Date().toISOString() };
+    candidate.profileUpdatedAt = new Date().toISOString();
+    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
+    commit();
+    refresh();
+    revalidatePath("/employer/candidates", "layout");
+    return undefined;
+  });
+}
+
+export async function removeProfilePhoto(): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const previous = candidate.photo?.storageKey;
+    candidate.photo = undefined;
+    candidate.profileUpdatedAt = new Date().toISOString();
+    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
+    commit();
+    refresh();
+    revalidatePath("/employer/candidates", "layout");
     return undefined;
   });
 }

@@ -13,7 +13,13 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   poweredByHeader: false,
   devIndicators: { position: "bottom-right" },
-  serverExternalPackages: ["stripe"],
+  serverExternalPackages: ["stripe", "sharp", "heic-convert", "heic-decode", "libheif-js"],
+  experimental: {
+    // Ordinary camera photos are larger than the 1 MB Server Action default.
+    // The candidate routes also pass through the proxy, whose default is 10 MB.
+    serverActions: { bodySizeLimit: "12mb" },
+    proxyClientMaxBodySize: "12mb",
+  },
   turbopack: {
     rules: {
       "*.css": {

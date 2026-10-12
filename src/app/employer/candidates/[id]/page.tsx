@@ -9,7 +9,8 @@ import { MatchExplanation } from "@/components/matching/match-explanation";
 import { EssentialBadge, EvidenceBadge, FreshnessBadge, ScoreMeter, StageBadge } from "@/components/matching/status";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Avatar, DemoNotice, PageHeader } from "@/components/ui/misc";
+import { CandidateProfileView } from "@/components/candidate/profile-view";
+import { DemoNotice, PageHeader } from "@/components/ui/misc";
 import { freshness } from "@/lib/domain/freshness";
 import { ESSENTIAL_LABELS, SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { AvailabilitySlot, WeeklyAvailability } from "@/lib/domain/types";
@@ -59,12 +60,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
     <>
       <PageHeader
         breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: job.title, href: `/employer/jobs/${job.id}/applications` }, { label: cand.fullName }]}
-        title={
-          <span className="flex items-center gap-3">
-            <Avatar name={cand.fullName} tone="primary" className="size-10 text-sm" />
-            {cand.fullName}
-          </span>
-        }
+        title={cand.fullName}
         badge={<StageBadge stage={app.stage} />}
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -88,6 +84,15 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
           />
         }
       />
+
+      <div className="mb-6">
+        <CandidateProfileView
+          candidate={cand}
+          email={cand.email}
+          photoUrl={cand.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(cand.photo.uploadedAt)}` : undefined}
+          messageApplicationId={app.id}
+        />
+      </div>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="space-y-6">

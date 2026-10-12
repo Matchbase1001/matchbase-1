@@ -11,7 +11,7 @@ import { requireCandidate } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { ApplicationError, jobOpenForApplications, submitApplication } from "@/server/services/applications";
 import { answerClarification, declineClarification } from "@/server/services/clarifications";
-import { storeDocument, UploadError } from "@/server/services/storage";
+import { copyStoredDocument, storeDocument, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
 import { rateLimit } from "@/server/util/rate-limit";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -37,12 +37,17 @@ function parseAnswers(raw: FormDataEntryValue | null): Record<string, unknown> {
   }
 }
 
-async function collectDocuments(job: Job, form: FormData, answers: Record<string, AnswerValue>): Promise<ApplicationDocument[]> {
+async function collectDocuments(job: Job, form: FormData, answers: Record<string, AnswerValue>, saved?: ApplicationDocument): Promise<ApplicationDocument[]> {
   const open = jobOpenForApplications(job);
   if (!open.open) throw new UserFacingError(open.reason);
   const file = form.get("file");
   const fileQ = visibleQuestions(job.questions, answers).find((q) => q.type === "file");
   if (!(file instanceof File) || file.size === 0) {
+    if (saved) {
+      const copied = copyStoredDocument(saved.storageKey, { orgId: job.orgId });
+      if (copied) return [{ id: newId("doc"), kind: "resume", fileName: saved.fileName, uploadedAt: new Date().toISOString(), ...copied }];
+      if (fileQ?.required) throw new UserFacingError("Your saved resume couldn't be attached. Upload it again from your profile, or attach a file here.");
+    }
     if (fileQ?.required) throw new UserFacingError("Please attach your resume.");
     return [];
   }
@@ -169,7 +174,7 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
   const validated = validateAnswers(job.questions, answers);
   if (!validated.ok) return { ok: false, error: "Please check the highlighted questions.", fieldErrors: validated.errors };
   return wrapErrors(async () => {
-    const documents = await collectDocuments(job, form, validated.value);
+    const documents = await collectDocuments(job, form, validated.value, candidate.resume);
     const now = new Date();
     const facts = { ...profileToFacts(candidate), ...answersToFacts(job, job.questions, validated.value, now, candidate.availability) };
     const invitation = db().candidateInvitations.find((i) => i.candidateId === candidate.id && i.jobId === job.id && (i.status === "pending" || i.status === "info_requested"));

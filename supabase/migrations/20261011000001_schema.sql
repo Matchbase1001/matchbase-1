@@ -131,11 +131,14 @@ create table public.candidates (
   search_status public.search_status not null default 'open_to_opportunities',
   experience jsonb not null default '[]',
   skills text[] not null default '{}',
+  education jsonb not null default '[]',
+  interests text[] not null default '{}',
   qualifications jsonb not null default '[]',
   years_experience numeric(4, 1) not null default 0,
   availability jsonb not null,
   preferences jsonb not null,
   work_rights boolean,
+  work_rights_text text,
   marketplace_discoverable boolean not null default false,
   marketplace_paused boolean not null default false,
   hidden_org_ids text[] not null default '{}',
@@ -149,6 +152,45 @@ create table public.candidates (
 );
 create index candidates_discoverable_idx on public.candidates (marketplace_discoverable) where marketplace_discoverable and not marketplace_paused;
 create index candidates_email_idx on public.candidates (email);
+
+-- Profile resume. Visible only to the candidate; a copy is written onto an application when they apply.
+create table public.candidate_resumes (
+  candidate_id text primary key references public.candidates (id) on delete cascade,
+  id text not null,
+  file_name text not null,
+  mime_type text not null check (mime_type in ('application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')),
+  size_bytes integer not null check (size_bytes between 1 and 5242880),
+  storage_key text not null unique,
+  uploaded_at timestamptz not null default now()
+);
+
+-- Profile photo. The candidate uploads it; an employer can read it only after this person applies to a job they can view. Not used for matching.
+create table public.candidate_photos (
+  candidate_id text primary key references public.candidates (id) on delete cascade,
+  mime_type text not null check (mime_type in ('image/jpeg', 'image/png', 'image/webp')),
+  size_bytes integer not null check (size_bytes between 1 and 2097152),
+  storage_key text not null unique,
+  uploaded_at timestamptz not null default now()
+);
+
+-- One chat room per organisation and candidate. Messages are not used for matching.
+create table public.conversations (
+  id text primary key,
+  org_id text not null references public.organisations (id) on delete cascade,
+  candidate_id text not null references public.candidates (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (org_id, candidate_id)
+);
+
+create table public.conversation_messages (
+  id text primary key,
+  conversation_id text not null references public.conversations (id) on delete cascade,
+  sender_user_id uuid not null references public.profiles (id),
+  body text not null check (char_length(btrim(body)) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index conversation_messages_thread_idx on public.conversation_messages (conversation_id, created_at);
 
 -- Append-only consent history.
 create table public.consent_events (

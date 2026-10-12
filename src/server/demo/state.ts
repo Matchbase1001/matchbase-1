@@ -4,6 +4,7 @@ import type {
   Candidate,
   CandidateInvitation,
   ClarificationRequest,
+  Conversation,
   DataAccessLog,
   HiringScenario,
   ImportJob,
@@ -57,6 +58,8 @@ export interface DemoState {
   candidates: Candidate[];
   applications: Application[];
   clarifications: ClarificationRequest[];
+  /** Absent on data saved before chat rooms existed. */
+  conversations?: Conversation[];
   shortlists: Shortlist[];
   savedFilters: SavedFilter[];
   interviews: Interview[];

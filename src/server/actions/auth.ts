@@ -167,7 +167,7 @@ export async function signup(_prev: FormState, form: FormData): Promise<FormStat
   }
   commit();
   await startSession(user.id, orgId);
-  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/profile?welcome=1");
+  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/settings/details?welcome=1");
 }
 
 export async function currentUserHome(): Promise<string | null> {

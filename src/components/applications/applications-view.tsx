@@ -33,18 +33,36 @@ export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerCo
     .map((s) => ({ id: s.id, name: s.name }));
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
   const outcomeTabs: (EssentialOutcome | "all")[] = ["all", "meets", "insufficient_info", "needs_review", "does_not_meet"];
+  const ready = f.pool === "ready";
   const totalFacet = Object.values(res.facets.essential).reduce((a, b) => a + b, 0);
 
   return (
     <div className="space-y-4">
+      {ready ? (
+        <p className="rounded-lg border border-intelligence/25 bg-intelligence-soft/60 px-3 py-2 text-sm text-foreground">
+          Illustrative shortlist of up to 100, ranked after duplicates, work rights, availability, and role fit. Scores are explained on each person. The hiring team makes every decision.
+        </p>
+      ) : null}
       <nav aria-label="Filter by essential outcome" className="flex gap-1 overflow-x-auto">
+        {jobId ? (
+          <Link
+            href={href(basePath, sp, { pool: ready ? undefined : "ready", essential: undefined, page: undefined })}
+            aria-current={ready ? "page" : undefined}
+            className={cn(
+              "rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap",
+              ready ? "bg-intelligence-soft text-intelligence-text shadow-xs ring-1 ring-intelligence/30" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Interview-ready
+          </Link>
+        ) : null}
         {outcomeTabs.map((o) => {
-          const active = (f.essential ?? "all") === o;
+          const active = !ready && (f.essential ?? "all") === o;
           const n = o === "all" ? totalFacet : res.facets.essential[o];
           return (
             <Link
               key={o}
-              href={href(basePath, sp, { essential: o === "all" ? undefined : o, page: undefined })}
+              href={href(basePath, sp, { essential: o === "all" ? undefined : o, pool: undefined, page: undefined })}
               aria-current={active ? "page" : undefined}
               className={cn(
                 "rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap",

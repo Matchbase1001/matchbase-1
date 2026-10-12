@@ -1,0 +1,55 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { ChatRoom } from "@/components/chat/chat-room";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { relativeTime } from "@/lib/utils";
+import { assertJobAccess, requireEmployer } from "@/server/auth/session";
+import { db } from "@/server/demo/store";
+import { conversationBetween } from "@/server/services/chat";
+import { userName } from "@/server/queries/employer";
+
+export const metadata: Metadata = { title: "Chat" };
+
+export default async function EmployerChatPage({ params }: PageProps<"/employer/candidates/[id]/chat">) {
+  const { id } = await params;
+  const ctx = await requireEmployer("applications:view");
+  const state = db();
+  const app = state.applications.find((a) => a.id === id && a.orgId === ctx.org.id);
+  if (!app) notFound();
+  assertJobAccess(
+    ctx,
+    state.jobs.find((j) => j.id === app.jobId),
+  );
+  const candidate = state.candidates.find((c) => c.id === app.candidateId);
+  if (!candidate) notFound();
+  const conversation = conversationBetween(ctx.org.id, candidate.id);
+  if (!conversation) notFound();
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <Link href={`/employer/candidates/${app.id}`} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" aria-hidden /> Back to {candidate.fullName}
+      </Link>
+      <Card>
+        <CardHeader>
+          <CardTitle>{candidate.fullName}</CardTitle>
+          <CardDescription>Chat with {candidate.preferredName || candidate.fullName}. This room is only for your organisation and this candidate.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ChatRoom
+            conversationId={conversation.id}
+            messages={conversation.messages.map((m) => ({
+              id: m.id,
+              body: m.body,
+              at: relativeTime(m.at),
+              mine: m.senderUserId === ctx.user.id,
+              senderName: m.senderUserId === candidate.userId ? candidate.fullName : userName(m.senderUserId),
+            }))}
+          />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

@@ -82,7 +82,21 @@ const PERSONAS = [
   { id: "platform_admin", label: "Alex — Platform admin" },
 ];
 
-export function UserMenu({ name, email, subtitle, demo, currentPersona }: { name: string; email: string; subtitle?: string; demo: boolean; currentPersona?: string }) {
+export function UserMenu({
+  name,
+  email,
+  subtitle,
+  demo,
+  currentPersona,
+  profileHref,
+}: {
+  name: string;
+  email: string;
+  subtitle?: string;
+  demo: boolean;
+  currentPersona?: string;
+  profileHref?: string;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -122,6 +136,13 @@ export function UserMenu({ name, email, subtitle, demo, currentPersona }: { name
           </>
         ) : null}
         <DropdownMenuSeparator />
+        {profileHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={profileHref}>
+              <UserRound /> My Dashboard
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={() => void logout()}>
           <LogOut /> Sign out
         </DropdownMenuItem>

@@ -5,14 +5,15 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Plus, Save, Trash2, X } from "lucide-react";
 import type { EvidenceSource } from "@/lib/domain/types";
-import { LOCATION_PRESETS } from "@/lib/jobs/details";
+import { AUSTRALIAN_REGIONS } from "@/lib/jobs/details";
 import { SEARCH_STATUS_LABELS } from "@/lib/domain/labels";
 import { updateProfile, type ProfileInput } from "@/server/actions/candidate";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
-import { ResumeAssist, type AcceptedSuggestions } from "./resume-assist";
+import { ProfilePhotoUpload } from "./profile-photo";
+import { ResumeUpload, type SavedResume } from "./resume-upload";
 
 type Experience = ProfileInput["experience"][number] & { source?: EvidenceSource };
 type Qualification = ProfileInput["qualifications"][number] & { source?: EvidenceSource };
@@ -25,12 +26,12 @@ const SOURCE_LABEL: Partial<Record<EvidenceSource, string>> = {
   clarification: "Confirmed in an answer",
 };
 
-export function ProfileEditor({ initial }: { initial: ProfileFormValue }) {
+export function ProfileEditor({ initial, resume, photoUploadedAt }: { initial: ProfileFormValue; resume: SavedResume | null; photoUploadedAt?: string }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [skill, setSkill] = useState("");
   const [pending, start] = useTransition();
-  const set = <K extends keyof ProfileFormValue>(k: K, val: ProfileFormValue[K]) => setV({ ...v, [k]: val });
+  const set = <K extends keyof ProfileFormValue>(k: K, val: ProfileFormValue[K]) => setV((prev) => ({ ...prev, [k]: val }));
 
   const addSkill = () => {
     const s = skill.trim();
@@ -40,7 +41,15 @@ export function ProfileEditor({ initial }: { initial: ProfileFormValue }) {
 
   const save = () =>
     start(async () => {
-      const res = await updateProfile({ ...v, experience: v.experience.map(({ source: _s, ...e }) => e), qualifications: v.qualifications.map(({ source: _s, ...q }) => q) });
+      const res = await updateProfile({
+        ...v,
+        headline: v.headline ?? "",
+        summary: v.summary ?? "",
+        postcode: v.postcode ?? "",
+        workRightsText: v.workRightsText ?? "",
+        experience: v.experience.map(({ source: _s, responsibilities, ...e }) => ({ ...e, responsibilities: responsibilities ?? "" })),
+        qualifications: v.qualifications.map(({ source: _s, ...q }) => q),
+      });
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -49,21 +58,9 @@ export function ProfileEditor({ initial }: { initial: ProfileFormValue }) {
       router.refresh();
     });
 
-  const applySuggestions = (a: AcceptedSuggestions) =>
-    setV((prev) => ({
-      ...prev,
-      skills: Array.from(new Set([...prev.skills, ...a.skills])).slice(0, 40),
-      qualifications: [...prev.qualifications, ...a.qualifications.map((name) => ({ name, issuer: "", expiresAt: "" }))].slice(0, 20),
-      experience: [
-        ...prev.experience,
-        ...a.experience.map((e) => ({ title: e.title, employer: e.employer, industry: "", startDate: e.startDate, endDate: e.endDate ?? "", responsibilities: "" })),
-      ].slice(0, 20),
-      yearsExperience: a.yearsExperience ?? prev.yearsExperience,
-    }));
-
   return (
     <div className="space-y-6">
-      <ResumeAssist known={{ skills: v.skills, qualifications: v.qualifications.map((q) => q.name) }} onApply={applySuggestions} />
+      <ProfilePhotoUpload name={v.fullName} uploadedAt={photoUploadedAt} />
       <Card>
         <CardHeader>
           <CardTitle>Basics</CardTitle>
@@ -94,27 +91,30 @@ export function ProfileEditor({ initial }: { initial: ProfileFormValue }) {
           <Field label="About you" htmlFor="p-summary" className="md:col-span-2">
             <Textarea id="p-summary" rows={3} maxLength={2000} value={v.summary} onChange={(e) => set("summary", e.target.value)} />
           </Field>
-          <Field label="Region" htmlFor="p-region" hint="Used to estimate commute distance.">
+          <Field label="Region" htmlFor="p-region" hint="Australian cities only. Used to estimate commute distance.">
             <Select id="p-region" value={String(v.locationPreset)} onChange={(e) => set("locationPreset", Number(e.target.value))}>
-              {LOCATION_PRESETS.map((p, i) => (
+              {AUSTRALIAN_REGIONS.map((p, i) => (
                 <option key={p.label} value={i}>
-                  {p.city}, {p.country}
+                  {p.label}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Suburb or area" htmlFor="p-suburb" required>
-            <Input id="p-suburb" value={v.locationLabel} onChange={(e) => set("locationLabel", e.target.value)} />
+          <Field label="Postcode" htmlFor="p-postcode" required hint="Enter the 4-digit postcode yourself.">
+            <Input
+              id="p-postcode"
+              inputMode="numeric"
+              autoComplete="postal-code"
+              maxLength={4}
+              pattern="[0-9]{4}"
+              placeholder="e.g. 6000"
+              value={v.postcode}
+              onChange={(e) => set("postcode", e.target.value.replace(/\D/g, "").slice(0, 4))}
+              className="max-w-32"
+            />
           </Field>
-          <Field label="Work rights" htmlFor="p-rights" hint="Only asked because some roles legally require it. You can leave this unanswered.">
-            <Select id="p-rights" value={v.workRights === null ? "" : v.workRights ? "yes" : "no"} onChange={(e) => set("workRights", e.target.value === "" ? null : e.target.value === "yes")}>
-              <option value="">Prefer to answer per job</option>
-              <option value="yes">I have work rights in my region</option>
-              <option value="no">I don&apos;t currently have work rights</option>
-            </Select>
-          </Field>
-          <Field label="Years of relevant experience" htmlFor="p-years">
-            <Input id="p-years" type="number" min={0} max={60} value={String(v.yearsExperience)} onChange={(e) => set("yearsExperience", Number(e.target.value))} className="max-w-32" />
+          <Field label="Work rights" htmlFor="p-rights" hint="Type this yourself. Jobs may still ask a yes or no when you apply.">
+            <Input id="p-rights" maxLength={200} value={v.workRightsText ?? ""} onChange={(e) => set("workRightsText", e.target.value)} placeholder="e.g. Australian citizen, permanent resident, or student visa" />
           </Field>
         </CardContent>
       </Card>
@@ -298,6 +298,8 @@ export function ProfileEditor({ initial }: { initial: ProfileFormValue }) {
           {v.qualifications.length === 0 ? <p className="text-sm text-muted-foreground">No qualifications added yet.</p> : null}
         </CardContent>
       </Card>
+
+      <ResumeUpload current={resume} />
 
       <div className="sticky bottom-4 flex justify-end">
         <Button size="lg" onClick={save} disabled={pending} className="shadow-lg">

@@ -1,10 +1,12 @@
 import "server-only";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { env } from "@/config/env";
+import { MAX_PHOTO_BYTES } from "@/lib/profile-photo";
 import { newId } from "@/server/util/ids";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+export { MAX_PHOTO_BYTES };
 
 const ALLOWED = {
   "application/pdf": { ext: "pdf", magic: [0x25, 0x50, 0x44, 0x46] }, // %PDF
@@ -37,9 +39,208 @@ export async function storeDocument(file: File, scope: { orgId: string }): Promi
   return { storageKey, mimeType: file.type, sizeBytes: file.size, fileName };
 }
 
+type PhotoMime = "image/jpeg" | "image/png" | "image/webp";
+type PhotoExt = "jpg" | "png" | "webp";
+
+const HEIF_MAJOR = new Set(["heic", "heix", "hevc", "hevx", "mif1", "msf1"]);
+const NOT_AN_IMAGE = "That file isn't an image. Choose a photo from your computer.";
+const UNREADABLE = "That photo couldn't be read. Try a different image.";
+
+function isJpeg(b: Uint8Array): boolean {
+  return b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+}
+
+function isPng(b: Uint8Array): boolean {
+  return b.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x);
+}
+
+function isWebp(b: Uint8Array): boolean {
+  return b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
+}
+
+function isGif(b: Uint8Array): boolean {
+  return b.length >= 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38 && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61;
+}
+
+function isTiff(b: Uint8Array): boolean {
+  return b.length >= 4 && ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2a && b[3] === 0x00) || (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0x00 && b[3] === 0x2a));
+}
+
+function isBmp(b: Uint8Array): boolean {
+  return b.length >= 2 && b[0] === 0x42 && b[1] === 0x4d;
+}
+
+function ascii(bytes: Uint8Array, start: number, length: number): string {
+  let out = "";
+  for (let i = 0; i < length; i++) out += String.fromCharCode(bytes[start + i] ?? 0);
+  return out;
+}
+
+function readU32BE(bytes: Uint8Array, offset: number): number {
+  return bytes[offset] * 0x1000000 + bytes[offset + 1] * 0x10000 + bytes[offset + 2] * 0x100 + bytes[offset + 3];
+}
+
+function readU32LE(bytes: Uint8Array, offset: number): number {
+  return bytes[offset] + bytes[offset + 1] * 0x100 + bytes[offset + 2] * 0x10000 + bytes[offset + 3] * 0x1000000;
+}
+
+function readI32LE(bytes: Uint8Array, offset: number): number {
+  const value = readU32LE(bytes, offset);
+  return value > 0x7fffffff ? value - 0x100000000 : value;
+}
+
+/** Brands inside the leading `ftyp` box, or null when this isn't an ISO BMFF image. */
+function ftypBrands(bytes: Uint8Array): string[] | null {
+  if (bytes.length < 12 || ascii(bytes, 4, 4) !== "ftyp") return null;
+  const declared = readU32BE(bytes, 0);
+  const end = Math.min(bytes.length, declared >= 16 ? declared : 32, 64);
+  const brands = [ascii(bytes, 8, 4)];
+  for (let i = 16; i + 4 <= end && brands.length < 8; i += 4) brands.push(ascii(bytes, i, 4));
+  return brands;
+}
+
+function isAvif(bytes: Uint8Array): boolean {
+  return !!ftypBrands(bytes)?.some((brand) => brand === "avif" || brand === "avis");
+}
+
+/** HEIC/HEIF stills. AVIF uses the same container and is handled separately. */
+function isHeif(bytes: Uint8Array): boolean {
+  const brands = ftypBrands(bytes);
+  if (!brands || brands.some((brand) => brand === "avif" || brand === "avis")) return false;
+  return HEIF_MAJOR.has(brands[0]);
+}
+
+function looksLikeImage(file: File): boolean {
+  if (file.type.startsWith("image/")) return true;
+  return /\.(jpe?g|jpe|jfif|png|webp|gif|bmp|dib|tif|tiff|avif|heic|heif|ico)$/i.test(file.name);
+}
+
+function savePhoto(ownerId: string, ext: PhotoExt, bytes: Uint8Array): { storageKey: string; mimeType: PhotoMime; sizeBytes: number } {
+  const mimeType: PhotoMime = ext === "jpg" ? "image/jpeg" : ext === "png" ? "image/png" : "image/webp";
+  const storageKey = `${ownerId}/${newId("photo")}.${ext}`;
+  const full = path.join(root(), storageKey);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, bytes);
+  return { storageKey, mimeType, sizeBytes: bytes.byteLength };
+}
+
+async function heifToJpeg(bytes: Uint8Array): Promise<Buffer> {
+  const { default: convert } = await import("heic-convert");
+  const output = await convert({ buffer: Buffer.from(bytes), format: "JPEG", quality: 0.9 });
+  return Buffer.from(output);
+}
+
+/** Uncompressed 24/32-bit BMP, which is what Windows Paint and most desktops write. */
+function decodeBmp(bytes: Uint8Array): { data: Buffer; width: number; height: number } {
+  if (bytes.length < 54) throw new UploadError(UNREADABLE);
+  const pixelOffset = readU32LE(bytes, 10);
+  const headerSize = readU32LE(bytes, 14);
+  const width = readI32LE(bytes, 18);
+  const heightRaw = readI32LE(bytes, 22);
+  const bitCount = bytes[28] + bytes[29] * 0x100;
+  const compression = readU32LE(bytes, 30);
+  const topDown = heightRaw < 0;
+  const height = Math.abs(heightRaw);
+  const uncompressed = compression === 0 && (bitCount === 24 || bitCount === 32);
+  const bitfields = compression === 3 && bitCount === 32;
+  if (headerSize < 40 || (!uncompressed && !bitfields)) throw new UploadError(UNREADABLE);
+  if (width < 1 || height < 1 || width > 16_000 || height > 16_000 || width * height > 40_000_000) throw new UploadError(UNREADABLE);
+  const bytesPerPixel = bitCount / 8;
+  const rowStride = Math.floor((width * bytesPerPixel + 3) / 4) * 4;
+  if (pixelOffset >= bytes.length || pixelOffset + rowStride * height > bytes.length) throw new UploadError(UNREADABLE);
+  const rgb = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    const srcY = topDown ? y : height - 1 - y;
+    const rowStart = pixelOffset + srcY * rowStride;
+    for (let x = 0; x < width; x++) {
+      const src = rowStart + x * bytesPerPixel;
+      const dest = (y * width + x) * 3;
+      rgb[dest] = bytes[src + 2];
+      rgb[dest + 1] = bytes[src + 1];
+      rgb[dest + 2] = bytes[src];
+    }
+  }
+  return { data: rgb, width, height };
+}
+
+async function sharpToJpeg(input: Buffer | Uint8Array, raw?: { width: number; height: number }): Promise<Buffer> {
+  const sharp = (await import("sharp")).default;
+  const pipeline = raw ? sharp(input, { raw: { width: raw.width, height: raw.height, channels: 3 } }) : sharp(input, { failOn: "error", animated: false, limitInputPixels: 100_000_000 });
+  return pipeline.rotate().jpeg({ quality: 90 }).toBuffer();
+}
+
+async function transcodeToJpeg(file: File, bytes: Uint8Array): Promise<Buffer> {
+  if (isHeif(bytes)) {
+    try {
+      return await heifToJpeg(bytes);
+    } catch (err) {
+      if (err instanceof UploadError) throw err;
+      throw new UploadError(UNREADABLE);
+    }
+  }
+  if (isBmp(bytes)) {
+    const decoded = decodeBmp(bytes);
+    return sharpToJpeg(decoded.data, { width: decoded.width, height: decoded.height });
+  }
+  if (isGif(bytes) || isTiff(bytes) || isAvif(bytes) || looksLikeImage(file)) return sharpToJpeg(bytes);
+  throw new UploadError(NOT_AN_IMAGE);
+}
+
+/**
+ * Stores a profile photo. JPEG, PNG, and WEBP are kept as-is after a magic-byte
+ * check (the browser MIME type is not trusted). HEIC/HEIF and other common
+ * image formats are converted to JPEG. Anything that isn't an image is rejected.
+ */
+export async function storeProfilePhoto(file: File, scope: { ownerId: string }): Promise<{ storageKey: string; mimeType: PhotoMime; sizeBytes: number }> {
+  if (file.size === 0) throw new UploadError("The uploaded file is empty.");
+  if (file.size > MAX_PHOTO_BYTES) throw new UploadError("Photos must be 8 MB or smaller.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.byteLength === 0) throw new UploadError("The uploaded file is empty.");
+  if (isJpeg(bytes)) return savePhoto(scope.ownerId, "jpg", bytes);
+  if (isPng(bytes)) return savePhoto(scope.ownerId, "png", bytes);
+  if (isWebp(bytes)) return savePhoto(scope.ownerId, "webp", bytes);
+
+  let jpeg: Buffer;
+  try {
+    jpeg = await transcodeToJpeg(file, bytes);
+  } catch (err) {
+    if (err instanceof UploadError) throw err;
+    throw new UploadError(UNREADABLE);
+  }
+  if (!isJpeg(jpeg) || jpeg.byteLength === 0) throw new UploadError(UNREADABLE);
+  return savePhoto(scope.ownerId, "jpg", jpeg);
+}
+
+const DOC_KEY = /^[\w-]+\/[\w-]+\.(pdf|docx)$/;
+const FILE_KEY = /^[\w-]+\/[\w-]+\.(pdf|docx|jpg|png|webp)$/;
+
 /** Returns file bytes for an access-checked download, or null if the object isn't stored locally (e.g. seeded demo documents). */
 export function readDocument(storageKey: string): Buffer | null {
-  if (!/^[\w-]+\/[\w-]+\.(pdf|docx)$/.test(storageKey)) return null;
+  if (!FILE_KEY.test(storageKey)) return null;
   const full = path.join(root(), storageKey);
   return existsSync(full) ? readFileSync(full) : null;
+}
+
+/** Copies a privately stored file into another scope (for example, onto an application). */
+export function copyStoredDocument(fromKey: string, scope: { orgId: string }): { storageKey: string; mimeType: string; sizeBytes: number } | null {
+  if (!DOC_KEY.test(fromKey)) return null;
+  const bytes = readDocument(fromKey);
+  if (!bytes) return null;
+  const ext = fromKey.endsWith(".docx") ? "docx" : "pdf";
+  const storageKey = `${scope.orgId}/${newId("doc")}.${ext}`;
+  const full = path.join(root(), storageKey);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, bytes);
+  return {
+    storageKey,
+    mimeType: ext === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf",
+    sizeBytes: bytes.length,
+  };
+}
+
+/** Deletes a locally stored upload. Ignores keys that are not in private storage. */
+export function deleteStoredDocument(storageKey: string): void {
+  if (!FILE_KEY.test(storageKey)) return;
+  const full = path.join(root(), storageKey);
+  if (existsSync(full)) unlinkSync(full);
 }

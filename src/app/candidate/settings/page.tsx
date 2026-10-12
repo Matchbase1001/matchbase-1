@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { UserRound } from "lucide-react";
 import { NotificationSettings } from "@/components/candidate/notification-settings";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
 import { formatDate } from "@/lib/utils";
@@ -13,6 +15,13 @@ export default async function CandidateSettingsPage() {
   return (
     <>
       <PageHeader title="Settings" />
+      <div className="mb-6">
+        <Button asChild>
+          <Link href="/candidate/settings/details">
+            <UserRound /> My Details
+          </Link>
+        </Button>
+      </div>
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <Card>
           <CardHeader>

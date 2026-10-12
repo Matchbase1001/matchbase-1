@@ -1,21 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CalendarClock, Eye, EyeOff, Inbox, MessageCircleQuestion, Send, Sparkles } from "lucide-react";
+import { CandidateProfileView } from "@/components/candidate/profile-view";
 import { fitHeadline } from "@/components/candidate/two-way-fit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DemoNotice, EmptyState } from "@/components/ui/misc";
-import { freshness } from "@/lib/domain/freshness";
+import { EmptyState } from "@/components/ui/misc";
 import { CANDIDATE_STAGE } from "@/lib/domain/labels";
-import { summariseAvailability } from "@/lib/domain/time";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { formatDateTime, relativeTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { candidateApplications, recommendedJobs } from "@/server/queries/candidate";
 
-export const metadata: Metadata = { title: "Home" };
+export const metadata: Metadata = { title: "My Dashboard" };
 
 export default async function CandidateDashboard() {
   const { candidate, user } = await requireCandidate();
@@ -25,22 +24,27 @@ export default async function CandidateDashboard() {
   const pending = state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending");
   const invitations = state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending");
   const interviews = apps.filter((a) => a.nextInterview);
-  const av = freshness(candidate.availabilityUpdatedAt, "availability");
-  const pay = freshness(candidate.salaryUpdatedAt, "salary");
   const recs = candidate.notificationPrefs.jobRecommendations ? recommendedJobs(candidate) : [];
   const orgName = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "An employer";
-  const jobTitle = (id: string) => state.jobs.find((j) => j.id === id)?.title ?? "a role";
   const visible = candidate.marketplace.discoverable && !candidate.marketplace.paused;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Hi {candidate.preferredName}</h1>
-          <p className="text-sm text-muted-foreground">{active.length ? `You have ${active.length} active application${active.length === 1 ? "" : "s"}.` : "Find a role that fits your life."}</p>
-        </div>
-        {user.isDemo ? <DemoNotice>Fictional candidate profile</DemoNotice> : null}
+      <div>
+        <Button asChild>
+          <Link href="/candidate/dashboard/preview">
+            <Eye /> Preview Profile
+          </Link>
+        </Button>
       </div>
+      <CandidateProfileView
+        candidate={candidate}
+        email={candidate.email}
+        photoUrl={candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
+        demo={user.isDemo}
+        editable
+        messageHref="/candidate/messages"
+      />
 
       {pending.length ? (
         <Card className="border-warning-fg/30 bg-warning-bg/40">
@@ -68,8 +72,7 @@ export default async function CandidateDashboard() {
         <Stat icon={visible ? <Eye /> : <EyeOff />} label="Marketplace" value={visible ? "Visible" : candidate.marketplace.discoverable ? "Paused" : "Hidden"} href="/candidate/privacy" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-6">
+      <div className="space-y-6">
           <Card>
             <CardHeader className="flex-row items-center justify-between">
               <div>
@@ -154,42 +157,6 @@ export default async function CandidateDashboard() {
               </CardContent>
             </Card>
           ) : null}
-        </div>
-
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Keep your profile current</CardTitle>
-              <CardDescription>Employers see when information was last updated.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              <Freshness label="Availability" detail={summariseAvailability(candidate.availability)} status={av.status} when={av.label} href="/candidate/availability" />
-              <Freshness
-                label="Pay expectation"
-                detail={candidate.preferences.salary ? `${candidate.preferences.salary.currency} ${candidate.preferences.salary.amount} per ${candidate.preferences.salary.period}` : "Not set"}
-                status={pay.status}
-                when={pay.label}
-                href="/candidate/preferences"
-              />
-            </CardContent>
-          </Card>
-          {invitations.length ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Invitations</CardTitle>
-                <CardDescription>Employers who found you on the marketplace</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {invitations.slice(0, 3).map((i) => (
-                  <Link key={i.id} href="/candidate/invitations" className="block rounded-lg border border-border p-3 text-sm hover:bg-surface-subtle">
-                    <p className="font-medium">{jobTitle(i.jobId)}</p>
-                    <p className="text-[13px] text-muted-foreground">{orgName(i.orgId)}</p>
-                  </Link>
-                ))}
-              </CardContent>
-            </Card>
-          ) : null}
-        </div>
       </div>
     </div>
   );
@@ -207,17 +174,3 @@ function Stat({ icon, label, value, href }: { icon: React.ReactNode; label: stri
   );
 }
 
-function Freshness({ label, detail, status, when, href }: { label: string; detail: string; status: "fresh" | "ageing" | "stale"; when: string; href: string }) {
-  return (
-    <div className="flex items-start justify-between gap-3 rounded-lg bg-surface-subtle p-3">
-      <div className="min-w-0">
-        <p className="font-medium">{label}</p>
-        <p className="truncate text-[13px] text-muted-foreground">{detail}</p>
-        <p className={status === "stale" ? "text-xs text-warning-fg" : "text-xs text-muted-foreground"}>{when}</p>
-      </div>
-      <Button asChild variant="secondary" size="sm">
-        <Link href={href}>{status === "fresh" ? "Edit" : "Confirm"}</Link>
-      </Button>
-    </div>
-  );
-}

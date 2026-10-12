@@ -4,6 +4,7 @@ import { freshness } from "@/lib/domain/freshness";
 import type { EmployerContext } from "@/server/auth/session";
 import { visibleJobs } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { screenApplicants } from "@/lib/matching/screen";
 import { getJobMatches } from "@/server/services/matching";
 
 export interface ApplicationFilters {
@@ -15,6 +16,8 @@ export interface ApplicationFilters {
   missingOnly?: boolean;
   minScore?: number;
   shortlistId?: string;
+  /** Illustrative interview-ready shortlist for one job's screening funnel. */
+  pool?: "ready";
   sort: "score" | "recent" | "name" | "missing";
   page: number;
   pageSize: number;
@@ -60,6 +63,7 @@ export function parseApplicationFilters(sp: Record<string, string | string[] | u
     missingOnly: s("missing") === "1",
     minScore: s("min") ? Math.max(0, Math.min(100, Number(s("min")) || 0)) : undefined,
     shortlistId: s("shortlist"),
+    pool: s("pool") === "ready" ? "ready" : undefined,
     sort: sort === "recent" || sort === "name" || sort === "missing" ? sort : "score",
     page: Math.max(1, Number(s("page")) || 1),
     pageSize: 50,
@@ -79,6 +83,24 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters) {
   const pendingByApp = new Map<string, number>();
   for (const c of state.clarifications) if (c.status === "pending" && jobIds.has(c.jobId)) pendingByApp.set(c.applicationId, (pendingByApp.get(c.applicationId) ?? 0) + 1);
   const matchesByJob = new Map(scoped.map((j) => [j.id, getJobMatches(j)]));
+  const readyRank = new Map<string, number>();
+  if (f.pool === "ready") {
+    for (const job of scoped) {
+      const apps = state.applications.filter((a) => a.jobId === job.id);
+      const skipped = state.importJobs.filter((i) => i.jobId === job.id).reduce((n, i) => n + i.duplicateRows, 0);
+      const funnel = screenApplicants({
+        requirements: job.requirements,
+        skippedDuplicates: skipped,
+        applicants: apps.flatMap((a) => {
+          const c = candById.get(a.candidateId);
+          if (!c) return [];
+          return [{ id: a.id, email: c.email, appliedAt: a.appliedAt, updatedAt: a.updatedAt, stage: a.stage }];
+        }),
+        match: (id) => matchesByJob.get(job.id)?.get(id),
+      });
+      for (const row of funnel.ranked) readyRank.set(row.applicationId, row.rank);
+    }
+  }
   const q = f.q?.toLowerCase();
   const now = new Date();
 
@@ -87,6 +109,7 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters) {
   for (const a of state.applications) {
     if (!jobIds.has(a.jobId)) continue;
     if (inShortlist && !inShortlist.has(a.id)) continue;
+    if (f.pool === "ready" && !readyRank.has(a.id)) continue;
     const m = matchesByJob.get(a.jobId)?.get(a.id);
     const c = candById.get(a.candidateId);
     if (!m || !c) continue;
@@ -137,8 +160,10 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters) {
         return x.candidateName.localeCompare(y.candidateName);
       case "missing":
         return y.missingCount - x.missingCount || ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential];
-      default:
+      default: {
+        if (f.pool === "ready") return (readyRank.get(x.id) ?? 0) - (readyRank.get(y.id) ?? 0);
         return ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential] || (y.score ?? -1) - (x.score ?? -1) || y.appliedAt.localeCompare(x.appliedAt);
+      }
     }
   });
 

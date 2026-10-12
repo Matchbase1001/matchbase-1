@@ -301,6 +301,15 @@ export interface ExperienceEntry {
   source: EvidenceSource;
 }
 
+export interface EducationEntry {
+  id: ID;
+  school: string;
+  credential: string;
+  startDate?: ISODate;
+  endDate?: ISODate;
+  details: string;
+}
+
 export interface CandidatePreferences {
   desiredTitles: string[];
   industries: string[];
@@ -346,11 +355,18 @@ export interface Candidate {
   searchStatus: SearchStatus;
   experience: ExperienceEntry[];
   skills: string[];
+  /** Schools and qualifications shown on the profile. Not used for matching. */
+  education?: EducationEntry[];
+  /** Topics the candidate wants employers to see. Not used for matching. */
+  interests?: string[];
   qualifications: QualificationFact[];
   yearsExperience: number;
   availability: WeeklyAvailability;
   preferences: CandidatePreferences;
+  /** Yes/no answer used when a job asks about work rights. Not edited on the profile. */
   workRights?: boolean;
+  /** What the candidate typed on their profile, such as a visa or citizenship. */
+  workRightsText?: string;
   marketplace: {
     discoverable: boolean;
     paused: boolean;
@@ -358,6 +374,14 @@ export interface Candidate {
   };
   consents: ConsentEvent[];
   notificationPrefs: NotificationPreferences;
+  /** Resume kept on the profile and attached when the candidate applies. Never shown on marketplace previews. */
+  resume?: ApplicationDocument;
+  /**
+   * Photo the candidate uploaded for their profile. Shown to them and to an
+   * employer who opens their application. Never used for matching, and never
+   * included on anonymous marketplace previews.
+   */
+  photo?: ProfilePhoto;
   profileUpdatedAt: ISODate;
   availabilityUpdatedAt: ISODate;
   salaryUpdatedAt: ISODate;
@@ -402,6 +426,14 @@ export interface MatchOverride {
   reason: string;
   by: ID;
   at: ISODate;
+}
+
+export interface ProfilePhoto {
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  sizeBytes: number;
+  uploadedAt: ISODate;
+  /** Storage key in a private bucket. Never a public URL. */
+  storageKey: string;
 }
 
 export interface ApplicationDocument {
@@ -674,10 +706,27 @@ export interface Invoice {
 // Operations
 // ---------------------------------------------------------------------------
 
+export interface ChatMessage {
+  id: ID;
+  senderUserId: ID;
+  body: string;
+  at: ISODate;
+}
+
+/** One room per employer organisation and candidate. */
+export interface Conversation {
+  id: ID;
+  orgId: ID;
+  candidateId: ID;
+  messages: ChatMessage[];
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
 export interface Notification {
   id: ID;
   userId: ID;
-  kind: "clarification_request" | "clarification_answered" | "status_change" | "interview" | "invitation" | "system" | "match_update";
+  kind: "clarification_request" | "clarification_answered" | "status_change" | "interview" | "invitation" | "system" | "match_update" | "message";
   title: string;
   body: string;
   href?: string;

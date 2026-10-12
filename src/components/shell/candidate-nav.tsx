@@ -5,12 +5,11 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { href: "/candidate/dashboard", label: "Home" },
+  { href: "/candidate/dashboard", label: "My Dashboard" },
   { href: "/candidate/jobs", label: "Jobs" },
   { href: "/candidate/applications", label: "Applications" },
   { href: "/candidate/messages", label: "Messages", badgeKey: "messages" as const },
   { href: "/candidate/invitations", label: "Invitations", badgeKey: "invitations" as const },
-  { href: "/candidate/profile", label: "Profile" },
   { href: "/candidate/availability", label: "Availability" },
   { href: "/candidate/preferences", label: "Preferences" },
   { href: "/candidate/privacy", label: "Privacy" },
