@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Check, Minus } from "lucide-react";
 import { brand } from "@/config/brand";
+import { LockNowButton } from "@/components/access/passcode-prompt";
+import { sensitiveAreaBlock } from "@/components/access/sensitive-area-gate";
 import { ChangePlanButton, MockCancelButton, PortalButton } from "@/components/billing/billing-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,6 +42,8 @@ function UsageRow({ label, used, limit }: { label: string; used: number; limit: 
 
 export default async function BillingPage({ searchParams }: PageProps<"/employer/billing">) {
   const ctx = await requireEmployer();
+  const blocked = await sensitiveAreaBlock(ctx, "billing", "Only people whose permission set includes billing can view plans and invoices. Ask your account owner.");
+  if (blocked) return blocked;
   const sp = await searchParams;
   const state = db();
   const canManage = ctx.can("billing:manage");
@@ -73,7 +77,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
 
   return (
     <>
-      <PageHeader title="Billing" description="Plans are billed to the employer. Candidates never pay to create a profile or apply." />
+      <PageHeader title="Billing" description="Plans are billed to the employer. Candidates never pay to create a profile or apply." actions={<LockNowButton />} />
 
       {sp.checkout === "success" ? (
         <DemoNotice className="mb-6">Stripe checkout finished. Your plan updates once Stripe confirms the subscription — refresh in a moment if it hasn&apos;t changed yet.</DemoNotice>
@@ -119,7 +123,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
                 {mode === "mock" && current.id !== "free" ? <MockCancelButton cancelAtPeriodEnd={sub.cancelAtPeriodEnd} periodEnd={formatDate(sub.currentPeriodEnd)} /> : null}
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">Only organisation owners can change the plan.</p>
+              <p className="text-xs text-muted-foreground">Your permission set doesn&apos;t include changing the plan.</p>
             )}
           </CardContent>
         </Card>

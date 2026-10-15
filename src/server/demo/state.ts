@@ -16,6 +16,7 @@ import type {
   OrgInvitation,
   OrgMember,
   Organisation,
+  PermissionSet,
   SavedFilter,
   Shortlist,
   Subscription,
@@ -53,6 +54,7 @@ export interface DemoState {
   credentials: Credential[];
   organisations: Organisation[];
   members: OrgMember[];
+  permissionSets: PermissionSet[];
   orgInvitations: OrgInvitation[];
   jobs: Job[];
   candidates: Candidate[];

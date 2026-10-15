@@ -30,6 +30,7 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
     );
   }
 
+  const accessName = inv.role === "owner" ? "account owner" : (state.permissionSets.find((s) => s.id === inv.permissionSetId)?.name ?? ORG_ROLE_LABELS[inv.role]);
   const session = await getSessionUser();
   const existing = state.users.some((u) => u.email.toLowerCase() === inv.email);
   const mode = session ? (session.user.email.toLowerCase() === inv.email ? "accept" : "wrong_account") : existing ? "sign_in" : "create";
@@ -40,7 +41,8 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
         <CardHeader>
           <CardTitle>Join {org.name}</CardTitle>
           <CardDescription>
-            {userName(inv.invitedBy)} invited <span className="font-medium text-foreground">{inv.email}</span> to join as {ORG_ROLE_LABELS[inv.role].toLowerCase()}.
+            {userName(inv.invitedBy)} invited <span className="font-medium text-foreground">{inv.email}</span> to join with {accessName} access.
+            {inv.passcodeHash ? " They'll give you your 4-digit personal passcode separately." : " You'll create a personal passcode the first time you open a protected area."}
           </CardDescription>
         </CardHeader>
         <CardContent>

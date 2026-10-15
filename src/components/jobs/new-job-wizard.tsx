@@ -3,18 +3,19 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, Check, FileText, Rocket, Save } from "lucide-react";
-import type { Requirement } from "@/lib/domain/types";
+import { ArrowLeft, ArrowRight, Check, Eye, FileText, Rocket, Save } from "lucide-react";
+import type { Job, Requirement } from "@/lib/domain/types";
 import type { JobDetailsInput } from "@/lib/jobs/schema";
+import { salaryFromDetails } from "@/lib/jobs/details";
 import { createJob } from "@/server/actions/jobs";
 import { checkCriterionText } from "@/lib/fairness/guard";
-import { ARRANGEMENT_LABELS, CRITERION_TYPE_LABELS, EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
+import { PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { JobDetailsForm } from "./job-details-form";
 import { cleanDetails } from "./job-details-editor";
+import { JobPublicSummary } from "./job-public-summary";
 import { RequirementsEditor, type RequirementIssueLike } from "./requirements-editor";
 
 const STEPS = ["Job details", "Requirements", "Review & publish"] as const;
@@ -23,7 +24,8 @@ function detailProblems(v: JobDetailsInput): string[] {
   const p: string[] = [];
   if (v.title.trim().length < 3) p.push("Enter a job title.");
   if (v.description.trim().length < 20) p.push("Describe the role in at least 20 characters.");
-  if (Number(v.salaryMax) < Number(v.salaryMin)) p.push("Maximum pay must be at least the minimum.");
+  if ([v.salaryMin, v.salaryMax].some((x) => x !== "" && x !== undefined && !(Number(x) >= 0))) p.push("Pay can't be negative.");
+  else if (v.salaryMin !== "" && v.salaryMax !== "" && Number(v.salaryMax) < Number(v.salaryMin)) p.push("Maximum pay must be at least the minimum.");
   if (Number(v.hoursMax) < Number(v.hoursMin)) p.push("Maximum weekly hours must be at least the minimum.");
   if (Number(v.positions) < 1) p.push("Positions must be at least 1.");
   for (const issue of [v.title, v.description].flatMap(checkCriterionText)) p.push(issue.message);
@@ -34,12 +36,17 @@ export function NewJobWizard({
   initialDetails,
   initialRequirements,
   canPublish,
+  publishBlocked = false,
   copiedFrom,
+  orgName,
 }: {
   initialDetails: JobDetailsInput;
   initialRequirements: Requirement[];
   canPublish: boolean;
+  /** The organisation's business details haven't been checked yet, so only drafts are allowed. */
+  publishBlocked?: boolean;
   copiedFrom?: string;
+  orgName: string;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -49,13 +56,14 @@ export function NewJobWizard({
   const [problems, setProblems] = useState<string[]>([]);
   const [pending, start] = useTransition();
 
+  const pay = salaryFromDetails(details);
   const ctx = {
     currency: details.currency,
     period: details.period,
     country: details.country,
     location: { lat: Number(details.lat), lng: Number(details.lng), label: details.locationLabel },
-    salaryMin: Number(details.salaryMin),
-    salaryMax: Number(details.salaryMax),
+    salaryMin: pay?.min,
+    salaryMax: pay?.max,
   };
   const essentials = reqs.filter((r) => r.kind === "essential");
   const preferred = reqs.filter((r) => r.kind === "preferred");
@@ -86,8 +94,9 @@ export function NewJobWizard({
         toast.error(res.error);
         return;
       }
-      toast.success(publish ? "Job published. Share the application form to start receiving applicants." : "Draft saved.");
-      router.push(`/employer/jobs/${res.data!.jobId}?tab=${publish ? "form" : "overview"}`);
+      const { jobId } = res.data!;
+      toast.success(publish ? "Your job is live. Use Preview Job to see it as candidates do." : "Draft saved. It stays private until you publish it.");
+      router.push(`/employer/jobs/${jobId}?tab=${publish ? "form" : "overview"}`);
     });
 
   return (
@@ -155,28 +164,40 @@ export function NewJobWizard({
         <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
           <Card>
             <CardHeader>
-              <CardTitle>{details.title || "Untitled job"}</CardTitle>
-              <CardDescription>
-                {details.locationLabel} · {EMPLOYMENT_TYPE_LABELS[details.employmentType]} · {ARRANGEMENT_LABELS[details.arrangement]} · {details.currency} {String(details.salaryMin)}–
-                {String(details.salaryMax)} per {details.period} · {String(details.positions)} position{Number(details.positions) === 1 ? "" : "s"}
-              </CardDescription>
+              <CardTitle className="flex items-center gap-2">
+                <Eye className="size-4 text-primary" aria-hidden /> Public preview
+              </CardTitle>
+              <CardDescription>This is exactly what candidates will see once you publish. Go back to any step to change it.</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-5 text-sm">
-              <p className="whitespace-pre-line text-muted-foreground">{details.description}</p>
-              <RequirementSummary title="Essential requirements" items={essentials} empty="No essential requirements. Every applicant will be ranked on preferred criteria only." />
-              <RequirementSummary title="Preferred criteria" items={preferred} empty="No preferred criteria. Applicants who meet the essentials won't be ranked further." />
+            <CardContent>
+              <div className="rounded-xl border border-border bg-background p-5 sm:p-6">
+                <JobPublicSummary job={previewJob(details, reqs)} orgName={orgName} />
+              </div>
+              {!essentials.length || !preferred.length ? (
+                <p className="mt-3 text-[13px] text-muted-foreground">
+                  {!essentials.length ? "No essential requirements: every applicant will be ranked on preferred criteria only. " : ""}
+                  {!preferred.length ? "No preferred criteria: applicants who meet the essentials won't be ranked further." : ""}
+                </p>
+              ) : null}
             </CardContent>
           </Card>
           <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <FileText className="size-4 text-primary" aria-hidden /> Application form
+                  <FileText className="size-4 text-primary" aria-hidden /> Publish
                 </CardTitle>
-                <CardDescription>A hosted form is generated from these requirements, asking only what&apos;s needed to evaluate them. You can edit the questions after saving.</CardDescription>
+                <CardDescription>
+                  Publishing makes this advertisement public on its application link and lists it in Jobs for candidates. A hosted application form is generated from your requirements; you can edit
+                  its questions afterwards.
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
-                {canPublish ? (
+                {canPublish && publishBlocked ? (
+                  <p className="text-[13px] text-muted-foreground" data-testid="publish-blocked">
+                    {PUBLISH_BLOCKED_MESSAGE}
+                  </p>
+                ) : canPublish ? (
                   <Button className="w-full" onClick={() => submit(true)} disabled={pending}>
                     <Rocket /> {pending ? "Publishing…" : "Publish job"}
                   </Button>
@@ -206,26 +227,30 @@ export function NewJobWizard({
   );
 }
 
-function RequirementSummary({ title, items, empty }: { title: string; items: Requirement[]; empty: string }) {
-  const total = items.reduce((s, r) => s + r.weight, 0);
-  return (
-    <section>
-      <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
-      {items.length ? (
-        <ul className="divide-y divide-border rounded-lg border border-border">
-          {items.map((r) => (
-            <li key={r.id} className="flex items-center justify-between gap-3 px-3 py-2">
-              <span>{r.label}</span>
-              <span className="flex shrink-0 items-center gap-2">
-                <Badge>{CRITERION_TYPE_LABELS[r.spec.type]}</Badge>
-                {r.kind === "preferred" && total ? <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">{Math.round((r.weight / total) * 100)}%</span> : null}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-[13px] text-muted-foreground">{empty}</p>
-      )}
-    </section>
-  );
+function previewJob(d: JobDetailsInput, requirements: Requirement[]): Job {
+  return {
+    id: "preview",
+    orgId: "",
+    slug: "preview",
+    title: d.title.trim() || "Untitled job",
+    department: d.department ?? "",
+    industry: d.industry,
+    employmentType: d.employmentType,
+    positions: Number(d.positions),
+    description: d.description,
+    responsibilities: cleanDetails(d).responsibilities ?? [],
+    location: { lat: Number(d.lat), lng: Number(d.lng), label: d.locationLabel, city: d.city ?? "", country: d.country },
+    arrangement: d.arrangement,
+    salary: salaryFromDetails(d),
+    weeklyHours: { min: Number(d.hoursMin), max: Number(d.hoursMax) },
+    startDate: d.startDate || undefined,
+    deadline: d.deadline || undefined,
+    status: "open",
+    requirements,
+    requirementsVersion: 1,
+    questions: [],
+    marketplaceVisible: true,
+    createdAt: "",
+    updatedAt: "",
+  };
 }

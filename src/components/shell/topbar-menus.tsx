@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useTransition } from "react";
-import { Bell, Check, ChevronDown, LogOut, Repeat, Building, UserRound } from "lucide-react";
+import { Bell, Check, ChevronDown, KeyRound, LogOut, Repeat, Building, UserRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
@@ -89,6 +89,7 @@ export function UserMenu({
   demo,
   currentPersona,
   profileHref,
+  accountHref,
 }: {
   name: string;
   email: string;
@@ -96,6 +97,7 @@ export function UserMenu({
   demo: boolean;
   currentPersona?: string;
   profileHref?: string;
+  accountHref?: string;
 }) {
   return (
     <DropdownMenu>
@@ -140,6 +142,13 @@ export function UserMenu({
           <DropdownMenuItem asChild>
             <Link href={profileHref}>
               <UserRound /> My Dashboard
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {accountHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={accountHref}>
+              <KeyRound /> My account and passcode
             </Link>
           </DropdownMenuItem>
         ) : null}

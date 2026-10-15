@@ -3,7 +3,7 @@ import { env } from "@/config/env";
 import { EmployerMobileNav, EmployerSidebar, type NavKey } from "@/components/shell/employer-sidebar";
 import { NotificationsBell, OrgSwitcher, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
-import { ORG_ROLE_LABELS } from "@/lib/domain/labels";
+import { resolveAccess } from "@/lib/access/member-access";
 import { requireEmployer } from "@/server/auth/session";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
@@ -17,13 +17,14 @@ const PERSONA_BY_USER: Record<string, string> = {
 export default async function EmployerLayout({ children }: LayoutProps<"/employer">) {
   const ctx = await requireEmployer();
   const locked: NavKey[] = [];
-  if (!ctx.hasFeature("what_if_simulator")) locked.push("simulator");
   if (!ctx.hasFeature("marketplace_discovery")) locked.push("talent-pool");
   const hidden: NavKey[] = [];
+  if (!ctx.can("team:manage")) hidden.push("team");
   if (!ctx.can("billing:manage")) hidden.push("billing");
   if (!ctx.can("settings:manage")) hidden.push("settings");
-  if (!ctx.can("scenarios:run")) hidden.push("simulator");
   if (!ctx.can("marketplace:search")) hidden.push("talent-pool");
+  if (!ctx.can("analytics:view")) hidden.push("analytics");
+  const sets = db().permissionSets;
 
   const notifications = db()
     .notifications.filter((n) => n.userId === ctx.user.id)
@@ -35,7 +36,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
       <EmployerSidebar locked={locked} hidden={hidden} orgName={ctx.org.name} planName={ctx.plan.name} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6">
-          <OrgSwitcher current={{ id: ctx.org.id, name: ctx.org.name }} orgs={ctx.memberships.map((m) => ({ id: m.org.id, name: m.org.name, role: ORG_ROLE_LABELS[m.member.role] }))} />
+          <OrgSwitcher current={{ id: ctx.org.id, name: ctx.org.name }} orgs={ctx.memberships.map((m) => ({ id: m.org.id, name: m.org.name, role: resolveAccess(m.member, sets).label }))} />
           <form action="/employer/candidates" role="search" className="relative max-w-md flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <label htmlFor="global-search" className="sr-only">
@@ -55,9 +56,10 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
             <UserMenu
               name={ctx.user.name}
               email={ctx.user.email}
-              subtitle={`${ORG_ROLE_LABELS[ctx.member.role]} · ${ctx.org.name}`}
+              subtitle={`${ctx.access.label} · ${ctx.org.name}`}
               demo={env.APP_DATA_MODE === "demo" && ctx.user.isDemo}
               currentPersona={PERSONA_BY_USER[ctx.user.id]}
+              accountHref="/employer/account"
             />
           </div>
         </header>

@@ -4,25 +4,51 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { checkLimit } from "@/lib/billing/plans";
-import type { OrgRole } from "@/lib/domain/types";
+import { describeLocations, locationsWithin, resolveAccess, roleForSet } from "@/lib/access/member-access";
+import { isValidPasscode, PASSCODE_LENGTH } from "@/lib/access/passcode-policy";
+import { isFullAccess, normalisePermissions } from "@/lib/access/permissions";
+import type { MemberLocations, OrgMember, OrgRole } from "@/lib/domain/types";
+import { hashPasscode, requireSensitive } from "@/server/auth/passcode";
 import { hashPassword } from "@/server/auth/password";
-import { getSessionUser, requireEmployer, startSession, type EmployerContext } from "@/server/auth/session";
+import { getSessionUser, startSession, type EmployerContext } from "@/server/auth/session";
 import { createToken, verifyToken } from "@/server/auth/tokens";
 import { commit, db } from "@/server/demo/store";
+import { orgPermissionSets } from "@/server/queries/team";
 import { audit } from "@/server/services/audit";
 import { newId } from "@/server/util/ids";
 import { rateLimit } from "@/server/util/rate-limit";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const INVITE_PURPOSE = "org-invite";
-const ROLES = ["owner", "admin", "recruiter", "hiring_manager"] as const;
+
+/** What a manager chooses for a team member, in the order of the Add team member form. */
+export interface MemberAccessInput {
+  title: string;
+  phone: string;
+  legalName: string;
+  /** "owner" (account owner) or a permission set id. */
+  access: string;
+  locations: MemberLocations;
+  assignedJobIds: string[];
+  authorisedRepresentative: boolean;
+}
+
+const AccessSchema = z.object({
+  title: z.string().trim().max(60),
+  phone: z
+    .string()
+    .trim()
+    .max(30)
+    .refine((p) => p === "" || /^\+?[\d\s()-]{6,}$/.test(p), "Enter a valid phone number."),
+  legalName: z.string().trim().max(120),
+  access: z.string().min(1, "Choose a permission set."),
+  locations: z.union([z.literal("all"), z.array(z.string().trim().min(1).max(80)).max(50)]),
+  assignedJobIds: z.array(z.string()).max(200),
+  authorisedRepresentative: z.boolean(),
+});
 
 function ownersOf(orgId: string) {
   return db().members.filter((m) => m.orgId === orgId && m.role === "owner");
-}
-
-function assertCanAssign(ctx: EmployerContext, role: OrgRole) {
-  if (role === "owner" && ctx.member.role !== "owner") throw new UserFacingError("Only an owner can make someone an owner.");
 }
 
 function validJobIds(ctx: EmployerContext, ids: string[]) {
@@ -34,35 +60,83 @@ function validJobIds(ctx: EmployerContext, ids: string[]) {
   return ids.filter((id) => own.has(id));
 }
 
-export async function inviteMember(input: { email: string; role: OrgRole; title?: string; assignedJobIds?: string[] }): Promise<ActionResult<{ link: string }>> {
+/** Turns the access choice into a role and permission set, enforcing who may grant what. */
+function resolveChoice(ctx: EmployerContext, choice: string): { role: OrgRole; setId?: string; fullAccess: boolean; assignedJobsOnly: boolean } {
+  if (choice === "owner") {
+    if (!ctx.access.isOwner) throw new UserFacingError("Only an account owner can make someone an account owner.");
+    return { role: "owner", fullAccess: true, assignedJobsOnly: false };
+  }
+  const set = orgPermissionSets(ctx.org.id).find((s) => s.id === choice);
+  if (!set) throw new UserFacingError("That permission set no longer exists. Refresh and try again.");
+  if (!ctx.access.isOwner) {
+    const perms = normalisePermissions(set.permissions);
+    if (perms.includes("billing:manage")) throw new UserFacingError("Only an account owner can give someone a permission set that includes billing.");
+    if (perms.some((p) => !ctx.can(p))) throw new UserFacingError("You can't give someone access you don't have yourself.");
+  }
+  return { role: roleForSet(set), setId: set.id, fullAccess: isFullAccess(set.permissions), assignedJobsOnly: set.assignedJobsOnly };
+}
+
+function resolveLocations(ctx: EmployerContext, role: OrgRole, requested: MemberLocations, current?: MemberLocations): MemberLocations {
+  if (role === "owner") return "all";
+  if (!ctx.can("locations:assign")) return current ?? ctx.access.locations;
+  if (Array.isArray(requested) && requested.length === 0) throw new UserFacingError("Choose at least one location, or All locations.");
+  if (!locationsWithin(ctx.access.locations, requested)) throw new UserFacingError(`You can only give access to your own locations (${describeLocations(ctx.access.locations)}).`);
+  return Array.isArray(requested) ? [...new Set(requested)] : "all";
+}
+
+function requireRepDetails(email: string | undefined, phone: string, legalName: string) {
+  if (!email || !phone || legalName.length < 2) {
+    throw new UserFacingError("Authorised representatives need a valid email, a phone number and their full legal name.");
+  }
+}
+
+function assertCanManage(ctx: EmployerContext, m: OrgMember) {
+  if (m.role === "owner" && !ctx.access.isOwner) throw new UserFacingError("Only an account owner can change another owner.");
+  if (!ctx.access.isOwner && resolveAccess(m, db().permissionSets).permissions.includes("billing:manage")) {
+    throw new UserFacingError("Only an account owner can change someone who has billing access.");
+  }
+}
+
+export async function inviteMember(input: { email: string; passcode?: string } & MemberAccessInput): Promise<ActionResult<{ link: string }>> {
   return run(async () => {
-    const ctx = await requireEmployer("team:manage");
-    const v = z
-      .object({ email: z.email("Enter a valid email address.").max(120), role: z.enum(ROLES), title: z.string().trim().max(60).optional(), assignedJobIds: z.array(z.string()).max(100).optional() })
-      .parse({ ...input, email: input.email.trim().toLowerCase() });
-    assertCanAssign(ctx, v.role);
+    const ctx = await requireSensitive("team:manage");
+    const email = z.email("Enter a valid email address.").max(120).parse(input.email.trim().toLowerCase());
+    const v = AccessSchema.parse(input);
+    const passcode = (input.passcode ?? "").trim();
+    if (passcode && !isValidPasscode(passcode)) throw new UserFacingError(`Personal passcodes are ${PASSCODE_LENGTH} digits.`);
+    const choice = resolveChoice(ctx, v.access);
+    const locations = resolveLocations(ctx, choice.role, v.locations);
+    const rep = choice.fullAccess || v.authorisedRepresentative;
+    if (rep && choice.role !== "owner") requireRepDetails(email, v.phone, v.legalName);
+
     const state = db();
     const seats = state.members.filter((m) => m.orgId === ctx.org.id).length + state.orgInvitations.filter((i) => i.orgId === ctx.org.id && i.status === "pending").length;
     const limit = checkLimit(ctx.plan, "seats", seats);
     if (!limit.allowed) throw new UserFacingError(`${limit.reason} Upgrade or remove a member to invite more people.`);
-    const existingUser = state.users.find((u) => u.email.toLowerCase() === v.email);
+    const existingUser = state.users.find((u) => u.email.toLowerCase() === email);
     if (existingUser && state.members.some((m) => m.orgId === ctx.org.id && m.userId === existingUser.id)) throw new UserFacingError("This person is already a member.");
-    if (state.orgInvitations.some((i) => i.orgId === ctx.org.id && i.email === v.email && i.status === "pending")) throw new UserFacingError("There's already a pending invitation for this email.");
+    if (state.orgInvitations.some((i) => i.orgId === ctx.org.id && i.email === email && i.status === "pending")) throw new UserFacingError("There's already a pending invitation for this email.");
     if (!rateLimit(`team-invite:${ctx.org.id}`, 30, 86_400_000).ok) throw new UserFacingError("Too many invitations today. Try again tomorrow.");
 
     const inv = {
       id: newId("oinv"),
       orgId: ctx.org.id,
-      email: v.email,
-      role: v.role,
+      email,
+      role: choice.role,
       invitedBy: ctx.user.id,
       createdAt: new Date().toISOString(),
       status: "pending" as const,
       title: v.title,
-      assignedJobIds: v.role === "hiring_manager" ? validJobIds(ctx, v.assignedJobIds ?? []) : [],
+      assignedJobIds: choice.assignedJobsOnly ? validJobIds(ctx, v.assignedJobIds) : [],
+      permissionSetId: choice.setId,
+      locations,
+      authorisedRepresentative: rep,
+      phone: v.phone || undefined,
+      legalName: v.legalName || undefined,
+      passcodeHash: passcode ? hashPasscode(passcode) : undefined,
     };
     state.orgInvitations.unshift(inv);
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.invited", targetType: "invitation", targetId: inv.id, detail: `${v.email} as ${v.role}` });
+    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.invited", targetType: "invitation", targetId: inv.id, detail: `${email} with ${choice.role === "owner" ? "account owner" : (orgPermissionSets(ctx.org.id).find((s) => s.id === choice.setId)?.name ?? "access")}` });
     commit();
     revalidatePath("/employer/team");
     return { link: `/join/${createToken(INVITE_PURPOSE, inv.id, 14)}` };
@@ -71,7 +145,7 @@ export async function inviteMember(input: { email: string; role: OrgRole; title?
 
 export async function inviteLink(invitationId: string): Promise<ActionResult<{ link: string }>> {
   return run(async () => {
-    const ctx = await requireEmployer("team:manage");
+    const ctx = await requireSensitive("team:manage");
     const inv = db().orgInvitations.find((i) => i.id === invitationId && i.orgId === ctx.org.id && i.status === "pending");
     if (!inv) throw new UserFacingError("Invitation not found.");
     return { link: `/join/${createToken(INVITE_PURPOSE, inv.id, 14)}` };
@@ -80,7 +154,7 @@ export async function inviteLink(invitationId: string): Promise<ActionResult<{ l
 
 export async function revokeInvitation(invitationId: string): Promise<ActionResult> {
   return run(async () => {
-    const ctx = await requireEmployer("team:manage");
+    const ctx = await requireSensitive("team:manage");
     const inv = db().orgInvitations.find((i) => i.id === invitationId && i.orgId === ctx.org.id);
     if (!inv || inv.status !== "pending") throw new UserFacingError("Invitation not found.");
     inv.status = "revoked";
@@ -91,20 +165,40 @@ export async function revokeInvitation(invitationId: string): Promise<ActionResu
   });
 }
 
-export async function updateMember(memberId: string, input: { role: OrgRole; title: string; assignedJobIds: string[] }): Promise<ActionResult> {
+export async function updateMember(memberId: string, input: MemberAccessInput): Promise<ActionResult> {
   return run(async () => {
-    const ctx = await requireEmployer("team:manage");
-    const m = db().members.find((x) => x.id === memberId && x.orgId === ctx.org.id);
+    const ctx = await requireSensitive("team:manage");
+    const state = db();
+    const m = state.members.find((x) => x.id === memberId && x.orgId === ctx.org.id);
     if (!m) throw new UserFacingError("Member not found.");
-    const v = z.object({ role: z.enum(ROLES), title: z.string().trim().max(60), assignedJobIds: z.array(z.string()).max(200) }).parse(input);
-    if (m.role === "owner" && ctx.member.role !== "owner") throw new UserFacingError("Only an owner can change another owner.");
-    assertCanAssign(ctx, v.role);
-    if (m.role === "owner" && v.role !== "owner" && ownersOf(ctx.org.id).length === 1) throw new UserFacingError("An organisation needs at least one owner. Make someone else an owner first.");
-    const before = m.role;
-    m.role = v.role;
+    const v = AccessSchema.parse(input);
+    assertCanManage(ctx, m);
+    const choice = resolveChoice(ctx, v.access);
+    if (m.role === "owner" && choice.role !== "owner" && ownersOf(ctx.org.id).length === 1) throw new UserFacingError("An organisation needs at least one account owner. Make someone else an owner first.");
+    if (m.userId === ctx.user.id && (choice.role !== m.role || choice.setId !== m.permissionSetId) && !ctx.access.isOwner) throw new UserFacingError("You can't change your own permission set. Ask another team manager.");
+
+    const before = resolveAccess(m, state.permissionSets);
+    const locations = resolveLocations(ctx, choice.role, v.locations, m.locations ?? "all");
+    // Full access always includes authorised representative.
+    const rep = choice.fullAccess || v.authorisedRepresentative;
+    const email = state.users.find((u) => u.id === m.userId)?.email;
+    if (rep && !before.authorisedRepresentative && choice.role !== "owner") requireRepDetails(email, v.phone, v.legalName);
+
+    m.role = choice.role;
+    m.permissionSetId = choice.setId;
     m.title = v.title;
-    m.assignedJobIds = v.role === "hiring_manager" ? validJobIds(ctx, v.assignedJobIds) : [];
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.member_updated", targetType: "member", targetId: m.id, detail: before !== v.role ? `${before} → ${v.role}` : "details updated" });
+    m.phone = v.phone || undefined;
+    m.legalName = v.legalName || undefined;
+    m.locations = locations;
+    m.authorisedRepresentative = rep;
+    m.assignedJobIds = choice.assignedJobsOnly ? validJobIds(ctx, v.assignedJobIds) : [];
+    const after = resolveAccess(m, state.permissionSets);
+    const changes = [
+      before.label !== after.label ? `${before.label} → ${after.label}` : null,
+      describeLocations(before.locations) !== describeLocations(after.locations) ? `locations: ${describeLocations(after.locations)}` : null,
+      before.authorisedRepresentative !== after.authorisedRepresentative ? (after.authorisedRepresentative ? "now an authorised representative" : "no longer an authorised representative") : null,
+    ].filter(Boolean);
+    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.member_updated", targetType: "member", targetId: m.id, detail: changes.join("; ") || "details updated" });
     commit();
     revalidatePath("/employer", "layout");
     return undefined;
@@ -113,12 +207,12 @@ export async function updateMember(memberId: string, input: { role: OrgRole; tit
 
 export async function removeMember(memberId: string): Promise<ActionResult> {
   return run(async () => {
-    const ctx = await requireEmployer("team:manage");
+    const ctx = await requireSensitive("team:manage");
     const state = db();
     const idx = state.members.findIndex((x) => x.id === memberId && x.orgId === ctx.org.id);
     if (idx < 0) throw new UserFacingError("Member not found.");
     const m = state.members[idx];
-    if (m.role === "owner" && ctx.member.role !== "owner") throw new UserFacingError("Only an owner can remove another owner.");
+    assertCanManage(ctx, m);
     if (m.role === "owner" && ownersOf(ctx.org.id).length === 1) throw new UserFacingError("You can't remove the only owner.");
     if (m.userId === ctx.user.id) throw new UserFacingError("You can't remove yourself. Ask another administrator.");
     state.members.splice(idx, 1);
@@ -143,9 +237,26 @@ function loadInvitation(token: string) {
 function addMembership(inv: ReturnType<typeof loadInvitation>, userId: string) {
   const state = db();
   if (!state.members.some((m) => m.orgId === inv.orgId && m.userId === userId)) {
-    state.members.push({ id: newId("mem"), orgId: inv.orgId, userId, role: inv.role, title: inv.title ?? "", assignedJobIds: inv.assignedJobIds ?? [], joinedAt: new Date().toISOString() });
+    const now = new Date().toISOString();
+    state.members.push({
+      id: newId("mem"),
+      orgId: inv.orgId,
+      userId,
+      role: inv.role,
+      title: inv.title ?? "",
+      assignedJobIds: inv.assignedJobIds ?? [],
+      joinedAt: now,
+      permissionSetId: inv.role === "owner" ? undefined : inv.permissionSetId,
+      locations: inv.locations ?? "all",
+      authorisedRepresentative: inv.role === "owner" || !!inv.authorisedRepresentative,
+      phone: inv.phone,
+      legalName: inv.legalName,
+      passcodeHash: inv.passcodeHash,
+      passcodeUpdatedAt: inv.passcodeHash ? now : undefined,
+    });
   }
   inv.status = "accepted";
+  inv.passcodeHash = undefined;
   audit({ orgId: inv.orgId, actorId: userId, action: "team.invitation_accepted", targetType: "invitation", targetId: inv.id });
   commit();
 }

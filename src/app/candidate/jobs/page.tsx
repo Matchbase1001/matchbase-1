@@ -81,7 +81,11 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
                   <p className="mt-2 flex items-center gap-1.5 text-[13px] text-muted-foreground">
                     <MapPin className="size-3.5" aria-hidden /> {job.location.label} · {ARRANGEMENT_LABELS[job.arrangement]} · {EMPLOYMENT_TYPE_LABELS[job.employmentType]}
                   </p>
-                  <p className="mt-1 text-sm">{formatSalaryRange(job.salary)}</p>
+                  {job.salary ? (
+                    <p className="mt-1 text-sm" data-testid="job-pay">
+                      {formatSalaryRange(job.salary)}
+                    </p>
+                  ) : null}
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <Badge tone={h.tone}>{h.label}</Badge>
                     <Badge tone="intelligence">

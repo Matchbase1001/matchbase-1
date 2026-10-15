@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { LogOut } from "lucide-react";
+import { verificationStatus } from "@/lib/abn/legitimacy";
+import { db } from "@/server/demo/store";
 import { Logo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,6 +10,7 @@ import { requirePlatformAdmin } from "@/server/auth/session";
 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const user = await requirePlatformAdmin();
+  const reviewCount = db().organisations.filter((o) => verificationStatus(o) === "pending_review").length;
   return (
     <div className="min-h-dvh bg-background">
       <header className="border-b border-border bg-surface">
@@ -14,6 +18,19 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
           <div className="flex items-center gap-3">
             <Logo href="/admin" />
             <Badge tone="navy">Platform admin</Badge>
+            <nav aria-label="Admin" className="ml-3 hidden items-center gap-1 text-sm sm:flex">
+              <Link href="/admin" className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-neutral-bg hover:text-foreground">
+                Overview
+              </Link>
+              <Link href="/admin/businesses" className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-neutral-bg hover:text-foreground">
+                Business reviews
+                {reviewCount ? (
+                  <Badge tone="warning" className="ml-1.5">
+                    {reviewCount}
+                  </Badge>
+                ) : null}
+              </Link>
+            </nav>
           </div>
           <div className="flex items-center gap-3 text-sm text-muted-foreground">
             <span>{user.name}</span>

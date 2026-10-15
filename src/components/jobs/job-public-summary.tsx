@@ -20,9 +20,11 @@ export function JobPublicSummary({ job, orgName }: { job: Job; orgName: string }
           <li className="flex items-center gap-1.5">
             <BriefcaseBusiness className="size-4" aria-hidden /> {EMPLOYMENT_TYPE_LABELS[job.employmentType]}
           </li>
-          <li className="flex items-center gap-1.5">
-            <Wallet className="size-4" aria-hidden /> {formatSalaryRange(job.salary)}
-          </li>
+          {job.salary ? (
+            <li className="flex items-center gap-1.5" data-testid="job-pay">
+              <Wallet className="size-4" aria-hidden /> {formatSalaryRange(job.salary)}
+            </li>
+          ) : null}
           <li className="flex items-center gap-1.5">
             <Clock className="size-4" aria-hidden /> {job.weeklyHours.min}–{job.weeklyHours.max} hrs/week
           </li>

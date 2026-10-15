@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DemoNotice } from "@/components/ui/misc";
 import { demoLogin } from "@/server/actions/auth";
 import { getSessionUser, homeFor } from "@/server/auth/session";
-import { DEMO_PASSWORD } from "@/server/demo/seed";
+import { DEMO_MEMBER_PROFILES, DEMO_PASSWORD } from "@/server/demo/seed";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -51,7 +51,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             <CardTitle className="text-xl">Explore the interactive demo</CardTitle>
             <CardDescription>
               Choose a persona to sign in instantly. All organisations, people and activity are fictional. Demo accounts also accept the password{" "}
-              <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_PASSWORD}</code>.
+              <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_PASSWORD}</code>. Personal passcodes for billing, team and settings: Maya{" "}
+              <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_maya.passcode}</code>, Daniel{" "}
+              <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_daniel.passcode}</code>, Priya{" "}
+              <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_priya.passcode}</code>.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">

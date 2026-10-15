@@ -10,8 +10,10 @@ test("hiring managers are limited to assigned jobs and can't change settings or 
   await expect(priya.getByText("You don't have access to this page")).toBeVisible();
 
   await priya.goto("/employer/billing");
-  await expect(priya.getByText("Only organisation owners can change the plan.")).toBeVisible();
+  await expect(priya.getByText("You don't have access to this page")).toBeVisible();
+  await expect(priya.getByLabel("Personal passcode")).toHaveCount(0);
   await expect(priya.getByRole("button", { name: /^(Upgrade|Switch) to (Free|Growth|Business)$/ })).toHaveCount(0);
+  await expect(priya.getByRole("navigation", { name: "Employer navigation" }).first().getByRole("link", { name: "Billing" })).toHaveCount(0);
 
   const res = await priya.request.get("/employer/analytics/export");
   expect(res.status()).toBe(403);

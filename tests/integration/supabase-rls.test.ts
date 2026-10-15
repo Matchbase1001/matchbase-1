@@ -54,7 +54,9 @@ const FIXTURES = `
     ('${U.maya}', 'maya@a.test', 'Maya', null), ('${U.daniel}', 'daniel@a.test', 'Daniel', null),
     ('${U.priya}', 'priya@a.test', 'Priya', null), ('${U.grace}', 'grace@b.test', 'Grace', null),
     ('${U.sam}', 'sam@c.test', 'Sam', null), ('${U.alex}', 'alex@platform.test', 'Alex', 'platform_admin');
-  insert into public.organisations (id, name, slug, settings) values ('org_a', 'Org A', 'org-a', '${settings}'), ('org_b', 'Org B', 'org-b', '${settings}');
+  insert into public.organisations (id, name, slug, settings, abn, verification_status, verification_source) values
+    ('org_a', 'Org A', 'org-a', '${settings}', '51000000680', 'business_verified', 'manual'),
+    ('org_b', 'Org B', 'org-b', '${settings}', null, 'abn_validated', 'abr');
   insert into public.subscriptions (org_id, plan_id, status, provider, current_period_start, current_period_end) values
     ('org_a', 'business', 'active', 'mock', now(), now() + interval '30 days'),
     ('org_b', 'free', 'active', 'mock', now(), now() + interval '30 days');
@@ -196,6 +198,31 @@ describe("role permissions and integrity", () => {
     expect(draft).toHaveLength(1);
   });
 
+  it("hiring managers can create jobs and keep access to them; candidates can't", async () => {
+    await as(
+      U.priya,
+      "insert into public.jobs (id, org_id, slug, title, employment_type, location, arrangement, salary, weekly_hours, status) values ('job_a4', 'org_a', 'a4', 'Priya draft', 'casual', '{}', 'onsite', '{}', '{}', 'draft')",
+    );
+    const jobs = await as<{ id: string }>(U.priya, "select id from public.jobs order by id");
+    expect(jobs.map((j) => j.id)).toEqual(["job_a1", "job_a4"]);
+    const published = await as(U.priya, "update public.jobs set status = 'open' where id = 'job_a4' returning status");
+    expect(published).toEqual([{ status: "open" }]);
+    await as(U.priya, "update public.jobs set status = 'draft' where id = 'job_a4'");
+    await expect(
+      as(U.sam, "insert into public.jobs (org_id, slug, title, employment_type, location, arrangement, salary, weekly_hours) values ('org_a', 'x', 'Injected', 'casual', '{}', 'onsite', '{}', '{}')"),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it("allows jobs that don't list pay", async () => {
+    const rows = await as<{ salary: unknown }>(
+      U.maya,
+      "insert into public.jobs (id, org_id, slug, title, employment_type, location, arrangement, salary, weekly_hours, status) values ('job_a5', 'org_a', 'a5', 'Unpaid listing', 'casual', '{}', 'onsite', null, '{}', 'draft') returning salary",
+    );
+    expect(rows).toEqual([{ salary: null }]);
+    const cleared = await as<{ salary: unknown }>(U.maya, "update public.jobs set salary = null where id = 'job_a2' returning salary");
+    expect(cleared).toEqual([{ salary: null }]);
+  });
+
   it("keeps at least one owner and stops non-owners granting ownership", async () => {
     await expect(as(U.grace, "update public.org_members set role = 'admin' where user_id = $1", [U.grace])).rejects.toThrow(/at least one owner/);
     const escalated = await as(U.daniel, "update public.org_members set role = 'owner' where user_id = $1 returning id", [U.daniel]);
@@ -211,6 +238,88 @@ describe("role permissions and integrity", () => {
   it("bumps the requirements version when requirements change", async () => {
     const rows = await as<{ requirements_version: number }>(U.maya, `update public.jobs set requirements = '[{"id":"r1"}]' where id = 'job_a2' returning requirements_version`);
     expect(rows[0].requirements_version).toBe(2);
+  });
+});
+
+describe("permission sets, locations and passcodes", () => {
+  it("permission sets decide access, and only account owners can grant billing", async () => {
+    await as(U.maya, "insert into public.permission_sets (id, org_id, name, level, permissions) values ('ps_billing', 'org_a', 'Recruiter + Billing', 'enhanced', array['applications:view','billing:manage'])");
+    await as(U.maya, "update public.org_members set permission_set_id = 'ps_billing' where user_id = $1", [U.daniel]);
+    expect(await as(U.daniel, "select app.has_permission('org_a', 'billing:manage') as ok")).toEqual([{ ok: true }]);
+    expect(await as(U.daniel, "select app.has_permission('org_a', 'jobs:create') as ok")).toEqual([{ ok: false }]);
+
+    // Editing the set changes access for everyone in it.
+    await as(U.maya, "update public.permission_sets set permissions = array['applications:view','jobs:create'] where id = 'ps_billing'");
+    expect(await as(U.daniel, "select app.has_permission('org_a', 'billing:manage') as ok")).toEqual([{ ok: false }]);
+    expect(await as(U.daniel, "select app.has_permission('org_a', 'jobs:create') as ok")).toEqual([{ ok: true }]);
+
+    // A Full access member can manage the team but can't hand out billing.
+    await as(U.maya, "insert into public.permission_sets (id, org_id, name, level, permissions) values ('ps_full', 'org_a', 'Full access', 'full', app.role_permissions('admin'))");
+    await as(U.maya, "update public.org_members set permission_set_id = 'ps_full' where user_id = $1", [U.daniel]);
+    const rep = await as<{ authorised_representative: boolean }>(U.maya, "select authorised_representative from public.org_members where user_id = $1", [U.daniel]);
+    expect(rep).toEqual([{ authorised_representative: true }]);
+    await expect(
+      as(U.daniel, "insert into public.permission_sets (org_id, name, level, permissions) values ('org_a', 'Sneaky', 'full', array['billing:manage'])"),
+    ).rejects.toThrow(/account owner/);
+
+    await as(U.maya, "update public.org_members set permission_set_id = null, authorised_representative = false where user_id = $1", [U.daniel]);
+  });
+
+  it("location-limited members only see jobs in their locations", async () => {
+    await as(U.maya, `update public.jobs set location = '{"city":"Melbourne"}' where id = 'job_a2'`);
+    await as(U.maya, "update public.org_members set locations = '{Melbourne}' where user_id = $1", [U.daniel]);
+    const jobs = await as<{ id: string }>(U.daniel, "select id from public.jobs order by id");
+    expect(jobs.map((j) => j.id)).toEqual(["job_a2"]);
+    await expect(
+      as(U.daniel, `insert into public.jobs (org_id, slug, title, employment_type, location, arrangement, salary, weekly_hours) values ('org_a', 'syd', 'Sydney role', 'casual', '{"city":"Sydney"}', 'onsite', '{}', '{}')`),
+    ).rejects.toThrow(/row-level security/);
+    await as(U.maya, "update public.org_members set locations = null where user_id = $1", [U.daniel]);
+  });
+
+  it("passcode hashes can't be read by any client", async () => {
+    await expect(as(U.maya, "select * from public.member_passcodes")).rejects.toThrow(/permission denied/);
+    await expect(as(U.maya, "select * from public.invitation_passcodes")).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("business details and legitimacy", () => {
+  it("one organisation per ABN", async () => {
+    await expect(db.exec("update public.organisations set abn = '51000000680' where id = 'org_b'")).rejects.toThrow(/organisations_abn_unique|duplicate key/);
+  });
+
+  it("clients can't change their own verification, ABN or legal name", async () => {
+    for (const column of ["verification_status = 'business_verified'", "abn = '62000000481'", "legal_name = 'Someone Else Pty Ltd'", "verification_summary = '{}'"]) {
+      await expect(as(U.grace, `update public.organisations set ${column} where id = 'org_b'`)).rejects.toThrow(/permission denied/);
+    }
+    const renamed = await as(U.grace, "update public.organisations set name = 'Org B Trading' where id = 'org_b' returning name");
+    expect(renamed).toEqual([{ name: "Org B Trading" }]);
+  });
+
+  it("only checked businesses can open jobs; drafts are always allowed", async () => {
+    await db.exec("update public.organisations set verification_status = 'pending_review' where id = 'org_b'");
+    try {
+      await as(U.grace, "update public.jobs set status = 'paused' where id = 'job_b1'");
+      await expect(as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1'")).rejects.toThrow(/business details/);
+      const draft = await as(
+        U.grace,
+        "insert into public.jobs (id, org_id, slug, title, employment_type, location, arrangement, salary, weekly_hours, status) values ('job_b9', 'org_b', 'b9', 'Pending draft', 'casual', '{}', 'onsite', '{}', '{}', 'draft') returning status",
+      );
+      expect(draft).toEqual([{ status: "draft" }]);
+      await db.exec("update public.organisations set verification_status = 'restricted' where id = 'org_b'");
+      await expect(as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1'")).rejects.toThrow(/business details/);
+    } finally {
+      await db.exec("update public.organisations set verification_status = 'abn_validated' where id = 'org_b'");
+      await db.exec("delete from public.jobs where id = 'job_b9'");
+    }
+    const reopened = await as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1' returning status");
+    expect(reopened).toEqual([{ status: "open" }]);
+  });
+
+  it("workplaces belong to one organisation", async () => {
+    await as(U.maya, "insert into public.org_workplaces (org_id, label) values ('org_a', 'Sydney CBD'), ('org_a', 'Parramatta')");
+    expect(await as(U.maya, "select label from public.org_workplaces order by label")).toEqual([{ label: "Parramatta" }, { label: "Sydney CBD" }]);
+    expect(await as(U.grace, "select label from public.org_workplaces")).toEqual([]);
+    await expect(as(U.grace, "insert into public.org_workplaces (org_id, label) values ('org_a', 'Injected')")).rejects.toThrow(/row-level security/);
   });
 });
 

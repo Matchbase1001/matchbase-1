@@ -6,7 +6,7 @@ import { brand } from "@/config/brand";
 import { CsvImport } from "@/components/jobs/csv-import";
 import { FormBuilder } from "@/components/jobs/form-builder";
 import { JobDetailsEditor } from "@/components/jobs/job-details-editor";
-import { jobToDetails } from "@/lib/jobs/details";
+import { jobPayBasis, jobToDetails } from "@/lib/jobs/details";
 import { RequirementsPanel } from "@/components/jobs/requirements-panel";
 import { Kpi, StackedOutcomeBar } from "@/components/employer/kpi";
 import { ScoreMeter } from "@/components/matching/status";
@@ -43,12 +43,11 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   const matches = getJobMatches(job);
   const counts = outcomeCounts(matches.values());
   const jobCtx = {
-    currency: job.salary.currency,
-    period: job.salary.period,
+    ...jobPayBasis(job),
     country: job.location.country,
     location: { lat: job.location.lat, lng: job.location.lng, label: job.location.label },
-    salaryMin: job.salary.min,
-    salaryMax: job.salary.max,
+    salaryMin: job.salary?.min,
+    salaryMax: job.salary?.max,
   };
 
   if (tab === "requirements") {
@@ -327,11 +326,6 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
                     </li>
                   ))}
                 </ul>
-                {ctx.can("scenarios:run") ? (
-                  <Button asChild variant="link" size="sm" className="mt-2 h-auto p-0">
-                    <Link href={`/employer/simulator?job=${job.id}`}>Test relaxing a requirement in the simulator →</Link>
-                  </Button>
-                ) : null}
               </div>
             ) : null}
           </CardContent>

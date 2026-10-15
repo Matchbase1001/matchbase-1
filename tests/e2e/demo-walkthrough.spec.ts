@@ -32,14 +32,13 @@ test("clarification loop: missing information becomes a confirmed match", async 
   await expect(maya.getByText(/answer/i).first()).toBeVisible();
 });
 
-test("simulator previews a relaxed requirement without changing the live job", async ({ browser }) => {
+test("retired simulator and matching pages redirect to the dashboard", async ({ browser }) => {
   const maya = await signInAs(browser, "Maya Chen");
-  await maya.goto("/employer/simulator?job=job_flagship");
-  await maya.getByRole("button", { name: /Make “Saturday availability until 8 PM” preferred/ }).click();
-  await maya.getByRole("button", { name: "Run simulation" }).click();
-  await expect(maya.getByText(/newly meet/i).first()).toBeVisible();
-
-  await maya.goto("/employer/jobs/job_flagship");
-  await expect(maya.getByText("Saturday availability until 8 PM").first()).toBeVisible();
-  await expect(maya.getByText(/Essential/).first()).toBeVisible();
+  for (const path of ["/employer/simulator?job=job_flagship", "/employer/matching"]) {
+    await maya.goto(path);
+    await expect(maya).toHaveURL(/\/employer\/dashboard$/);
+  }
+  const nav = maya.getByRole("complementary", { name: "Employer navigation" });
+  await expect(nav.getByRole("link", { name: "Jobs" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /Simulator|Matching/ })).toHaveCount(0);
 });

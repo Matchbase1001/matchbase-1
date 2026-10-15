@@ -1,0 +1,163 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { readSignupFields, toFieldErrors } from "@/lib/signup-validation";
+import { createAbrClient, setAbrClientForTests } from "@/server/abr/client";
+import { signup } from "@/server/actions/auth";
+import { verifyPassword } from "@/server/auth/password";
+import { __resetSignupCodesForTests, consumeSignupCode, formatSignupCode, issueSignupCode } from "@/server/auth/signup-code";
+import { db } from "@/server/demo/store";
+
+vi.mock("next/headers", () => ({
+  headers: async () => ({ get: () => null }),
+  cookies: async () => ({ set: () => {}, get: () => undefined, delete: () => {} }),
+}));
+
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`redirect:${url}`);
+  },
+  notFound: () => {
+    throw new Error("notFound");
+  },
+}));
+
+function signupForm(overrides: Record<string, string> = {}) {
+  const form = new FormData();
+  const fields = {
+    accountType: "employer",
+    name: "Test User",
+    email: "new.person@example.com",
+    password: "correct-horse",
+    confirmPassword: "correct-horse",
+    organisation: "Test Org",
+    abn: "53 000 000 851",
+    abnDecision: "review",
+    terms: "on",
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(fields)) form.set(key, value);
+  return form;
+}
+
+describe("signup field validation", () => {
+  it("rejects a confirm password that does not match", () => {
+    const parsed = readSignupFields(signupForm({ confirmPassword: "different-password" }));
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(toFieldErrors(parsed.error).confirmPassword).toBe("Passwords do not match");
+  });
+
+  it("asks for a confirmation when it is empty", () => {
+    const parsed = readSignupFields(signupForm({ confirmPassword: "" }));
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(toFieldErrors(parsed.error).confirmPassword).toBe("Confirm your password");
+  });
+
+  it("accepts matching passwords without treating the confirmation as a stored field", () => {
+    const parsed = readSignupFields(signupForm());
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.password).toBe("correct-horse");
+      expect(parsed.data.confirmPassword).toBe("correct-horse");
+    }
+  });
+});
+
+describe("signup verification codes", () => {
+  beforeEach(() => {
+    __resetSignupCodesForTests();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-13T00:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("formats a crypto-range integer as 6 digits", () => {
+    expect(formatSignupCode(7)).toBe("000007");
+    expect(formatSignupCode(0)).toBe("000000");
+    expect(formatSignupCode(999999)).toBe("999999");
+  });
+
+  it("accepts the issued code once for that email only", () => {
+    const code = issueSignupCode("person@example.com");
+    expect(code).toMatch(/^\d{6}$/);
+    expect(consumeSignupCode("other@example.com", code)).toBe("missing");
+    expect(consumeSignupCode("person@example.com", code)).toBe("ok");
+    expect(consumeSignupCode("person@example.com", code)).toBe("missing");
+  });
+
+  it("rejects a wrong code and locks after repeated attempts", () => {
+    const code = issueSignupCode("person@example.com");
+    const wrong = code === "000000" ? "111111" : "000000";
+    expect(consumeSignupCode("person@example.com", wrong)).toBe("mismatch");
+    expect(consumeSignupCode("person@example.com", wrong)).toBe("mismatch");
+    expect(consumeSignupCode("person@example.com", wrong)).toBe("mismatch");
+    expect(consumeSignupCode("person@example.com", wrong)).toBe("mismatch");
+    expect(consumeSignupCode("person@example.com", wrong)).toBe("locked");
+    expect(consumeSignupCode("person@example.com", code)).toBe("missing");
+  });
+
+  it("expires the code", () => {
+    const code = issueSignupCode("person@example.com");
+    vi.setSystemTime(new Date("2026-10-13T00:10:01Z"));
+    expect(consumeSignupCode("person@example.com", code)).toBe("expired");
+    expect(consumeSignupCode("person@example.com", code)).toBe("missing");
+  });
+
+  it("does not log the code", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const code = issueSignupCode("quiet@example.com");
+    expect(code).toMatch(/^\d{6}$/);
+    for (const spy of [log, info, debug]) {
+      expect(spy.mock.calls.flat().join(" ")).not.toContain(code);
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("signup action", () => {
+  const email = "signup-action-test@example.com";
+
+  beforeAll(() => setAbrClientForTests(createAbrClient(undefined)));
+  afterAll(() => setAbrClientForTests(null));
+
+  function form(overrides: Record<string, string> = {}) {
+    return signupForm({ email, ...overrides });
+  }
+
+  it("rejects a mismatched confirm password before creating an account or issuing a code", async () => {
+    const before = db().users.length;
+    const result = await signup(undefined, form({ confirmPassword: "different-password", intent: "code" }));
+    expect(result?.fieldErrors?.confirmPassword).toBe("Passwords do not match");
+    expect(result?.verification?.demoCode).toBeUndefined();
+    expect(db().users.length).toBe(before);
+  });
+
+  it("rejects a wrong code and creates an account only for the matching code", async () => {
+    const issued = await signup(undefined, form({ intent: "code" }));
+    const code = issued?.verification?.demoCode ?? "";
+    expect(code).toMatch(/^\d{6}$/);
+    expect(db().users.some((u) => u.email === email)).toBe(false);
+
+    const wrong = await signup(issued, form({ intent: "create", verificationCode: code === "000000" ? "111111" : "000000" }));
+    expect(wrong?.fieldErrors?.verificationCode).toBe("That code doesn't match.");
+    expect(db().users.some((u) => u.email === email)).toBe(false);
+
+    await expect(signup(wrong, form({ intent: "create", verificationCode: code }))).rejects.toThrow("/employer/dashboard?welcome=1");
+
+    const user = db().users.find((u) => u.email === email);
+    const credential = db().credentials.find((c) => c.userId === user?.id);
+    expect(user?.name).toBe("Test User");
+    expect(user).not.toHaveProperty("confirmPassword");
+    expect(credential?.passwordHash.startsWith("scrypt$")).toBe(true);
+    expect(credential?.passwordHash).not.toContain("correct-horse");
+    expect(verifyPassword("correct-horse", credential?.passwordHash ?? "")).toBe(true);
+
+    db().users.splice(db().users.indexOf(user!), 1);
+    const replay = await signup(undefined, form({ intent: "create", verificationCode: code }));
+    expect(replay?.fieldErrors?.verificationCode).toBe("Request a verification code for this email first.");
+    expect(db().users.some((u) => u.email === email)).toBe(false);
+  });
+});

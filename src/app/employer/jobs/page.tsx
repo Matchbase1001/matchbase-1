@@ -4,6 +4,7 @@ import { BriefcaseBusiness, MapPin, Plus } from "lucide-react";
 import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
+import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
 import type { JobStatus } from "@/lib/domain/types";
 import { formatSalaryRange } from "@/lib/matching/units";
@@ -155,10 +156,18 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{formatNumber(counts.meets)}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{formatNumber(counts.insufficient_info)}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">{formatSalaryRange(job.salary)}</td>
+                    <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">
+                      {job.salary ? (
+                        formatSalaryRange(job.salary)
+                      ) : (
+                        <span aria-label="Pay not listed" title="Pay not listed">
+                          —
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">{formatDate(job.createdAt)}</td>
                     <td className="px-3 py-3 text-right">
-                      <JobActions jobId={job.id} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} />
+                      <JobActions jobId={job.id} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
                     </td>
                   </tr>
                 ))}

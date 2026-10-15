@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { zonedLocalToUtc, utcToZonedLocal } from "@/lib/domain/tz";
@@ -110,7 +110,15 @@ describe("marketplace privacy", () => {
 
 describe("role permissions", () => {
   it("SQL row-level security mirrors the application's role map", () => {
-    const sql = readFileSync(path.join(process.cwd(), "supabase/migrations/20261011000002_security.sql"), "utf8");
+    const dir = path.join(process.cwd(), "supabase/migrations");
+    const latest = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .map((f) => readFileSync(path.join(dir, f), "utf8"))
+      .filter((s) => /function app\.role_permissions\(/.test(s))
+      .at(-1);
+    expect(latest).toBeDefined();
+    const sql = latest!;
     for (const role of Object.keys(ROLE_PERMISSIONS) as (keyof typeof ROLE_PERMISSIONS)[]) {
       const m = new RegExp(`when '${role}' then array\\[([^\\]]+)\\]`).exec(sql);
       expect(m, role).not.toBeNull();
@@ -126,6 +134,12 @@ describe("role permissions", () => {
     expect(ROLE_PERMISSIONS.hiring_manager).not.toContain("applications:move_sensitive");
     expect(ROLE_PERMISSIONS.hiring_manager).not.toContain("billing:manage");
     expect(ROLE_PERMISSIONS.admin).not.toContain("billing:manage");
+  });
+
+  it("every employer role can create and publish jobs", () => {
+    for (const role of Object.keys(ROLE_PERMISSIONS) as (keyof typeof ROLE_PERMISSIONS)[]) {
+      expect(ROLE_PERMISSIONS[role], role).toEqual(expect.arrayContaining(["jobs:create", "jobs:edit", "jobs:publish"]));
+    }
   });
 });
 

@@ -2,6 +2,9 @@ import { expect, type Browser, type Page } from "@playwright/test";
 
 export type Persona = "Maya Chen" | "Daniel Okafor" | "Priya Raman" | "Sam Rivera" | "Alex Morgan";
 
+/** Seeded personal passcodes for the Northwind demo team. */
+export const DEMO_PASSCODES = { "Maya Chen": "1234", "Daniel Okafor": "2345", "Priya Raman": "3456" } as const;
+
 /** Signs in through the demo persona picker on /login, in a fresh browser context. */
 export async function signInAs(browser: Browser, persona: Persona): Promise<Page> {
   const context = await browser.newContext();
@@ -12,10 +15,18 @@ export async function signInAs(browser: Browser, persona: Persona): Promise<Page
   return page;
 }
 
+/** Enters a personal passcode on a protected page (billing, team or settings) and waits for it to open. */
+export async function unlock(page: Page, passcode: string) {
+  await page.getByLabel("Personal passcode").fill(passcode);
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await expect(page.getByRole("button", { name: "Lock now" })).toBeVisible();
+}
+
 /** Restores seeded demo data via Settings (owner of a demo organisation). */
 export async function resetDemo(browser: Browser) {
   const page = await signInAs(browser, "Maya Chen");
   await page.goto("/employer/settings");
+  await unlock(page, DEMO_PASSCODES["Maya Chen"]);
   await page.getByRole("button", { name: "Reset demo data" }).click();
   await page.getByRole("button", { name: "Reset demo" }).click();
   await page.waitForURL(/\/employer\/dashboard/);

@@ -33,7 +33,7 @@ export function SiteHeader() {
             <Link href="/login">Log in</Link>
           </Button>
           <Button asChild className="hidden sm:inline-flex">
-            <Link href="/signup">Start Matching</Link>
+            <Link href="/signup">Get Started</Link>
           </Button>
           <MobileNav />
         </div>

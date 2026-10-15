@@ -25,29 +25,33 @@ export function evaluateCandidateSide(job: Job, candidate: Pick<Candidate, "pref
   const p = candidate.preferences;
   const dims: PreferenceDimension[] = [];
 
-  // Salary
-  if (!p.salary) {
+  // Salary. A job that doesn't list pay can't be compared, so it's unknown rather than a mismatch.
+  const pay = job.salary;
+  if (!pay) {
+    dims.push({ key: "salary", label: "Pay", status: "unknown", explanation: "Pay can't be compared because the employer hasn't listed it." });
+  } else if (!p.salary) {
     dims.push({ key: "salary", label: "Pay", status: "unknown", explanation: "You haven't set a pay expectation." });
-  } else if (p.salary.currency !== job.salary.currency) {
+  } else if (p.salary.currency !== pay.currency) {
     dims.push({
       key: "salary",
       label: "Pay",
       status: "unknown",
-      explanation: `Pay is in ${job.salary.currency}; your expectation is in ${p.salary.currency}.`,
+      explanation: `Pay is in ${pay.currency}; your expectation is in ${p.salary.currency}.`,
     });
   } else {
     const hours = (job.weeklyHours.min + job.weeklyHours.max) / 2 || 38;
     const want = toAnnual(p.salary.amount, p.salary.period, hours);
-    const max = toAnnual(job.salary.max, job.salary.period, hours);
+    const max = toAnnual(pay.max, pay.period, hours);
     const status: PreferenceStatus = max >= want ? "aligned" : max >= want * 0.92 ? "partial" : "misaligned";
+    const upTo = formatMoney({ amount: pay.max, currency: pay.currency, period: pay.period });
     dims.push({
       key: "salary",
       label: "Pay",
       status,
       explanation:
         status === "aligned"
-          ? `Pays up to ${formatMoney({ amount: job.salary.max, currency: job.salary.currency, period: job.salary.period })}, meeting your ${formatMoney(p.salary)} expectation.`
-          : `Pays up to ${formatMoney({ amount: job.salary.max, currency: job.salary.currency, period: job.salary.period })}, ${status === "partial" ? "slightly " : ""}below your ${formatMoney(p.salary)} expectation.`,
+          ? `Pays up to ${upTo}, meeting your ${formatMoney(p.salary)} expectation.`
+          : `Pays up to ${upTo}, ${status === "partial" ? "slightly " : ""}below your ${formatMoney(p.salary)} expectation.`,
     });
   }
 

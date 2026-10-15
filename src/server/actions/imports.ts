@@ -5,6 +5,7 @@ import { checkLimit } from "@/lib/billing/plans";
 import { emptyAvailability } from "@/lib/domain/time";
 import type { Application, ApplicationSource, Candidate, Facts, ImportJob } from "@/lib/domain/types";
 import { MAX_IMPORT_ROWS, validateRows, type ColumnMapping } from "@/lib/import/csv";
+import { jobPayBasis } from "@/lib/jobs/details";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
@@ -90,8 +91,7 @@ export async function importApplicants(
       const facts: Facts = {};
       if (d.yearsExperience !== undefined) facts.years_experience = { value: { kind: "number", value: d.yearsExperience }, ...meta };
       if (d.skills.length) facts.skills = { value: { kind: "choices", value: d.skills }, ...meta };
-      if (d.salaryExpectation !== undefined)
-        facts.salary_expectation = { value: { kind: "money", value: { amount: d.salaryExpectation, currency: job.salary.currency, period: job.salary.period } }, ...meta };
+      if (d.salaryExpectation !== undefined) facts.salary_expectation = { value: { kind: "money", value: { amount: d.salaryExpectation, ...jobPayBasis(job) } }, ...meta };
       if (d.availabilityDays.length) {
         // Days without times: marked available with no blocks, so specific shift times stay "unknown" and prompt a clarification.
         const av = emptyAvailability();

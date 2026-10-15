@@ -29,7 +29,8 @@ The TypeScript domain model in `src/lib/domain/types.ts` mirrors these tables (c
 | Table             | Purpose                                                                                                                          |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `profiles`        | One row per auth user: email, name, `platform_role`.                                                                             |
-| `organisations`   | Employer tenants; `settings` jsonb (timezone, default currency, clarification autopilot and response window, pipeline settings). |
+| `organisations`   | Employer tenants; `settings` jsonb (timezone, default currency, clarification autopilot and response window, pipeline settings). Business details: unique `abn`, `legal_name`, `trading_name`, and `verification_status` / `_source` / `_checked_at` / `_summary` (no client update grant). |
+| `org_workplaces`  | Stores or sites run by an organisation, separate from the legal entity.                                                          |
 | `org_members`     | User ↔ organisation with `org_role`, title and `assigned_job_ids` (hiring managers).                                             |
 | `org_invitations` | Pending/accepted/revoked team invitations. One pending invitation per email per org.                                             |
 

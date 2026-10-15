@@ -89,7 +89,10 @@ function dedupe(issues: RequirementIssue[]) {
   });
 }
 
-export const jobDetailsSchema = z.object({
+/** Blank pay inputs arrive as "" and mean "not listed". */
+const optionalPay = z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number("Enter pay as a number").min(0, "Pay can't be negative").max(10_000_000).optional());
+
+const jobDetailsFields = z.object({
   title: z.string().trim().min(3, "Enter a job title").max(120),
   department: z.string().trim().max(80).default(""),
   industry: z.string().trim().min(2, "Choose an industry").max(80),
@@ -103,8 +106,8 @@ export const jobDetailsSchema = z.object({
   lat: z.coerce.number().min(-90).max(90),
   lng: z.coerce.number().min(-180).max(180),
   arrangement: z.enum(["onsite", "hybrid", "remote"]),
-  salaryMin: z.coerce.number().min(0).max(10_000_000),
-  salaryMax: z.coerce.number().min(0).max(10_000_000),
+  salaryMin: optionalPay,
+  salaryMax: optionalPay,
   currency: z.string().length(3),
   period: z.enum(["hour", "week", "month", "year"]),
   hoursMin: z.coerce.number().min(0).max(80),
@@ -119,6 +122,12 @@ export const jobDetailsSchema = z.object({
     .optional()
     .or(z.literal("").transform(() => undefined)),
   reference: z.string().trim().max(40).optional(),
+});
+
+export const jobDetailsSchema = jobDetailsFields.superRefine((v, ctx) => {
+  if (v.salaryMin !== undefined && v.salaryMax !== undefined && v.salaryMax < v.salaryMin) {
+    ctx.addIssue({ code: "custom", path: ["salaryMax"], message: "Maximum pay must be at least the minimum." });
+  }
 });
 
 export type JobDetailsInput = z.input<typeof jobDetailsSchema>;

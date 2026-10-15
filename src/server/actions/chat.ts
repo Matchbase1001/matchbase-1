@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
-import { assertJobAccess, getEmployerContext, getSessionUser, requireEmployer } from "@/server/auth/session";
+import { assertJobAccess, canSeeJob, getEmployerContext, getSessionUser, requireEmployer } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { notify } from "@/server/services/audit";
 import { ensureConversation, listConversations } from "@/server/services/chat";
@@ -59,8 +59,7 @@ export async function sendChatMessage(conversationId: string, body: string): Pro
         employer.user.id === session.user.id &&
         employer.org.id === conv.orgId &&
         employer.can("applications:view") &&
-        job &&
-        (employer.member.role !== "hiring_manager" || employer.member.assignedJobIds.includes(job.id));
+        canSeeJob(employer, job);
       if (!allowed) throw new UserFacingError("You can't send messages in this chat.");
     }
 

@@ -144,7 +144,7 @@ export default async function CandidateDashboard() {
                       <p className="text-[13px] text-muted-foreground">
                         {o} · {job.location.label}
                       </p>
-                      <p className="mt-1 text-[13px]">{formatSalaryRange(job.salary)}</p>
+                      {job.salary ? <p className="mt-1 text-[13px]">{formatSalaryRange(job.salary)}</p> : null}
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <Badge tone={h.tone}>{h.label}</Badge>
                         <Badge tone="intelligence">

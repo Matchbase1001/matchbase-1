@@ -22,7 +22,7 @@ Candidates with a profile can choose to be discoverable. Employers on eligible p
 | Organisation owner     | Everything in the organisation, including billing, team and settings.                                                                                                     |
 | Admin                  | Everything except billing.                                                                                                                                                |
 | Recruiter              | Jobs, applications, clarifications, interviews, imports, exports, marketplace. Cannot manage team, billing, settings or apply simulator scenarios to live jobs.           |
-| Hiring manager         | Only jobs they are assigned to: view and move applications (not into offer/hired), notes, interview feedback, run (not apply) simulations, analytics. |
+| Hiring manager         | Create, edit and publish jobs (a job they create is assigned to them). Otherwise only jobs they are assigned to: view and move applications (not into offer/hired), notes, interview feedback, run (not apply) simulations, analytics. |
 | Candidate              | Own profile, applications, clarifications, invitations, availability, privacy and consent controls.                                                                       |
 
 The authoritative permission map is `src/server/auth/permissions.ts`, mirrored in SQL (`app.role_permissions`) and checked for parity by a unit test.

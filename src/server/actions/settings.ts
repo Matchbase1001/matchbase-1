@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { env } from "@/config/env";
 import type { PipelineStage } from "@/lib/domain/types";
-import { requireEmployer } from "@/server/auth/session";
+import { requireSensitive } from "@/server/auth/passcode";
 import { commit, db, resetDemoState } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 import { SUPPORTED_CURRENCIES } from "@/lib/domain/currencies";
@@ -23,7 +23,7 @@ export type OrgSettingsInput = z.infer<typeof SettingsInput>;
 
 export async function updateOrgSettings(input: OrgSettingsInput): Promise<ActionResult> {
   return run(async () => {
-    const ctx = await requireEmployer("settings:manage");
+    const ctx = await requireSensitive("settings:manage");
     const data = SettingsInput.parse(input);
     const org = db().organisations.find((o) => o.id === ctx.org.id)!;
     const known = new Set(org.settings.pipelineStages.map((s) => s.id));
@@ -56,7 +56,7 @@ export async function updateOrgSettings(input: OrgSettingsInput): Promise<Action
 /** Restores the seeded demo data. Demo data mode only, owners only. */
 export async function resetDemoData(): Promise<ActionResult> {
   return run(async () => {
-    const ctx = await requireEmployer("settings:manage");
+    const ctx = await requireSensitive("settings:manage");
     if (env.APP_DATA_MODE !== "demo") throw new UserFacingError("Resetting is only available in demo data mode.");
     if (ctx.member.role !== "owner" || !ctx.org.isDemo) throw new UserFacingError("Only the owner of a demo organisation can reset demo data.");
     resetDemoState();

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getEmployerContext } from "@/server/auth/session";
+import { canSeeJob, getEmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { readDocument } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
@@ -13,7 +13,7 @@ export async function GET(_req: Request, { params }: RouteContext<"/employer/can
   if (!ctx || !ctx.can("applications:view")) return notFound();
   const state = db();
   const app = state.applications.find((a) => a.id === id && a.orgId === ctx.org.id);
-  if (!app || (ctx.member.role === "hiring_manager" && !ctx.member.assignedJobIds.includes(app.jobId))) return notFound();
+  if (!app || !canSeeJob(ctx, state.jobs.find((j) => j.id === app.jobId))) return notFound();
   const doc = app.documents.find((d) => d.id === docId);
   if (!doc || !doc.storageKey.startsWith(`${app.orgId}/`)) return notFound();
   const bytes = readDocument(doc.storageKey);

@@ -2,7 +2,9 @@ import "server-only";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { env } from "@/config/env";
-import { seedDemoState } from "./seed";
+import { ensureAccessModel } from "./access-backfill";
+import { ensureOrgVerification, needsOrgVerification } from "./org-backfill";
+import { DEMO_MEMBER_PROFILES, seedDemoState } from "./seed";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
 
 /**
@@ -36,7 +38,7 @@ function load(): DemoState {
   if (existsSync(file)) {
     try {
       const parsed = JSON.parse(readFileSync(file, "utf8")) as DemoState;
-      if (parsed.version === DEMO_STATE_VERSION) return parsed;
+      if (parsed.version === DEMO_STATE_VERSION) return ensureOrgVerification(ensureAccessModel(parsed, DEMO_MEMBER_PROFILES));
       console.warn(`[demo-store] Demo data version ${parsed.version} is outdated; reseeding.`);
     } catch (err) {
       console.error("[demo-store] Could not read demo data; reseeding.", err);
@@ -63,6 +65,10 @@ function writeNow(state: DemoState) {
 
 export function db(): DemoState {
   if (!holder.state) holder.state = load();
+  else {
+    if (!holder.state.permissionSets) ensureAccessModel(holder.state, DEMO_MEMBER_PROFILES);
+    if (needsOrgVerification(holder.state.organisations)) ensureOrgVerification(holder.state);
+  }
   return holder.state;
 }
 

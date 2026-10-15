@@ -6,9 +6,10 @@ import { env } from "@/config/env";
 import type { Candidate, Job, OrgMember, Organisation, Subscription, SubscriptionPlan, User } from "@/lib/domain/types";
 import { getPlan, hasFeature, subscriptionGrantsAccess } from "@/lib/billing/plans";
 import type { FeatureKey } from "@/lib/domain/types";
+import { memberSeesJob, resolveAccess, type MemberAccess } from "@/lib/access/member-access";
 import { db } from "@/server/demo/store";
-import { SESSION_COOKIE } from "./cookie-name";
-import { roleCan, type Permission } from "./permissions";
+import { SESSION_COOKIE, UNLOCK_COOKIE } from "./cookie-name";
+import type { Permission } from "./permissions";
 
 /**
  * Session handling for demo mode: an HMAC-signed, httpOnly cookie carrying
@@ -62,7 +63,9 @@ export async function startSession(userId: string, orgId?: string) {
 }
 
 export async function endSession() {
-  (await cookies()).delete(SESSION_COOKIE);
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
+  jar.delete(UNLOCK_COOKIE);
 }
 
 export async function getSessionUser(): Promise<{ user: User; activeOrgId?: string } | null> {
@@ -83,6 +86,8 @@ export interface EmployerContext {
   memberships: { org: Organisation; member: OrgMember }[];
   plan: SubscriptionPlan;
   subscription: Subscription;
+  /** The member's permission set, locations and authorised representative status. */
+  access: MemberAccess;
   can: (p: Permission) => boolean;
   hasFeature: (f: FeatureKey) => boolean;
 }
@@ -102,6 +107,7 @@ export async function getEmployerContext(): Promise<EmployerContext | null> {
   const lapsed = subscription?.provider === "mock" && subscription.cancelAtPeriodEnd && Date.parse(subscription.currentPeriodEnd) < Date.now();
   const effectivePlanId = subscription && !lapsed && subscriptionGrantsAccess(subscription.status) ? subscription.planId : "free";
   const plan = getPlan(state.plans, effectivePlanId);
+  const access = resolveAccess(active.member, state.permissionSets);
   return {
     user: session.user,
     org: active.org,
@@ -109,7 +115,8 @@ export async function getEmployerContext(): Promise<EmployerContext | null> {
     memberships,
     plan,
     subscription,
-    can: (p) => roleCan(active.member.role, p),
+    access,
+    can: (p) => access.permissions.includes(p),
     hasFeature: (f) => hasFeature(plan, f, state.plans).allowed,
   };
 }
@@ -121,7 +128,7 @@ export async function requireEmployer(permission?: Permission): Promise<Employer
     redirect(session ? homeFor(session.user) : "/login");
   }
   if (permission && !ctx.can(permission)) {
-    throw new AuthorizationError(`Your role (${ctx.member.role}) does not have permission: ${permission}`);
+    throw new AuthorizationError(`Your access (${ctx.access.label}) doesn't include permission: ${permission}`);
   }
   return ctx;
 }
@@ -133,15 +140,19 @@ export class AuthorizationError extends Error {
   }
 }
 
-/** Job-level access: tenant isolation plus hiring-manager assignment. 404s rather than leaking existence. */
+/** Whether the member can see this job: tenant isolation, job assignment and locations. */
+export function canSeeJob(ctx: EmployerContext, job: Job | undefined): job is Job {
+  return !!job && job.orgId === ctx.org.id && memberSeesJob(ctx.access, ctx.member, job);
+}
+
+/** Job-level access. 404s rather than leaking existence. */
 export function assertJobAccess(ctx: EmployerContext, job: Job | undefined): Job {
-  if (!job || job.orgId !== ctx.org.id) notFound();
-  if (ctx.member.role === "hiring_manager" && !ctx.member.assignedJobIds.includes(job.id)) notFound();
+  if (!canSeeJob(ctx, job)) notFound();
   return job;
 }
 
 export function visibleJobs(ctx: EmployerContext): Job[] {
-  return db().jobs.filter((j) => j.orgId === ctx.org.id && (ctx.member.role !== "hiring_manager" || ctx.member.assignedJobIds.includes(j.id)));
+  return db().jobs.filter((j) => canSeeJob(ctx, j));
 }
 
 // ---------------------------------------------------------------------------

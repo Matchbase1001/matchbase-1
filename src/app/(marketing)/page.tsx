@@ -21,7 +21,7 @@ export default function HomePage() {
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button asChild size="lg">
                 <Link href="/signup">
-                  Start Matching <ArrowRight />
+                  Get Started <ArrowRight />
                 </Link>
               </Button>
               <Button asChild size="lg" variant="secondary">

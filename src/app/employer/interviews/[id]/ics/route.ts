@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { brand } from "@/config/brand";
-import { getEmployerContext } from "@/server/auth/session";
+import { canSeeJob, getEmployerContext } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 
 const stamp = (iso: string) => iso.replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -14,7 +14,7 @@ export async function GET(_req: Request, { params }: RouteContext<"/employer/int
   const state = db();
   const i = state.interviews.find((x) => x.id === id && x.orgId === ctx.org.id);
   const job = i && state.jobs.find((j) => j.id === i.jobId);
-  if (!i || !job || (ctx.member.role === "hiring_manager" && !ctx.member.assignedJobIds.includes(job.id))) return new NextResponse("Not found", { status: 404 });
+  if (!i || !canSeeJob(ctx, job)) return new NextResponse("Not found", { status: 404 });
   const cand = state.candidates.find((c) => c.id === i.candidateId);
   const end = new Date(Date.parse(i.scheduledAt) + i.durationMinutes * 60_000).toISOString();
   const body = [

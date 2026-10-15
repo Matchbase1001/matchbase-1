@@ -32,6 +32,8 @@ const schema = z.object({
 
   EMAIL_PROVIDER: z.enum(["none", "resend", "postmark"]).default("none"),
   EMAIL_API_KEY: optionalString,
+
+  ABR_GUID: optionalString,
 });
 
 const parsed = schema.safeParse(process.env);
@@ -64,4 +66,5 @@ export const integrations = {
   stripe: Boolean(raw.STRIPE_SECRET_KEY && raw.STRIPE_WEBHOOK_SECRET),
   ai: raw.AI_PROVIDER !== "none" && Boolean(raw.AI_API_KEY),
   email: raw.EMAIL_PROVIDER !== "none" && Boolean(raw.EMAIL_API_KEY),
+  abr: Boolean(raw.ABR_GUID),
 } as const;

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
+import { VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DemoNotice, PageHeader } from "@/components/ui/misc";
@@ -43,6 +45,7 @@ export default async function AdminPage() {
     };
   });
 
+  const pendingReviews = state.organisations.filter((o) => verificationStatus(o) === "pending_review").length;
   const events = state.auditLogs.slice(0, 25);
   const orgName = new Map(state.organisations.map((o) => [o.id, o.name]));
 
@@ -63,14 +66,18 @@ export default async function AdminPage() {
       </div>
 
       <Card className="mt-6">
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle>Organisations</CardTitle>
+          <Link href="/admin/businesses" className="text-sm font-medium text-primary hover:underline">
+            Review businesses{pendingReviews ? ` (${pendingReviews} waiting)` : ""}
+          </Link>
         </CardHeader>
         <CardContent className="overflow-x-auto px-0 pb-2">
           <Table>
             <THead>
               <TR>
                 <TH className="pl-5">Organisation</TH>
+                <TH>Business</TH>
                 <TH>Plan</TH>
                 <TH>Billing</TH>
                 <TH className="text-right">Members</TH>
@@ -85,6 +92,9 @@ export default async function AdminPage() {
                   <TD className="pl-5">
                     <p className="text-sm font-medium">{o.name}</p>
                     <p className="text-xs text-muted-foreground">{o.industry}</p>
+                  </TD>
+                  <TD>
+                    <Badge tone={VERIFICATION_LABELS[verificationStatus(o)].tone}>{VERIFICATION_LABELS[verificationStatus(o)].label}</Badge>
                   </TD>
                   <TD className="text-[13px] capitalize">{sub?.planId ?? o.planId}</TD>
                   <TD>

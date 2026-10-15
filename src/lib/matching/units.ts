@@ -50,7 +50,7 @@ export function formatSalaryRange(s: { min: number; max: number; currency: strin
       notation: n >= 100000 ? "compact" : "standard",
     }).format(n);
   const suffix = { hour: "/hr", week: "/wk", month: "/mo", year: "/yr" }[s.period];
-  return `${fmt(s.min)}–${fmt(s.max)}${suffix}`;
+  return s.min === s.max ? `${fmt(s.min)}${suffix}` : `${fmt(s.min)}–${fmt(s.max)}${suffix}`;
 }
 
 /** Great-circle distance in kilometres. */

@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { Suspense } from "react";
-import { ExternalLink, FlaskConical, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
+import { JobPreviewButton } from "@/components/jobs/job-preview";
 import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
 import { JobTabs } from "@/components/jobs/job-tabs";
-import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/misc";
+import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
@@ -31,7 +31,7 @@ export default async function JobLayout({ children, params }: LayoutProps<"/empl
             </span>
             <span>{EMPLOYMENT_TYPE_LABELS[job.employmentType]}</span>
             <span>{ARRANGEMENT_LABELS[job.arrangement]}</span>
-            <span>{formatSalaryRange(job.salary)}</span>
+            {job.salary ? <span>{formatSalaryRange(job.salary)}</span> : null}
             <span>
               {job.positions} position{job.positions === 1 ? "" : "s"}
             </span>
@@ -39,21 +39,8 @@ export default async function JobLayout({ children, params }: LayoutProps<"/empl
         }
         actions={
           <>
-            {job.status === "open" ? (
-              <Button asChild variant="ghost" size="sm">
-                <Link href={`/apply/${job.slug}`} target="_blank">
-                  <ExternalLink /> View form
-                </Link>
-              </Button>
-            ) : null}
-            {ctx.can("scenarios:run") ? (
-              <Button asChild variant="intelligence" size="sm">
-                <Link href={`/employer/simulator?job=${job.id}`}>
-                  <FlaskConical /> Simulate changes
-                </Link>
-              </Button>
-            ) : null}
-            <JobActions jobId={job.id} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} />
+            <JobPreviewButton job={job} orgName={ctx.org.name} />
+            <JobActions jobId={job.id} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
           </>
         }
       />

@@ -1,12 +1,18 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { env } from "@/config/env";
+import { decideVerification, toCheckView, type AbnDecision, type DecideOutcome } from "@/lib/abn/decide";
+import type { AbnCheckView, AbnLookup } from "@/lib/abn/types";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
+import { lookupAbn } from "@/server/abr/client";
 import { emptyAvailability } from "@/lib/domain/time";
 import type { Candidate, Organisation, User } from "@/lib/domain/types";
+import { normalizeVerificationCode, readSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
+import { consumeSignupCode, issueSignupCode, signupCodeDeliveryAvailable, signupCodeError } from "@/server/auth/signup-code";
 import { endSession, getEmployerContext, getSessionUser, homeFor, startSession } from "@/server/auth/session";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { commit, db } from "@/server/demo/store";
@@ -14,7 +20,16 @@ import { audit } from "@/server/services/audit";
 import { newId } from "@/server/util/ids";
 import { rateLimit } from "@/server/util/rate-limit";
 
-export type FormState = { error?: string; fieldErrors?: Record<string, string> } | undefined;
+export type FormState =
+  | {
+      error?: string;
+      fieldErrors?: Record<string, string>;
+      /** Present after a code is issued. demoCode is only set for demo delivery — it is not emailed. */
+      verification?: { email: string; demoCode?: string };
+      /** Employer signup: what the ABR said about the ABN. Never includes the ABR GUID. */
+      abn?: AbnCheckView;
+    }
+  | undefined;
 
 function safeNext(next: unknown): string | null {
   return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : null;
@@ -75,37 +90,117 @@ export async function switchOrganisation(form: FormData) {
   redirect("/employer/dashboard");
 }
 
-const signupSchema = z
-  .object({
-    accountType: z.enum(["employer", "candidate"]),
-    name: z.string().trim().min(2, "Enter your full name").max(80),
-    email: z.email("Enter a valid email address").max(120),
-    password: z.string().min(10, "Use at least 10 characters").max(200),
-    organisation: z.string().trim().max(80).optional(),
-    terms: z.literal("on", { error: "Please accept the terms to continue" }),
-  })
-  .refine((v) => v.accountType === "candidate" || (v.organisation && v.organisation.length >= 2), {
-    path: ["organisation"],
-    message: "Enter your organisation name",
-  });
+const CODE_REQUESTS_PER_EMAIL = 5;
+const CODE_REQUEST_WINDOW_MS = 10 * 60_000;
+const CODE_REQUESTS_PER_IP = 20;
+
+async function limitSignupCodeRequest(email: string): Promise<string | null> {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const byEmail = rateLimit(`signup-code:${email}`, CODE_REQUESTS_PER_EMAIL, CODE_REQUEST_WINDOW_MS);
+  const byIp = rateLimit(`signup-code-ip:${ip}`, CODE_REQUESTS_PER_IP, CODE_REQUEST_WINDOW_MS);
+  if (!byEmail.ok || !byIp.ok) return "Too many verification codes requested. Please wait a few minutes and try again.";
+  return null;
+}
+
+const ABN_LOOKUPS_PER_IP = 30;
+
+async function checkAbn(v: { abn?: string; organisation?: string; tradingName?: string }): Promise<{ lookup: AbnLookup; view: AbnCheckView } | { error: string }> {
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  if (!rateLimit(`abn-lookup-ip:${ip}`, ABN_LOOKUPS_PER_IP, CODE_REQUEST_WINDOW_MS).ok) {
+    return { error: "Too many ABN checks. Please wait a few minutes and try again." };
+  }
+  const lookup = await lookupAbn(v.abn ?? "");
+  const typed = { organisation: v.organisation ?? "", tradingName: v.tradingName };
+  const view = toCheckView(lookup, typed);
+  view.heldElsewhere = abnHeldByAnotherOrg(view.abn);
+  return { lookup, view };
+}
+
+function abnHeldByAnotherOrg(abn: string) {
+  return db().organisations.some((o) => o.abn === abn);
+}
+
+function readAbnDecision(form: FormData): AbnDecision | undefined {
+  const raw = form.get("abnDecision");
+  return raw === "confirm" || raw === "review" ? raw : undefined;
+}
 
 export async function signup(_prev: FormState, form: FormData): Promise<FormState> {
-  const parsed = signupSchema.safeParse({
-    accountType: form.get("accountType"),
-    name: form.get("name"),
-    email: String(form.get("email") ?? "")
-      .trim()
-      .toLowerCase(),
-    password: form.get("password"),
-    organisation: form.get("organisation") || undefined,
-    terms: form.get("terms"),
-  });
-  if (!parsed.success) return { fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
-  const v = parsed.data;
-  const state = db();
-  if (state.users.some((u) => u.email.toLowerCase() === v.email)) {
-    return { fieldErrors: { email: "An account with this email already exists. Try signing in." } };
+  const rawIntent = form.get("intent");
+  const intent = rawIntent === "create" ? "create" : rawIntent === "abn" ? "abn" : "code";
+  const parsed = readSignupFields(form);
+  const emailHint = String(form.get("email") ?? "")
+    .trim()
+    .toLowerCase();
+  const keepVerification = intent !== "code" || _prev?.verification?.email === emailHint;
+
+  if (!parsed.success) {
+    return {
+      fieldErrors: toFieldErrors(parsed.error),
+      ...(keepVerification && emailHint ? { verification: { email: emailHint } } : {}),
+    };
   }
+
+  const v = parsed.data;
+  const employer = v.accountType === "employer";
+  // confirmPassword matched and is dropped here. It is never hashed or stored.
+  const state = db();
+  const emailTaken = state.users.some((u) => u.email.toLowerCase() === v.email);
+
+  if (intent === "abn") {
+    if (!employer) return { verification: { email: v.email } };
+    const checked = await checkAbn(v);
+    if ("error" in checked) return { error: checked.error, verification: { email: v.email } };
+    return { verification: { email: v.email }, abn: checked.view };
+  }
+
+  if (intent === "code") {
+    const delivery = signupCodeDeliveryAvailable();
+    if (!delivery.ok) return { error: delivery.error, ...(keepVerification ? { verification: { email: v.email } } : {}) };
+    const limited = await limitSignupCodeRequest(v.email);
+    if (limited) return { error: limited, ...(keepVerification ? { verification: { email: v.email } } : {}) };
+    if (emailTaken) return { fieldErrors: { email: "An account with this email already exists. Try signing in." } };
+    let abnView: AbnCheckView | undefined;
+    if (employer) {
+      const checked = await checkAbn(v);
+      if ("error" in checked) return { error: checked.error };
+      abnView = checked.view;
+    }
+    const code = issueSignupCode(v.email);
+    return { verification: { email: v.email, demoCode: code }, ...(abnView ? { abn: abnView } : {}) };
+  }
+
+  if (!rateLimit(`signup-verify:${v.email}`, 8, CODE_REQUEST_WINDOW_MS).ok) {
+    return { error: "Too many attempts. Please wait a few minutes and try again.", verification: { email: v.email } };
+  }
+  if (emailTaken) {
+    return { fieldErrors: { email: "An account with this email already exists. Try signing in." }, verification: { email: v.email } };
+  }
+
+  const code = normalizeVerificationCode(String(form.get("verificationCode") ?? ""));
+  const formatError = verificationCodeFormatError(code);
+  if (formatError) return { fieldErrors: { verificationCode: formatError }, verification: { email: v.email } };
+
+  // The browser's confirmation is only the person's say-so: check the ABN again before trusting anything.
+  let business: Extract<DecideOutcome, { ok: true }> | undefined;
+  if (employer) {
+    const checked = await checkAbn(v);
+    if ("error" in checked) return { error: checked.error, verification: { email: v.email } };
+    const outcome = decideVerification({
+      lookup: checked.lookup,
+      typed: { organisation: v.organisation ?? "", tradingName: v.tradingName },
+      decision: readAbnDecision(form),
+      chosenName: String(form.get("abnName") ?? "") || undefined,
+      abnHeldByOtherOrg: checked.view.heldElsewhere ?? false,
+      now: new Date(),
+    });
+    if (!outcome.ok) return { fieldErrors: { [outcome.field]: outcome.error }, verification: { email: v.email }, abn: checked.view };
+    business = outcome;
+  }
+
+  const check = consumeSignupCode(v.email, code);
+  if (check !== "ok") return { fieldErrors: { verificationCode: signupCodeError(check) }, verification: { email: v.email } };
+
   const now = new Date().toISOString();
   const user: User = { id: newId("usr"), email: v.email, name: v.name, createdAt: now, isDemo: false };
   state.users.push(user);
@@ -128,12 +223,28 @@ export async function signup(_prev: FormState, form: FormData): Promise<FormStat
       createdAt: now,
       isDemo: false,
       settings: { defaultCurrency: "AUD", timezone: "Australia/Sydney", clarificationAutopilot: true, clarificationResponseDays: 4, clarificationMaxReminders: 2, pipelineStages: DEFAULT_PIPELINE },
+      abn: business?.abn,
+      legalName: business?.legalName,
+      tradingName: v.tradingName,
+      workplaces: v.workplace ? [{ id: newId("wp"), label: v.workplace }] : [],
+      verification: business?.verification,
     };
     state.organisations.push(org);
     state.members.push({ id: newId("mem"), orgId: org.id, userId: user.id, role: "owner", title: "Owner", assignedJobIds: [], joinedAt: now });
     const end = new Date(Date.now() + 30 * 86_400_000).toISOString();
     state.subscriptions.push({ id: newId("sub"), orgId: org.id, planId: "free", status: "active", provider: "mock", currentPeriodStart: now, currentPeriodEnd: end, cancelAtPeriodEnd: false });
     audit({ orgId: org.id, actorId: user.id, action: "organisation.created", targetType: "organisation", targetId: org.id });
+    if (business) {
+      const ver = business.verification;
+      audit({
+        orgId: org.id,
+        actorId: user.id,
+        action: "organisation.abn_checked",
+        targetType: "organisation",
+        targetId: org.id,
+        detail: `${ver.status} via ${ver.source}; ABR result ${ver.abr?.result ?? "none"}${ver.reason ? `; ${ver.reason}` : ""}`,
+      });
+    }
     orgId = org.id;
   } else {
     const candidate: Candidate = {

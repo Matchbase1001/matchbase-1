@@ -32,6 +32,48 @@ export interface Organisation {
   createdAt: ISODate;
   isDemo: boolean;
   settings: OrganisationSettings;
+  /** Australian Business Number (11 digits, no spaces). Unique across organisations. */
+  abn?: string;
+  /** Official entity name from the ABR. `name` stays the name the organisation shows. */
+  legalName?: string;
+  tradingName?: string;
+  /** Workplaces or store locations. Kept apart from the legal entity: one ABN can run many. */
+  workplaces?: Workplace[];
+  verification?: OrganisationVerification;
+}
+
+export interface Workplace {
+  id: ID;
+  label: string;
+}
+
+/**
+ * How far an organisation's legitimacy has been established. Signup can reach
+ * `abn_validated` at most; `business_verified` is only ever set by a reviewer.
+ */
+export type VerificationStatus = "unverified" | "pending_review" | "abn_validated" | "business_verified" | "restricted";
+
+export interface OrganisationVerification {
+  status: VerificationStatus;
+  source: "abr" | "manual";
+  checkedAt: ISODate;
+  /** Why the organisation is in this state, in plain English (e.g. "ABN is cancelled"). */
+  reason?: string;
+  /** The ABN that was checked, even when it isn't stored on the organisation. */
+  checkedAbn?: string;
+  /** The official name the person confirmed as theirs. */
+  confirmedName?: string;
+  matchKind?: "likely" | "possible" | "none";
+  /** Platform admin who last reviewed the business by hand. */
+  reviewedBy?: ID;
+  /** Summary of the ABR answer at the time of the check. */
+  abr?: {
+    result: "active" | "inactive" | "not_found" | "unavailable";
+    legalName?: string;
+    entityType?: string;
+    abnStatus?: string;
+    businessNames?: string[];
+  };
 }
 
 export interface OrganisationSettings {
@@ -43,15 +85,49 @@ export interface OrganisationSettings {
   pipelineStages: PipelineStageDef[];
 }
 
+export type PermissionLevel = "standard" | "enhanced" | "full";
+
+/** A named bundle of permissions assigned to team members. Editing a set changes access for everyone in it. */
+export interface PermissionSet {
+  id: ID;
+  orgId: ID;
+  name: string;
+  description: string;
+  level: PermissionLevel;
+  /** Permission keys (see src/lib/access/permissions.ts). */
+  permissions: string[];
+  /** Members with this set only see jobs they're assigned to or create. */
+  assignedJobsOnly: boolean;
+  builtIn?: "full_access" | "recruiter" | "hiring_manager";
+  createdAt: ISODate;
+}
+
+/** "all", or the cities a member can see and manage jobs in. */
+export type MemberLocations = "all" | string[];
+
 export interface OrgMember {
   id: ID;
   orgId: ID;
   userId: ID;
+  /** "owner" is the account owner. For everyone else it mirrors the permission set (used for notifications and SQL policies). */
   role: OrgRole;
   title: string;
-  /** Hiring managers only see these jobs. Empty for other roles. */
+  /** Members whose set is limited to assigned jobs only see these jobs. */
   assignedJobIds: ID[];
   joinedAt: ISODate;
+  /** Absent for the account owner, who always has every permission. */
+  permissionSetId?: ID;
+  /** Absent means all locations. */
+  locations?: MemberLocations;
+  /** Can contact Matchbase Support on behalf of the business. Always on for the account owner and Full access. */
+  authorisedRepresentative?: boolean;
+  phone?: string;
+  legalName?: string;
+  /** Personal passcode for sensitive areas. Only ever stored hashed. */
+  passcodeHash?: string;
+  passcodeUpdatedAt?: ISODate;
+  passcodeFailures?: number;
+  passcodeLockedUntil?: ISODate;
 }
 
 export interface OrgInvitation {
@@ -64,6 +140,12 @@ export interface OrgInvitation {
   status: "pending" | "accepted" | "revoked";
   title?: string;
   assignedJobIds?: ID[];
+  permissionSetId?: ID;
+  locations?: MemberLocations;
+  authorisedRepresentative?: boolean;
+  phone?: string;
+  legalName?: string;
+  passcodeHash?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -242,7 +324,8 @@ export interface Job {
   responsibilities: string[];
   location: GeoPoint & { city: string; country: string };
   arrangement: WorkArrangement;
-  salary: { min: number; max: number; currency: string; period: PayPeriod };
+  /** Advertised pay. Absent when the employer chose not to list pay. */
+  salary?: { min: number; max: number; currency: string; period: PayPeriod };
   weeklyHours: { min: number; max: number };
   contractDuration?: string;
   startDate?: ISODate;

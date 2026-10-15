@@ -6,8 +6,9 @@ export interface JobContext {
   period: "hour" | "week" | "month" | "year";
   country: string;
   location: { lat: number; lng: number; label: string };
-  salaryMin: number;
-  salaryMax: number;
+  /** Advertised pay; both absent when the job doesn't list pay. */
+  salaryMin?: number;
+  salaryMax?: number;
 }
 
 export interface RequirementTemplate {
@@ -15,6 +16,8 @@ export interface RequirementTemplate {
   label: string;
   description: string;
   type: CriterionType;
+  /** Why the template can't be added for this job, if it can't. */
+  unavailable?: (ctx: JobContext) => string | undefined;
   build: (ctx: JobContext) => Pick<Requirement, "label" | "attribute" | "spec" | "rationale"> & { kind?: Requirement["kind"] };
 }
 
@@ -83,10 +86,11 @@ export const REQUIREMENT_TEMPLATES: RequirementTemplate[] = [
     label: "Pay alignment",
     description: "Candidate expectation within range",
     type: "salary_range",
+    unavailable: (c) => (c.salaryMin === undefined || c.salaryMax === undefined ? "Add pay in the job details to use this" : undefined),
     build: (c) => ({
       label: "Pay expectation within range",
       attribute: "salary_expectation",
-      spec: { type: "salary_range", min: c.salaryMin, max: c.salaryMax, currency: c.currency, period: c.period },
+      spec: { type: "salary_range", min: c.salaryMin ?? 0, max: c.salaryMax ?? 0, currency: c.currency, period: c.period },
     }),
   },
   {

@@ -1,0 +1,83 @@
+import { z } from "zod";
+import { abnFormatError, normaliseAbn } from "@/lib/abn/format";
+
+/** Shared by the signup form and the server action so both reject the same input. */
+export function confirmPasswordError(password: string, confirmPassword: string): string | undefined {
+  if (confirmPassword.length === 0) return "Confirm your password";
+  if (password !== confirmPassword) return "Passwords do not match";
+  return undefined;
+}
+
+export function normalizeVerificationCode(raw: string): string {
+  return raw.replace(/\s/g, "");
+}
+
+export function verificationCodeFormatError(code: string): string | undefined {
+  if (!/^\d{6}$/.test(code)) return "Enter the 6-digit verification code";
+  return undefined;
+}
+
+export const signupSchema = z
+  .object({
+    accountType: z.enum(["employer", "candidate"]),
+    name: z.string().trim().min(2, "Enter your full name").max(80),
+    email: z.email("Enter a valid email address").max(120),
+    password: z.string().min(10, "Use at least 10 characters").max(200),
+    confirmPassword: z.string().max(200),
+    organisation: z.string().trim().max(80).optional(),
+    abn: z.string().trim().max(20).optional(),
+    tradingName: z.string().trim().max(80, "Keep the trading name under 80 characters").optional(),
+    workplace: z.string().trim().max(120, "Keep the workplace under 120 characters").optional(),
+    terms: z.literal("on", { error: "Please accept the terms to continue" }),
+  })
+  .refine((v) => v.accountType === "candidate" || (v.organisation && v.organisation.length >= 2), {
+    path: ["organisation"],
+    message: "Enter your organisation name",
+  })
+  .superRefine(
+    (v, ctx) => {
+      const message = confirmPasswordError(v.password, v.confirmPassword);
+      if (message) ctx.addIssue({ code: "custom", path: ["confirmPassword"], message });
+    },
+    { when: () => true },
+  )
+  .superRefine(
+    (v, ctx) => {
+      if (v.accountType !== "employer") return;
+      const message = abnFormatError(typeof v.abn === "string" ? v.abn : "");
+      if (message) ctx.addIssue({ code: "custom", path: ["abn"], message });
+    },
+    { when: () => true },
+  )
+  .transform((v) =>
+    v.accountType === "employer"
+      ? { ...v, abn: normaliseAbn(v.abn ?? ""), tradingName: v.tradingName || undefined, workplace: v.workplace || undefined }
+      : { ...v, abn: undefined, tradingName: undefined, workplace: undefined },
+  );
+
+export function toFieldErrors(error: { issues: readonly { path: readonly PropertyKey[]; message: string }[] }): Record<string, string> {
+  const fieldErrors: Record<string, string> = {};
+  for (const issue of error.issues) {
+    const key = String(issue.path[0] ?? "");
+    if (!key || fieldErrors[key]) continue;
+    fieldErrors[key] = issue.message;
+  }
+  return fieldErrors;
+}
+
+export function readSignupFields(form: FormData) {
+  return signupSchema.safeParse({
+    accountType: form.get("accountType"),
+    name: form.get("name"),
+    email: String(form.get("email") ?? "")
+      .trim()
+      .toLowerCase(),
+    password: String(form.get("password") ?? ""),
+    confirmPassword: String(form.get("confirmPassword") ?? ""),
+    organisation: form.get("organisation") || undefined,
+    abn: form.get("abn") ?? undefined,
+    tradingName: form.get("tradingName") || undefined,
+    workplace: form.get("workplace") || undefined,
+    terms: form.get("terms"),
+  });
+}

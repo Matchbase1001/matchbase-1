@@ -5,9 +5,12 @@ import { z } from "zod";
 import { checkLimit } from "@/lib/billing/plans";
 import { checkCriterionText } from "@/lib/fairness/guard";
 import { buildDefaultQuestions } from "@/lib/forms/questions";
+import { salaryFromDetails } from "@/lib/jobs/details";
 import { jobDetailsSchema, validateRequirements, type JobDetailsInput, type RequirementIssue } from "@/lib/jobs/schema";
 import type { ApplicationQuestion, Job, JobStatus, Requirement } from "@/lib/domain/types";
-import { assertJobAccess, requireEmployer } from "@/server/auth/session";
+import { describeLocations, locationAllowed } from "@/lib/access/member-access";
+import { canPublishPublicly, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
+import { assertJobAccess, requireEmployer, type EmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 import { getJobMatches, invalidateJob, outcomeCounts } from "@/server/services/matching";
@@ -22,8 +25,16 @@ function slugify(s: string) {
     .slice(0, 48);
 }
 
+function assertLocationAllowed(ctx: EmployerContext, city: string) {
+  if (!locationAllowed(ctx.access.locations, city)) throw new UserFacingError(`You can only manage jobs in ${describeLocations(ctx.access.locations)}. Ask a team manager to change your locations.`);
+}
+
+function assertCanPublishPublicly(ctx: EmployerContext) {
+  if (!canPublishPublicly(ctx.org)) throw new UserFacingError(PUBLISH_BLOCKED_MESSAGE);
+}
+
 function toJobFields(v: z.output<typeof jobDetailsSchema>) {
-  if (v.salaryMax < v.salaryMin) throw new UserFacingError("Maximum pay must be at least the minimum.");
+  if (v.salaryMin !== undefined && v.salaryMax !== undefined && v.salaryMax < v.salaryMin) throw new UserFacingError("Maximum pay must be at least the minimum.");
   if (v.hoursMax < v.hoursMin) throw new UserFacingError("Maximum weekly hours must be at least the minimum.");
   return {
     title: v.title,
@@ -35,7 +46,7 @@ function toJobFields(v: z.output<typeof jobDetailsSchema>) {
     responsibilities: v.responsibilities,
     location: { lat: v.lat, lng: v.lng, label: v.locationLabel, city: v.city, country: v.country },
     arrangement: v.arrangement,
-    salary: { min: v.salaryMin, max: v.salaryMax, currency: v.currency.toUpperCase(), period: v.period },
+    salary: salaryFromDetails(v),
     weeklyHours: { min: v.hoursMin, max: v.hoursMax },
     contractDuration: v.contractDuration || undefined,
     startDate: v.startDate,
@@ -83,7 +94,7 @@ export async function updateRequirements(jobId: string, requirements: Requiremen
   });
 }
 
-export async function createJob(details: JobDetailsInput, requirements: Requirement[], publish: boolean): Promise<ActionResult<{ jobId: string }> & { issues?: RequirementIssue[] }> {
+export async function createJob(details: JobDetailsInput, requirements: Requirement[], publish: boolean): Promise<ActionResult<{ jobId: string; slug: string }> & { issues?: RequirementIssue[] }> {
   const validated = validateRequirements(requirements);
   if (!validated.ok) return { ok: false, error: "Please fix the highlighted requirements.", issues: validated.issues };
   return run(async () => {
@@ -91,9 +102,11 @@ export async function createJob(details: JobDetailsInput, requirements: Requirem
     const parsed = jobDetailsSchema.safeParse(details);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the job details.");
     for (const issue of [parsed.data.title, parsed.data.description].flatMap(checkCriterionText)) throw new UserFacingError(`Job details: ${issue.message}`);
+    assertLocationAllowed(ctx, parsed.data.city);
     const state = db();
     if (publish) {
       if (!ctx.can("jobs:publish")) throw new UserFacingError("You don't have permission to publish jobs.");
+      assertCanPublishPublicly(ctx);
       const active = state.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length;
       const limit = checkLimit(ctx.plan, "activeJobs", active);
       if (!limit.allowed) throw new UserFacingError(`${limit.reason} Save as a draft or upgrade your plan.`);
@@ -101,6 +114,7 @@ export async function createJob(details: JobDetailsInput, requirements: Requirem
     const now = new Date().toISOString();
     const id = newId("job");
     const base = toJobFields(parsed.data);
+    const createdByHiringManager = ctx.access.assignedJobsOnly;
     const job: Job = {
       id,
       orgId: ctx.org.id,
@@ -110,18 +124,24 @@ export async function createJob(details: JobDetailsInput, requirements: Requirem
       requirements: validated.value.map((r, i) => ({ ...r, order: i })),
       requirementsVersion: 1,
       questions: [],
-      marketplaceVisible: false,
+      marketplaceVisible: publish,
       createdAt: now,
       updatedAt: now,
       publishedAt: publish ? now : undefined,
-      hiringManagerId: undefined,
+      hiringManagerId: createdByHiringManager ? ctx.user.id : undefined,
     };
     job.questions = buildDefaultQuestions(job);
     state.jobs.push(job);
+    // Assigned-jobs-only members would otherwise lose access to the job they just created.
+    if (createdByHiringManager) {
+      const member = state.members.find((m) => m.id === ctx.member.id);
+      if (member && !member.assignedJobIds.includes(id)) member.assignedJobIds = [...member.assignedJobIds, id];
+    }
     audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.created", targetType: "job", targetId: id, detail: job.title });
     commit([id]);
     revalidatePath("/employer", "layout");
-    return { jobId: id };
+    if (publish) revalidatePath("/candidate/jobs");
+    return { jobId: id, slug: job.slug };
   });
 }
 
@@ -135,10 +155,13 @@ export async function updateJobDetails(jobId: string, details: JobDetailsInput):
     const parsed = jobDetailsSchema.safeParse(details);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the job details.");
     for (const issue of [parsed.data.title, parsed.data.description].flatMap(checkCriterionText)) throw new UserFacingError(`Job details: ${issue.message}`);
+    assertLocationAllowed(ctx, parsed.data.city);
     Object.assign(job, toJobFields(parsed.data), { updatedAt: new Date().toISOString() });
     audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.updated", targetType: "job", targetId: job.id });
     commit([job.id]);
     revalidatePath(`/employer/jobs/${job.id}`, "layout");
+    revalidatePath("/candidate/jobs");
+    revalidatePath(`/apply/${job.slug}`);
     return undefined;
   });
 }
@@ -153,16 +176,20 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
       state.jobs.find((j) => j.id === jobId),
     );
     if (s === "open" && job.status !== "open") {
+      assertCanPublishPublicly(ctx);
       const active = state.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length;
       const limit = checkLimit(ctx.plan, "activeJobs", active);
       if (!limit.allowed) throw new UserFacingError(`${limit.reason} Close another job or upgrade your plan.`);
       job.publishedAt ??= new Date().toISOString();
+      job.marketplaceVisible = true;
     }
     job.status = s;
     job.updatedAt = new Date().toISOString();
     audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: `job.${s}`, targetType: "job", targetId: job.id });
     commit();
     revalidatePath("/employer", "layout");
+    revalidatePath("/candidate/jobs");
+    revalidatePath(`/apply/${job.slug}`);
     return undefined;
   });
 }
@@ -170,7 +197,6 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
 export async function setMarketplaceVisibility(jobId: string, visible: boolean): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("jobs:publish");
-    if (visible && !ctx.hasFeature("marketplace_discovery")) throw new UserFacingError("Marketplace listing is included from the Business plan.");
     const job = assertJobAccess(
       ctx,
       db().jobs.find((j) => j.id === jobId),

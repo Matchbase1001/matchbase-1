@@ -49,7 +49,8 @@ export default async function InvitationsPage() {
                   <div>
                     <p className="text-[15px] font-semibold">{job.title}</p>
                     <p className="text-[13px] text-muted-foreground">
-                      {org.name} · {job.location.label} · {formatSalaryRange(job.salary)}
+                      {org.name} · {job.location.label}
+                      {job.salary ? ` · ${formatSalaryRange(job.salary)}` : null}
                     </p>
                   </div>
                   <Badge tone={s.tone}>{s.label}</Badge>

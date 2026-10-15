@@ -3,7 +3,8 @@ import Link from "next/link";
 import { NewJobWizard } from "@/components/jobs/new-job-wizard";
 import { newRequirement, REQUIREMENT_TEMPLATES } from "@/components/jobs/requirement-templates";
 import { NoAccess, PageHeader } from "@/components/ui/misc";
-import { emptyJobDetails, jobToDetails } from "@/lib/jobs/details";
+import { canPublishPublicly } from "@/lib/abn/legitimacy";
+import { emptyJobDetails, jobPayBasis, jobToDetails } from "@/lib/jobs/details";
 import { requireEmployer, visibleJobs } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "New job" };
@@ -15,7 +16,7 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
   const jobs = visibleJobs(ctx);
   const source = typeof sp.from === "string" ? jobs.find((j) => j.id === sp.from) : undefined;
 
-  const currency = jobs[0]?.salary.currency ?? "AUD";
+  const currency = jobs[0] ? jobPayBasis(jobs[0]).currency : "AUD";
   const details = source ? { ...jobToDetails(source), title: `${source.title} (copy)`, reference: "", startDate: "", deadline: "" } : emptyJobDetails(currency);
   const workRights = REQUIREMENT_TEMPLATES.find((t) => t.key === "work_rights")!;
   const requirements = source
@@ -28,8 +29,6 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
             period: details.period,
             country: details.country,
             location: { lat: Number(details.lat), lng: Number(details.lng), label: details.locationLabel },
-            salaryMin: 0,
-            salaryMax: 0,
           },
           0,
         ),
@@ -55,7 +54,7 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
           ))}
         </p>
       ) : null}
-      <NewJobWizard key={source?.id ?? "blank"} initialDetails={details} initialRequirements={requirements} canPublish={ctx.can("jobs:publish")} copiedFrom={source?.title} />
+      <NewJobWizard key={source?.id ?? "blank"} initialDetails={details} initialRequirements={requirements} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} copiedFrom={source?.title} orgName={ctx.org.name} />
     </>
   );
 }

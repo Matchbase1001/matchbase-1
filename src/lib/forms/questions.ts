@@ -1,5 +1,6 @@
 import type { AnswerValue, ApplicationQuestion, Candidate, Facts, Job, WeeklyAvailability } from "@/lib/domain/types";
 import { emptyAvailability, inputToMinutes, minutesToInput, sanitizeAvailability } from "@/lib/domain/time";
+import { jobPayBasis } from "@/lib/jobs/details";
 
 /**
  * Builds a sensible default hosted application form from a job's requirements:
@@ -52,8 +53,9 @@ export function buildDefaultQuestions(job: Pick<Job, "id" | "requirements" | "lo
     });
   }
   if (attrs.has("salary_expectation")) {
+    const basis = jobPayBasis(job);
     q("salary", {
-      label: `Expected pay (${job.salary.currency} per ${job.salary.period})`,
+      label: `Expected pay (${basis.currency} per ${basis.period})`,
       type: "number",
       required: false,
       attribute: "salary_expectation",
@@ -161,7 +163,7 @@ export function parseTimeRange(value: string): { start: number; end: number | nu
 }
 
 export function answersToFacts(
-  job: Pick<Job, "salary" | "requirements">,
+  job: Pick<Job, "salary" | "requirements" | "location">,
   questions: ApplicationQuestion[],
   answers: Record<string, AnswerValue>,
   now: Date,
@@ -199,7 +201,7 @@ export function answersToFacts(
       case "salary_expectation":
         if (typeof v === "number" || typeof v === "string") {
           facts.salary_expectation = {
-            value: { kind: "money", value: { amount: Number(v), currency: job.salary.currency, period: job.salary.period } },
+            value: { kind: "money", value: { amount: Number(v), ...jobPayBasis(job) } },
             ...meta,
           };
         }
@@ -242,8 +244,9 @@ export function answersToFacts(
 }
 
 /** Prefills a job's form from the candidate's saved profile. Only fills what the profile actually states. */
-export function prefillAnswers(job: Pick<Job, "salary">, questions: ApplicationQuestion[], c: Candidate): Record<string, AnswerValue> {
+export function prefillAnswers(job: Pick<Job, "salary" | "requirements" | "location">, questions: ApplicationQuestion[], c: Candidate): Record<string, AnswerValue> {
   const out: Record<string, AnswerValue> = {};
+  const basis = jobPayBasis(job);
   const lower = (s: string) => s.toLowerCase();
   for (const q of questions) {
     if (q.day && (q.type === "yes_no" || q.type === "time_range")) {
@@ -278,7 +281,7 @@ export function prefillAnswers(job: Pick<Job, "salary">, questions: ApplicationQ
         break;
       }
       case "salary_expectation":
-        if (c.preferences.salary && c.preferences.salary.currency === job.salary.currency && c.preferences.salary.period === job.salary.period) out[q.id] = c.preferences.salary.amount;
+        if (c.preferences.salary && c.preferences.salary.currency === basis.currency && c.preferences.salary.period === basis.period) out[q.id] = c.preferences.salary.amount;
         break;
       case "start_date":
         if (c.preferences.startDate) out[q.id] = c.preferences.startDate.slice(0, 10);

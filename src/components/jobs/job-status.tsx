@@ -18,7 +18,20 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
   return <Badge tone={JOB_STATUS_TONE[status]}>{JOB_STATUS_LABEL[status]}</Badge>;
 }
 
-export function JobActions({ jobId, status, canEdit, canPublish }: { jobId: string; status: JobStatus; canEdit: boolean; canPublish: boolean }) {
+export function JobActions({
+  jobId,
+  status,
+  canEdit,
+  canPublish,
+  publishBlocked = false,
+}: {
+  jobId: string;
+  status: JobStatus;
+  canEdit: boolean;
+  canPublish: boolean;
+  /** The organisation's business details haven't been checked, so the job can't go live. */
+  publishBlocked?: boolean;
+}) {
   const [pending, start] = useTransition();
   const router = useRouter();
   const set = (s: JobStatus) =>
@@ -43,7 +56,14 @@ export function JobActions({ jobId, status, canEdit, canPublish }: { jobId: stri
             <Pencil /> Edit details
           </Link>
         </DropdownMenuItem>
-        {status !== "open" && canPublish ? (
+        {status !== "open" && canPublish && publishBlocked ? (
+          <DropdownMenuItem disabled className="max-w-64 flex-col items-start gap-0.5">
+            <span className="flex items-center gap-2">
+              <CirclePlay /> {status === "draft" ? "Publish" : "Reopen"}
+            </span>
+            <span className="text-xs text-muted-foreground">Available once your business details are checked.</span>
+          </DropdownMenuItem>
+        ) : status !== "open" && canPublish ? (
           <DropdownMenuItem onSelect={() => set("open")}>
             <CirclePlay /> {status === "draft" ? "Publish" : "Reopen"}
           </DropdownMenuItem>

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireEmployer } from "@/server/auth/session";
+import { requireSensitive } from "@/server/auth/passcode";
 import { BillingError, openPortal, setMockCancellation, startPlanChange } from "@/server/services/billing";
 import { run, UserFacingError, type ActionResult } from "./result";
 
@@ -17,7 +17,7 @@ async function wrap<T>(fn: () => Promise<T>): Promise<T> {
 
 export async function changePlan(planId: string): Promise<ActionResult<{ url: string | null; simulated: boolean }>> {
   return run(async () => {
-    const ctx = await requireEmployer("billing:manage");
+    const ctx = await requireSensitive("billing:manage");
     const plan = z.enum(["free", "growth", "business", "enterprise"]).parse(planId);
     const res = await wrap(() => startPlanChange({ orgId: ctx.org.id, userId: ctx.user.id, email: ctx.user.email, planId: plan }));
     revalidatePath("/employer", "layout");
@@ -27,14 +27,14 @@ export async function changePlan(planId: string): Promise<ActionResult<{ url: st
 
 export async function openBillingPortal(): Promise<ActionResult<{ url: string }>> {
   return run(async () => {
-    const ctx = await requireEmployer("billing:manage");
+    const ctx = await requireSensitive("billing:manage");
     return { url: await wrap(() => openPortal(ctx.org.id)) };
   });
 }
 
 export async function setCancelAtPeriodEnd(cancel: boolean): Promise<ActionResult> {
   return run(async () => {
-    const ctx = await requireEmployer("billing:manage");
+    const ctx = await requireSensitive("billing:manage");
     await wrap(async () => setMockCancellation(ctx.org.id, ctx.user.id, cancel));
     revalidatePath("/employer/billing");
     return undefined;

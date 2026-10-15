@@ -1,4 +1,4 @@
-import type { Job } from "@/lib/domain/types";
+import type { Job, PayPeriod } from "@/lib/domain/types";
 import type { JobDetailsInput } from "./schema";
 
 export const INDUSTRIES = [
@@ -67,8 +67,8 @@ export function emptyJobDetails(currency = "AUD"): JobDetailsInput {
     lat: p.lat,
     lng: p.lng,
     arrangement: "onsite",
-    salaryMin: 28,
-    salaryMax: 32,
+    salaryMin: "",
+    salaryMax: "",
     currency: p.currency,
     period: "hour",
     hoursMin: 15,
@@ -95,10 +95,9 @@ export function jobToDetails(job: Job): JobDetailsInput {
     lat: job.location.lat,
     lng: job.location.lng,
     arrangement: job.arrangement,
-    salaryMin: job.salary.min,
-    salaryMax: job.salary.max,
-    currency: job.salary.currency,
-    period: job.salary.period,
+    salaryMin: job.salary?.min ?? "",
+    salaryMax: job.salary?.max ?? "",
+    ...jobPayBasis(job),
     hoursMin: job.weeklyHours.min,
     hoursMax: job.weeklyHours.max,
     contractDuration: job.contractDuration ?? "",
@@ -106,4 +105,30 @@ export function jobToDetails(job: Job): JobDetailsInput {
     deadline: job.deadline?.slice(0, 10) ?? "",
     reference: job.reference ?? "",
   };
+}
+
+function payAmount(v: unknown): number | undefined {
+  if (v === "" || v === null || v === undefined) return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * Advertised pay from the job form. Both blank means pay isn't listed; a single
+ * amount is treated as a fixed rate (min and max equal).
+ */
+export function salaryFromDetails(d: Pick<JobDetailsInput, "salaryMin" | "salaryMax" | "currency" | "period">): Job["salary"] {
+  const min = payAmount(d.salaryMin);
+  const max = payAmount(d.salaryMax);
+  if (min === undefined && max === undefined) return undefined;
+  return { min: min ?? max!, max: max ?? min!, currency: d.currency.toUpperCase(), period: d.period };
+}
+
+/** Currency and pay period for pay-related questions, even when the job doesn't list pay. */
+export function jobPayBasis(job: Pick<Job, "salary" | "requirements" | "location">): { currency: string; period: PayPeriod } {
+  if (job.salary) return { currency: job.salary.currency, period: job.salary.period };
+  const spec = job.requirements.find((r) => r.spec.type === "salary_range")?.spec;
+  if (spec?.type === "salary_range") return { currency: spec.currency, period: spec.period };
+  const preset = LOCATION_PRESETS.find((p) => p.label === job.location.label) ?? LOCATION_PRESETS.find((p) => p.country === job.location.country);
+  return { currency: preset?.currency ?? "AUD", period: "hour" };
 }

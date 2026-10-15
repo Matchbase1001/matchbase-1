@@ -33,7 +33,7 @@ export function MobileNav() {
           ))}
           <Button asChild className="mt-3">
             <Link href="/signup" onClick={() => setOpen(false)}>
-              Start Matching
+              Get Started
             </Link>
           </Button>
         </nav>

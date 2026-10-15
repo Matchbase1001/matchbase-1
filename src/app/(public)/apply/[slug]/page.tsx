@@ -33,6 +33,16 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   const session = await getSessionUser();
   const isCandidate = !!session?.user.candidateId;
 
+  if (job.status !== "open") {
+    return (
+      <div className="rounded-2xl border border-border bg-surface p-8 text-center">
+        <p className="text-sm font-medium text-primary">{org.name}</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{job.title}</h1>
+        <p className="mt-3 text-sm text-muted-foreground">This job is no longer accepting applications.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       {org.isDemo ? <DemoNotice>Fictional demo employer. Applications you submit here stay in this demo environment.</DemoNotice> : null}

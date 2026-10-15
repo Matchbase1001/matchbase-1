@@ -33,11 +33,20 @@ import { buildDefaultQuestions, profileToFacts } from "@/lib/forms/questions";
 import { evaluateApplication } from "@/lib/matching/evaluate";
 import { applyClarificationAnswer } from "@/lib/matching/clarification";
 import { hashPassword } from "@/server/auth/password";
+import { ensureAccessModel, type DemoMemberProfile } from "./access-backfill";
+import { ensureOrgVerification } from "./org-backfill";
 import { createRng, type Rng } from "./random";
 import { CITIES, FIRST_NAMES, LAST_NAMES, PREVIOUS_EMPLOYERS, SKILLS_BY_INDUSTRY, TITLES_BY_INDUSTRY, type DemoCity } from "./catalog";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
 
 export const DEMO_PASSWORD = "matchbase-demo";
+
+/** Personal passcodes and contact details for the Northwind demo team (fictional). */
+export const DEMO_MEMBER_PROFILES: Record<string, DemoMemberProfile> = {
+  usr_maya: { passcode: "1234", phone: "+61 400 555 101", legalName: "Maya Lin Chen" },
+  usr_daniel: { passcode: "2345", phone: "+61 400 555 102", legalName: "Daniel Okafor" },
+  usr_priya: { passcode: "3456", phone: "+61 400 555 103", legalName: "Priya Raman" },
+};
 
 export const DEMO_IDS = {
   northwind: "org_northwind",
@@ -1324,13 +1333,14 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     { id: id("sup"), orgId: DEMO_IDS.kestrel, subject: "CSV import column mapping question", status: "resolved" as const, kind: "support" as const, createdAt: daysAgo(12) },
   ];
 
-  return {
+  const seeded: DemoState = {
     version: DEMO_STATE_VERSION,
     seededAt: now.toISOString(),
     users,
     credentials,
     organisations,
     members,
+    permissionSets: [],
     orgInvitations: [{ id: "oinv_1", orgId: DEMO_IDS.northwind, email: "new.recruiter@northwind.demo", role: "recruiter", invitedBy: DEMO_IDS.maya, createdAt: daysAgo(2), status: "pending" }],
     jobs,
     candidates,
@@ -1356,6 +1366,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     supportIssues,
     deletionRequests: [],
   };
+  return ensureOrgVerification(ensureAccessModel(seeded, DEMO_MEMBER_PROFILES), now);
 }
 
 // ---------------------------------------------------------------------------
@@ -1679,12 +1690,13 @@ function buildApplication(rng: Rng, aid: string, job: Job, cand: Candidate, appl
   if (rng.chance(0.1)) delete facts.salary_expectation;
   if (rng.chance(0.25)) delete facts.start_date;
   if (rng.chance(0.05)) delete facts.work_rights;
-  if (facts.salary_expectation?.value.kind === "money" && facts.salary_expectation.value.value.currency === job.salary.currency) {
+  const pay = job.salary;
+  if (pay && facts.salary_expectation?.value.kind === "money" && facts.salary_expectation.value.value.currency === pay.currency) {
     // Expectations given in the job's pay period where industries differ.
     const m = facts.salary_expectation.value.value;
-    if (m.period !== job.salary.period) {
-      const mid = (job.salary.min + job.salary.max) / 2;
-      facts.salary_expectation = { ...facts.salary_expectation, value: { kind: "money", value: { amount: round2(mid * rng.float(0.85, 1.2)), currency: m.currency, period: job.salary.period } } };
+    if (m.period !== pay.period) {
+      const mid = (pay.min + pay.max) / 2;
+      facts.salary_expectation = { ...facts.salary_expectation, value: { kind: "money", value: { amount: round2(mid * rng.float(0.85, 1.2)), currency: m.currency, period: pay.period } } };
     }
   }
   if (facts.years_experience && rng.chance(0.35)) {

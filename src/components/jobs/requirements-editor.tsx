@@ -99,14 +99,17 @@ export function RequirementsEditor({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="max-h-96 w-80 overflow-y-auto">
-            {REQUIREMENT_TEMPLATES.map((t) => (
-              <DropdownMenuItem key={t.key} onSelect={() => onChange([...value, newRequirement(t, ctx, value.length)])}>
-                <span>
-                  <span className="block font-medium">{t.label}</span>
-                  <span className="block text-xs text-muted-foreground">{t.description}</span>
-                </span>
-              </DropdownMenuItem>
-            ))}
+            {REQUIREMENT_TEMPLATES.map((t) => {
+              const unavailable = t.unavailable?.(ctx);
+              return (
+                <DropdownMenuItem key={t.key} disabled={!!unavailable} onSelect={() => onChange([...value, newRequirement(t, ctx, value.length)])}>
+                  <span>
+                    <span className="block font-medium">{t.label}</span>
+                    <span className="block text-xs text-muted-foreground">{unavailable ?? t.description}</span>
+                  </span>
+                </DropdownMenuItem>
+              );
+            })}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}

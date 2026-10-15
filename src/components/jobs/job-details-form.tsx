@@ -5,9 +5,13 @@ import { INDUSTRIES, LOCATION_PRESETS } from "@/lib/jobs/details";
 import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
 
+const payText = (v: unknown) => (v === "" || v === null || v === undefined ? "" : String(v));
+const payValue = (raw: string) => (raw === "" ? "" : Number(raw));
+
 export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetailsInput; onChange: (v: JobDetailsInput) => void; disabled?: boolean }) {
   const set = <K extends keyof JobDetailsInput>(k: K, v: JobDetailsInput[K]) => onChange({ ...value, [k]: v });
   const presetIndex = LOCATION_PRESETS.findIndex((p) => p.label === value.locationLabel);
+  const hasPay = payText(value.salaryMin) !== "" || payText(value.salaryMax) !== "";
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <Field label="Job title" htmlFor="title" required className="md:col-span-2">
@@ -63,14 +67,17 @@ export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetail
         </Select>
       </Field>
       <div className="grid grid-cols-2 gap-3 md:col-span-2 md:grid-cols-4">
-        <Field label={`Pay from (${value.currency})`} htmlFor="smin" required>
-          <Input id="smin" type="number" min={0} value={String(value.salaryMin)} disabled={disabled} onChange={(e) => set("salaryMin", Number(e.target.value))} />
+        <p id="pay-hint" className="col-span-2 text-xs text-muted-foreground md:col-span-4">
+          Pay is optional. Leave both pay fields blank to keep pay off the advertisement, or enter one amount for a fixed rate.
+        </p>
+        <Field label={`Pay from (${value.currency})`} htmlFor="smin">
+          <Input id="smin" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMin)} disabled={disabled} onChange={(e) => set("salaryMin", payValue(e.target.value))} />
         </Field>
-        <Field label={`Pay to (${value.currency})`} htmlFor="smax" required>
-          <Input id="smax" type="number" min={0} value={String(value.salaryMax)} disabled={disabled} onChange={(e) => set("salaryMax", Number(e.target.value))} />
+        <Field label={`Pay to (${value.currency})`} htmlFor="smax">
+          <Input id="smax" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMax)} disabled={disabled} onChange={(e) => set("salaryMax", payValue(e.target.value))} />
         </Field>
-        <Field label="Pay period" htmlFor="period" required>
-          <Select id="period" value={value.period} disabled={disabled} onChange={(e) => set("period", e.target.value as JobDetailsInput["period"])}>
+        <Field label="Pay period" htmlFor="period">
+          <Select id="period" value={value.period} disabled={disabled || !hasPay} onChange={(e) => set("period", e.target.value as JobDetailsInput["period"])}>
             <option value="hour">per hour</option>
             <option value="week">per week</option>
             <option value="month">per month</option>

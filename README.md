@@ -38,7 +38,6 @@ The 17-step flow from the product brief works end to end on demo data:
 5. On **Sam Rivera's** application, use **Request clarification** for the requirement with unknown information.
 6. Switch to **Sam Rivera** (`/login`) → **Messages** → answer the question.
 7. Switch back to Maya → Sam's application now shows the answered requirement as self-reported evidence and the updated outcome.
-8. Open **Simulator**: change a requirement and see how many applicants become eligible or ineligible and which single requirement is restricting the pool. Saving a scenario never changes the live job; applying one is a separate, permission-checked action.
 
 Automated coverage of this flow: `tests/e2e/demo-walkthrough.spec.ts`.
 
