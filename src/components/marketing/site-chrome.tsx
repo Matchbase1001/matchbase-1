@@ -39,7 +39,7 @@ export function SiteLogo({ site }: { site: Site }) {
   return (
     <span className="inline-flex items-center gap-2">
       <Logo href={SITES[site].home} />
-      {site === "employer" ? <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">Employers</span> : null}
+      <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">{site === "employer" ? "Employers" : "Employees"}</span>
     </span>
   );
 }
