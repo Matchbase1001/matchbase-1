@@ -87,7 +87,7 @@ export function ResumeUpload({ current }: { current: SavedResume | null }) {
         )}
 
         <form ref={formRef} action={upload} className="space-y-3">
-          <Field label={current ? "Replace with a file from your computer" : "Choose a file from your computer"} htmlFor="profile-resume" required={!current} hint="PDF or DOCX. Only you can download it. Employers receive a copy when you apply.">
+          <Field label={current ? "Replace with a file from your computer" : "Choose a file from your computer"} htmlFor="profile-resume" required={!current} hint="PDF or DOCX. It's private: only you and employers you've applied to can open it, and they see your latest version.">
             <Input
               id="profile-resume"
               name="resume"

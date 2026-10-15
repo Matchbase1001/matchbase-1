@@ -52,9 +52,15 @@ export function JobActions({
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuItem asChild>
-          <Link href={`/employer/jobs/${jobId}?tab=details`}>
-            <Pencil /> Edit details
-          </Link>
+          {status === "draft" ? (
+            <Link href={`/employer/jobs/new?draft=${jobId}`}>
+              <Pencil /> Continue editing
+            </Link>
+          ) : (
+            <Link href={`/employer/jobs/${jobId}?tab=details`}>
+              <Pencil /> Edit details
+            </Link>
+          )}
         </DropdownMenuItem>
         {status !== "open" && canPublish && publishBlocked ? (
           <DropdownMenuItem disabled className="max-w-64 flex-col items-start gap-0.5">

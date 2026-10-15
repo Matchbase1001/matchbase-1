@@ -6,7 +6,7 @@ import { checkLimit } from "@/lib/billing/plans";
 import { checkCriterionText } from "@/lib/fairness/guard";
 import { buildDefaultQuestions } from "@/lib/forms/questions";
 import { salaryFromDetails } from "@/lib/jobs/details";
-import { jobDetailsSchema, validateRequirements, type JobDetailsInput, type RequirementIssue } from "@/lib/jobs/schema";
+import { jobDetailsSchema, jobDraftSchema, publishProblems, validateRequirements, type JobDetailsInput, type RequirementIssue } from "@/lib/jobs/schema";
 import type { ApplicationQuestion, Job, JobStatus, Requirement } from "@/lib/domain/types";
 import { describeLocations, locationAllowed } from "@/lib/access/member-access";
 import { canPublishPublicly, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
@@ -94,12 +94,21 @@ export async function updateRequirements(jobId: string, requirements: Requiremen
   });
 }
 
-export async function createJob(details: JobDetailsInput, requirements: Requirement[], publish: boolean): Promise<ActionResult<{ jobId: string; slug: string }> & { issues?: RequirementIssue[] }> {
+/**
+ * Saves the new-job wizard. Drafts may be half-finished; publishing needs the full details.
+ * With `draftId`, the existing draft is updated (and published, if asked) instead of creating another job.
+ */
+export async function createJob(
+  details: JobDetailsInput,
+  requirements: Requirement[],
+  publish: boolean,
+  draftId?: string,
+): Promise<ActionResult<{ jobId: string; slug: string }> & { issues?: RequirementIssue[] }> {
   const validated = validateRequirements(requirements);
   if (!validated.ok) return { ok: false, error: "Please fix the highlighted requirements.", issues: validated.issues };
   return run(async () => {
-    const ctx = await requireEmployer("jobs:create");
-    const parsed = jobDetailsSchema.safeParse(details);
+    const ctx = await requireEmployer(draftId ? "jobs:edit" : "jobs:create");
+    const parsed = (publish ? jobDetailsSchema : jobDraftSchema).safeParse(details);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the job details.");
     for (const issue of [parsed.data.title, parsed.data.description].flatMap(checkCriterionText)) throw new UserFacingError(`Job details: ${issue.message}`);
     assertLocationAllowed(ctx, parsed.data.city);
@@ -112,8 +121,35 @@ export async function createJob(details: JobDetailsInput, requirements: Requirem
       if (!limit.allowed) throw new UserFacingError(`${limit.reason} Save as a draft or upgrade your plan.`);
     }
     const now = new Date().toISOString();
-    const id = newId("job");
     const base = toJobFields(parsed.data);
+
+    if (draftId) {
+      const job = assertJobAccess(
+        ctx,
+        state.jobs.find((j) => j.id === draftId),
+      );
+      if (job.status !== "draft") throw new UserFacingError("This job has already been published. Edit it from its Details and Requirements tabs.");
+      const existingAttrs = new Set(job.questions.map((q) => q.attribute).filter(Boolean));
+      Object.assign(job, base, {
+        slug: `${slugify(base.title)}-${job.id.slice(-6)}`,
+        requirements: validated.value.map((r, i) => ({ ...r, order: i })),
+        requirementsVersion: job.requirementsVersion + 1,
+        status: publish ? "open" : "draft",
+        marketplaceVisible: publish,
+        updatedAt: now,
+        publishedAt: publish ? now : undefined,
+      } satisfies Partial<Job>);
+      const additions = buildDefaultQuestions(job).filter((q) => q.attribute && !existingAttrs.has(q.attribute));
+      if (additions.length) job.questions = [...job.questions, ...additions].map((q, i) => ({ ...q, order: i }));
+      invalidateJob(job.id);
+      audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.updated", targetType: "job", targetId: job.id, detail: job.title });
+      commit([job.id]);
+      revalidatePath("/employer", "layout");
+      if (publish) revalidatePath("/candidate/jobs");
+      return { jobId: job.id, slug: job.slug };
+    }
+
+    const id = newId("job");
     const createdByHiringManager = ctx.access.assignedJobsOnly;
     const job: Job = {
       id,
@@ -152,11 +188,12 @@ export async function updateJobDetails(jobId: string, details: JobDetailsInput):
       ctx,
       db().jobs.find((j) => j.id === jobId),
     );
-    const parsed = jobDetailsSchema.safeParse(details);
+    const parsed = (job.status === "draft" ? jobDraftSchema : jobDetailsSchema).safeParse(details);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the job details.");
     for (const issue of [parsed.data.title, parsed.data.description].flatMap(checkCriterionText)) throw new UserFacingError(`Job details: ${issue.message}`);
     assertLocationAllowed(ctx, parsed.data.city);
     Object.assign(job, toJobFields(parsed.data), { updatedAt: new Date().toISOString() });
+    if (job.status === "draft") job.slug = `${slugify(job.title)}-${job.id.slice(-6)}`;
     audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.updated", targetType: "job", targetId: job.id });
     commit([job.id]);
     revalidatePath(`/employer/jobs/${job.id}`, "layout");
@@ -176,6 +213,8 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
       state.jobs.find((j) => j.id === jobId),
     );
     if (s === "open" && job.status !== "open") {
+      const missing = publishProblems(job);
+      if (missing.length) throw new UserFacingError(`Finish the job before publishing: ${missing.join(" ")}`);
       assertCanPublishPublicly(ctx);
       const active = state.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length;
       const limit = checkLimit(ctx.plan, "activeJobs", active);

@@ -143,8 +143,11 @@ test("a draft job stays private", async ({ browser }) => {
   const maya = await signInAs(browser, "Maya Chen");
   await writeJob(maya, title, "Bake pastries and breads for the café counter each morning.", "Prepare the morning pastry range");
   await maya.getByRole("button", { name: /Save as draft/ }).click();
-  await maya.waitForURL(/\/employer\/jobs\/job_[^/?]+\?tab=overview/);
-  const id = new URL(maya.url()).pathname.split("/").pop()!;
+  await maya.waitForURL(/\/employer\/jobs\?status=draft/);
+  const edit = maya.getByRole("row").filter({ hasText: title }).getByRole("link", { name: "Continue editing" });
+  const id = new URL((await edit.getAttribute("href"))!, maya.url()).searchParams.get("draft")!;
+  await maya.goto(`/employer/jobs/${id}`);
+  await expect(maya.getByTestId("draft-banner")).toBeVisible();
   await maya.getByRole("button", { name: "Preview Job" }).click();
   const preview = maya.getByRole("dialog", { name: "Preview Job" });
   await expect(preview.getByText("This is how candidates will see your job once it's open.")).toBeVisible();

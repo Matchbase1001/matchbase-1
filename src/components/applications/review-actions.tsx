@@ -127,16 +127,30 @@ export function StageControl({
   canSensitive: boolean;
   marked: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<PipelineStage>(stage);
   const [note, setNote] = useState("");
   const { pending, exec } = useAction();
+  const onOpenChange = (next: boolean) => {
+    if (next) {
+      setTarget(stage);
+      setNote("");
+    }
+    setOpen(next);
+  };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="ghost" size="sm" disabled={pending} aria-pressed={marked} onClick={() => exec(() => toggleMarkedForReview(applicationId), marked ? "Unflagged" : "Marked for review")}>
-        <Flag className={marked ? "fill-primary text-primary" : undefined} /> {marked ? "Marked" : "Mark for review"}
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={pending}
+        aria-pressed={marked}
+        onClick={() => exec(() => toggleMarkedForReview(applicationId), marked ? "Removed from the top of Applications" : "Marked for review. They're pinned to the top of Applications.")}
+      >
+        <Flag className={marked ? "fill-primary text-primary" : undefined} /> {marked ? "Marked for review" : "Mark for review"}
       </Button>
       {canMove ? (
-        <Dialog>
+        <Dialog open={open} onOpenChange={onOpenChange}>
           <DialogTrigger asChild>
             <Button size="sm">Move stage</Button>
           </DialogTrigger>
@@ -159,8 +173,11 @@ export function StageControl({
               >
                 <Textarea id="stage-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
               </Field>
-              <Button disabled={pending || target === stage} onClick={() => exec(() => moveApplicationStage([applicationId], target, note || undefined), `Moved to ${STAGE_LABELS[target]}`)}>
-                Confirm move
+              <Button
+                disabled={pending || target === stage}
+                onClick={() => exec(() => moveApplicationStage([applicationId], target, note || undefined), `Moved to ${STAGE_LABELS[target]}`, () => setOpen(false))}
+              >
+                {pending ? "Moving…" : "Confirm move"}
               </Button>
             </div>
           </DialogContent>
@@ -197,11 +214,12 @@ export function NoteComposer({ applicationId }: { applicationId: string }) {
 }
 
 export function OverrideDialog({ applicationId, existing }: { applicationId: string; existing?: { decision: string; reason: string } }) {
+  const [open, setOpen] = useState(false);
   const [decision, setDecision] = useState<"advance" | "hold" | "not_progressing">("advance");
   const [reason, setReason] = useState("");
   const { pending, exec } = useAction();
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="secondary" size="sm">
           {existing ? "Change override" : "Override recommendation"}
@@ -219,7 +237,7 @@ export function OverrideDialog({ applicationId, existing }: { applicationId: str
           <Field label="Reason" htmlFor="ov-reason" required hint="At least 10 characters. Keep it job-related.">
             <Textarea id="ov-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
-          <Button disabled={pending || reason.trim().length < 10} onClick={() => exec(() => overrideMatch(applicationId, decision, reason), "Override recorded")}>
+          <Button disabled={pending || reason.trim().length < 10} onClick={() => exec(() => overrideMatch(applicationId, decision, reason), "Override recorded", () => setOpen(false))}>
             Record override
           </Button>
         </div>

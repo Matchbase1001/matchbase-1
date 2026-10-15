@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarDays, FileText, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
 import { CancelClarificationButton, ClarificationRequester, NoteComposer, OverrideDialog, StageControl } from "@/components/applications/review-actions";
+import { ResumeButton } from "@/components/applications/resume-button";
+import { ResumePreview } from "@/components/applications/resume-preview";
 import { ScheduleInterviewDialog } from "@/components/interviews/interview-actions";
 import { AvailabilityView } from "@/components/matching/availability-view";
 import { MatchExplanation } from "@/components/matching/match-explanation";
@@ -22,6 +24,7 @@ import { db } from "@/server/demo/store";
 import { clarificationAllowance } from "@/server/services/clarifications";
 import { getMatch } from "@/server/services/matching";
 import { userName } from "@/server/queries/employer";
+import { resumeFor } from "@/server/queries/resume";
 
 export async function generateMetadata({ params }: PageProps<"/employer/candidates/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -55,6 +58,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
   const skills = app.facts.skills?.value.kind === "choices" ? app.facts.skills.value.value : [];
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
   const questionLabels = new Map(job.questions.map((q) => [q.id, q.label]));
+  const resume = resumeFor(app, cand);
 
   return (
     <>
@@ -91,6 +95,27 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
           email={cand.email}
           photoUrl={cand.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(cand.photo.uploadedAt)}` : undefined}
           messageApplicationId={app.id}
+          extraActions={
+            <ResumeButton
+              candidateName={cand.fullName}
+              resume={
+                resume
+                  ? {
+                      fileName: resume.doc.fileName,
+                      details: [
+                        resume.doc.mimeType === "application/pdf" ? "PDF" : "Word document",
+                        `${Math.max(1, Math.round(resume.doc.sizeBytes / 1024))} KB`,
+                        `uploaded ${formatDate(resume.doc.uploadedAt)}`,
+                        resume.source === "profile" ? "latest version from their Matchbase profile" : "sent with this application",
+                      ].join(" · "),
+                      href: resume.stored ? `/employer/candidates/${app.id}/resume` : undefined,
+                      pdf: resume.doc.mimeType === "application/pdf",
+                    }
+                  : null
+              }
+              preview={resume && !resume.stored ? <ResumePreview candidate={cand} /> : undefined}
+            />
+          }
         />
       </div>
 

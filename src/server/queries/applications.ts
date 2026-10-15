@@ -49,6 +49,9 @@ export interface ApplicationRow {
 
 const ESSENTIAL_ORDER: Record<EssentialOutcome, number> = { meets: 0, needs_review: 1, insufficient_info: 2, does_not_meet: 3 };
 
+/** Every hiring stage, in pipeline order. Each has its own tab in Applications. */
+export const PIPELINE_STAGES = ["applied", "screening", "clarification", "ready_for_review", "shortlisted", "interview", "offer", "hired", "closed"] as const satisfies readonly PipelineStage[];
+
 export function parseApplicationFilters(sp: Record<string, string | string[] | undefined>, jobId?: string): ApplicationFilters {
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const essential = s("essential");
@@ -58,7 +61,7 @@ export function parseApplicationFilters(sp: Record<string, string | string[] | u
     jobId: jobId ?? s("job"),
     q: s("q")?.trim().slice(0, 100) || undefined,
     essential: ["meets", "does_not_meet", "insufficient_info", "needs_review"].includes(essential ?? "") ? (essential as EssentialOutcome) : undefined,
-    stage: ["applied", "screening", "clarification", "ready_for_review", "shortlisted", "interview", "offer", "hired", "closed"].includes(stage ?? "") ? (stage as PipelineStage) : undefined,
+    stage: (PIPELINE_STAGES as readonly string[]).includes(stage ?? "") ? (stage as PipelineStage) : undefined,
     source: (s("source") as ApplicationSource) || undefined,
     missingOnly: s("missing") === "1",
     minScore: s("min") ? Math.max(0, Math.min(100, Number(s("min")) || 0)) : undefined,
@@ -105,7 +108,11 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters) {
   const now = new Date();
 
   const rows: ApplicationRow[] = [];
-  const facets = { essential: { meets: 0, does_not_meet: 0, insufficient_info: 0, needs_review: 0 } as Record<EssentialOutcome, number>, missing: 0 };
+  const facets = {
+    essential: { meets: 0, does_not_meet: 0, insufficient_info: 0, needs_review: 0 } as Record<EssentialOutcome, number>,
+    stage: Object.fromEntries(PIPELINE_STAGES.map((s) => [s, 0])) as Record<PipelineStage, number>,
+    missing: 0,
+  };
   for (const a of state.applications) {
     if (!jobIds.has(a.jobId)) continue;
     if (inShortlist && !inShortlist.has(a.id)) continue;
@@ -118,14 +125,16 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters) {
       const skills = a.facts.skills?.value.kind === "choices" ? a.facts.skills.value.value.join(" ") : "";
       if (!`${c.fullName} ${c.email} ${c.headline} ${c.location.label} ${skills} ${job.title}`.toLowerCase().includes(q)) continue;
     }
-    if (f.stage && a.stage !== f.stage) continue;
     if (f.source && a.source !== f.source) continue;
-    // Facets reflect all other filters, so counts stay meaningful while switching outcome.
-    facets.essential[m.essential]++;
-    if (m.missing.length) facets.missing++;
-    if (f.essential && m.essential !== f.essential) continue;
-    if (f.missingOnly && !m.missing.length) continue;
-    if (f.minScore !== undefined && (m.preferenceScore ?? 0) < f.minScore) continue;
+    const stageOk = !f.stage || a.stage === f.stage;
+    const restOk = (!f.essential || m.essential === f.essential) && (!f.missingOnly || m.missing.length > 0) && (f.minScore === undefined || (m.preferenceScore ?? 0) >= f.minScore);
+    // Facets reflect all other filters, so counts stay meaningful while switching outcome or stage.
+    if (stageOk) {
+      facets.essential[m.essential]++;
+      if (m.missing.length) facets.missing++;
+    }
+    if (restOk) facets.stage[a.stage]++;
+    if (!stageOk || !restOk) continue;
     const avFact = a.facts.availability;
     rows.push({
       id: a.id,
@@ -152,7 +161,9 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters) {
     });
   }
 
+  // People marked for review are pinned to the top, whatever the sort.
   rows.sort((x, y) => {
+    if (x.markedForReview !== y.markedForReview) return x.markedForReview ? -1 : 1;
     switch (f.sort) {
       case "recent":
         return y.appliedAt.localeCompare(x.appliedAt);

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { ArrowRight, CircleCheck, CircleDashed, Inbox, Sparkles, Users } from "lucide-react";
+import { ArrowRight, Check, CircleCheck, CircleDashed, Inbox, Minus, Sparkles, Users } from "lucide-react";
 import { brand } from "@/config/brand";
 import { CsvImport } from "@/components/jobs/csv-import";
 import { FormBuilder } from "@/components/jobs/form-builder";
@@ -20,9 +20,12 @@ import { requirementPressure } from "@/lib/simulator/simulate";
 import { formatDate, formatDateTime, formatNumber, pct } from "@/lib/utils";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
-import { ScreeningFunnelCard } from "@/components/jobs/screening-funnel";
+import { HiringPipelineCard } from "@/components/jobs/hiring-pipeline";
+import { matchHighlights } from "@/lib/matching/highlights";
 import { screenApplicants } from "@/lib/matching/screen";
 import { getJobMatches, outcomeCounts } from "@/server/services/matching";
+import { PIPELINE_STAGES } from "@/server/queries/applications";
+import { hiringProgress } from "@/server/queries/hiring-progress";
 import { userName } from "@/server/queries/employer";
 
 export async function generateMetadata({ params }: PageProps<"/employer/jobs/[id]">): Promise<Metadata> {
@@ -231,6 +234,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   const pending = state.clarifications.filter((c) => c.jobId === job.id && c.status === "pending").length;
   const sources = new Map<string, number>();
   for (const a of apps) sources.set(a.source, (sources.get(a.source) ?? 0) + 1);
+  const progress = hiringProgress(job);
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -261,7 +265,15 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
         />
       </div>
 
-      <ScreeningFunnelCard funnel={funnel} jobId={job.id} />
+      <HiringPipelineCard
+        jobId={job.id}
+        stages={PIPELINE_STAGES}
+        counts={progress.counts}
+        attention={progress.attention}
+        positions={job.positions}
+        hired={progress.counts.hired}
+        closesIn={progress.closesIn}
+      />
 
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <Card>
@@ -270,7 +282,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
               <CardTitle className="flex items-center gap-2">
                 <Sparkles className="size-4 text-intelligence" aria-hidden /> Interview-ready shortlist
               </CardTitle>
-              <CardDescription>Ranked after duplicates, eligibility and role fit. Each line is the explanation behind the score.</CardDescription>
+              <CardDescription>Ranked after duplicates, eligibility and role fit. Open someone for the full explanation behind their score.</CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm">
               <Link href={`/employer/jobs/${job.id}/applications?pool=ready`}>
@@ -285,6 +297,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
               <ul className="divide-y divide-border">
                 {top.map(({ app, m, rank }) => {
                   const c = byCand.get(app.candidateId)!;
+                  const h = matchHighlights(m);
                   return (
                     <li key={app.id} className="flex items-center gap-3 py-2.5">
                       <span className="w-6 text-right text-xs font-semibold text-muted-foreground tabular-nums">{rank}</span>
@@ -293,7 +306,22 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
                         <Link href={`/employer/candidates/${app.id}`} className="text-sm font-medium hover:text-primary hover:underline">
                           {c.fullName}
                         </Link>
-                        <p className="truncate text-xs text-muted-foreground">{m.summary}</p>
+                        <ul className="mt-1 flex flex-wrap gap-1" aria-label={`Highlights for ${c.fullName}`} data-testid="shortlist-highlights">
+                          {h.strengths.map((s) => (
+                            <li key={s} className="inline-flex max-w-64 items-center gap-1 rounded-full bg-positive-bg px-2 py-0.5 text-[11px] font-medium text-positive-fg">
+                              <Check className="size-3 shrink-0" aria-hidden />
+                              <span className="truncate">{s}</span>
+                            </li>
+                          ))}
+                          {h.gap ? (
+                            <li className="inline-flex max-w-64 items-center gap-1 rounded-full bg-neutral-bg px-2 py-0.5 text-[11px] font-medium text-neutral-fg" title={h.moreGaps ? `${h.moreGaps} more not met or unconfirmed` : undefined}>
+                              <Minus className="size-3 shrink-0" aria-hidden />
+                              <span className="truncate">{h.gap}</span>
+                              {h.moreGaps ? <span className="shrink-0">+{h.moreGaps}</span> : null}
+                            </li>
+                          ) : null}
+                          {!h.strengths.length && !h.gap ? <li className="text-xs text-muted-foreground">Meets every essential</li> : null}
+                        </ul>
                       </div>
                       <ScoreMeter score={m.preferenceScore} coverage={m.preferenceCoverage} compact />
                     </li>

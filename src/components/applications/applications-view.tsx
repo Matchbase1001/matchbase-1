@@ -9,7 +9,7 @@ import type { EssentialOutcome } from "@/lib/domain/types";
 import { cn, formatNumber } from "@/lib/utils";
 import type { EmployerContext } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
-import { parseApplicationFilters, queryApplications } from "@/server/queries/applications";
+import { parseApplicationFilters, PIPELINE_STAGES, queryApplications } from "@/server/queries/applications";
 
 type SP = Record<string, string | string[] | undefined>;
 
@@ -75,6 +75,27 @@ export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerCo
         })}
       </nav>
 
+      <nav aria-label="Filter by hiring stage" data-testid="stage-tabs" className="flex flex-wrap items-center gap-1 border-b border-border pb-2">
+        <span className="mr-1 shrink-0 text-xs font-medium text-muted-foreground">Stage</span>
+        {(["all", ...PIPELINE_STAGES] as const).map((s) => {
+          const active = (f.stage ?? "all") === s;
+          const n = s === "all" ? Object.values(res.facets.stage).reduce((a, b) => a + b, 0) : res.facets.stage[s];
+          return (
+            <Link
+              key={s}
+              href={href(basePath, sp, { stage: s === "all" ? undefined : s, page: undefined })}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "rounded-full px-3 py-1 text-[13px] font-medium whitespace-nowrap",
+                active ? "bg-primary text-primary-foreground" : n ? "text-foreground hover:bg-surface-subtle" : "text-muted-foreground hover:bg-surface-subtle",
+              )}
+            >
+              {s === "all" ? "All stages" : STAGE_LABELS[s]} <span className={cn("ml-0.5 text-xs tabular-nums", active ? "text-primary-foreground/80" : "text-muted-foreground")}>{formatNumber(n)}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
         <form role="search" className="flex-1" action={basePath}>
           {Object.entries(sp).map(([k, v]) => (typeof v === "string" && k !== "q" && k !== "page" ? <input key={k} type="hidden" name={k} value={v} /> : null))}
@@ -101,14 +122,6 @@ export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerCo
               className="w-52"
             />
           ) : null}
-          <UrlSelect
-            param="stage"
-            label="Stage"
-            value={f.stage ?? ""}
-            resetParams={["page"]}
-            options={[{ value: "", label: "Any stage" }, ...Object.entries(STAGE_LABELS).map(([v, l]) => ({ value: v, label: l }))]}
-            className="w-44"
-          />
           <UrlSelect
             param="source"
             label="Source"

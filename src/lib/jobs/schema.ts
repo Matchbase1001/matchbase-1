@@ -131,3 +131,30 @@ export const jobDetailsSchema = jobDetailsFields.superRefine((v, ctx) => {
 });
 
 export type JobDetailsInput = z.input<typeof jobDetailsSchema>;
+
+/** Stored as the title of a draft saved before it had one. */
+export const UNTITLED_DRAFT = "Untitled draft";
+
+/** Drafts can be saved half-finished: no title or description yet. Publishing still needs the full details. */
+export const jobDraftSchema = jobDetailsFields
+  .extend({
+    title: z
+      .string()
+      .trim()
+      .max(120)
+      .transform((t) => t || UNTITLED_DRAFT),
+    description: z.string().trim().max(8000),
+  })
+  .superRefine((v, ctx) => {
+    if (v.salaryMin !== undefined && v.salaryMax !== undefined && v.salaryMax < v.salaryMin) {
+      ctx.addIssue({ code: "custom", path: ["salaryMax"], message: "Maximum pay must be at least the minimum." });
+    }
+  });
+
+/** What still has to be filled in before a draft can go live. Empty when it's ready. */
+export function publishProblems(job: { title: string; description: string }): string[] {
+  const problems: string[] = [];
+  if (job.title.trim().length < 3 || job.title === UNTITLED_DRAFT) problems.push("Enter a job title.");
+  if (job.description.trim().length < 20) problems.push("Describe the role in at least 20 characters.");
+  return problems;
+}

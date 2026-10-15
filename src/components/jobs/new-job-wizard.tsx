@@ -39,6 +39,7 @@ export function NewJobWizard({
   publishBlocked = false,
   copiedFrom,
   orgName,
+  draftId,
 }: {
   initialDetails: JobDetailsInput;
   initialRequirements: Requirement[];
@@ -47,6 +48,8 @@ export function NewJobWizard({
   publishBlocked?: boolean;
   copiedFrom?: string;
   orgName: string;
+  /** Continuing a saved draft: saving updates it instead of creating another job. */
+  draftId?: string;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -87,6 +90,7 @@ export function NewJobWizard({
         cleanDetails(details),
         reqs.map((r, i) => ({ ...r, order: i })),
         publish,
+        draftId,
       );
       if (!res.ok) {
         setIssues(res.issues ?? []);
@@ -94,9 +98,13 @@ export function NewJobWizard({
         toast.error(res.error);
         return;
       }
-      const { jobId } = res.data!;
-      toast.success(publish ? "Your job is live. Use Preview Job to see it as candidates do." : "Draft saved. It stays private until you publish it.");
-      router.push(`/employer/jobs/${jobId}?tab=${publish ? "form" : "overview"}`);
+      if (!publish) {
+        toast.success("Draft saved. Find it under Drafts and continue whenever you're ready.");
+        router.push("/employer/jobs?status=draft");
+        return;
+      }
+      toast.success("Your job is live. Use Preview Job to see it as candidates do.");
+      router.push(`/employer/jobs/${res.data!.jobId}?tab=form`);
     });
 
   return (
@@ -204,9 +212,6 @@ export function NewJobWizard({
                 ) : (
                   <p className="text-[13px] text-muted-foreground">Your role can create drafts. An admin can publish this job.</p>
                 )}
-                <Button variant="secondary" className="w-full" onClick={() => submit(false)} disabled={pending}>
-                  <Save /> Save as draft
-                </Button>
               </CardContent>
             </Card>
           </div>
@@ -217,12 +222,18 @@ export function NewJobWizard({
         <Button variant="ghost" onClick={() => (step === 0 ? router.push("/employer/jobs") : go(step - 1))} disabled={pending}>
           <ArrowLeft /> {step === 0 ? "Cancel" : "Back"}
         </Button>
-        {step < STEPS.length - 1 ? (
-          <Button onClick={() => go(step + 1)} disabled={pending}>
-            Continue <ArrowRight />
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={() => submit(false)} disabled={pending}>
+            <Save /> {pending ? "Saving…" : "Save as draft"}
           </Button>
-        ) : null}
+          {step < STEPS.length - 1 ? (
+            <Button onClick={() => go(step + 1)} disabled={pending}>
+              Continue <ArrowRight />
+            </Button>
+          ) : null}
+        </div>
       </div>
+      <p className="-mt-3 text-right text-xs text-muted-foreground">Not finished? Save a draft and pick it up later from Jobs → Drafts. Drafts stay private.</p>
     </div>
   );
 }

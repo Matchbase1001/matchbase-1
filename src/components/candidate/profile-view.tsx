@@ -18,6 +18,7 @@ export function CandidateProfileView({
   editable,
   messageHref,
   messageApplicationId,
+  extraActions,
 }: {
   candidate: Pick<Candidate, "fullName" | "headline" | "summary" | "phone" | "experience" | "skills" | "education" | "interests">;
   email: string;
@@ -31,6 +32,8 @@ export function CandidateProfileView({
   messageHref?: string;
   /** Employer opens the chat room for this application. */
   messageApplicationId?: string;
+  /** Extra buttons beside the name, such as the applicant's resume. */
+  extraActions?: React.ReactNode;
 }) {
   return (
     <ContactInfo email={email} phone={candidate.phone}>
@@ -62,6 +65,7 @@ export function CandidateProfileView({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {extraActions}
           <ContactInfoButton />
           {messageHref ? (
             <Button asChild>

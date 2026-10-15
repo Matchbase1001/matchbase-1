@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BriefcaseBusiness, MapPin, Plus } from "lucide-react";
+import { BriefcaseBusiness, MapPin, Pencil, Plus } from "lucide-react";
 import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
@@ -88,8 +88,12 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
       {jobs.length === 0 ? (
         <EmptyState
           icon={<BriefcaseBusiness />}
-          title={q ? "No jobs match your search" : "No jobs here yet"}
-          description="Create a vacancy, define essential and preferred requirements, and share the application link."
+          title={q ? "No jobs match your search" : status === "draft" ? "No drafts" : "No jobs here yet"}
+          description={
+            status === "draft"
+              ? "When you create a job and choose Save as draft, it's kept here so you can finish it later."
+              : "Create a vacancy, define essential and preferred requirements, and share the application link."
+          }
           action={
             ctx.can("jobs:create") ? (
               <Button asChild>
@@ -134,9 +138,14 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
                 {jobs.map(({ job, applications, counts, newLast7d }) => (
                   <tr key={job.id} className="border-b border-border last:border-0 hover:bg-surface-subtle">
                     <td className="px-4 py-3">
-                      <Link href={`/employer/jobs/${job.id}`} className="font-medium hover:text-primary hover:underline">
+                      <Link href={job.status === "draft" && ctx.can("jobs:edit") ? `/employer/jobs/new?draft=${job.id}` : `/employer/jobs/${job.id}`} className="font-medium hover:text-primary hover:underline">
                         {job.title}
                       </Link>
+                      {job.status === "draft" && ctx.can("jobs:edit") ? (
+                        <Link href={`/employer/jobs/new?draft=${job.id}`} className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                          <Pencil className="size-3" aria-hidden /> Continue editing
+                        </Link>
+                      ) : null}
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="size-3" aria-hidden /> {job.location.label}

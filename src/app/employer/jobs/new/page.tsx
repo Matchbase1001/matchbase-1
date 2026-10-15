@@ -1,19 +1,48 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import { NewJobWizard } from "@/components/jobs/new-job-wizard";
 import { newRequirement, REQUIREMENT_TEMPLATES } from "@/components/jobs/requirement-templates";
 import { NoAccess, PageHeader } from "@/components/ui/misc";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { emptyJobDetails, jobPayBasis, jobToDetails } from "@/lib/jobs/details";
+import { UNTITLED_DRAFT } from "@/lib/jobs/schema";
 import { requireEmployer, visibleJobs } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "New job" };
 
 export default async function NewJobPage({ searchParams }: PageProps<"/employer/jobs/new">) {
   const ctx = await requireEmployer();
-  if (!ctx.can("jobs:create")) return <NoAccess description="Your role can't create jobs. Ask an owner, admin or recruiter to create it." backHref="/employer/jobs" />;
   const sp = await searchParams;
   const jobs = visibleJobs(ctx);
+
+  const draft = typeof sp.draft === "string" ? jobs.find((j) => j.id === sp.draft) : undefined;
+  if (typeof sp.draft === "string") {
+    if (!draft) notFound();
+    if (draft.status !== "draft") redirect(`/employer/jobs/${draft.id}`);
+    if (!ctx.can("jobs:edit")) return <NoAccess description="Your role can't edit jobs. Ask an owner, admin or recruiter to finish this draft." backHref="/employer/jobs?status=draft" />;
+    const details = jobToDetails(draft);
+    return (
+      <>
+        <PageHeader
+          title="Finish your draft"
+          description="Pick up where you left off. Save again at any step, or publish when it's ready."
+          breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: "Drafts", href: "/employer/jobs?status=draft" }, { label: draft.title }]}
+        />
+        <NewJobWizard
+          key={draft.id}
+          draftId={draft.id}
+          initialDetails={{ ...details, title: draft.title === UNTITLED_DRAFT ? "" : details.title }}
+          initialRequirements={draft.requirements}
+          canPublish={ctx.can("jobs:publish")}
+          publishBlocked={!canPublishPublicly(ctx.org)}
+          orgName={ctx.org.name}
+        />
+      </>
+    );
+  }
+
+  if (!ctx.can("jobs:create")) return <NoAccess description="Your role can't create jobs. Ask an owner, admin or recruiter to create it." backHref="/employer/jobs" />;
   const source = typeof sp.from === "string" ? jobs.find((j) => j.id === sp.from) : undefined;
 
   const currency = jobs[0] ? jobPayBasis(jobs[0]).currency : "AUD";

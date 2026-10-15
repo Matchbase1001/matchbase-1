@@ -20,6 +20,14 @@ import { Input, Field } from "@/components/ui/form-controls";
 import { formatDate, cn } from "@/lib/utils";
 
 const features = tableFeatures({ rowSelectionFeature });
+
+function MarkedBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-primary">
+      <Flag className="size-3 fill-primary" aria-hidden /> Marked for review
+    </span>
+  );
+}
 const helper = createColumnHelper<typeof features, ApplicationRow>();
 
 function buildColumns(showJob: boolean) {
@@ -51,7 +59,7 @@ function buildColumns(showJob: boolean) {
                 {r.location}
               </p>
             </div>
-            {r.markedForReview ? <Flag className="size-3.5 shrink-0 text-primary" aria-label="Marked for review" /> : null}
+            {r.markedForReview ? <MarkedBadge /> : null}
           </div>
         );
       },
@@ -207,7 +215,12 @@ export function ApplicationsTable({
           {table.getRowModel().rows.map((row) => {
             const r = row.original;
             return (
-              <li key={row.id} className={cn("rounded-xl border bg-surface p-4", row.getIsSelected() ? "border-primary" : "border-border")}>
+              <li key={row.id} className={cn("rounded-xl border bg-surface p-4", row.getIsSelected() || r.markedForReview ? "border-primary" : "border-border")}>
+                {r.markedForReview ? (
+                  <div className="mb-2">
+                    <MarkedBadge />
+                  </div>
+                ) : null}
                 <div className="flex items-start gap-3">
                   <Checkbox aria-label={`Select ${r.candidateName}`} checked={row.getIsSelected()} onCheckedChange={(v) => row.toggleSelected(!!v)} className="mt-2" />
                   <Avatar name={r.candidateName} />
@@ -249,7 +262,8 @@ export function ApplicationsTable({
                   <tr
                     key={row.id}
                     data-state={row.getIsSelected() ? "selected" : undefined}
-                    className="border-b border-border last:border-0 hover:bg-surface-subtle data-[state=selected]:bg-primary-soft/40"
+                    data-marked={row.original.markedForReview || undefined}
+                    className="border-b border-border last:border-0 hover:bg-surface-subtle data-[marked]:bg-primary-soft/25 data-[state=selected]:bg-primary-soft/40"
                   >
                     {row.getAllCells().map((cell) => (
                       <td key={cell.id} className={cn("px-3 py-2.5 align-middle", cell.column.id === "select" && "pl-4")}>

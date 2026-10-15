@@ -48,7 +48,7 @@ test("employer signup without the ABR goes to manual review: drafts only, nothin
   await expect(page.getByTestId("publish-blocked")).toBeVisible();
   await expect(page.getByRole("button", { name: /Publish job/ })).toHaveCount(0);
   await page.getByRole("button", { name: /Save as draft/ }).click();
-  await page.waitForURL(/\/employer\/jobs\/job_[^/?]+\?tab=overview/);
+  await page.waitForURL(/\/employer\/jobs\?status=draft/);
 
   await page.getByRole("button", { name: "Job actions" }).click();
   await expect(page.getByRole("menuitem", { name: /Publish/ })).toHaveAttribute("aria-disabled", "true");

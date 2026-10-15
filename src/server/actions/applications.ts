@@ -171,7 +171,7 @@ export async function toggleMarkedForReview(applicationId: string): Promise<Acti
     const { app } = loadApp(ctx, applicationId);
     app.markedForReview = !app.markedForReview;
     commit();
-    revalidatePath(`/employer/candidates/${applicationId}`);
+    revalidatePath("/employer", "layout");
     return undefined;
   });
 }

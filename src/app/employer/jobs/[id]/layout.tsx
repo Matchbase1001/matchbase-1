@@ -1,5 +1,7 @@
 import { Suspense } from "react";
-import { MapPin } from "lucide-react";
+import Link from "next/link";
+import { MapPin, Pencil } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { JobPreviewButton } from "@/components/jobs/job-preview";
 import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
 import { JobTabs } from "@/components/jobs/job-tabs";
@@ -44,6 +46,20 @@ export default async function JobLayout({ children, params }: LayoutProps<"/empl
           </>
         }
       />
+      {job.status === "draft" ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-subtle px-4 py-3 text-sm" data-testid="draft-banner">
+          <p>
+            <span className="font-medium">This job is a draft.</span> <span className="text-muted-foreground">Only your team can see it. Finish it and publish when it&apos;s ready.</span>
+          </p>
+          {ctx.can("jobs:edit") ? (
+            <Button asChild size="sm">
+              <Link href={`/employer/jobs/new?draft=${job.id}`}>
+                <Pencil /> Continue editing
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="mb-6">
         <Suspense>
           <JobTabs jobId={job.id} applicationCount={count} />
