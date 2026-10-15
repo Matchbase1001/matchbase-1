@@ -6,16 +6,12 @@ import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/overlay";
 
-const NAV = [
-  { href: "/features", label: "Features" },
-  { href: "/solutions", label: "Solutions" },
-  { href: "/for-employers", label: "For employers" },
-  { href: "/for-candidates", label: "For candidates" },
-  { href: "/pricing", label: "Pricing" },
-  { href: "/login", label: "Log in" },
-];
+export interface NavLink {
+  href: string;
+  label: string;
+}
 
-export function MobileNav() {
+export function MobileNav({ links, cta }: { links: NavLink[]; cta: NavLink }) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -26,14 +22,14 @@ export function MobileNav() {
       </SheetTrigger>
       <SheetContent title="Menu" className="max-w-xs">
         <nav aria-label="Mobile" className="flex flex-col p-3">
-          {NAV.map((n) => (
+          {links.map((n) => (
             <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className="rounded-md px-3 py-2.5 text-[15px] font-medium hover:bg-neutral-bg">
               {n.label}
             </Link>
           ))}
           <Button asChild className="mt-3">
-            <Link href="/signup" onClick={() => setOpen(false)}>
-              Get Started
+            <Link href={cta.href} onClick={() => setOpen(false)}>
+              {cta.label}
             </Link>
           </Button>
         </nav>

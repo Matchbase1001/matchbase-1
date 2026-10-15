@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { PageHero } from "@/components/marketing/page-hero";
-import { Faq, PricingTable, Section } from "@/components/marketing/sections";
+import { EMPLOYER_FAQS, Faq, PricingTable, Section } from "@/components/marketing/sections";
 
 export const metadata: Metadata = { title: "Pricing" };
 
@@ -18,7 +18,7 @@ export default function PricingPage() {
         <PricingTable />
       </Section>
       <Section eyebrow="Questions" title="Frequently asked" tone="surface">
-        <Faq />
+        <Faq items={EMPLOYER_FAQS} />
       </Section>
     </>
   );

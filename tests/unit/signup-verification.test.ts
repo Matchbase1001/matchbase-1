@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readSignupFields, toFieldErrors } from "@/lib/signup-validation";
 import { createAbrClient, setAbrClientForTests } from "@/server/abr/client";
-import { signup } from "@/server/actions/auth";
+import { candidateSignup, employerSignup as signup } from "@/server/actions/auth";
 import { verifyPassword } from "@/server/auth/password";
 import { __resetSignupCodesForTests, consumeSignupCode, formatSignupCode, issueSignupCode } from "@/server/auth/signup-code";
 import { db } from "@/server/demo/store";
@@ -159,5 +159,16 @@ describe("signup action", () => {
     const replay = await signup(undefined, form({ intent: "create", verificationCode: code }));
     expect(replay?.fieldErrors?.verificationCode).toBe("Request a verification code for this email first.");
     expect(db().users.some((u) => u.email === email)).toBe(false);
+  });
+
+  it("signs people up on the job seeker site as job seekers, whatever account type the form sends", async () => {
+    const seeker = "seeker-site-signup@example.com";
+    const issued = await candidateSignup(undefined, signupForm({ email: seeker, intent: "code" }));
+    const code = issued?.verification?.demoCode ?? "";
+    await expect(candidateSignup(issued, signupForm({ email: seeker, intent: "create", verificationCode: code }))).rejects.toThrow("redirect:/candidate");
+
+    const user = db().users.find((u) => u.email === seeker)!;
+    expect(db().candidates.some((c) => c.userId === user.id)).toBe(true);
+    expect(db().members.some((m) => m.userId === user.id)).toBe(false);
   });
 });

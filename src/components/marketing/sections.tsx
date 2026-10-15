@@ -1,7 +1,11 @@
 import Link from "next/link";
 import {
   ArrowRight,
+  CalendarClock,
   Check,
+  Search,
+  Send,
+  UserRoundPlus,
   CircleHelp,
   ClipboardList,
   FileSpreadsheet,
@@ -168,7 +172,7 @@ export function PricingTable() {
                 ))}
               </ul>
               <Button asChild variant={featured ? "primary" : "secondary"} className="mt-6">
-                <Link href={p.id === "enterprise" ? `mailto:sales@example.com` : `/signup?plan=${p.id}`}>
+                <Link href={p.id === "enterprise" ? `mailto:sales@example.com` : `/employers/signup?plan=${p.id}`}>
                   {p.id === "enterprise" ? "Contact sales" : p.id === "free" ? "Start free" : `Choose ${p.name}`}
                 </Link>
               </Button>
@@ -181,7 +185,7 @@ export function PricingTable() {
   );
 }
 
-export const FAQS = [
+export const EMPLOYER_FAQS = [
   {
     q: "Does the platform reject candidates automatically?",
     a: "No. The system recommends and explains; it never makes a final hiring decision. Candidates who don't meet an essential requirement are flagged for human review, and every override is documented.",
@@ -208,10 +212,33 @@ export const FAQS = [
   },
 ];
 
-export function Faq() {
+export const SEEKER_FAQS = [
+  {
+    q: "Does it cost anything to look for work?",
+    a: "No. Creating a profile, applying and answering employers' questions is free, always. Employers pay for the hiring tools; job seekers never do.",
+  },
+  {
+    q: "Who can see my profile?",
+    a: "Only the employers you apply to see your application. Your profile becomes discoverable by other employers only if you switch that on, and you can pause or turn it off at any time.",
+  },
+  {
+    q: "Why would an employer ask me a question?",
+    a: "If one detail is missing — say, whether you can work Saturday evenings — you get one short question about it instead of being passed over. You choose how often you can be asked.",
+  },
+  {
+    q: "Am I rejected automatically if I don't match?",
+    a: "No. Matchbase explains how you fit a role, but people at the employer make every decision. Missing information is never treated as a “no”.",
+  },
+  {
+    q: "Can I sign up with Google or Apple?",
+    a: "Yes. Continue with Google or Apple and we'll fill in what they share. If anything is missing, we'll ask you for just that.",
+  },
+];
+
+export function Faq({ items }: { items: { q: string; a: string }[] }) {
   return (
     <div className="mx-auto max-w-3xl divide-y divide-border rounded-xl border border-border bg-surface">
-      {FAQS.map((f) => (
+      {items.map((f) => (
         <details key={f.q} className="group px-5 py-4 [&_summary::-webkit-details-marker]:hidden">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded text-[15px] font-medium focus-visible:outline-2 focus-visible:outline-ring">
             <span className="flex items-center gap-2">
@@ -237,10 +264,10 @@ export function FinalCta() {
         <p className="mx-auto mt-4 max-w-xl text-sidebar-muted">Explore the full product with realistic, fictional demo data — no setup or credit card required.</p>
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Button asChild size="lg">
-            <Link href="/signup">Get Started</Link>
+            <Link href="/employers/signup">Get Started</Link>
           </Button>
           <Button asChild size="lg" variant="secondary" className="border-sidebar-border bg-transparent text-white hover:bg-sidebar-accent">
-            <Link href="/login?demo=1">Explore the demo</Link>
+            <Link href="/employers/login?demo=1">Explore the demo</Link>
           </Button>
         </div>
       </div>
@@ -272,6 +299,27 @@ export const EMPLOYER_BENEFITS = [
   { title: "See which requirements restrict your pool", body: "Find out how many strong applicants a single criterion is excluding." },
   { title: "Move from shortlist to interview", body: "Track stages, notes and feedback, and schedule interviews candidates can confirm." },
 ];
+
+export function SeekerHowItWorks() {
+  const steps = [
+    { icon: UserRoundPlus, title: "Create one free profile", body: "Sign up with Google, Apple or your email. Add your skills, licences and experience once." },
+    { icon: CalendarClock, title: "Say when and how you want to work", body: "Set your available days and hours, pay expectations, location and arrangement." },
+    { icon: Search, title: "See why each job fits", body: "Every role shows how it lines up with your hours, pay and location — side by side." },
+    { icon: Send, title: "Apply in minutes", body: "Short, relevant forms on your phone. If something's unclear, you get one simple question." },
+  ];
+  return (
+    <ol className="grid gap-6 md:grid-cols-4">
+      {steps.map((s, i) => (
+        <li key={s.title} className="relative rounded-xl border border-border bg-surface p-6">
+          <span className="text-xs font-semibold text-muted-foreground">Step {i + 1}</span>
+          <s.icon className="mt-3 size-6 text-intelligence" aria-hidden />
+          <h3 className="mt-3 text-base font-semibold">{s.title}</h3>
+          <p className="mt-1.5 text-sm text-muted-foreground">{s.body}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export const CANDIDATE_BENEFITS = [
   { title: "Apply in minutes, on your phone", body: "Short, relevant forms — no account required to apply." },

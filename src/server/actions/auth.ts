@@ -83,8 +83,9 @@ export async function demoLogin(form: FormData) {
 }
 
 export async function logout() {
+  const session = await getSessionUser();
   await endSession();
-  redirect("/login");
+  redirect(session && !homeFor(session.user).startsWith("/candidate") ? "/employers/login" : "/login");
 }
 
 export async function switchOrganisation(form: FormData) {
@@ -130,7 +131,18 @@ function readAbnDecision(form: FormData): AbnDecision | undefined {
   return raw === "confirm" || raw === "review" ? raw : undefined;
 }
 
-export async function signup(_prev: FormState, form: FormData): Promise<FormState> {
+/** Signup on the employer site: always creates an employer account, whatever the form says. */
+export async function employerSignup(prev: FormState, form: FormData): Promise<FormState> {
+  return signup("employer", prev, form);
+}
+
+/** Signup on the job-seeker site: always creates a job-seeker (candidate) account. */
+export async function candidateSignup(prev: FormState, form: FormData): Promise<FormState> {
+  return signup("candidate", prev, form);
+}
+
+async function signup(accountType: "employer" | "candidate", _prev: FormState, form: FormData): Promise<FormState> {
+  form.set("accountType", accountType);
   const rawIntent = form.get("intent");
   const intent = rawIntent === "create" ? "create" : rawIntent === "abn" ? "abn" : "code";
   const parsed = readSignupFields(form);
@@ -208,7 +220,16 @@ export async function signup(_prev: FormState, form: FormData): Promise<FormStat
  * already has an account, the provider is linked to it instead. Employers
  * still go through the ABN check.
  */
-export async function completeOAuthSignup(_prev: FormState, form: FormData): Promise<FormState> {
+export async function completeEmployerOAuthSignup(prev: FormState, form: FormData): Promise<FormState> {
+  return completeOAuthSignup("employer", prev, form);
+}
+
+export async function completeCandidateOAuthSignup(prev: FormState, form: FormData): Promise<FormState> {
+  return completeOAuthSignup("candidate", prev, form);
+}
+
+async function completeOAuthSignup(accountType: "employer" | "candidate", _prev: FormState, form: FormData): Promise<FormState> {
+  form.set("accountType", accountType);
   const pending = await readPendingSignup();
   if (!pending) return { error: "Your Google or Apple sign-in has expired. Go back to sign in and try again." };
   const rawIntent = form.get("intent");

@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/config/env";
 import { OAUTH_STATE_COOKIE } from "@/server/auth/cookie-name";
-import { authorizationUrl, isOAuthProvider, newHandshake, providerConfigured, safeNextPath, seal, standInAvailable } from "@/server/auth/oidc";
+import { authorizationUrl, isOAuthProvider, newHandshake, providerConfigured, safeNextPath, seal, sitePaths, standInAvailable } from "@/server/auth/oidc";
 import { getSessionUser } from "@/server/auth/session";
 
 const HANDSHAKE_SECONDS = 10 * 60;
@@ -17,10 +17,12 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/auth/
   if (!isOAuthProvider(provider)) return new NextResponse("Not found", { status: 404 });
   const next = safeNextPath(request.nextUrl.searchParams.get("next"));
   const intent = request.nextUrl.searchParams.get("intent") === "reauth" ? "reauth" : "signin";
+  // Confirming it's you only happens in the employer app.
+  const site = intent === "reauth" || request.nextUrl.searchParams.get("site") === "employer" ? "employer" : undefined;
   const live = providerConfigured(provider);
 
   if (!live && !standInAvailable(provider)) {
-    const back = new URL("/login", request.url);
+    const back = new URL(sitePaths(site).login, request.url);
     back.searchParams.set("oauth_error", "not_configured");
     if (next) back.searchParams.set("next", next);
     return NextResponse.redirect(back, 303);
@@ -29,11 +31,11 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/auth/
   let who: { uid: string; org?: string } | undefined;
   if (intent === "reauth") {
     const session = await getSessionUser();
-    if (!session) return NextResponse.redirect(new URL(`/login${next ? `?next=${encodeURIComponent(next)}` : ""}`, request.url), 303);
+    if (!session) return NextResponse.redirect(new URL(`${sitePaths(site).login}${next ? `?next=${encodeURIComponent(next)}` : ""}`, request.url), 303);
     who = { uid: session.user.id, org: session.activeOrgId };
   }
 
-  const handshake = newHandshake(provider, next, intent, who);
+  const handshake = newHandshake(provider, next, intent, who, site);
   // Apple returns with a cross-site form POST, which only carries SameSite=None cookies. The stand-in is same-site.
   const crossSitePost = live && provider === "apple";
   (await cookies()).set(OAUTH_STATE_COOKIE, seal(handshake, HANDSHAKE_SECONDS), {

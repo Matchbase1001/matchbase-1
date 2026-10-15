@@ -5,13 +5,13 @@ export type Persona = "Maya Chen" | "Daniel Okafor" | "Priya Raman" | "Sam River
 /** Seeded personal passcodes for the Northwind demo team. */
 export const DEMO_PASSCODES = { "Maya Chen": "1234", "Daniel Okafor": "2345", "Priya Raman": "3456" } as const;
 
-/** Signs in through the demo persona picker on /login, in a fresh browser context. */
+/** Signs in through the demo persona picker, in a fresh browser context: Sam on the job seeker site, everyone else on the employer site. */
 export async function signInAs(browser: Browser, persona: Persona): Promise<Page> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto("/login");
+  await page.goto(persona === "Sam Rivera" ? "/login" : "/employers/login");
   await page.getByRole("button", { name: new RegExp(persona) }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
+  await page.waitForURL((url) => !url.pathname.endsWith("/login"));
   return page;
 }
 

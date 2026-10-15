@@ -56,12 +56,12 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
             <div className="space-y-4">
               <p className="text-sm">
                 An account already exists for this email.{" "}
-                <Link href={`/login?next=${encodeURIComponent(joinPath)}`} className="font-medium text-primary hover:underline">
+                <Link href={`/employers/login?next=${encodeURIComponent(joinPath)}`} className="font-medium text-primary hover:underline">
                   Sign in to accept
                 </Link>
                 .
               </p>
-              <OAuthButtons options={signInOptions()} next={joinPath} />
+              <OAuthButtons options={signInOptions()} next={joinPath} site="employer" />
             </div>
           ) : mode === "wrong_account" ? (
             <p className="text-sm text-muted-foreground">
@@ -76,7 +76,7 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
                   You signed in as {pending.email}, but this invitation is for {inv.email}. Continue with the account that uses {inv.email}, or create a password below.
                 </p>
               ) : null}
-              <OAuthButtons options={signInOptions()} next={joinPath} />
+              <OAuthButtons options={signInOptions()} next={joinPath} site="employer" />
               <OrDivider label="or create a password" />
               <JoinForm token={token} mode={mode} />
             </div>

@@ -6,7 +6,7 @@ import { compareNames, matchNames, normaliseName } from "@/lib/abn/name-match";
 import type { AbnLookup, AbrRecord } from "@/lib/abn/types";
 import type { VerificationStatus } from "@/lib/domain/types";
 import { readSignupFields, toFieldErrors } from "@/lib/signup-validation";
-import { signup, type FormState } from "@/server/actions/auth";
+import { employerSignup as signup, type FormState } from "@/server/actions/auth";
 import { createAbrClient, lookupAbn, parseAbrResponse, setAbrClientForTests, type AbrClient } from "@/server/abr/client";
 import { __resetSignupCodesForTests } from "@/server/auth/signup-code";
 import { db } from "@/server/demo/store";

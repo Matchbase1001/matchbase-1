@@ -139,7 +139,7 @@ export async function requireEmployer(permission?: Permission): Promise<Employer
   const ctx = await getEmployerContext();
   if (!ctx) {
     const session = await getSessionUser();
-    redirect(session ? homeFor(session.user) : "/login");
+    redirect(session ? homeFor(session.user) : "/employers/login");
   }
   if (permission && !ctx.can(permission)) {
     throw new AuthorizationError(`Your access (${ctx.access.label}) doesn't include permission: ${permission}`);
@@ -188,7 +188,7 @@ export async function requireCandidate(): Promise<CandidateContext> {
 
 export async function requirePlatformAdmin(): Promise<User> {
   const session = await getSessionUser();
-  if (!session) redirect("/login");
+  if (!session) redirect("/employers/login");
   if (session.user.platformRole !== "platform_admin") notFound();
   return session.user;
 }

@@ -30,9 +30,12 @@ function AppleMark() {
  * "Continue with Google / Apple". Plain links rather than <Link> so the
  * browser never prefetches the start route (which sets a handshake cookie).
  */
-export function OAuthButtons({ options, next, verb = "Continue" }: { options: SignInOption[]; next?: string; verb?: string }) {
+export function OAuthButtons({ options, next, site, verb = "Continue" }: { options: SignInOption[]; next?: string; site: "seeker" | "employer"; verb?: string }) {
   if (options.length === 0) return null;
-  const query = next ? `?next=${encodeURIComponent(next)}` : "";
+  const params = new URLSearchParams();
+  if (site === "employer") params.set("site", "employer");
+  if (next) params.set("next", next);
+  const query = params.size ? `?${params}` : "";
   const standIns = options.filter((o) => o.mode === "standin");
   return (
     <div className="space-y-2" data-testid="oauth-buttons">
@@ -53,7 +56,8 @@ export function OAuthButtons({ options, next, verb = "Continue" }: { options: Si
       ))}
       {standIns.length > 0 ? (
         <p className="text-center text-xs text-muted-foreground" data-testid="oauth-standin-note">
-          Test mode: {standIns.map((o) => o.label).join(" and ")} open a stand-in screen on this computer until their keys are added.
+          Test mode: {standIns.map((o) => o.label).join(" and ")} {standIns.length > 1 ? "open" : "opens"} a stand-in screen on this computer until{" "}
+          {standIns.length > 1 ? "their keys are" : "its keys are"} added.
         </p>
       ) : null}
     </div>

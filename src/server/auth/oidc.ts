@@ -132,11 +132,24 @@ export interface Handshake {
    */
   uid?: string;
   org?: string;
+  /** Which site the person started on. A new person finishes signing up there, as that kind of account. */
+  site?: "employer";
 }
 
-export function newHandshake(provider: OAuthProvider, next: string | undefined, intent: Handshake["intent"], who?: { uid: string; org?: string }): Handshake {
+export function newHandshake(
+  provider: OAuthProvider,
+  next: string | undefined,
+  intent: Handshake["intent"],
+  who?: { uid: string; org?: string },
+  site?: "employer",
+): Handshake {
   const random = () => randomBytes(32).toString("base64url");
-  return { provider, state: random(), nonce: random(), verifier: random(), next, intent, uid: who?.uid, org: who?.org };
+  return { provider, state: random(), nonce: random(), verifier: random(), next, intent, uid: who?.uid, org: who?.org, site };
+}
+
+/** Where each site signs people in and finishes Google/Apple signups. */
+export function sitePaths(site: Handshake["site"]) {
+  return site === "employer" ? { login: "/employers/login", completeSignup: "/employers/signup/complete" } : { login: "/login", completeSignup: "/signup/complete" };
 }
 
 export function authorizationUrl(h: Handshake): string {

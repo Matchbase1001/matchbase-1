@@ -3,7 +3,7 @@ import { signInAs } from "./helpers";
 
 // The e2e server runs without ABR_GUID, so every ABN check reports the registry as unavailable.
 test("employer signup without the ABR goes to manual review: drafts only, nothing called verified until a reviewer checks it", async ({ page, browser }) => {
-  await page.goto("/signup");
+  await page.goto("/employers/signup");
   await page.locator("#name").fill("Riley Tester");
   await page.locator("#organisation").fill("Riley's Hardware");
   await page.locator("#abn").fill("51 824 753 557");

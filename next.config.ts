@@ -31,6 +31,16 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  // The main site is for job seekers; employer marketing moved to its own site under /employers.
+  async redirects() {
+    return [
+      { source: "/features", destination: "/employers/features", permanent: true },
+      { source: "/solutions", destination: "/employers/solutions", permanent: true },
+      { source: "/pricing", destination: "/employers/pricing", permanent: true },
+      { source: "/for-employers", destination: "/employers", permanent: true },
+      { source: "/for-candidates", destination: "/", permanent: true },
+    ];
+  },
 };
 
 export default nextConfig;

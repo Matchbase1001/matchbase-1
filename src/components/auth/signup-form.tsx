@@ -3,18 +3,17 @@
 import { startTransition, useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
-import { Briefcase, CircleAlert, UserRound } from "lucide-react";
-import { signup } from "@/server/actions/auth";
+import { CircleAlert } from "lucide-react";
+import { candidateSignup, employerSignup } from "@/server/actions/auth";
 import { normalizeVerificationCode, readSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
 import { BusinessFields, useBusinessFields } from "@/components/auth/business-fields";
 import { DemoNotice } from "@/components/ui/misc";
-import { cn } from "@/lib/utils";
 
-export function SignupForm({ initialType }: { initialType: "employer" | "candidate" }) {
-  const [state, action, pending] = useActionState(signup, undefined);
-  const [type, setType] = useState(initialType);
+/** Each site has its own signup: the employer site creates employer accounts, the main site job-seeker accounts. */
+export function SignupForm({ accountType: type }: { accountType: "employer" | "candidate" }) {
+  const [state, action, pending] = useActionState(type === "employer" ? employerSignup : candidateSignup, undefined);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -79,29 +78,7 @@ export function SignupForm({ initialType }: { initialType: "employer" | "candida
 
   return (
     <form action={action} className="space-y-4" noValidate onSubmit={onSubmit}>
-      <fieldset>
-        <legend className="mb-2 text-[13px] font-medium">I want to…</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {(
-            [
-              { v: "employer", label: "Hire people", icon: Briefcase },
-              { v: "candidate", label: "Find work", icon: UserRound },
-            ] as const
-          ).map((o) => (
-            <label
-              key={o.v}
-              className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-ring",
-                type === o.v ? "border-primary bg-primary-soft/50" : "border-border hover:border-border-strong",
-              )}
-            >
-              <input type="radio" name="accountType" value={o.v} checked={type === o.v} onChange={() => setType(o.v)} className="sr-only" />
-              <o.icon className={cn("size-5", type === o.v ? "text-primary" : "text-muted-foreground")} aria-hidden />
-              <span className="block text-sm font-semibold">{o.label}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <input type="hidden" name="accountType" value={type} />
       {state?.error ? (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger-fg">
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {state.error}

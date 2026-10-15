@@ -8,7 +8,8 @@ import { SESSION_COOKIE } from "@/server/auth/cookie-name";
  */
 export function proxy(request: NextRequest) {
   if (!request.cookies.has(SESSION_COOKIE)) {
-    const url = new URL("/login", request.url);
+    // Job seekers sign in on the main site; employers (and platform admins) on the employer site.
+    const url = new URL(request.nextUrl.pathname.startsWith("/candidate") ? "/login" : "/employers/login", request.url);
     url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
     return NextResponse.redirect(url);
   }

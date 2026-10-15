@@ -24,10 +24,18 @@ test("sign-in pages offer Google and Apple, falling back to the local stand-in w
   await expect(page.getByTestId("oauth-buttons").getByRole("link", { name: "Sign up with Google" })).toBeVisible();
   await page.goto("/signup/complete");
   await expect(page).toHaveURL(/\/signup$/);
+
+  // The employer site keeps people on the employer site.
+  await page.goto("/employers/login");
+  await page.getByTestId("oauth-buttons").getByRole("link", { name: "Continue with Apple" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(/\/employers\/login\?oauth_error=cancelled/);
+  await page.goto("/employers/signup/complete");
+  await expect(page).toHaveURL(/\/employers\/signup$/);
 });
 
 test("Google with the same email as an existing account signs straight into it", async ({ page }) => {
-  await page.goto("/login");
+  await page.goto("/employers/login");
   await page.getByRole("link", { name: "Continue with Google" }).click();
   await page.getByRole("button", { name: /Maya Chen/ }).click();
   await page.waitForURL(/\/employer\/dashboard/);
@@ -36,32 +44,33 @@ test("Google with the same email as an existing account signs straight into it",
   await expect(page.getByTestId("sign-in-methods")).toContainText("Email and password");
 });
 
-test("a new person signs up with Google without typing their email or a password", async ({ page }) => {
+test("a new person signs up with Google on the job seeker site without typing their email or a password", async ({ page }) => {
   const email = `pat.google.${Date.now()}@example.com`;
-  await page.goto("/signup?role=candidate");
+  await page.goto("/signup");
   await page.getByRole("link", { name: "Sign up with Google" }).click();
   await page.locator("#si-name").fill("Pat Google");
   await page.locator("#si-email").fill(email);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 
   await page.waitForURL(/\/signup\/complete/);
+  await expect(page).not.toHaveURL(/\/employers\//);
   await expect(page.getByText(`You're signed in with Google as ${email}`)).toBeVisible();
   await expect(page.locator("#name")).toHaveValue("Pat Google");
   await expect(page.locator("#email")).toHaveValue(email);
-  await expect(page.getByRole("radio", { name: "Find work" })).toBeChecked();
+  await expect(page.locator("#organisation")).toHaveCount(0);
   await expect(page.locator("#password")).toHaveCount(0);
   await page.getByRole("checkbox", { name: /I agree/ }).check();
   await page.getByRole("button", { name: "Create free profile" }).click();
   await page.waitForURL(/\/candidate\/settings\/details/);
 });
 
-test("Apple without a shared email or name: extra questions, ABN check, then a passcode without a password", async ({ page }) => {
+test("Apple on the employer site without a shared email or name: extra questions, ABN check, then a passcode without a password", async ({ page }) => {
   const email = `owner.apple.${Date.now()}@example.com`;
-  await page.goto("/signup");
+  await page.goto("/employers/signup");
   await page.getByRole("link", { name: "Sign up with Apple" }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 
-  await page.waitForURL(/\/signup\/complete/);
+  await page.waitForURL(/\/employers\/signup\/complete/);
   await expect(page.getByText("Apple didn't share your name.")).toBeVisible();
   const create = page.getByRole("button", { name: "Create employer account" });
   await expect(create).toBeDisabled();

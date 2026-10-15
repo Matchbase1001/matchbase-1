@@ -2,14 +2,13 @@
 
 import { startTransition, useActionState, useState } from "react";
 import Link from "next/link";
-import { Briefcase, CircleAlert, UserRound } from "lucide-react";
-import { completeOAuthSignup } from "@/server/actions/auth";
+import { CircleAlert } from "lucide-react";
+import { completeCandidateOAuthSignup, completeEmployerOAuthSignup } from "@/server/actions/auth";
 import { normalizeVerificationCode, readOAuthSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
 import { DemoNotice } from "@/components/ui/misc";
 import { BusinessFields, useBusinessFields } from "@/components/auth/business-fields";
-import { cn } from "@/lib/utils";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -18,20 +17,19 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * shown read-only; otherwise the person types one and confirms it with a code.
  */
 export function OAuthSignupForm({
-  initialType,
+  accountType: type,
   initialName,
   providerLabel,
   verifiedEmail,
   suggestedEmail,
 }: {
-  initialType: "employer" | "candidate";
+  accountType: "employer" | "candidate";
   initialName: string;
   providerLabel: string;
   verifiedEmail?: string;
   suggestedEmail?: string;
 }) {
-  const [state, action, pending] = useActionState(completeOAuthSignup, undefined);
-  const [type, setType] = useState(initialType);
+  const [state, action, pending] = useActionState(type === "employer" ? completeEmployerOAuthSignup : completeCandidateOAuthSignup, undefined);
   const [name, setName] = useState(initialName);
   const [email, setEmail] = useState(verifiedEmail ?? suggestedEmail ?? "");
   const [code, setCode] = useState("");
@@ -178,29 +176,7 @@ export function OAuthSignupForm({
 
   return (
     <form action={action} className="space-y-4" noValidate onSubmit={onSubmit}>
-      <fieldset>
-        <legend className="mb-2 text-[13px] font-medium">I want to…</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {(
-            [
-              { v: "employer", label: "Hire people", icon: Briefcase },
-              { v: "candidate", label: "Find work", icon: UserRound },
-            ] as const
-          ).map((o) => (
-            <label
-              key={o.v}
-              className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-ring",
-                type === o.v ? "border-primary bg-primary-soft/50" : "border-border hover:border-border-strong",
-              )}
-            >
-              <input type="radio" name="accountType" value={o.v} checked={type === o.v} onChange={() => setType(o.v)} className="sr-only" />
-              <o.icon className={cn("size-5", type === o.v ? "text-primary" : "text-muted-foreground")} aria-hidden />
-              <span className="block text-sm font-semibold">{o.label}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <input type="hidden" name="accountType" value={type} />
       {errorBanner}
       <Field label="Full name" htmlFor="name" error={fe.name} hint={initialName ? undefined : `${providerLabel} didn't share your name.`} required>
         <Input

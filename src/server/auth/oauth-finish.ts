@@ -6,7 +6,7 @@ import { audit } from "@/server/services/audit";
 import { OAUTH_SIGNUP_COOKIE, OAUTH_STATE_COOKIE } from "./cookie-name";
 import { resolveOAuthUser } from "./oauth-accounts";
 import type { PendingOAuthSignup } from "./oauth-signup";
-import { unseal, seal, type Handshake, type OAuthProvider, type VerifiedProfile } from "./oidc";
+import { seal, sitePaths, unseal, type Handshake, type OAuthProvider, type VerifiedProfile } from "./oidc";
 import { homeFor, startSession } from "./session";
 
 const PENDING_SIGNUP_SECONDS = 30 * 60;
@@ -25,7 +25,7 @@ export function failRedirect(request: NextRequest, handshake: Handshake | null, 
     back.searchParams.set("reauth", code);
     return NextResponse.redirect(back, 303);
   }
-  const back = new URL("/login", request.url);
+  const back = new URL(sitePaths(handshake?.site).login, request.url);
   back.searchParams.set("oauth_error", code);
   if (handshake?.next) back.searchParams.set("next", handshake.next);
   return NextResponse.redirect(back, 303);
@@ -62,7 +62,7 @@ export async function finishWithProfile(request: NextRequest, handshake: Handsha
       maxAge: PENDING_SIGNUP_SECONDS,
     });
     commit();
-    return go(handshake.next?.startsWith("/join/") || handshake.next?.startsWith("/signup/complete") ? handshake.next : "/signup/complete");
+    return go(handshake.next?.startsWith("/join/") ? handshake.next : sitePaths(handshake.site).completeSignup);
   }
 
   if (resolution.linked) {
@@ -71,5 +71,5 @@ export async function finishWithProfile(request: NextRequest, handshake: Handsha
   commit();
   jar.delete(OAUTH_SIGNUP_COOKIE);
   await startSession(resolution.user.id);
-  return go(handshake.next && !handshake.next.startsWith("/signup") ? handshake.next : homeFor(resolution.user));
+  return go(handshake.next && !/^\/(employers\/)?signup/.test(handshake.next) ? handshake.next : homeFor(resolution.user));
 }

@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign as cryptoSign, type JsonWebKey } from "node:c
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readOAuthSignupFields } from "@/lib/signup-validation";
 import { createAbrClient, setAbrClientForTests } from "@/server/abr/client";
-import { completeOAuthSignup } from "@/server/actions/auth";
+import { completeCandidateOAuthSignup, completeEmployerOAuthSignup } from "@/server/actions/auth";
 import { setMyPasscode } from "@/server/actions/passcode";
 import { OAUTH_SIGNUP_COOKIE, SESSION_COOKIE } from "@/server/auth/cookie-name";
 import { passwordlessConfirmation, resolveOAuthUser } from "@/server/auth/oauth-accounts";
@@ -224,7 +224,7 @@ describe("finishing a Google/Apple signup", () => {
   beforeEach(() => jar.clear());
 
   it("needs the pending sign-in", async () => {
-    const res = await completeOAuthSignup(undefined, completeForm({ accountType: "candidate", name: "Kim Lee" }));
+    const res = await completeCandidateOAuthSignup(undefined, completeForm({ accountType: "candidate", name: "Kim Lee" }));
     expect(res?.error).toMatch(/expired/);
   });
 
@@ -236,7 +236,7 @@ describe("finishing a Google/Apple signup", () => {
 
   it("creates a candidate with no password, linked to the provider and signed in", async () => {
     jar.set(OAUTH_SIGNUP_COOKIE, seal({ provider: "apple", subject: "apple-sub-cand", email: "kim.oauth@example.com", name: "Kim Lee" }, 600));
-    await expectRedirect(completeOAuthSignup(undefined, completeForm({ accountType: "candidate", name: "Kim Lee" })));
+    await expectRedirect(completeCandidateOAuthSignup(undefined, completeForm({ accountType: "candidate", name: "Kim Lee" })));
     const state = db();
     const user = state.users.find((u) => u.email === "kim.oauth@example.com")!;
     expect(user).toBeTruthy();
@@ -247,9 +247,20 @@ describe("finishing a Google/Apple signup", () => {
     expect(decodeSession(jar.get(SESSION_COOKIE))?.uid).toBe(user.id);
   });
 
+  it("takes the account type from the site, not the submitted form", async () => {
+    jar.set(OAUTH_SIGNUP_COOKIE, seal({ provider: "google", subject: "g-seeker-site", email: "jo.seeker@example.com", name: "Jo Seeker" }, 600));
+    await expectRedirect(
+      completeCandidateOAuthSignup(undefined, completeForm({ accountType: "employer", name: "Jo Seeker", organisation: "Sneaky Pty Ltd", abn: "53 000 000 851", abnDecision: "review" })),
+    );
+    const state = db();
+    const user = state.users.find((u) => u.email === "jo.seeker@example.com")!;
+    expect(state.candidates.some((c) => c.userId === user.id)).toBe(true);
+    expect(state.members.some((m) => m.userId === user.id)).toBe(false);
+  });
+
   it("refuses an email that already has an account", async () => {
     jar.set(OAUTH_SIGNUP_COOKIE, seal({ provider: "google", subject: "g-dupe", email: "kim.oauth@example.com" }, 600));
-    const res = await completeOAuthSignup(undefined, completeForm({ accountType: "candidate", name: "Kim Again" }));
+    const res = await completeCandidateOAuthSignup(undefined, completeForm({ accountType: "candidate", name: "Kim Again" }));
     expect(res?.error).toMatch(/already exists/);
   });
 
@@ -257,27 +268,27 @@ describe("finishing a Google/Apple signup", () => {
     jar.set(OAUTH_SIGNUP_COOKIE, seal({ provider: "apple", subject: "apple-no-email" }, 600));
     const base = { accountType: "candidate", name: "Noor Hidden" };
 
-    expect((await completeOAuthSignup(undefined, completeForm({ ...base, intent: "create", email: "" })))?.fieldErrors?.email).toBe("Enter a valid email address");
-    const sent = await completeOAuthSignup(undefined, completeForm({ ...base, intent: "code", email: "Noor.Hidden@example.com" }));
+    expect((await completeCandidateOAuthSignup(undefined, completeForm({ ...base, intent: "create", email: "" })))?.fieldErrors?.email).toBe("Enter a valid email address");
+    const sent = await completeCandidateOAuthSignup(undefined, completeForm({ ...base, intent: "code", email: "Noor.Hidden@example.com" }));
     expect(sent).toMatchObject({ verification: { email: "noor.hidden@example.com" }, existingAccount: false });
     const code = sent!.verification!.demoCode!;
 
-    const wrong = await completeOAuthSignup(undefined, completeForm({ ...base, intent: "create", email: "noor.hidden@example.com", verificationCode: code === "000000" ? "111111" : "000000" }));
+    const wrong = await completeCandidateOAuthSignup(undefined, completeForm({ ...base, intent: "create", email: "noor.hidden@example.com", verificationCode: code === "000000" ? "111111" : "000000" }));
     expect(wrong?.fieldErrors?.verificationCode).toBeTruthy();
     expect(db().users.some((u) => u.email === "noor.hidden@example.com")).toBe(false);
 
-    await expectRedirect(completeOAuthSignup(undefined, completeForm({ ...base, intent: "create", email: "noor.hidden@example.com", verificationCode: code })));
+    await expectRedirect(completeCandidateOAuthSignup(undefined, completeForm({ ...base, intent: "create", email: "noor.hidden@example.com", verificationCode: code })));
     const user = db().users.find((u) => u.email === "noor.hidden@example.com")!;
     expect(db().authIdentities?.find((i) => i.userId === user.id)).toMatchObject({ provider: "apple", subject: "apple-no-email" });
   });
 
   it("connects the provider to an existing account once the person proves they own its email", async () => {
     jar.set(OAUTH_SIGNUP_COOKIE, seal({ provider: "google", subject: "g-unverified-maya", suggestedEmail: "maya@northwind.demo" }, 600));
-    const sent = await completeOAuthSignup(undefined, completeForm({ intent: "code", email: "maya@northwind.demo" }));
+    const sent = await completeCandidateOAuthSignup(undefined, completeForm({ intent: "code", email: "maya@northwind.demo" }));
     expect(sent).toMatchObject({ existingAccount: true });
 
     const maya = db().users.find((u) => u.email === "maya@northwind.demo")!;
-    await expect(completeOAuthSignup(undefined, completeForm({ intent: "link", email: "maya@northwind.demo", verificationCode: sent!.verification!.demoCode! }))).rejects.toThrow(
+    await expect(completeCandidateOAuthSignup(undefined, completeForm({ intent: "link", email: "maya@northwind.demo", verificationCode: sent!.verification!.demoCode! }))).rejects.toThrow(
       /^redirect:\/employer/,
     );
     expect(db().authIdentities?.find((i) => i.subject === "g-unverified-maya")?.userId).toBe(maya.id);
@@ -289,11 +300,11 @@ describe("finishing a Google/Apple signup", () => {
     jar.set(OAUTH_SIGNUP_COOKIE, seal({ provider: "google", subject: "g-employer", email: "owner.oauth@example.com", name: "Olive Owner" }, 600));
     const base = { accountType: "employer", name: "Olive Owner", organisation: "Olive Goods", abn: "53 000 000 851" };
 
-    const checked = await completeOAuthSignup(undefined, completeForm({ ...base, intent: "abn", terms: "" }));
+    const checked = await completeEmployerOAuthSignup(undefined, completeForm({ ...base, intent: "abn", terms: "" }));
     expect(checked?.abn?.checkedFor.abn).toBe("53000000851");
     expect(db().users.some((u) => u.email === "owner.oauth@example.com")).toBe(false);
 
-    await expectRedirect(completeOAuthSignup(undefined, completeForm({ ...base, intent: "create", abnDecision: "review" })));
+    await expectRedirect(completeEmployerOAuthSignup(undefined, completeForm({ ...base, intent: "create", abnDecision: "review" })));
     const state = db();
     const user = state.users.find((u) => u.email === "owner.oauth@example.com")!;
     const org = state.organisations.find((o) => o.id === state.members.find((m) => m.userId === user.id)?.orgId)!;
