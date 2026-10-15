@@ -7,12 +7,26 @@ import { describeLocations } from "@/lib/access/member-access";
 import { PERMISSION_GROUPS, PERMISSION_LABELS } from "@/lib/access/permissions";
 import { formatDate } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
+import { passwordlessPropsFor } from "@/components/access/sensitive-area-gate";
+import { identitiesFor } from "@/server/auth/oauth-accounts";
+import { PROVIDER_LABELS } from "@/server/auth/oidc";
+import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "My account" };
 
-export default async function AccountPage() {
+const REAUTH_ERRORS: Record<string, string> = {
+  wrong_account: "That Google or Apple account isn't the one linked to you. Use the account you sign in with.",
+  cancelled: "Confirmation was cancelled. Try again when you're ready.",
+};
+
+export default async function AccountPage({ searchParams }: PageProps<"/employer/account">) {
+  const sp = await searchParams;
   const ctx = await requireEmployer();
   const { access, member } = ctx;
+  const passwordless = await passwordlessPropsFor(ctx, "/employer/account");
+  const methods = identitiesFor(db(), ctx.user.id);
+  const reauthError =
+    typeof sp.reauth === "string" ? (Object.hasOwn(REAUTH_ERRORS, sp.reauth) ? REAUTH_ERRORS[sp.reauth] : "We couldn't confirm it's you. Please try again.") : undefined;
 
   return (
     <>
@@ -23,12 +37,46 @@ export default async function AccountPage() {
             <CardTitle>Personal passcode</CardTitle>
             <CardDescription>
               {member.passcodeHash
-                ? `You set your passcode${member.passcodeUpdatedAt ? ` on ${formatDate(member.passcodeUpdatedAt)}` : ""}. You'll be asked for it before opening billing, team or settings. Change it here with your account password.`
+                ? `You set your passcode${member.passcodeUpdatedAt ? ` on ${formatDate(member.passcodeUpdatedAt)}` : ""}. You'll be asked for it before opening billing, team or settings. Change it here${passwordless ? "" : " with your account password"}.`
                 : "You don't have a passcode yet. Create one to open billing, team or settings."}
             </CardDescription>
           </CardHeader>
+          <CardContent className="space-y-3">
+            {reauthError ? (
+              <p role="alert" className="text-sm text-danger-fg">
+                {reauthError}
+              </p>
+            ) : null}
+            <PasscodeForm submitLabel={member.passcodeHash ? "Change passcode" : "Create passcode"} passwordless={passwordless} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Sign-in methods</CardTitle>
+            <CardDescription>How you sign in to Matchbase as {ctx.user.email}.</CardDescription>
+          </CardHeader>
           <CardContent>
-            <PasscodeForm submitLabel={member.passcodeHash ? "Change passcode" : "Create passcode"} />
+            <ul className="space-y-2 text-sm" data-testid="sign-in-methods">
+              {!passwordless ? (
+                <li className="flex items-center justify-between gap-2">
+                  <span>Email and password</span>
+                  <Badge tone="neutral">Password set</Badge>
+                </li>
+              ) : null}
+              {methods.map((m) => (
+                <li key={m.id} className="flex items-center justify-between gap-2">
+                  <span>
+                    {PROVIDER_LABELS[m.provider]}
+                    {m.email ? <span className="text-muted-foreground"> · {m.email}</span> : null}
+                  </span>
+                  <span className="text-xs text-muted-foreground">Last used {formatDate(m.lastUsedAt)}</span>
+                </li>
+              ))}
+            </ul>
+            {methods.length === 0 ? (
+              <p className="mt-3 text-xs text-muted-foreground">Sign in with Google or Apple using {ctx.user.email} and it links to this account automatically.</p>
+            ) : null}
           </CardContent>
         </Card>
 

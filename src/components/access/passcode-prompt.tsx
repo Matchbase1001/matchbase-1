@@ -14,7 +14,17 @@ function PasscodeInput(props: Omit<React.ComponentProps<typeof Input>, "type">) 
   return <Input type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} autoComplete="off" className="w-32 text-center font-mono tracking-[0.5em]" {...props} />;
 }
 
-export function PasscodePrompt({ area, hasPasscode, lockedUntil }: { area: string; hasPasscode: boolean; lockedUntil?: string }) {
+export function PasscodePrompt({
+  area,
+  hasPasscode,
+  lockedUntil,
+  passwordless,
+}: {
+  area: string;
+  hasPasscode: boolean;
+  lockedUntil?: string;
+  passwordless?: PasswordlessProps | null;
+}) {
   return (
     <Card className="max-w-md">
       <CardHeader>
@@ -24,10 +34,12 @@ export function PasscodePrompt({ area, hasPasscode, lockedUntil }: { area: strin
         <CardDescription>
           {hasPasscode
             ? "Your 4-digit personal passcode keeps billing, team and settings safe even if someone else is using your computer. It stays unlocked for 15 minutes."
-            : `You need a 4-digit personal passcode to open ${area}. Confirm it's you with your account password, then choose a passcode only you know.`}
+            : `You need a 4-digit personal passcode to open ${area}. Confirm it's you${passwordless ? "" : " with your account password"}, then choose a passcode only you know.`}
         </CardDescription>
       </CardHeader>
-      <CardContent>{hasPasscode ? <UnlockForm lockedUntil={lockedUntil} /> : <PasscodeForm submitLabel="Create passcode and continue" />}</CardContent>
+      <CardContent>
+        {hasPasscode ? <UnlockForm lockedUntil={lockedUntil} /> : <PasscodeForm submitLabel="Create passcode and continue" passwordless={passwordless} />}
+      </CardContent>
     </Card>
   );
 }
@@ -68,21 +80,50 @@ function UnlockForm({ lockedUntil }: { lockedUntil?: string }) {
   );
 }
 
+/** For members who sign in only with Google or Apple and so have no account password. */
+export interface PasswordlessProps {
+  recent: boolean;
+  providers: { provider: "google" | "apple"; label: string }[];
+  returnTo: string;
+}
+
+function ReauthLinks({ passwordless }: { passwordless: PasswordlessProps }) {
+  const names = passwordless.providers.map((p) => p.label).join(" or ") || "your sign-in provider";
+  return (
+    <div className="space-y-3" data-testid="passcode-reauth">
+      <p className="text-sm text-muted-foreground">You don&apos;t use a password with Matchbase, so confirm it&apos;s you by signing in with {names} again first.</p>
+      <div className="flex flex-wrap gap-2">
+        {passwordless.providers.map((p) => (
+          <a
+            key={p.provider}
+            href={`/auth/${p.provider}/start?intent=reauth&next=${encodeURIComponent(passwordless.returnTo)}`}
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-border-strong bg-surface px-3 text-sm font-medium hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            Confirm with {p.label}
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Create or change the signed-in member's passcode. */
-export function PasscodeForm({ submitLabel, onDone }: { submitLabel: string; onDone?: () => void }) {
+export function PasscodeForm({ submitLabel, onDone, passwordless }: { submitLabel: string; onDone?: () => void; passwordless?: PasswordlessProps | null }) {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  if (passwordless && !passwordless.recent) return <ReauthLinks passwordless={passwordless} />;
+  const needsPassword = !passwordless;
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await setMyPasscode({ password, passcode: code, confirm });
+          const res = await setMyPasscode({ password: needsPassword ? password : undefined, passcode: code, confirm });
           if (!res.ok) {
             setError(res.error);
             return;
@@ -97,9 +138,13 @@ export function PasscodeForm({ submitLabel, onDone }: { submitLabel: string; onD
         });
       }}
     >
-      <Field label="Account password" htmlFor="pc-password" required>
-        <Input id="pc-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-      </Field>
+      {needsPassword ? (
+        <Field label="Account password" htmlFor="pc-password" required>
+          <Input id="pc-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+      ) : (
+        <p className="text-sm text-muted-foreground">You signed in a moment ago, so there&apos;s no password to enter.</p>
+      )}
       <div className="flex flex-wrap gap-4">
         <Field label="New passcode" htmlFor="pc-new" required hint="4 digits">
           <PasscodeInput id="pc-new" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
@@ -113,7 +158,7 @@ export function PasscodeForm({ submitLabel, onDone }: { submitLabel: string; onD
           {error}
         </p>
       ) : null}
-      <Button type="submit" disabled={pending || !password || code.length !== 4 || confirm.length !== 4}>
+      <Button type="submit" disabled={pending || (needsPassword && !password) || code.length !== 4 || confirm.length !== 4}>
         {pending ? "Saving…" : submitLabel}
       </Button>
     </form>

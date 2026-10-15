@@ -34,6 +34,13 @@ const schema = z.object({
   EMAIL_API_KEY: optionalString,
 
   ABR_GUID: optionalString,
+
+  GOOGLE_CLIENT_ID: optionalString,
+  GOOGLE_CLIENT_SECRET: optionalString,
+  APPLE_CLIENT_ID: optionalString,
+  APPLE_TEAM_ID: optionalString,
+  APPLE_KEY_ID: optionalString,
+  APPLE_PRIVATE_KEY: optionalString,
 });
 
 const parsed = schema.safeParse(process.env);
@@ -67,4 +74,6 @@ export const integrations = {
   ai: raw.AI_PROVIDER !== "none" && Boolean(raw.AI_API_KEY),
   email: raw.EMAIL_PROVIDER !== "none" && Boolean(raw.EMAIL_API_KEY),
   abr: Boolean(raw.ABR_GUID),
+  google: Boolean(raw.GOOGLE_CLIENT_ID && raw.GOOGLE_CLIENT_SECRET),
+  apple: Boolean(raw.APPLE_CLIENT_ID && raw.APPLE_TEAM_ID && raw.APPLE_KEY_ID && raw.APPLE_PRIVATE_KEY),
 } as const;

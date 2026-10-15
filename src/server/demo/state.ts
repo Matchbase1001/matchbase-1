@@ -34,6 +34,17 @@ export interface Credential {
   passwordHash: string;
 }
 
+/** A Google or Apple account linked to a user, keyed by the provider's stable subject id. */
+export interface AuthIdentity {
+  id: string;
+  userId: string;
+  provider: "google" | "apple";
+  subject: string;
+  email?: string;
+  createdAt: string;
+  lastUsedAt: string;
+}
+
 export interface DeletionRequest {
   id: string;
   userId: string;
@@ -52,6 +63,8 @@ export interface DemoState {
   seededAt: string;
   users: User[];
   credentials: Credential[];
+  /** Absent on data saved before Google and Apple sign-in existed. */
+  authIdentities?: AuthIdentity[];
   organisations: Organisation[];
   members: OrgMember[];
   permissionSets: PermissionSet[];

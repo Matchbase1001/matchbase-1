@@ -9,6 +9,8 @@ import { isValidPasscode, PASSCODE_LENGTH } from "@/lib/access/passcode-policy";
 import { isFullAccess, normalisePermissions } from "@/lib/access/permissions";
 import type { MemberLocations, OrgMember, OrgRole } from "@/lib/domain/types";
 import { hashPasscode, requireSensitive } from "@/server/auth/passcode";
+import { linkIdentity } from "@/server/auth/oauth-accounts";
+import { clearPendingSignup, readPendingSignup } from "@/server/auth/oauth-signup";
 import { hashPassword } from "@/server/auth/password";
 import { getSessionUser, startSession, type EmployerContext } from "@/server/auth/session";
 import { createToken, verifyToken } from "@/server/auth/tokens";
@@ -268,7 +270,30 @@ export async function acceptInvitation(token: string): Promise<ActionResult> {
     if (!session) throw new UserFacingError("Sign in first.");
     if (session.user.email.toLowerCase() !== inv.email) throw new UserFacingError(`This invitation was sent to ${inv.email}. Sign in with that email address.`);
     addMembership(inv, session.user.id);
-    await startSession(session.user.id, inv.orgId);
+    await startSession(session.user.id, inv.orgId, { keepAuthTime: true });
+    return undefined;
+  });
+  if (res.ok) redirect("/employer/dashboard");
+  return res;
+}
+
+/** Joins with the Google/Apple account the person just signed in with. Its verified email must be the invited one. */
+export async function joinWithOAuth(token: string, input: { name: string }): Promise<ActionResult> {
+  const res = await run(async () => {
+    const inv = loadInvitation(token);
+    const v = z.object({ name: z.string().trim().min(2, "Enter your full name.").max(80) }).parse(input);
+    const pending = await readPendingSignup();
+    if (!pending) throw new UserFacingError("Your Google or Apple sign-in has expired. Continue with it again.");
+    if (pending.email !== inv.email) throw new UserFacingError(`This invitation was sent to ${inv.email}. Continue with the account that uses that email.`);
+    const state = db();
+    if (state.users.some((u) => u.email.toLowerCase() === inv.email)) throw new UserFacingError("An account with this email already exists. Sign in to accept.");
+    const now = new Date();
+    const user = { id: newId("usr"), email: inv.email, name: v.name, createdAt: now.toISOString(), isDemo: false };
+    state.users.push(user);
+    linkIdentity(state, user, pending, now);
+    addMembership(inv, user.id);
+    await clearPendingSignup();
+    await startSession(user.id, inv.orgId);
     return undefined;
   });
   if (res.ok) redirect("/employer/dashboard");

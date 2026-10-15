@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Briefcase, ShieldCheck, UserRound, UsersRound, ClipboardCheck } from "lucide-react";
+import { Briefcase, CircleAlert, ShieldCheck, UserRound, UsersRound, ClipboardCheck } from "lucide-react";
 import { env } from "@/config/env";
 import { LoginForm } from "@/components/auth/login-form";
+import { OAuthButtons, OrDivider } from "@/components/auth/oauth-buttons";
+import { signInOptions } from "@/server/auth/oidc";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DemoNotice } from "@/components/ui/misc";
 import { demoLogin } from "@/server/actions/auth";
@@ -20,12 +22,24 @@ const PERSONAS = [
   { id: "platform_admin", name: "Alex Morgan", role: "Platform admin", org: "Operations", icon: ShieldCheck, blurb: "Aggregated platform metrics — no candidate PII by default." },
 ] as const;
 
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  not_configured: "That sign-in option isn't set up on this site yet. Sign in with your email instead.",
+  cancelled: "Sign-in was cancelled. Choose an option to try again.",
+  state: "That sign-in link expired or was opened in a different browser. Please try again.",
+  exchange: "We couldn't finish signing you in. Please try again.",
+  token: "We couldn't confirm your sign-in. Please try again.",
+  unverified_email: "Your email address hasn't been confirmed with that provider yet. Confirm it there, or sign in with your email here.",
+  wrong_account: "That account isn't linked to the person who's signed in.",
+};
+
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const sp = await searchParams;
   const next = typeof sp.next === "string" ? sp.next : undefined;
   const session = await getSessionUser();
   if (session && !sp.demo) redirect(next ?? homeFor(session.user));
   const demoMode = env.APP_DATA_MODE === "demo";
+  const oauthError =
+    typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
 
   return (
     <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_1.2fr]">
@@ -35,6 +49,13 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <CardDescription>Welcome back. Sign in to your employer or candidate account.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {oauthError ? (
+            <p role="alert" data-testid="oauth-error" className="flex items-start gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger-fg">
+              <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {oauthError}
+            </p>
+          ) : null}
+          <OAuthButtons options={signInOptions()} next={next} />
+          <OrDivider label="or sign in with email" />
           <LoginForm next={next} />
           <p className="text-center text-sm text-muted-foreground">
             New here?{" "}

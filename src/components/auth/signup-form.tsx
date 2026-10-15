@@ -8,9 +8,7 @@ import { signup } from "@/server/actions/auth";
 import { normalizeVerificationCode, readSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
-import { AbnResultPanel, abnChoiceComplete, initialAbnChoice, type AbnChoice } from "@/components/auth/abn-result-panel";
-import { normaliseAbn } from "@/lib/abn/format";
-import type { AbnCheckView } from "@/lib/abn/types";
+import { BusinessFields, useBusinessFields } from "@/components/auth/business-fields";
 import { DemoNotice } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 
@@ -18,15 +16,10 @@ export function SignupForm({ initialType }: { initialType: "employer" | "candida
   const [state, action, pending] = useActionState(signup, undefined);
   const [type, setType] = useState(initialType);
   const [name, setName] = useState("");
-  const [organisation, setOrganisation] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [terms, setTerms] = useState(false);
-  const [abn, setAbn] = useState("");
-  const [differentTradingName, setDifferentTradingName] = useState(false);
-  const [tradingName, setTradingName] = useState("");
-  const [workplace, setWorkplace] = useState("");
   const [verificationCode, setVerificationCode] = useState("");
   const [clientFieldErrors, setClientFieldErrors] = useState<Record<string, string>>({});
   const [dismissedFields, setDismissedFields] = useState<string[]>([]);
@@ -37,29 +30,14 @@ export function SignupForm({ initialType }: { initialType: "employer" | "candida
     setVerificationCode("");
   }
 
-  const [abnView, setAbnView] = useState<AbnCheckView | null>(null);
-  const [abnChoice, setAbnChoice] = useState<AbnChoice>({ decision: "", name: "" });
-  const [editingAbn, setEditingAbn] = useState(false);
-  if (state?.abn && state.abn !== abnView) {
-    setAbnView(state.abn);
-    setAbnChoice(initialAbnChoice(state.abn));
-    setEditingAbn(false);
-  }
+  const biz = useBusinessFields(state?.abn);
 
   const normalizedEmail = email.trim().toLowerCase();
   const onVerifyStep = Boolean(state?.verification && state.verification.email === normalizedEmail);
   const issuedCode = onVerifyStep ? (state?.verification?.demoCode ?? (demoDelivery?.email === normalizedEmail ? demoDelivery.code : undefined)) : undefined;
 
   const employer = type === "employer";
-  const typedTradingName = differentTradingName ? tradingName.trim() : "";
-  const abnFresh =
-    !!abnView &&
-    !editingAbn &&
-    abnView.checkedFor.abn === normaliseAbn(abn) &&
-    abnView.checkedFor.organisation === organisation.trim() &&
-    abnView.checkedFor.tradingName === typedTradingName;
-  const panelView = employer && onVerifyStep && abnFresh ? abnView : null;
-  const abnReady = !employer || (!!panelView && abnChoiceComplete(panelView, abnChoice));
+  const abnReady = !employer || (onVerifyStep && biz.ready);
 
   const fe = { ...(state?.fieldErrors ?? {}) };
   for (const field of dismissedFields) delete fe[field];
@@ -142,102 +120,15 @@ export function SignupForm({ initialType }: { initialType: "employer" | "candida
           aria-invalid={!!fe.name}
         />
       </Field>
-      {type === "employer" ? (
-        <Field label="Organisation name" htmlFor="organisation" error={fe.organisation} required>
-          <Input
-            id="organisation"
-            name="organisation"
-            autoComplete="organization"
-            value={organisation}
-            onChange={(e) => {
-              setOrganisation(e.target.value);
-              dismiss("organisation");
-            }}
-            aria-invalid={!!fe.organisation}
-          />
-        </Field>
-      ) : null}
       {employer ? (
-        <>
-          <Field label="Australian Business Number (ABN)" htmlFor="abn" error={fe.abn} hint="11 digits. We check it with the Australian Business Register." required>
-            <Input
-              id="abn"
-              name="abn"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="12 345 678 901"
-              value={abn}
-              onChange={(e) => {
-                setAbn(e.target.value);
-                dismiss("abn");
-                dismiss("abnDecision");
-              }}
-              aria-invalid={!!fe.abn}
-            />
-          </Field>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={differentTradingName}
-              onChange={(e) => setDifferentTradingName(e.target.checked)}
-              className="mt-0.5 size-4 accent-[var(--primary)]"
-            />
-            <span>We trade under a different name</span>
-          </label>
-          {differentTradingName ? (
-            <Field label="Trading name" htmlFor="tradingName" error={fe.tradingName} hint="The name customers know you by, if it's different from your organisation name.">
-              <Input
-                id="tradingName"
-                name="tradingName"
-                value={tradingName}
-                onChange={(e) => {
-                  setTradingName(e.target.value);
-                  dismiss("tradingName");
-                }}
-                aria-invalid={!!fe.tradingName}
-              />
-            </Field>
-          ) : null}
-          <Field label="Workplace or store (optional)" htmlFor="workplace" error={fe.workplace} hint="For example, Sydney CBD store. It's kept separate from your business details.">
-            <Input
-              id="workplace"
-              name="workplace"
-              value={workplace}
-              onChange={(e) => {
-                setWorkplace(e.target.value);
-                dismiss("workplace");
-              }}
-              aria-invalid={!!fe.workplace}
-            />
-          </Field>
-          {panelView ? (
-            <>
-              <input type="hidden" name="abnDecision" value={abnChoice.decision} />
-              <input type="hidden" name="abnName" value={abnChoice.decision === "confirm" ? abnChoice.name : ""} />
-              <AbnResultPanel
-                view={panelView}
-                choice={abnChoice}
-                onChoice={(c) => {
-                  setAbnChoice(c);
-                  dismiss("abnDecision");
-                }}
-                onEdit={() => {
-                  setEditingAbn(true);
-                  document.getElementById("abn")?.focus();
-                }}
-                error={fe.abnDecision}
-                busy={pending}
-              />
-            </>
-          ) : onVerifyStep ? (
-            <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
-              <p className="text-sm text-muted-foreground">Check your ABN again after changing your business details.</p>
-              <Button type="submit" name="intent" value="abn" variant="secondary" size="sm" className="w-full sm:w-auto" disabled={pending}>
-                Check ABN
-              </Button>
-            </div>
-          ) : null}
-        </>
+        <BusinessFields
+          biz={biz}
+          fe={fe}
+          dismiss={dismiss}
+          pending={pending}
+          showResult={onVerifyStep}
+          checkPrompt={onVerifyStep ? "Check your ABN again after changing your business details." : null}
+        />
       ) : null}
       <Field label={type === "employer" ? "Work email" : "Email"} htmlFor="email" error={fe.email} required>
         <Input

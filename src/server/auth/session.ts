@@ -22,6 +22,8 @@ interface SessionPayload {
   uid: string;
   org?: string;
   exp: number;
+  /** When the person last proved who they are (password, Google or Apple), in seconds. */
+  at?: number;
 }
 
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
@@ -51,9 +53,13 @@ export function decodeSession(token: string | undefined): SessionPayload | null 
   }
 }
 
-export async function startSession(userId: string, orgId?: string) {
+/** Starts a session after sign-in. `keepAuthTime` is for switching organisation, which isn't a fresh sign-in. */
+export async function startSession(userId: string, orgId?: string, opts: { keepAuthTime?: boolean } = {}) {
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, encodeSession({ uid: userId, org: orgId, exp: Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS }), {
+  const now = Math.floor(Date.now() / 1000);
+  const previous = opts.keepAuthTime ? decodeSession(jar.get(SESSION_COOKIE)?.value) : null;
+  const at = previous?.uid === userId ? previous.at : now;
+  jar.set(SESSION_COOKIE, encodeSession({ uid: userId, org: orgId, exp: now + MAX_AGE_SECONDS, at }), {
     httpOnly: true,
     sameSite: "lax",
     secure: env.NODE_ENV === "production",
@@ -68,11 +74,19 @@ export async function endSession() {
   jar.delete(UNLOCK_COOKIE);
 }
 
-export async function getSessionUser(): Promise<{ user: User; activeOrgId?: string } | null> {
+export async function getSessionUser(): Promise<{ user: User; activeOrgId?: string; authTime?: number } | null> {
   const payload = decodeSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!payload) return null;
   const user = db().users.find((u) => u.id === payload.uid);
-  return user ? { user, activeOrgId: payload.org } : null;
+  return user ? { user, activeOrgId: payload.org, authTime: payload.at } : null;
+}
+
+/** How recently a Google/Apple-only member must have signed in to do something that would otherwise need their password. */
+export const RECENT_SIGN_IN_SECONDS = 10 * 60;
+
+/** Whether the person signed in within the last `seconds`. Stands in for a password check for Google and Apple accounts. */
+export function signedInRecently(authTime: number | undefined, seconds: number, now = Date.now()): boolean {
+  return typeof authTime === "number" && now / 1000 - authTime <= seconds;
 }
 
 // ---------------------------------------------------------------------------

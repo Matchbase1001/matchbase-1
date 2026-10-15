@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isValidPasscode, PASSCODE_LENGTH } from "@/lib/access/passcode-policy";
 import { attemptUnlock, lockSensitiveAreas, requireUnlocked, setMemberPasscode } from "@/server/auth/passcode";
 import { verifyPassword } from "@/server/auth/password";
-import { requireEmployer } from "@/server/auth/session";
+import { getSessionUser, RECENT_SIGN_IN_SECONDS, requireEmployer, signedInRecently } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 import { rateLimit } from "@/server/util/rate-limit";
@@ -40,15 +40,27 @@ export async function lockNow(): Promise<ActionResult> {
   });
 }
 
-/** Creates or changes the signed-in member's passcode. Needs their account password. */
-export async function setMyPasscode(input: { password: string; passcode: string; confirm: string }): Promise<ActionResult> {
+/**
+ * Creates or changes the signed-in member's passcode. Needs their account
+ * password; members who only sign in with Google or Apple must have signed in
+ * within the last few minutes instead.
+ */
+export async function setMyPasscode(input: { password?: string; passcode: string; confirm: string }): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer();
-    const v = z.object({ password: z.string().min(1, "Enter your account password.").max(200), passcode: passcodeField, confirm: z.string().trim() }).parse(input);
+    const v = z.object({ password: z.string().max(200).optional(), passcode: passcodeField, confirm: z.string().trim() }).parse(input);
     if (v.passcode !== v.confirm) throw new UserFacingError("The passcodes don't match.");
     if (!rateLimit(`passcode-set:${ctx.user.id}`, 10, 15 * 60_000).ok) throw new UserFacingError("Too many attempts. Wait a few minutes and try again.");
     const cred = db().credentials.find((c) => c.userId === ctx.user.id);
-    if (!cred || !verifyPassword(v.password, cred.passwordHash)) throw new UserFacingError("Your account password isn't right.");
+    if (cred) {
+      if (!v.password) throw new UserFacingError("Enter your account password.");
+      if (!verifyPassword(v.password, cred.passwordHash)) throw new UserFacingError("Your account password isn't right.");
+    } else {
+      const session = await getSessionUser();
+      if (!signedInRecently(session?.authTime, RECENT_SIGN_IN_SECONDS)) {
+        throw new UserFacingError("For your security, confirm it's you by signing in again, then set your passcode.");
+      }
+    }
     const changing = !!ctx.member.passcodeHash;
     await setMemberPasscode(ctx.member, v.passcode, true);
     audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: changing ? "passcode.changed" : "passcode.created", targetType: "member", targetId: ctx.member.id });

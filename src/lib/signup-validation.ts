@@ -17,22 +17,37 @@ export function verificationCodeFormatError(code: string): string | undefined {
   return undefined;
 }
 
+const accountFields = {
+  accountType: z.enum(["employer", "candidate"]),
+  name: z.string().trim().min(2, "Enter your full name").max(80),
+  organisation: z.string().trim().max(80).optional(),
+  abn: z.string().trim().max(20).optional(),
+  tradingName: z.string().trim().max(80, "Keep the trading name under 80 characters").optional(),
+  workplace: z.string().trim().max(120, "Keep the workplace under 120 characters").optional(),
+  terms: z.literal("on", { error: "Please accept the terms to continue" }),
+};
+
+type EmployerFields = { accountType: "employer" | "candidate"; organisation?: string; abn?: string; tradingName?: string; workplace?: string };
+
+function checkEmployerFields(v: EmployerFields, ctx: z.RefinementCtx) {
+  if (v.accountType !== "employer") return;
+  if (!v.organisation || v.organisation.length < 2) ctx.addIssue({ code: "custom", path: ["organisation"], message: "Enter your organisation name" });
+  const message = abnFormatError(typeof v.abn === "string" ? v.abn : "");
+  if (message) ctx.addIssue({ code: "custom", path: ["abn"], message });
+}
+
+function normaliseEmployerFields<T extends EmployerFields>(v: T) {
+  return v.accountType === "employer"
+    ? { ...v, abn: normaliseAbn(v.abn ?? ""), tradingName: v.tradingName || undefined, workplace: v.workplace || undefined }
+    : { ...v, abn: undefined, tradingName: undefined, workplace: undefined };
+}
+
 export const signupSchema = z
   .object({
-    accountType: z.enum(["employer", "candidate"]),
-    name: z.string().trim().min(2, "Enter your full name").max(80),
+    ...accountFields,
     email: z.email("Enter a valid email address").max(120),
     password: z.string().min(10, "Use at least 10 characters").max(200),
     confirmPassword: z.string().max(200),
-    organisation: z.string().trim().max(80).optional(),
-    abn: z.string().trim().max(20).optional(),
-    tradingName: z.string().trim().max(80, "Keep the trading name under 80 characters").optional(),
-    workplace: z.string().trim().max(120, "Keep the workplace under 120 characters").optional(),
-    terms: z.literal("on", { error: "Please accept the terms to continue" }),
-  })
-  .refine((v) => v.accountType === "candidate" || (v.organisation && v.organisation.length >= 2), {
-    path: ["organisation"],
-    message: "Enter your organisation name",
   })
   .superRefine(
     (v, ctx) => {
@@ -41,19 +56,23 @@ export const signupSchema = z
     },
     { when: () => true },
   )
-  .superRefine(
-    (v, ctx) => {
-      if (v.accountType !== "employer") return;
-      const message = abnFormatError(typeof v.abn === "string" ? v.abn : "");
-      if (message) ctx.addIssue({ code: "custom", path: ["abn"], message });
-    },
-    { when: () => true },
-  )
-  .transform((v) =>
-    v.accountType === "employer"
-      ? { ...v, abn: normaliseAbn(v.abn ?? ""), tradingName: v.tradingName || undefined, workplace: v.workplace || undefined }
-      : { ...v, abn: undefined, tradingName: undefined, workplace: undefined },
-  );
+  .superRefine(checkEmployerFields, { when: () => true })
+  .transform(normaliseEmployerFields);
+
+/** Finishing a Google/Apple signup: the email comes from the provider, and there's no password. */
+export const oauthSignupSchema = z.object(accountFields).superRefine(checkEmployerFields, { when: () => true }).transform(normaliseEmployerFields);
+
+export function readOAuthSignupFields(form: FormData) {
+  return oauthSignupSchema.safeParse({
+    accountType: form.get("accountType"),
+    name: form.get("name"),
+    organisation: form.get("organisation") || undefined,
+    abn: form.get("abn") ?? undefined,
+    tradingName: form.get("tradingName") || undefined,
+    workplace: form.get("workplace") || undefined,
+    terms: form.get("terms"),
+  });
+}
 
 export function toFieldErrors(error: { issues: readonly { path: readonly PropertyKey[]; message: string }[] }): Record<string, string> {
   const fieldErrors: Record<string, string> = {};

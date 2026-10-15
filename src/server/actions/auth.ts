@@ -8,9 +8,12 @@ import { decideVerification, toCheckView, type AbnDecision, type DecideOutcome }
 import type { AbnCheckView, AbnLookup } from "@/lib/abn/types";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { lookupAbn } from "@/server/abr/client";
+import { linkIdentity } from "@/server/auth/oauth-accounts";
+import { clearPendingSignup, readPendingSignup } from "@/server/auth/oauth-signup";
+import type { OAuthProvider } from "@/server/auth/oidc";
 import { emptyAvailability } from "@/lib/domain/time";
 import type { Candidate, Organisation, User } from "@/lib/domain/types";
-import { normalizeVerificationCode, readSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
+import { normalizeVerificationCode, readOAuthSignupFields, readSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { consumeSignupCode, issueSignupCode, signupCodeDeliveryAvailable, signupCodeError } from "@/server/auth/signup-code";
 import { endSession, getEmployerContext, getSessionUser, homeFor, startSession } from "@/server/auth/session";
@@ -28,6 +31,8 @@ export type FormState =
       verification?: { email: string; demoCode?: string };
       /** Employer signup: what the ABR said about the ABN. Never includes the ABR GUID. */
       abn?: AbnCheckView;
+      /** Google/Apple signup: the typed email already has an account, so the code connects it instead. */
+      existingAccount?: boolean;
     }
   | undefined;
 
@@ -86,7 +91,7 @@ export async function switchOrganisation(form: FormData) {
   const ctx = await getEmployerContext();
   const orgId = String(form.get("orgId"));
   if (!ctx || !ctx.memberships.some((m) => m.org.id === orgId)) throw new Error("You are not a member of that organisation.");
-  await startSession(ctx.user.id, orgId);
+  await startSession(ctx.user.id, orgId, { keepAuthTime: true });
   redirect("/employer/dashboard");
 }
 
@@ -181,30 +186,175 @@ export async function signup(_prev: FormState, form: FormData): Promise<FormStat
   const formatError = verificationCodeFormatError(code);
   if (formatError) return { fieldErrors: { verificationCode: formatError }, verification: { email: v.email } };
 
-  // The browser's confirmation is only the person's say-so: check the ABN again before trusting anything.
   let business: Extract<DecideOutcome, { ok: true }> | undefined;
   if (employer) {
-    const checked = await checkAbn(v);
-    if ("error" in checked) return { error: checked.error, verification: { email: v.email } };
-    const outcome = decideVerification({
-      lookup: checked.lookup,
-      typed: { organisation: v.organisation ?? "", tradingName: v.tradingName },
-      decision: readAbnDecision(form),
-      chosenName: String(form.get("abnName") ?? "") || undefined,
-      abnHeldByOtherOrg: checked.view.heldElsewhere ?? false,
-      now: new Date(),
-    });
-    if (!outcome.ok) return { fieldErrors: { [outcome.field]: outcome.error }, verification: { email: v.email }, abn: checked.view };
-    business = outcome;
+    const decided = await decideBusiness(v, form);
+    if (!decided.ok) return { ...decided.state, verification: { email: v.email } };
+    business = decided.business;
   }
 
   const check = consumeSignupCode(v.email, code);
   if (check !== "ok") return { fieldErrors: { verificationCode: signupCodeError(check) }, verification: { email: v.email } };
 
+  const { user, orgId } = createAccount({ ...v, passwordHash: hashPassword(v.password), business });
+  await startSession(user.id, orgId);
+  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/settings/details?welcome=1");
+}
+
+/**
+ * Finishes a Google/Apple signup with whatever the provider didn't share.
+ * A provider-verified email is used as is (no password, no code). Otherwise
+ * the person enters an email and confirms it with a code; if that email
+ * already has an account, the provider is linked to it instead. Employers
+ * still go through the ABN check.
+ */
+export async function completeOAuthSignup(_prev: FormState, form: FormData): Promise<FormState> {
+  const pending = await readPendingSignup();
+  if (!pending) return { error: "Your Google or Apple sign-in has expired. Go back to sign in and try again." };
+  const rawIntent = form.get("intent");
+  const intent = rawIntent === "abn" || rawIntent === "code" || rawIntent === "link" ? rawIntent : "create";
+  const state = db();
+
+  if (state.authIdentities?.some((i) => i.provider === pending.provider && i.subject === pending.subject)) {
+    return { error: "This account is already set up. Go back and sign in." };
+  }
+
+  if (intent === "abn") {
+    const fields = new FormData();
+    for (const [key, value] of form) fields.append(key, value);
+    // Checking the ABN doesn't need the terms ticked yet; creating the account does.
+    fields.set("terms", "on");
+    const parsed = readOAuthSignupFields(fields);
+    if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error) };
+    if (parsed.data.accountType !== "employer") return {};
+    const checked = await checkAbn(parsed.data);
+    return "error" in checked ? { error: checked.error } : { abn: checked.view };
+  }
+
+  const providerEmail = pending.email;
+  let email = providerEmail;
+  if (!email) {
+    const typed = z
+      .email("Enter a valid email address")
+      .max(120)
+      .safeParse(
+        String(form.get("email") ?? "")
+          .trim()
+          .toLowerCase(),
+      );
+    if (!typed.success) return { fieldErrors: { email: typed.error.issues[0]?.message ?? "Enter a valid email address" } };
+    email = typed.data;
+  }
+  const verification = providerEmail ? undefined : { email };
+  const existing = state.users.find((u) => u.email.toLowerCase() === email);
+
+  if (intent === "code") {
+    if (providerEmail) return {};
+    const delivery = signupCodeDeliveryAvailable();
+    if (!delivery.ok) return { error: delivery.error };
+    const limited = await limitSignupCodeRequest(email);
+    if (limited) return { error: limited };
+    return { verification: { email, demoCode: issueSignupCode(email) }, existingAccount: !!existing };
+  }
+
+  if (intent === "link") {
+    if (providerEmail || !existing) return { error: "There's no account to connect for this email.", verification };
+    const codeError = await checkTypedCode(email, form);
+    if (codeError) return { ...codeError, verification };
+    linkIdentity(state, existing, { provider: pending.provider, subject: pending.subject, email }, new Date());
+    audit({ actorId: existing.id, action: "auth.identity_linked", targetType: "user", targetId: existing.id, detail: `Connected ${pending.provider} after confirming ${email}` });
+    commit();
+    await clearPendingSignup();
+    await startSession(existing.id);
+    redirect(homeFor(existing));
+  }
+
+  const parsed = readOAuthSignupFields(form);
+  if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error), verification };
+  const v = parsed.data;
+
+  if (existing) {
+    return providerEmail
+      ? { error: "An account with this email already exists. Go back and sign in instead." }
+      : { fieldErrors: { email: "An account with this email already exists. Send a code to connect it instead." }, verification };
+  }
+  if (!providerEmail) {
+    const code = normalizeVerificationCode(String(form.get("verificationCode") ?? ""));
+    const formatError = verificationCodeFormatError(code);
+    if (formatError) return { fieldErrors: { verificationCode: formatError }, verification };
+  }
+
+  let business: Extract<DecideOutcome, { ok: true }> | undefined;
+  if (v.accountType === "employer") {
+    const decided = await decideBusiness(v, form);
+    if (!decided.ok) return { ...decided.state, verification };
+    business = decided.business;
+  }
+
+  if (!providerEmail) {
+    const codeError = await checkTypedCode(email, form);
+    if (codeError) return { ...codeError, verification };
+  }
+
+  const { user, orgId } = createAccount({ ...v, email, business, identity: { provider: pending.provider, subject: pending.subject } });
+  audit({ orgId, actorId: user.id, action: "auth.signup_oauth", targetType: "user", targetId: user.id, detail: `Signed up with ${pending.provider}` });
+  commit();
+  await clearPendingSignup();
+  await startSession(user.id, orgId);
+  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/settings/details?welcome=1");
+}
+
+/** Uses up the emailed code for a typed email. Returns an error state, or null when the code was right. */
+async function checkTypedCode(email: string, form: FormData): Promise<NonNullable<FormState> | null> {
+  if (!rateLimit(`signup-verify:${email}`, 8, CODE_REQUEST_WINDOW_MS).ok) return { error: "Too many attempts. Please wait a few minutes and try again." };
+  const code = normalizeVerificationCode(String(form.get("verificationCode") ?? ""));
+  const formatError = verificationCodeFormatError(code);
+  if (formatError) return { fieldErrors: { verificationCode: formatError } };
+  const check = consumeSignupCode(email, code);
+  return check === "ok" ? null : { fieldErrors: { verificationCode: signupCodeError(check) } };
+}
+
+/** The browser's confirmation is only the person's say-so: check the ABN again before trusting anything. */
+async function decideBusiness(
+  v: { organisation?: string; abn?: string; tradingName?: string },
+  form: FormData,
+): Promise<{ ok: true; business: Extract<DecideOutcome, { ok: true }> } | { ok: false; state: NonNullable<FormState> }> {
+  const checked = await checkAbn(v);
+  if ("error" in checked) return { ok: false, state: { error: checked.error } };
+  const outcome = decideVerification({
+    lookup: checked.lookup,
+    typed: { organisation: v.organisation ?? "", tradingName: v.tradingName },
+    decision: readAbnDecision(form),
+    chosenName: String(form.get("abnName") ?? "") || undefined,
+    abnHeldByOtherOrg: checked.view.heldElsewhere ?? false,
+    now: new Date(),
+  });
+  if (!outcome.ok) return { ok: false, state: { fieldErrors: { [outcome.field]: outcome.error }, abn: checked.view } };
+  return { ok: true, business: outcome };
+}
+
+interface NewAccount {
+  accountType: "employer" | "candidate";
+  name: string;
+  email: string;
+  /** Absent for people who sign in with Google or Apple only. */
+  passwordHash?: string;
+  organisation?: string;
+  tradingName?: string;
+  workplace?: string;
+  business?: Extract<DecideOutcome, { ok: true }>;
+  identity?: { provider: OAuthProvider; subject: string };
+}
+
+/** Creates the user plus their organisation (employers) or candidate profile, and commits. */
+function createAccount(v: NewAccount): { user: User; orgId?: string } {
+  const state = db();
   const now = new Date().toISOString();
   const user: User = { id: newId("usr"), email: v.email, name: v.name, createdAt: now, isDemo: false };
   state.users.push(user);
-  state.credentials.push({ userId: user.id, passwordHash: hashPassword(v.password) });
+  if (v.passwordHash) state.credentials.push({ userId: user.id, passwordHash: v.passwordHash });
+  if (v.identity) linkIdentity(state, user, { ...v.identity, email: v.email }, new Date());
+  const business = v.business;
 
   let orgId: string | undefined;
   if (v.accountType === "employer") {
@@ -277,8 +427,7 @@ export async function signup(_prev: FormState, form: FormData): Promise<FormStat
     user.candidateId = candidate.id;
   }
   commit();
-  await startSession(user.id, orgId);
-  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/settings/details?welcome=1");
+  return { user, orgId };
 }
 
 export async function currentUserHome(): Promise<string | null> {

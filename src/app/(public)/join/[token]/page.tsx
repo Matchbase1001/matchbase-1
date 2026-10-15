@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { JoinForm } from "@/components/team/join-form";
+import { OAuthButtons, OrDivider } from "@/components/auth/oauth-buttons";
+import { readPendingSignup } from "@/server/auth/oauth-signup";
+import { PROVIDER_LABELS, signInOptions } from "@/server/auth/oidc";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ORG_ROLE_LABELS } from "@/lib/domain/labels";
 import { getSessionUser } from "@/server/auth/session";
@@ -34,6 +37,9 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
   const session = await getSessionUser();
   const existing = state.users.some((u) => u.email.toLowerCase() === inv.email);
   const mode = session ? (session.user.email.toLowerCase() === inv.email ? "accept" : "wrong_account") : existing ? "sign_in" : "create";
+  const pending = mode === "create" ? await readPendingSignup() : null;
+  const providerJoin = pending?.email === inv.email ? { label: PROVIDER_LABELS[pending.provider], name: pending.name ?? "" } : undefined;
+  const joinPath = `/join/${token}`;
 
   return (
     <div className="mx-auto max-w-md py-12">
@@ -47,19 +53,33 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
         </CardHeader>
         <CardContent>
           {mode === "sign_in" ? (
-            <p className="text-sm">
-              An account already exists for this email.{" "}
-              <Link href={`/login?next=${encodeURIComponent(`/join/${token}`)}`} className="font-medium text-primary hover:underline">
-                Sign in to accept
-              </Link>
-              .
-            </p>
+            <div className="space-y-4">
+              <p className="text-sm">
+                An account already exists for this email.{" "}
+                <Link href={`/login?next=${encodeURIComponent(joinPath)}`} className="font-medium text-primary hover:underline">
+                  Sign in to accept
+                </Link>
+                .
+              </p>
+              <OAuthButtons options={signInOptions()} next={joinPath} />
+            </div>
           ) : mode === "wrong_account" ? (
             <p className="text-sm text-muted-foreground">
               You&apos;re signed in as {session!.user.email}. This invitation is for {inv.email}. Sign out and sign in with the invited email to accept.
             </p>
+          ) : providerJoin ? (
+            <JoinForm token={token} mode="provider" provider={providerJoin} />
           ) : (
-            <JoinForm token={token} mode={mode} />
+            <div className="space-y-4">
+              {pending ? (
+                <p role="alert" className="text-sm text-danger-fg">
+                  You signed in as {pending.email}, but this invitation is for {inv.email}. Continue with the account that uses {inv.email}, or create a password below.
+                </p>
+              ) : null}
+              <OAuthButtons options={signInOptions()} next={joinPath} />
+              <OrDivider label="or create a password" />
+              <JoinForm token={token} mode={mode} />
+            </div>
           )}
         </CardContent>
       </Card>
