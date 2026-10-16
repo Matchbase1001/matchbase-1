@@ -41,15 +41,30 @@ export function postcodeFromLabel(label: string): string {
   return match?.[1] ?? "";
 }
 
-/** Fictional preset locations so the demo works without a geocoding integration. */
-export const LOCATION_PRESETS = [
-  { label: "Sydney CBD, NSW", city: "Sydney", country: "Australia", lat: -33.8688, lng: 151.2093, currency: "AUD" },
-  { label: "Melbourne CBD, VIC", city: "Melbourne", country: "Australia", lat: -37.8136, lng: 144.9631, currency: "AUD" },
-  { label: "Brisbane CBD, QLD", city: "Brisbane", country: "Australia", lat: -27.4698, lng: 153.0251, currency: "AUD" },
-  { label: "Manchester, UK", city: "Manchester", country: "United Kingdom", lat: 53.4808, lng: -2.2426, currency: "GBP" },
-  { label: "Toronto, ON", city: "Toronto", country: "Canada", lat: 43.6532, lng: -79.3832, currency: "CAD" },
-  { label: "Austin, TX", city: "Austin", country: "United States", lat: 30.2672, lng: -97.7431, currency: "USD" },
-];
+/** Australian preset cities so the demo works without a geocoding integration. */
+export const LOCATION_PRESETS = AUSTRALIAN_REGIONS.map((r) => ({
+  label: r.label,
+  city: r.city,
+  country: "Australia" as const,
+  lat: r.lat,
+  lng: r.lng,
+  currency: "AUD" as const,
+  state: r.state,
+}));
+
+/**
+ * Build a job location label from free-text suburb/postcode input while typing.
+ * Prefer selecting a suggestion so the stored label is "Suburb 2010" (searchable both ways).
+ */
+export function locationLabelFrom(cityLabel: string, suburbOrPostcode = ""): string {
+  const detail = suburbOrPostcode.trim();
+  if (!detail) return cityLabel;
+  // Already "Suburb 2010"
+  if (/^.+\s\d{4}$/.test(detail)) return detail;
+  if (/^\d{4}$/.test(detail)) return `${cityLabel.split(",")[0]} ${detail}`;
+  const state = cityLabel.includes(",") ? cityLabel.split(",")[1]?.trim() : undefined;
+  return state ? `${detail}, ${state}` : `${detail}, ${cityLabel}`;
+}
 
 export function emptyJobDetails(currency = "AUD"): JobDetailsInput {
   const p = LOCATION_PRESETS.find((l) => l.currency === currency) ?? LOCATION_PRESETS[0];
@@ -57,7 +72,7 @@ export function emptyJobDetails(currency = "AUD"): JobDetailsInput {
     title: "",
     department: "",
     industry: "Retail",
-    employmentType: "part_time",
+    employmentTypes: ["part_time"],
     positions: 1,
     description: "",
     responsibilities: [],
@@ -85,7 +100,7 @@ export function jobToDetails(job: Job): JobDetailsInput {
     title: job.title,
     department: job.department,
     industry: job.industry,
-    employmentType: job.employmentType,
+    employmentTypes: job.employmentTypes?.length ? [...job.employmentTypes] : ["part_time"],
     positions: job.positions,
     description: job.description,
     responsibilities: job.responsibilities,

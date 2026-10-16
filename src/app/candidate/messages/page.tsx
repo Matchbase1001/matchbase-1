@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Bell, CheckCircle2 } from "lucide-react";
 import { ClarificationCard } from "@/components/candidate/clarification-card";
+import { MessagesInbox, type InboxChat } from "@/components/candidate/messages-inbox";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
+import { isConversationUnread } from "@/lib/chat/inbox";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
+import { userName } from "@/server/queries/employer";
 
 export const metadata: Metadata = { title: "Messages" };
 
@@ -27,34 +30,36 @@ export default async function MessagesPage() {
     .filter((c) => c.candidateId === candidate.id)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
+  const inbox: InboxChat[] = chats.map((c) => {
+    const last = c.messages[c.messages.length - 1];
+    const app = state.applications
+      .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    const jobTitle = app ? (state.jobs.find((j) => j.id === app.jobId)?.title ?? "Application") : "General enquiry";
+    const orgName = org(c.orgId);
+    const unread = isConversationUnread(c, user.id);
+    const lastFromThem = last && last.senderUserId !== user.id;
+    return {
+      id: c.id,
+      title: orgName,
+      subtitle: jobTitle,
+      href: `/candidate/messages/${c.id}`,
+      preview: last ? last.body : "No messages yet",
+      updatedLabel: relativeTime(c.updatedAt),
+      unread,
+      starred: !!c.candidateStarred,
+      hasMessages: c.messages.length > 0,
+      lastSenderName: lastFromThem ? `${userName(last.senderUserId)} · ${orgName}` : last ? "You" : undefined,
+    };
+  });
+
   return (
     <>
-      <PageHeader title="Messages" description="Chats with employers, questions about your applications, and updates." />
+      <PageHeader title="Messages" description="Chats organised by employer and role, plus questions about your applications." />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
-          <section className="space-y-3" aria-labelledby="chats-h">
-            <h2 id="chats-h" className="text-base font-semibold">
-              Chats
-            </h2>
-            {chats.length ? (
-              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
-                {chats.map((c) => {
-                  const last = c.messages[c.messages.length - 1];
-                  return (
-                    <li key={c.id}>
-                      <Link href={`/candidate/messages/${c.id}`} className="block px-5 py-3 hover:bg-surface-subtle">
-                        <p className="font-medium">{org(c.orgId)}</p>
-                        <p className="truncate text-sm text-muted-foreground">{last ? last.body : "No messages yet. Say hello."}</p>
-                        {last ? <p className="text-xs text-muted-foreground">{relativeTime(last.at)}</p> : null}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="rounded-lg bg-surface-subtle p-3 text-sm text-muted-foreground">No chats yet. An employer can message you from your application.</p>
-            )}
-          </section>
+          <MessagesInbox chats={inbox} heading="Chats by employer" emptyMessage="No chats yet. An employer can message you from your application." />
+
           <section className="space-y-3" aria-labelledby="pending-h">
             <h2 id="pending-h" className="text-base font-semibold">
               Questions waiting for you {pending.length ? <Badge tone="warning">{pending.length}</Badge> : null}

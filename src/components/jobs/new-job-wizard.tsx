@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, FileText, Rocket, Save } from "lucid
 import type { Job, Requirement } from "@/lib/domain/types";
 import type { JobDetailsInput } from "@/lib/jobs/schema";
 import { salaryFromDetails } from "@/lib/jobs/details";
+import { locationHasPostcode } from "@/lib/geo/au-localities";
 import { createJob } from "@/server/actions/jobs";
 import { checkCriterionText } from "@/lib/fairness/guard";
 import { PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
@@ -18,16 +19,23 @@ import { cleanDetails } from "./job-details-editor";
 import { JobPublicSummary } from "./job-public-summary";
 import { RequirementsEditor, type RequirementIssueLike } from "./requirements-editor";
 
-const STEPS = ["Job details", "Requirements", "Review & publish"] as const;
+const STEPS = ["Job details", "Requirements", "Review job"] as const;
 
 function detailProblems(v: JobDetailsInput): string[] {
   const p: string[] = [];
   if (v.title.trim().length < 3) p.push("Enter a job title.");
+  if (!v.industry?.trim()) p.push("Choose an industry.");
+  if (!v.employmentTypes?.length) p.push("Select at least one employment type.");
+  if (Number(v.positions) < 1) p.push("Positions must be at least 1.");
+  if (!v.city?.trim()) p.push("Choose a city.");
+  if (!locationHasPostcode(v.locationLabel)) p.push("Enter a suburb or postcode, then pick a match from the list.");
+  if (!v.arrangement) p.push("Choose a work arrangement.");
+  if (!(Number(v.hoursMin) >= 0) || Number.isNaN(Number(v.hoursMin))) p.push("Enter minimum hours per week.");
+  if (!(Number(v.hoursMax) >= 0) || Number.isNaN(Number(v.hoursMax))) p.push("Enter maximum hours per week.");
+  else if (Number(v.hoursMax) < Number(v.hoursMin)) p.push("Maximum weekly hours must be at least the minimum.");
   if (v.description.trim().length < 20) p.push("Describe the role in at least 20 characters.");
   if ([v.salaryMin, v.salaryMax].some((x) => x !== "" && x !== undefined && !(Number(x) >= 0))) p.push("Pay can't be negative.");
   else if (v.salaryMin !== "" && v.salaryMax !== "" && Number(v.salaryMax) < Number(v.salaryMin)) p.push("Maximum pay must be at least the minimum.");
-  if (Number(v.hoursMax) < Number(v.hoursMin)) p.push("Maximum weekly hours must be at least the minimum.");
-  if (Number(v.positions) < 1) p.push("Positions must be at least 1.");
   for (const issue of [v.title, v.description].flatMap(checkCriterionText)) p.push(issue.message);
   return p;
 }
@@ -70,6 +78,7 @@ export function NewJobWizard({
   };
   const essentials = reqs.filter((r) => r.kind === "essential");
   const preferred = reqs.filter((r) => r.kind === "preferred");
+  const incomplete = detailProblems(details).length > 0;
 
   const go = (to: number) => {
     if (to > 0) {
@@ -77,9 +86,11 @@ export function NewJobWizard({
       setProblems(p);
       if (p.length) {
         setStep(0);
+        window.scrollTo({ top: 0 });
         return;
       }
     }
+    setProblems([]);
     setStep(to);
     window.scrollTo({ top: 0 });
   };
@@ -106,6 +117,8 @@ export function NewJobWizard({
       toast.success("Your job is live. Use Preview Job to see it as candidates do.");
       router.push(`/employer/jobs/${res.data!.jobId}?tab=form`);
     });
+
+  const advanceLabel = step === 0 ? "Continue" : "Review job";
 
   return (
     <div className="space-y-6">
@@ -135,6 +148,7 @@ export function NewJobWizard({
 
       {problems.length && step === 0 ? (
         <div role="alert" className="rounded-lg border border-danger-fg/30 bg-danger-bg p-3 text-sm text-danger-fg">
+          <p className="mb-1 font-medium">Fill in the required details before reviewing:</p>
           <ul className="list-disc space-y-0.5 pl-4">
             {problems.map((p) => (
               <li key={p}>{p}</li>
@@ -173,9 +187,9 @@ export function NewJobWizard({
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Eye className="size-4 text-primary" aria-hidden /> Public preview
+                <Eye className="size-4 text-primary" aria-hidden /> Candidate preview
               </CardTitle>
-              <CardDescription>This is exactly what candidates will see once you publish. Go back to any step to change it.</CardDescription>
+              <CardDescription>This is exactly what candidates will see once you post the job. Go back to any step to change it.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="rounded-xl border border-border bg-background p-5 sm:p-6">
@@ -193,11 +207,11 @@ export function NewJobWizard({
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <FileText className="size-4 text-primary" aria-hidden /> Publish
+                  <FileText className="size-4 text-primary" aria-hidden /> Post job
                 </CardTitle>
                 <CardDescription>
-                  Publishing makes this advertisement public on its application link and lists it in Jobs for candidates. A hosted application form is generated from your requirements; you can edit
-                  its questions afterwards.
+                  Posting makes this advertisement public on its application link and lists it in Jobs for candidates. A hosted application form is generated from your requirements; you can edit its
+                  questions afterwards.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
@@ -207,11 +221,14 @@ export function NewJobWizard({
                   </p>
                 ) : canPublish ? (
                   <Button className="w-full" onClick={() => submit(true)} disabled={pending}>
-                    <Rocket /> {pending ? "Publishing…" : "Publish job"}
+                    <Rocket /> {pending ? "Posting…" : "Post job"}
                   </Button>
                 ) : (
-                  <p className="text-[13px] text-muted-foreground">Your role can create drafts. An admin can publish this job.</p>
+                  <p className="text-[13px] text-muted-foreground">Your role can create drafts. An admin can post this job.</p>
                 )}
+                <Button variant="secondary" className="w-full" onClick={() => submit(false)} disabled={pending}>
+                  <Save /> {pending ? "Saving…" : "Save as draft"}
+                </Button>
               </CardContent>
             </Card>
           </div>
@@ -223,14 +240,26 @@ export function NewJobWizard({
           <ArrowLeft /> {step === 0 ? "Cancel" : "Back"}
         </Button>
         <div className="flex items-center gap-2">
-          <Button variant="secondary" onClick={() => submit(false)} disabled={pending}>
-            <Save /> {pending ? "Saving…" : "Save as draft"}
-          </Button>
           {step < STEPS.length - 1 ? (
-            <Button onClick={() => go(step + 1)} disabled={pending}>
-              Continue <ArrowRight />
+            <>
+              <Button variant="secondary" onClick={() => submit(false)} disabled={pending}>
+                <Save /> {pending ? "Saving…" : "Save as draft"}
+              </Button>
+              <Button
+                variant={incomplete && step === 0 ? "secondary" : "primary"}
+                className={cn(incomplete && step === 0 && "opacity-60")}
+                onClick={() => go(step + 1)}
+                disabled={pending}
+                aria-disabled={incomplete && step === 0 ? true : undefined}
+              >
+                {advanceLabel} <ArrowRight />
+              </Button>
+            </>
+          ) : (
+            <Button variant="secondary" onClick={() => submit(false)} disabled={pending}>
+              <Save /> {pending ? "Saving…" : "Save as draft"}
             </Button>
-          ) : null}
+          )}
         </div>
       </div>
       <p className="-mt-3 text-right text-xs text-muted-foreground">Not finished? Save a draft and pick it up later from Jobs → Drafts. Drafts stay private.</p>
@@ -246,7 +275,7 @@ function previewJob(d: JobDetailsInput, requirements: Requirement[]): Job {
     title: d.title.trim() || "Untitled job",
     department: d.department ?? "",
     industry: d.industry,
-    employmentType: d.employmentType,
+    employmentTypes: d.employmentTypes?.length ? d.employmentTypes : [],
     positions: Number(d.positions),
     description: d.description,
     responsibilities: cleanDetails(d).responsibilities ?? [],

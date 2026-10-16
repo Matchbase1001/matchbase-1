@@ -10,6 +10,7 @@ const details = (patch: Partial<JobDetailsInput> = {}): JobDetailsInput => ({
   ...emptyJobDetails("AUD"),
   title: "Retail Team Member",
   description: "Serve customers and keep the shop floor stocked and tidy.",
+  locationLabel: "Sydney CBD 2000",
   ...patch,
 });
 
@@ -52,7 +53,7 @@ const baseJob = {
   id: "job_x",
   title: "Retail Team Member",
   industry: "Retail",
-  employmentType: "part_time",
+  employmentTypes: ["part_time"],
   arrangement: "onsite",
   weeklyHours: { min: 15, max: 25 },
   location: { lat: -33.8688, lng: 151.2093, label: "Sydney CBD, NSW", city: "Sydney", country: "Australia" },
@@ -93,7 +94,7 @@ describe("jobs without listed pay", () => {
     expect(d.salaryMin).toBe("");
     expect(d.salaryMax).toBe("");
     expect(d.currency).toBe("AUD");
-    expect(jobPayBasis({ ...baseJob, location: { ...baseJob.location, label: "Austin, TX", country: "United States" } })).toEqual({ currency: "USD", period: "hour" });
+    expect(jobPayBasis({ ...baseJob, location: { ...baseJob.location, label: "Perth, WA", country: "Australia", city: "Perth" } })).toEqual({ currency: "AUD", period: "hour" });
   });
 
   it("asks and records pay expectations without crashing", () => {

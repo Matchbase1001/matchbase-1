@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import path from "node:path";
 import { env } from "@/config/env";
 import { ensureAccessModel } from "./access-backfill";
+import { ensureJobEmploymentTypes, needsJobEmploymentTypes } from "./job-backfill";
 import { ensureOrgVerification, needsOrgVerification } from "./org-backfill";
 import { DEMO_MEMBER_PROFILES, seedDemoState } from "./seed";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
@@ -38,7 +39,9 @@ function load(): DemoState {
   if (existsSync(file)) {
     try {
       const parsed = JSON.parse(readFileSync(file, "utf8")) as DemoState;
-      if (parsed.version === DEMO_STATE_VERSION) return ensureOrgVerification(ensureAccessModel(parsed, DEMO_MEMBER_PROFILES));
+      if (parsed.version === DEMO_STATE_VERSION) {
+        return ensureJobEmploymentTypes(ensureOrgVerification(ensureAccessModel(parsed, DEMO_MEMBER_PROFILES)));
+      }
       console.warn(`[demo-store] Demo data version ${parsed.version} is outdated; reseeding.`);
     } catch (err) {
       console.error("[demo-store] Could not read demo data; reseeding.", err);
@@ -68,6 +71,10 @@ export function db(): DemoState {
   else {
     if (!holder.state.permissionSets) ensureAccessModel(holder.state, DEMO_MEMBER_PROFILES);
     if (needsOrgVerification(holder.state.organisations)) ensureOrgVerification(holder.state);
+    if (needsJobEmploymentTypes(holder.state.jobs)) {
+      ensureJobEmploymentTypes(holder.state);
+      commit();
+    }
   }
   return holder.state;
 }

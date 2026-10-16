@@ -96,7 +96,7 @@ const jobDetailsFields = z.object({
   title: z.string().trim().min(3, "Enter a job title").max(120),
   department: z.string().trim().max(80).default(""),
   industry: z.string().trim().min(2, "Choose an industry").max(80),
-  employmentType: z.enum(["full_time", "part_time", "casual", "contract", "temporary", "internship", "other"]),
+  employmentTypes: z.array(z.enum(["full_time", "part_time", "casual", "contract", "temporary", "internship", "other"])).min(1, "Select at least one employment type"),
   positions: z.coerce.number().int().min(1).max(500),
   description: z.string().trim().min(20, "Describe the role in at least 20 characters").max(8000),
   responsibilities: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
@@ -128,6 +128,9 @@ export const jobDetailsSchema = jobDetailsFields.superRefine((v, ctx) => {
   if (v.salaryMin !== undefined && v.salaryMax !== undefined && v.salaryMax < v.salaryMin) {
     ctx.addIssue({ code: "custom", path: ["salaryMax"], message: "Maximum pay must be at least the minimum." });
   }
+  if (!/\b\d{4}\b/.test(v.locationLabel)) {
+    ctx.addIssue({ code: "custom", path: ["locationLabel"], message: "Enter a suburb or postcode, then pick a match from the list." });
+  }
 });
 
 export type JobDetailsInput = z.input<typeof jobDetailsSchema>;
@@ -144,6 +147,8 @@ export const jobDraftSchema = jobDetailsFields
       .max(120)
       .transform((t) => t || UNTITLED_DRAFT),
     description: z.string().trim().max(8000),
+    /** Drafts may not have employment types picked yet. */
+    employmentTypes: z.array(z.enum(["full_time", "part_time", "casual", "contract", "temporary", "internship", "other"])).default([]),
   })
   .superRefine((v, ctx) => {
     if (v.salaryMin !== undefined && v.salaryMax !== undefined && v.salaryMax < v.salaryMin) {
@@ -152,9 +157,10 @@ export const jobDraftSchema = jobDetailsFields
   });
 
 /** What still has to be filled in before a draft can go live. Empty when it's ready. */
-export function publishProblems(job: { title: string; description: string }): string[] {
+export function publishProblems(job: { title: string; description: string; location?: { label: string } }): string[] {
   const problems: string[] = [];
   if (job.title.trim().length < 3 || job.title === UNTITLED_DRAFT) problems.push("Enter a job title.");
   if (job.description.trim().length < 20) problems.push("Describe the role in at least 20 characters.");
+  if (job.location && !/\b\d{4}\b/.test(job.location.label)) problems.push("Enter a suburb or postcode for the job location.");
   return problems;
 }

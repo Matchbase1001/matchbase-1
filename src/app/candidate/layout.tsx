@@ -3,8 +3,10 @@ import { Logo } from "@/components/brand/logo";
 import { CandidateNav } from "@/components/shell/candidate-nav";
 import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
+import { isConversationUnread } from "@/lib/chat/inbox";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { listConversations } from "@/server/services/chat";
 
 export default async function CandidateLayout({ children }: LayoutProps<"/candidate">) {
   const { user, candidate } = await requireCandidate();
@@ -13,8 +15,10 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     .filter((n) => n.userId === user.id)
     .slice(0, 20)
     .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
+  const pendingQuestions = state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending").length;
+  const unreadChats = listConversations().filter((c) => c.candidateId === candidate.id && isConversationUnread(c, user.id)).length;
   const badges = {
-    messages: state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending").length,
+    messages: pendingQuestions + unreadChats,
     invitations: state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length,
   };
 

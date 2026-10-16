@@ -4,9 +4,11 @@ import { EmployerMobileNav, EmployerSidebar, type NavKey } from "@/components/sh
 import { NotificationsBell, OrgSwitcher, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
 import { resolveAccess } from "@/lib/access/member-access";
-import { requireEmployer } from "@/server/auth/session";
+import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
+import { canSeeJob, requireEmployer } from "@/server/auth/session";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
+import { listConversations } from "@/server/services/chat";
 
 const PERSONA_BY_USER: Record<string, string> = {
   [DEMO_IDS.maya]: "owner",
@@ -16,6 +18,7 @@ const PERSONA_BY_USER: Record<string, string> = {
 
 export default async function EmployerLayout({ children }: LayoutProps<"/employer">) {
   const ctx = await requireEmployer();
+  const state = db();
   const locked: NavKey[] = [];
   if (!ctx.hasFeature("marketplace_discovery")) locked.push("talent-pool");
   const hidden: NavKey[] = [];
@@ -24,16 +27,30 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   if (!ctx.can("settings:manage")) hidden.push("settings");
   if (!ctx.can("marketplace:search")) hidden.push("talent-pool");
   if (!ctx.can("analytics:view")) hidden.push("analytics");
-  const sets = db().permissionSets;
+  if (!ctx.can("applications:view")) hidden.push("messages");
+  const sets = state.permissionSets;
 
-  const notifications = db()
-    .notifications.filter((n) => n.userId === ctx.user.id)
+  const notifications = state.notifications
+    .filter((n) => n.userId === ctx.user.id)
     .slice(0, 20)
     .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
 
+  const orgMemberIds = new Set(state.members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
+  const unreadMessages = ctx.can("applications:view")
+    ? listConversations().filter((c) => {
+        if (c.orgId !== ctx.org.id) return false;
+        const app = state.applications
+          .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+        if (!app || !canSeeJob(ctx, state.jobs.find((j) => j.id === app.jobId))) return false;
+        return isConversationUnreadForEmployer(c, orgMemberIds);
+      }).length
+    : 0;
+  const badges: Partial<Record<NavKey, number>> = unreadMessages ? { messages: unreadMessages } : {};
+
   return (
     <div className="flex min-h-screen bg-background">
-      <EmployerSidebar locked={locked} hidden={hidden} orgName={ctx.org.name} planName={ctx.plan.name} />
+      <EmployerSidebar locked={locked} hidden={hidden} orgName={ctx.org.name} planName={ctx.plan.name} badges={badges} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6">
           <OrgSwitcher current={{ id: ctx.org.id, name: ctx.org.name }} orgs={ctx.memberships.map((m) => ({ id: m.org.id, name: m.org.name, role: resolveAccess(m.member, sets).label }))} />
@@ -63,7 +80,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
             />
           </div>
         </header>
-        <EmployerMobileNav hidden={hidden} />
+        <EmployerMobileNav hidden={hidden} badges={badges} />
         <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
           {children}
         </main>

@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, CalendarClock, Eye, EyeOff, Inbox, MessageCircleQuestion, Send, Sparkles } from "lucide-react";
+import { AvailabilityPanel } from "@/components/candidate/availability-panel";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
 import { fitHeadline } from "@/components/candidate/two-way-fit";
+import { FreshnessBadge } from "@/components/matching/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/misc";
+import { freshness } from "@/lib/domain/freshness";
 import { CANDIDATE_STAGE } from "@/lib/domain/labels";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { formatDateTime, relativeTime } from "@/lib/utils";
@@ -27,9 +30,18 @@ export default async function CandidateDashboard() {
   const recs = candidate.notificationPrefs.jobRecommendations ? recommendedJobs(candidate) : [];
   const orgName = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "An employer";
   const visible = candidate.marketplace.discoverable && !candidate.marketplace.paused;
+  const avFresh = freshness(candidate.availabilityUpdatedAt, "availability");
+  const shareApps = active.map((a) => ({ id: a.id, label: `${a.jobTitle} · ${a.orgName}` }));
 
   return (
     <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat icon={<Send />} label="Active applications" value={active.length} href="/candidate/applications" />
+        <Stat icon={<CalendarClock />} label="Upcoming interviews" value={interviews.length} href="/candidate/applications" />
+        <Stat icon={<Inbox />} label="New invitations" value={invitations.length} href="/candidate/invitations" />
+        <Stat icon={visible ? <Eye /> : <EyeOff />} label="Marketplace" value={visible ? "Visible" : candidate.marketplace.discoverable ? "Paused" : "Hidden"} href="/candidate/privacy" />
+      </div>
+
       <div>
         <Button asChild>
           <Link href="/candidate/dashboard/preview">
@@ -45,6 +57,14 @@ export default async function CandidateDashboard() {
         editable
         messageHref="/candidate/messages"
       />
+
+      <section id="availability" className="scroll-mt-28 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-semibold">Availability</h2>
+          <FreshnessBadge status={avFresh.status} label={avFresh.label} />
+        </div>
+        <AvailabilityPanel key={candidate.availabilityUpdatedAt} initial={candidate.availability} applications={shareApps} />
+      </section>
 
       {pending.length ? (
         <Card className="border-warning-fg/30 bg-warning-bg/40">
@@ -64,13 +84,6 @@ export default async function CandidateDashboard() {
           </CardContent>
         </Card>
       ) : null}
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={<Send />} label="Active applications" value={active.length} href="/candidate/applications" />
-        <Stat icon={<CalendarClock />} label="Upcoming interviews" value={interviews.length} href="/candidate/applications" />
-        <Stat icon={<Inbox />} label="New invitations" value={invitations.length} href="/candidate/invitations" />
-        <Stat icon={visible ? <Eye /> : <EyeOff />} label="Marketplace" value={visible ? "Visible" : candidate.marketplace.discoverable ? "Paused" : "Hidden"} href="/candidate/privacy" />
-      </div>
 
       <div className="space-y-6">
           <Card>

@@ -5,7 +5,7 @@ import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
-import { EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
+import { formatEmploymentTypes } from "@/lib/domain/labels";
 import type { JobStatus } from "@/lib/domain/types";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
@@ -150,7 +150,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="size-3" aria-hidden /> {job.location.label}
                         </span>
-                        <span>{EMPLOYMENT_TYPE_LABELS[job.employmentType]}</span>
+                        <span>{formatEmploymentTypes(job.employmentTypes)}</span>
                         {job.reference ? <span>Ref {job.reference}</span> : null}
                       </p>
                     </td>

@@ -210,7 +210,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
 
   const { user, orgId } = createAccount({ ...v, passwordHash: hashPassword(v.password), business });
   await startSession(user.id, orgId);
-  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/settings/details?welcome=1");
+  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
 }
 
 /**
@@ -322,7 +322,7 @@ async function completeOAuthSignup(accountType: "employer" | "candidate", _prev:
   commit();
   await clearPendingSignup();
   await startSession(user.id, orgId);
-  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/settings/details?welcome=1");
+  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
 }
 
 /** Uses up the emailed code for a typed email. Returns an error state, or null when the code was right. */

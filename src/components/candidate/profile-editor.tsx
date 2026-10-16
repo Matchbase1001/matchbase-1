@@ -91,7 +91,7 @@ export function ProfileEditor({ initial, resume, photoUploadedAt }: { initial: P
           <Field label="About you" htmlFor="p-summary" className="md:col-span-2">
             <Textarea id="p-summary" rows={3} maxLength={2000} value={v.summary} onChange={(e) => set("summary", e.target.value)} />
           </Field>
-          <Field label="Region" htmlFor="p-region" hint="Australian cities only. Used to estimate commute distance.">
+          <Field label="City" htmlFor="p-region" hint="Australia only. Used to estimate commute distance.">
             <Select id="p-region" value={String(v.locationPreset)} onChange={(e) => set("locationPreset", Number(e.target.value))}>
               {AUSTRALIAN_REGIONS.map((p, i) => (
                 <option key={p.label} value={i}>
@@ -100,14 +100,14 @@ export function ProfileEditor({ initial, resume, photoUploadedAt }: { initial: P
               ))}
             </Select>
           </Field>
-          <Field label="Postcode" htmlFor="p-postcode" required hint="Enter the 4-digit postcode yourself.">
+          <Field label="Postcode" htmlFor="p-postcode" required hint="Enter your 4-digit Australian postcode.">
             <Input
               id="p-postcode"
               inputMode="numeric"
               autoComplete="postal-code"
               maxLength={4}
               pattern="[0-9]{4}"
-              placeholder="e.g. 6000"
+              placeholder="e.g. 2000"
               value={v.postcode}
               onChange={(e) => set("postcode", e.target.value.replace(/\D/g, "").slice(0, 4))}
               className="max-w-32"

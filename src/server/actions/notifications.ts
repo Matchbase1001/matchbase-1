@@ -22,3 +22,22 @@ export async function markNotificationRead(id: string) {
     commit();
   }
 }
+
+/** Clears unread chat badges for a conversation the current user just opened. */
+export async function markMessageNotificationsRead(hrefContains: string) {
+  const session = await getSessionUser();
+  if (!session) return;
+  const now = new Date().toISOString();
+  let changed = false;
+  for (const n of db().notifications) {
+    if (n.userId === session.user.id && n.kind === "message" && !n.readAt && n.href?.includes(hrefContains)) {
+      n.readAt = now;
+      changed = true;
+    }
+  }
+  if (changed) {
+    commit();
+    revalidatePath("/candidate", "layout");
+    revalidatePath("/employer", "layout");
+  }
+}

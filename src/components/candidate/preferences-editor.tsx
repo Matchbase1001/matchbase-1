@@ -107,7 +107,7 @@ export function PreferencesEditor({ initial, defaultCurrency }: { initial: Prefe
             </Field>
             <Field label="Currency" htmlFor="pf-cur">
               <Select id="pf-cur" value={v.salary?.currency ?? defaultCurrency} disabled={!v.salary} onChange={(e) => v.salary && set("salary", { ...v.salary, currency: e.target.value })}>
-                {["AUD", "GBP", "CAD", "USD", "NZD", "EUR"].map((c) => (
+                {["AUD", "NZD"].map((c) => (
                   <option key={c}>{c}</option>
                 ))}
               </Select>

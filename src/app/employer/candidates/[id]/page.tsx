@@ -150,7 +150,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
               <CardHeader className="flex-row items-start justify-between gap-3">
                 <div>
                   <CardTitle>Availability</CardTitle>
-                  <CardDescription>Stated weekly availability with the job’s required shifts outlined.</CardDescription>
+                  <CardDescription>Weekly availability in plain text. Required shifts for this role are listed under each day.</CardDescription>
                 </div>
                 {avFresh ? <FreshnessBadge status={avFresh.status} label={avFresh.label} /> : null}
               </CardHeader>

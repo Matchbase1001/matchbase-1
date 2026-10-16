@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { ChatRoom } from "@/components/chat/chat-room";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { relativeTime } from "@/lib/utils";
+import { markConversationRead } from "@/server/actions/chat";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { conversationBetween } from "@/server/services/chat";
@@ -26,12 +27,19 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
   if (!candidate) notFound();
   const conversation = conversationBetween(ctx.org.id, candidate.id);
   if (!conversation) notFound();
+  await markConversationRead(conversation.id);
+  const orgName = ctx.org.name;
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <Link href={`/employer/candidates/${app.id}`} className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" aria-hidden /> Back to {candidate.fullName}
-      </Link>
+      <div className="flex flex-wrap gap-3 text-sm">
+        <Link href="/employer/messages" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-4" aria-hidden /> All messages
+        </Link>
+        <Link href={`/employer/candidates/${app.id}`} className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
+          Back to {candidate.fullName}
+        </Link>
+      </div>
       <Card>
         <CardHeader>
           <CardTitle>{candidate.fullName}</CardTitle>
@@ -40,13 +48,16 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
         <CardContent>
           <ChatRoom
             conversationId={conversation.id}
-            messages={conversation.messages.map((m) => ({
-              id: m.id,
-              body: m.body,
-              at: relativeTime(m.at),
-              mine: m.senderUserId === ctx.user.id,
-              senderName: m.senderUserId === candidate.userId ? candidate.fullName : userName(m.senderUserId),
-            }))}
+            messages={conversation.messages.map((m) => {
+              const fromCandidate = m.senderUserId === candidate.userId;
+              return {
+                id: m.id,
+                body: m.body,
+                at: relativeTime(m.at),
+                mine: m.senderUserId === ctx.user.id,
+                senderName: fromCandidate ? candidate.fullName : `${userName(m.senderUserId)} · ${orgName}`,
+              };
+            })}
           />
         </CardContent>
       </Card>

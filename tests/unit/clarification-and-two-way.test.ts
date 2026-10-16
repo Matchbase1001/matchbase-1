@@ -53,7 +53,7 @@ describe("candidate-side job compatibility", () => {
   const job = {
     title: "Retail Team Member",
     industry: "Retail",
-    employmentType: "part_time",
+    employmentTypes: ["part_time"],
     arrangement: "onsite",
     salary: { min: 28, max: 32, currency: "AUD", period: "hour" },
     weeklyHours: { min: 15, max: 25 },

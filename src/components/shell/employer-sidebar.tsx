@@ -12,6 +12,7 @@ import {
   CreditCard,
   LayoutDashboard,
   Lock,
+  MessagesSquare,
   Settings,
   UsersRound,
   UserRoundSearch,
@@ -21,13 +22,14 @@ import { LogoMark } from "@/components/brand/logo";
 import { Tooltip } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
-export type NavKey = "dashboard" | "jobs" | "candidates" | "talent-pool" | "interviews" | "analytics" | "team" | "billing" | "settings";
+export type NavKey = "dashboard" | "jobs" | "candidates" | "talent-pool" | "messages" | "interviews" | "analytics" | "team" | "billing" | "settings";
 
 const MAIN: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { key: "jobs", label: "Jobs", icon: BriefcaseBusiness },
   { key: "candidates", label: "Candidates", icon: UsersRound },
   { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
+  { key: "messages", label: "Messages", icon: MessagesSquare },
   { key: "interviews", label: "Interviews", icon: CalendarDays },
   { key: "analytics", label: "Analytics", icon: ChartColumn },
 ];
@@ -51,7 +53,19 @@ function setCollapsed(v: boolean) {
   listeners.forEach((l) => l());
 }
 
-export function EmployerSidebar({ locked, hidden, orgName, planName }: { locked: NavKey[]; hidden: NavKey[]; orgName: string; planName: string }) {
+export function EmployerSidebar({
+  locked,
+  hidden,
+  orgName,
+  planName,
+  badges = {},
+}: {
+  locked: NavKey[];
+  hidden: NavKey[];
+  orgName: string;
+  planName: string;
+  badges?: Partial<Record<NavKey, number>>;
+}) {
   const pathname = usePathname();
   const collapsed = useSyncExternalStore(subscribe, getCollapsed, () => false);
 
@@ -60,6 +74,7 @@ export function EmployerSidebar({ locked, hidden, orgName, planName }: { locked:
     const href = `/employer/${it.key}`;
     const active = pathname === href || pathname.startsWith(`${href}/`);
     const isLocked = locked.includes(it.key);
+    const count = badges[it.key] ?? 0;
     const link = (
       <Link
         href={href}
@@ -70,8 +85,21 @@ export function EmployerSidebar({ locked, hidden, orgName, planName }: { locked:
           collapsed && "justify-center px-0",
         )}
       >
-        <it.icon className={cn("size-[18px] shrink-0", active && (it.intelligence ? "text-intelligence" : "text-white"), !active && it.intelligence && "text-intelligence/80")} aria-hidden />
+        <span className="relative shrink-0">
+          <it.icon className={cn("size-[18px]", active && (it.intelligence ? "text-intelligence" : "text-white"), !active && it.intelligence && "text-intelligence/80")} aria-hidden />
+          {collapsed && count ? (
+            <span className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-warning-bg text-[9px] font-semibold text-warning-fg tabular-nums">
+              {count > 9 ? "9+" : count}
+            </span>
+          ) : null}
+        </span>
         {collapsed ? <span className="sr-only">{it.label}</span> : <span className="flex-1 truncate">{it.label}</span>}
+        {!collapsed && count ? (
+          <span className="rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg tabular-nums">
+            {count}
+            <span className="sr-only"> unread</span>
+          </span>
+        ) : null}
         {!collapsed && isLocked ? <Lock className="size-3.5 text-sidebar-muted" aria-label="Upgrade required" /> : null}
       </Link>
     );
@@ -128,7 +156,7 @@ export function EmployerSidebar({ locked, hidden, orgName, planName }: { locked:
   );
 }
 
-export function EmployerMobileNav({ hidden }: { hidden: NavKey[] }) {
+export function EmployerMobileNav({ hidden, badges = {} }: { hidden: NavKey[]; badges?: Partial<Record<NavKey, number>> }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Employer navigation" className="flex gap-1 overflow-x-auto border-b border-border bg-surface px-3 py-2 lg:hidden">
@@ -137,6 +165,7 @@ export function EmployerMobileNav({ hidden }: { hidden: NavKey[] }) {
         .map((i) => {
           const href = `/employer/${i.key}`;
           const active = pathname.startsWith(href);
+          const count = badges[i.key] ?? 0;
           return (
             <Link
               key={i.key}
@@ -145,6 +174,12 @@ export function EmployerMobileNav({ hidden }: { hidden: NavKey[] }) {
               className={cn("flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium", active ? "bg-primary-soft text-primary" : "text-muted-foreground")}
             >
               <i.icon className="size-4" aria-hidden /> {i.label}
+              {count ? (
+                <span className="rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg tabular-nums">
+                  {count}
+                  <span className="sr-only"> unread</span>
+                </span>
+              ) : null}
             </Link>
           );
         })}

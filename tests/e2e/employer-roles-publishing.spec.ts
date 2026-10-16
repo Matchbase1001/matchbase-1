@@ -24,11 +24,13 @@ for (const { persona, title, responsibility } of CASES) {
     await page.locator("#title").fill(title);
     await page.locator("#description").fill(`Join our Pitt Street team as a ${title.toLowerCase()} and help customers every day.`);
     await page.locator("#resp").fill(responsibility);
-    await page.getByRole("button", { name: /Continue/ }).click();
-    await page.getByRole("button", { name: /Continue/ }).click();
-    await expect(page.getByText("Public preview")).toBeVisible();
-    await expect(page.getByText("An admin can publish this job.")).toHaveCount(0);
-    await page.getByRole("button", { name: /Publish job/ }).click();
+    await page.locator("#suburb").fill("2010");
+    await page.getByRole("option", { name: /Surry Hills/ }).click();
+    await page.getByRole("button", { name: /^Continue/ }).click();
+    await page.getByRole("button", { name: /Review job/ }).click();
+    await expect(page.getByText("Candidate preview")).toBeVisible();
+    await expect(page.getByText("An admin can post this job.")).toHaveCount(0);
+    await page.getByRole("button", { name: /Post job/ }).click();
     await page.waitForURL(/\/employer\/jobs\/job_[^/?]+\?tab=form/);
 
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();

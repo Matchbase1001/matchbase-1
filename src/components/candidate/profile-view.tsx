@@ -20,7 +20,7 @@ export function CandidateProfileView({
   messageApplicationId,
   extraActions,
 }: {
-  candidate: Pick<Candidate, "fullName" | "headline" | "summary" | "phone" | "experience" | "skills" | "education" | "interests">;
+  candidate: Pick<Candidate, "fullName" | "headline" | "summary" | "phone" | "experience" | "skills" | "education" | "interests" | "qualifications" | "location">;
   email: string;
   photoUrl?: string;
   demo?: boolean;
@@ -36,72 +36,83 @@ export function CandidateProfileView({
   extraActions?: React.ReactNode;
 }) {
   return (
-    <ContactInfo email={email} phone={candidate.phone}>
-    <div className="space-y-4">
-    <article className="rounded-xl border border-border bg-surface p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-4">
-          {editable ? (
-            <ProfilePhotoButton name={candidate.fullName} photoUrl={photoUrl} />
-          ) : photoUrl ? (
-            <img src={photoUrl} alt={`${candidate.fullName} profile photo`} className="size-20 shrink-0 rounded-full object-cover" />
-          ) : (
-            <Avatar name={candidate.fullName} tone="primary" className="size-20 text-xl" />
-          )}
-          <div className="min-w-0">
-            {editable ? (
-              <InlineProfileField field="fullName" value={candidate.fullName} />
-            ) : (
-              <h2 className="text-2xl font-semibold tracking-tight">{candidate.fullName}</h2>
-            )}
-            {editable ? (
-              <InlineProfileField field="headline" value={candidate.headline} />
-            ) : candidate.headline ? (
-              <p className="mt-1 text-[15px]">{candidate.headline}</p>
-            ) : (
-              <p className="mt-1 text-sm text-muted-foreground">No headline yet.</p>
-            )}
-            {demo && !preview ? <div className="mt-2"><DemoNotice>Fictional candidate profile</DemoNotice></div> : null}
+    <ContactInfo email={email} phone={candidate.phone} locationLabel={candidate.location?.label} locationCity={candidate.location?.city} editable={editable}>
+      <div className="space-y-4">
+        <article className="rounded-xl border border-border bg-surface p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-4">
+              {editable ? (
+                <ProfilePhotoButton name={candidate.fullName} photoUrl={photoUrl} />
+              ) : photoUrl ? (
+                <img src={photoUrl} alt={`${candidate.fullName} profile photo`} className="size-20 shrink-0 rounded-full object-cover" />
+              ) : (
+                <Avatar name={candidate.fullName} tone="primary" className="size-20 text-xl" />
+              )}
+              <div className="min-w-0">
+                {editable ? (
+                  <InlineProfileField field="fullName" value={candidate.fullName} />
+                ) : (
+                  <h2 className="text-2xl font-semibold tracking-tight">{candidate.fullName}</h2>
+                )}
+                {editable ? (
+                  <InlineProfileField field="headline" value={candidate.headline} />
+                ) : candidate.headline ? (
+                  <p className="mt-1 text-[15px]">{candidate.headline}</p>
+                ) : (
+                  <p className="mt-1 text-sm text-muted-foreground">No headline yet.</p>
+                )}
+                {demo && !preview ? (
+                  <div className="mt-2">
+                    <DemoNotice>Fictional candidate profile</DemoNotice>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {extraActions}
+              <ContactInfoButton />
+              {messageHref ? (
+                <Button asChild>
+                  <Link href={messageHref}>
+                    <MessageCircle /> Message
+                  </Link>
+                </Button>
+              ) : messageApplicationId ? (
+                <form action={openEmployerChat}>
+                  <input type="hidden" name="applicationId" value={messageApplicationId} />
+                  <Button type="submit">
+                    <MessageCircle /> Message
+                  </Button>
+                </form>
+              ) : preview ? (
+                <Button type="button">
+                  <MessageCircle /> Message
+                </Button>
+              ) : null}
+            </div>
           </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {extraActions}
-          <ContactInfoButton />
-          {messageHref ? (
-            <Button asChild>
-              <Link href={messageHref}>
-                <MessageCircle /> Message
-              </Link>
-            </Button>
-          ) : messageApplicationId ? (
-            <form action={openEmployerChat}>
-              <input type="hidden" name="applicationId" value={messageApplicationId} />
-              <Button type="submit">
-                <MessageCircle /> Message
-              </Button>
-            </form>
-          ) : preview ? (
-            <Button type="button">
-              <MessageCircle /> Message
-            </Button>
-          ) : null}
-        </div>
+
+          {editable ? (
+            <InlineProfileField field="summary" value={candidate.summary} />
+          ) : (
+            <section className="mt-6">
+              <h3 className="text-sm font-semibold">Description</h3>
+              {candidate.summary ? <p className="mt-2 whitespace-pre-line text-sm">{candidate.summary}</p> : <p className="mt-2 text-sm text-muted-foreground">No description yet.</p>}
+            </section>
+          )}
+
+          <ContactInfoDetails />
+        </article>
+
+        <ProfileSections
+          editable={editable}
+          experience={candidate.experience}
+          education={candidate.education ?? []}
+          skills={candidate.skills}
+          interests={candidate.interests ?? []}
+          qualifications={candidate.qualifications}
+        />
       </div>
-
-      {editable ? (
-        <InlineProfileField field="summary" value={candidate.summary} />
-      ) : (
-        <section className="mt-6">
-          <h3 className="text-sm font-semibold">Description</h3>
-          {candidate.summary ? <p className="mt-2 whitespace-pre-line text-sm">{candidate.summary}</p> : <p className="mt-2 text-sm text-muted-foreground">No description yet.</p>}
-        </section>
-      )}
-
-      <ContactInfoDetails />
-    </article>
-
-    <ProfileSections editable={editable} experience={candidate.experience} education={candidate.education ?? []} skills={candidate.skills} interests={candidate.interests ?? []} />
-    </div>
     </ContactInfo>
   );
 }

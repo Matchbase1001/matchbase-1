@@ -1,17 +1,72 @@
 "use client";
 
+import type { EmploymentType } from "@/lib/domain/types";
 import type { JobDetailsInput } from "@/lib/jobs/schema";
-import { INDUSTRIES, LOCATION_PRESETS } from "@/lib/jobs/details";
+import { INDUSTRIES, LOCATION_PRESETS, locationLabelFrom } from "@/lib/jobs/details";
+import { localityLabel, searchLocalities, type AuLocality } from "@/lib/geo/au-localities";
 import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
+import { Checkbox } from "@/components/ui/primitives";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
+import { LocalitySuggestions } from "./locality-suggestions";
 
 const payText = (v: unknown) => (v === "" || v === null || v === undefined ? "" : String(v));
 const payValue = (raw: string) => (raw === "" ? "" : Number(raw));
 
+function toggleType(list: EmploymentType[], type: EmploymentType, on: boolean): EmploymentType[] {
+  if (on) return list.includes(type) ? list : [...list, type];
+  return list.filter((t) => t !== type);
+}
+
+/** Free-text shown in the suburb/postcode field (from a stored "Suburb 2010" or city-only label). */
+function locationDetail(value: JobDetailsInput, presetIndex: number): string {
+  if (presetIndex < 0) return value.locationLabel;
+  const preset = LOCATION_PRESETS[presetIndex];
+  if (!preset || value.locationLabel === preset.label) return "";
+  if (/^.+\s\d{4}$/.test(value.locationLabel.trim())) return value.locationLabel.trim();
+  if (/^\d{4}$/.test(value.locationLabel.trim())) return value.locationLabel.trim();
+  const cityPrefix = `${preset.city} `;
+  if (value.locationLabel.startsWith(cityPrefix) && /^\d{4}$/.test(value.locationLabel.slice(cityPrefix.length))) {
+    return value.locationLabel.slice(cityPrefix.length);
+  }
+  const stateSuffix = `, ${preset.state}`;
+  if (value.locationLabel.endsWith(stateSuffix)) return value.locationLabel.slice(0, -stateSuffix.length);
+  return value.locationLabel === preset.label ? "" : value.locationLabel;
+}
+
 export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetailsInput; onChange: (v: JobDetailsInput) => void; disabled?: boolean }) {
   const set = <K extends keyof JobDetailsInput>(k: K, v: JobDetailsInput[K]) => onChange({ ...value, [k]: v });
-  const presetIndex = LOCATION_PRESETS.findIndex((p) => p.label === value.locationLabel);
-  const hasPay = payText(value.salaryMin) !== "" || payText(value.salaryMax) !== "";
+  const matchedPreset = LOCATION_PRESETS.findIndex((p) => p.city === value.city || p.label === value.locationLabel);
+  const presetIndex = matchedPreset >= 0 ? matchedPreset : 0;
+  const detail = locationDetail(value, matchedPreset);
+  const types = value.employmentTypes ?? [];
+
+  const applyLocation = (index: number, suburbOrPostcode: string) => {
+    const p = LOCATION_PRESETS[index] ?? LOCATION_PRESETS[0];
+    onChange({
+      ...value,
+      locationLabel: locationLabelFrom(p.label, suburbOrPostcode),
+      city: p.city,
+      country: "Australia",
+      lat: p.lat,
+      lng: p.lng,
+      currency: "AUD",
+    });
+  };
+
+  const applyLocality = (loc: AuLocality) => {
+    const presetIdx = LOCATION_PRESETS.findIndex((p) => p.city === loc.city);
+    const p = LOCATION_PRESETS[presetIdx >= 0 ? presetIdx : 0] ?? LOCATION_PRESETS[0];
+    onChange({
+      ...value,
+      locationLabel: localityLabel(loc),
+      city: loc.city,
+      country: "Australia",
+      lat: loc.lat,
+      lng: loc.lng,
+      currency: p.currency,
+    });
+  };
+
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <Field label="Job title" htmlFor="title" required className="md:col-span-2">
@@ -27,35 +82,61 @@ export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetail
           ))}
         </Select>
       </Field>
-      <Field label="Employment type" htmlFor="etype" required>
-        <Select id="etype" value={value.employmentType} disabled={disabled} onChange={(e) => set("employmentType", e.target.value as JobDetailsInput["employmentType"])}>
-          {Object.entries(EMPLOYMENT_TYPE_LABELS).map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
-            </option>
+      <fieldset className="space-y-2 md:col-span-2">
+        <legend className="text-[13px] font-medium">
+          Employment type <span className="text-danger-fg">*</span>
+        </legend>
+        <p className="text-xs text-muted-foreground">Select every type this role can be hired under.</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {(Object.keys(EMPLOYMENT_TYPE_LABELS) as EmploymentType[]).map((t) => (
+            <label key={t} className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={types.includes(t)}
+                disabled={disabled}
+                onCheckedChange={(c) => set("employmentTypes", toggleType(types, t, c === true))}
+              />
+              {EMPLOYMENT_TYPE_LABELS[t]}
+            </label>
           ))}
-        </Select>
-      </Field>
+        </div>
+      </fieldset>
       <Field label="Number of positions" htmlFor="positions" required>
         <Input id="positions" type="number" min={1} max={500} value={String(value.positions)} disabled={disabled} onChange={(e) => set("positions", Number(e.target.value))} />
       </Field>
-      <Field label="Location" htmlFor="location" required hint="Preset locations are used because geocoding isn't connected.">
-        <Select
-          id="location"
-          value={presetIndex >= 0 ? String(presetIndex) : "custom"}
-          disabled={disabled}
-          onChange={(e) => {
-            const p = LOCATION_PRESETS[Number(e.target.value)];
-            if (p) onChange({ ...value, locationLabel: p.label, city: p.city, country: p.country, lat: p.lat, lng: p.lng, currency: p.currency });
-          }}
-        >
-          {presetIndex < 0 ? <option value="custom">{value.locationLabel}</option> : null}
+      <Field label="City" htmlFor="location" required hint="Australia only. Updates when you pick a suburb below.">
+        <Select id="location" value={String(presetIndex)} disabled={disabled} onChange={(e) => applyLocation(Number(e.target.value), detail)}>
           {LOCATION_PRESETS.map((p, i) => (
             <option key={p.label} value={i}>
               {p.label}
             </option>
           ))}
         </Select>
+      </Field>
+      <Field label="Suburb or postcode" htmlFor="suburb" required className="md:col-span-1">
+        <Input
+          id="suburb"
+          value={detail}
+          disabled={disabled}
+          required
+          placeholder="e.g. Surry Hills or 2010"
+          maxLength={80}
+          autoComplete="off"
+          aria-autocomplete="list"
+          aria-controls="suburb-suggestions"
+          onChange={(e) => {
+            const raw = e.target.value;
+            if (/^\d{4}$/.test(raw.trim())) {
+              const matches = searchLocalities(raw.trim(), 1);
+              if (matches[0]) {
+                const idx = LOCATION_PRESETS.findIndex((p) => p.city === matches[0]!.city);
+                applyLocation(idx >= 0 ? idx : presetIndex, raw.trim());
+                return;
+              }
+            }
+            applyLocation(presetIndex, raw);
+          }}
+        />
+        <LocalitySuggestions query={detail} disabled={disabled} onSelect={applyLocality} />
       </Field>
       <Field label="Work arrangement" htmlFor="arrangement" required>
         <Select id="arrangement" value={value.arrangement} disabled={disabled} onChange={(e) => set("arrangement", e.target.value as JobDetailsInput["arrangement"])}>
@@ -68,24 +149,13 @@ export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetail
       </Field>
       <div className="grid grid-cols-2 gap-3 md:col-span-2 md:grid-cols-4">
         <p id="pay-hint" className="col-span-2 text-xs text-muted-foreground md:col-span-4">
-          Pay is optional. Leave both pay fields blank to keep pay off the advertisement, or enter one amount for a fixed rate.
+          Pay is optional. Leave both pay fields blank to keep pay off the advertisement, or enter one amount for a fixed hourly rate.
         </p>
         <Field label={`Pay from (${value.currency})`} htmlFor="smin">
           <Input id="smin" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMin)} disabled={disabled} onChange={(e) => set("salaryMin", payValue(e.target.value))} />
         </Field>
         <Field label={`Pay to (${value.currency})`} htmlFor="smax">
           <Input id="smax" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMax)} disabled={disabled} onChange={(e) => set("salaryMax", payValue(e.target.value))} />
-        </Field>
-        <Field label="Pay period" htmlFor="period">
-          <Select id="period" value={value.period} disabled={disabled || !hasPay} onChange={(e) => set("period", e.target.value as JobDetailsInput["period"])}>
-            <option value="hour">per hour</option>
-            <option value="week">per week</option>
-            <option value="month">per month</option>
-            <option value="year">per year</option>
-          </Select>
-        </Field>
-        <Field label="Reference" htmlFor="reference">
-          <Input id="reference" value={value.reference ?? ""} disabled={disabled} onChange={(e) => set("reference", e.target.value)} />
         </Field>
         <Field label="Min hours / week" htmlFor="hmin" required>
           <Input id="hmin" type="number" min={0} max={80} value={String(value.hoursMin)} disabled={disabled} onChange={(e) => set("hoursMin", Number(e.target.value))} />

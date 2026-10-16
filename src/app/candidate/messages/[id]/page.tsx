@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { ChatRoom } from "@/components/chat/chat-room";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { relativeTime } from "@/lib/utils";
+import { markConversationRead } from "@/server/actions/chat";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
@@ -17,7 +18,15 @@ export default async function CandidateChatPage({ params }: PageProps<"/candidat
   const { user, candidate } = await requireCandidate();
   const conversation = listConversations().find((c) => c.id === id && c.candidateId === candidate.id);
   if (!conversation) notFound();
-  const org = db().organisations.find((o) => o.id === conversation.orgId);
+  await markConversationRead(conversation.id);
+
+  const state = db();
+  const org = state.organisations.find((o) => o.id === conversation.orgId);
+  const app = state.applications
+    .filter((a) => a.orgId === conversation.orgId && a.candidateId === conversation.candidateId)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const jobTitle = app ? state.jobs.find((j) => j.id === app.jobId)?.title : undefined;
+  const orgName = org?.name ?? "Employer";
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -26,19 +35,25 @@ export default async function CandidateChatPage({ params }: PageProps<"/candidat
       </Link>
       <Card>
         <CardHeader>
-          <CardTitle>{org?.name ?? "Employer"}</CardTitle>
-          <CardDescription>Chat with this employer. Only the two of you can see it.</CardDescription>
+          <CardTitle>{orgName}</CardTitle>
+          <CardDescription>
+            {jobTitle ? `About ${jobTitle}. ` : null}
+            Only you and {orgName} can see this chat.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <ChatRoom
             conversationId={conversation.id}
-            messages={conversation.messages.map((m) => ({
-              id: m.id,
-              body: m.body,
-              at: relativeTime(m.at),
-              mine: m.senderUserId === user.id,
-              senderName: m.senderUserId === user.id ? candidate.fullName : userName(m.senderUserId),
-            }))}
+            messages={conversation.messages.map((m) => {
+              const mine = m.senderUserId === user.id;
+              return {
+                id: m.id,
+                body: m.body,
+                at: relativeTime(m.at),
+                mine,
+                senderName: mine ? candidate.fullName : `${userName(m.senderUserId)} · ${orgName}`,
+              };
+            })}
           />
         </CardContent>
       </Card>

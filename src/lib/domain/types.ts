@@ -318,7 +318,8 @@ export interface Job {
   title: string;
   department: string;
   industry: string;
-  employmentType: EmploymentType;
+  /** One or more employment types offered for this role. */
+  employmentTypes: EmploymentType[];
   positions: number;
   description: string;
   responsibilities: string[];
@@ -804,6 +805,14 @@ export interface Conversation {
   messages: ChatMessage[];
   createdAt: ISODate;
   updatedAt: ISODate;
+  /** Candidate starred this thread for quick access. */
+  candidateStarred?: boolean;
+  /** Employer organisation starred this thread. */
+  employerStarred?: boolean;
+  /** When the candidate last opened this chat (drives unread). */
+  candidateLastReadAt?: ISODate;
+  /** When an employer last opened this chat. */
+  employerLastReadAt?: ISODate;
 }
 
 export interface Notification {

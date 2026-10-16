@@ -10,6 +10,11 @@ export const EMPLOYMENT_TYPE_LABELS: Record<EmploymentType, string> = {
   other: "Other",
 };
 
+export function formatEmploymentTypes(types: EmploymentType[] | undefined | null): string {
+  if (!types?.length) return "";
+  return types.map((t) => EMPLOYMENT_TYPE_LABELS[t] ?? t).join(", ");
+}
+
 export const ARRANGEMENT_LABELS: Record<WorkArrangement, string> = {
   onsite: "Onsite",
   hybrid: "Hybrid",

@@ -4,6 +4,7 @@ import type {
   AvailabilitySlot,
   Candidate,
   ClarificationRequest,
+  Conversation,
   DayAvailability,
   EmploymentType,
   ExperienceEntry,
@@ -36,6 +37,7 @@ import { hashPassword } from "@/server/auth/password";
 import { ensureAccessModel, type DemoMemberProfile } from "./access-backfill";
 import { ensureOrgVerification } from "./org-backfill";
 import { createRng, type Rng } from "./random";
+import { findLocalityBySuburb, localityLabel } from "@/lib/geo/au-localities";
 import { CITIES, FIRST_NAMES, LAST_NAMES, PREVIOUS_EMPLOYERS, SKILLS_BY_INDUSTRY, TITLES_BY_INDUSTRY, type DemoCity } from "./catalog";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
 
@@ -117,33 +119,33 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       name: "Kestrel Logistics",
       slug: "kestrel",
       industry: "Logistics",
-      headquarters: "Manchester, United Kingdom",
+      headquarters: "Perth, Australia",
       planId: "business",
       createdAt: daysAgo(250),
       isDemo: true,
-      settings: orgSettings("GBP", "Europe/London"),
+      settings: orgSettings("AUD", "Australia/Perth"),
     },
     {
       id: DEMO_IDS.brightpath,
       name: "Brightpath Learning",
       slug: "brightpath",
       industry: "Education",
-      headquarters: "Toronto, Canada",
+      headquarters: "Adelaide, Australia",
       planId: "growth",
       createdAt: daysAgo(190),
       isDemo: true,
-      settings: orgSettings("CAD", "America/Toronto"),
+      settings: orgSettings("AUD", "Australia/Adelaide"),
     },
     {
       id: DEMO_IDS.atlas,
       name: "Atlas Fieldworks",
       slug: "atlas",
       industry: "Manufacturing",
-      headquarters: "Austin, United States",
+      headquarters: "Gold Coast, Australia",
       planId: "free",
       createdAt: daysAgo(60),
       isDemo: true,
-      settings: orgSettings("USD", "America/Chicago"),
+      settings: orgSettings("AUD", "Australia/Brisbane"),
     },
   ];
 
@@ -203,7 +205,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     industry: string;
     cityKey: keyof typeof CITIES;
     suburb?: string;
-    employmentType: EmploymentType;
+    employmentTypes: EmploymentType[];
     arrangement: WorkArrangement;
     salary: { min: number; max: number; period: PayPeriod };
     hours: [number, number];
@@ -237,7 +239,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Retail",
       cityKey: "sydney",
       suburb: "Sydney CBD",
-      employmentType: "part_time",
+      employmentTypes: ["part_time"],
       arrangement: "onsite",
       salary: { min: 28, max: 32, period: "hour" },
       hours: [15, 30],
@@ -283,7 +285,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Hospitality",
       cityKey: "sydney",
       suburb: "Surry Hills",
-      employmentType: "casual",
+      employmentTypes: ["casual"],
       arrangement: "onsite",
       salary: { min: 31, max: 36, period: "hour" },
       hours: [20, 35],
@@ -324,7 +326,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Healthcare",
       cityKey: "melbourne",
       suburb: "Richmond",
-      employmentType: "full_time",
+      employmentTypes: ["full_time"],
       arrangement: "onsite",
       salary: { min: 42, max: 52, period: "hour" },
       hours: [38, 38],
@@ -362,7 +364,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Technology",
       cityKey: "sydney",
       suburb: "Sydney CBD",
-      employmentType: "full_time",
+      employmentTypes: ["full_time"],
       arrangement: "hybrid",
       salary: { min: 150000, max: 185000, period: "year" },
       hours: [38, 40],
@@ -392,7 +394,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Administration",
       cityKey: "melbourne",
       suburb: "Melbourne CBD",
-      employmentType: "full_time",
+      employmentTypes: ["full_time"],
       arrangement: "hybrid",
       salary: { min: 68000, max: 78000, period: "year" },
       hours: [38, 38],
@@ -424,7 +426,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Retail",
       cityKey: "melbourne",
       suburb: "Chadstone",
-      employmentType: "full_time",
+      employmentTypes: ["full_time"],
       arrangement: "onsite",
       salary: { min: 75000, max: 88000, period: "year" },
       hours: [38, 40],
@@ -454,7 +456,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Technology",
       cityKey: "brisbane",
       suburb: "Brisbane CBD",
-      employmentType: "full_time",
+      employmentTypes: ["full_time"],
       arrangement: "remote",
       salary: { min: 62000, max: 72000, period: "year" },
       hours: [38, 38],
@@ -477,7 +479,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Healthcare",
       cityKey: "melbourne",
       suburb: "Box Hill",
-      employmentType: "casual",
+      employmentTypes: ["casual"],
       arrangement: "onsite",
       salary: { min: 32, max: 37, period: "hour" },
       hours: [16, 32],
@@ -514,7 +516,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       industry: "Healthcare",
       cityKey: "melbourne",
       suburb: "Fitzroy",
-      employmentType: "part_time",
+      employmentTypes: ["part_time"],
       arrangement: "onsite",
       salary: { min: 30, max: 34, period: "hour" },
       hours: [20, 30],
@@ -546,17 +548,17 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       title: "Warehouse Operative — Night Shift",
       department: "Fulfilment",
       industry: "Logistics",
-      cityKey: "manchester",
-      suburb: "Trafford Park",
-      employmentType: "full_time",
+      cityKey: "perth",
+      suburb: "Welshpool",
+      employmentTypes: ["full_time"],
       arrangement: "onsite",
-      salary: { min: 12.6, max: 14.5, period: "hour" },
+      salary: { min: 28, max: 32, period: "hour" },
       hours: [36, 40],
       positions: 8,
-      description: "Pick, pack and dispatch orders on our night shift at Trafford Park.",
+      description: "Pick, pack and dispatch orders on our night shift at Welshpool.",
       responsibilities: ["Pick and pack accurately", "Load and unload vehicles", "Follow safe manual handling"],
       reqs: (_jid, center) => [
-        workRights("the United Kingdom"),
+        workRights("Australia"),
         r("Night shift availability (Mon–Thu)", "essential", "availability", {
           type: "weekly_availability",
           slots: (["mon", "tue", "wed", "thu"] as Weekday[]).map((d) => slot(d, 18, 24)),
@@ -565,7 +567,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
         r("Counterbalance forklift licence", "preferred", "qualifications", { type: "qualification", names: ["Forklift Licence"], mustBeCurrent: true, requireEvidence: false }, 30),
         r("Warehouse skills", "preferred", "skills", { type: "multi_choice", options: SKILLS_BY_INDUSTRY.Logistics, accepted: ["Pick and pack", "RF scanning", "Manual handling"], minMatches: 2 }, 30),
         r("Within 20 km", "preferred", "location", { type: "location_radius", center, radiusKm: 20 }, 20),
-        r("Pay expectation within range", "preferred", "salary_expectation", { type: "salary_range", min: 12.6, max: 14.5, currency: "GBP", period: "hour" }, 20),
+        r("Pay expectation within range", "preferred", "salary_expectation", { type: "salary_range", min: 28, max: 32, currency: "AUD", period: "hour" }, 20),
       ],
       applications: 140,
       createdDaysAgo: 14,
@@ -575,17 +577,17 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       title: "Delivery Driver",
       department: "Last Mile",
       industry: "Logistics",
-      cityKey: "manchester",
-      suburb: "Salford",
-      employmentType: "contract",
+      cityKey: "perth",
+      suburb: "Malaga",
+      employmentTypes: ["contract"],
       arrangement: "onsite",
-      salary: { min: 13, max: 15.5, period: "hour" },
+      salary: { min: 30, max: 35, period: "hour" },
       hours: [30, 45],
       positions: 4,
-      description: "Deliver parcels across Greater Manchester in a company van.",
+      description: "Deliver parcels across greater Perth in a company van.",
       responsibilities: ["Plan and complete delivery routes", "Provide proof of delivery", "Vehicle checks"],
       reqs: (_jid, center) => [
-        workRights("the United Kingdom"),
+        workRights("Australia"),
         r("Full driving licence", "essential", "drivers_licence", { type: "yes_no", expected: true }, 0, "You'll be driving a company van."),
         r("Driving experience", "preferred", "years_experience", { type: "numeric", min: 2, unit: "years" }, 40),
         r("Route skills", "preferred", "skills", { type: "multi_choice", options: SKILLS_BY_INDUSTRY.Logistics, accepted: ["Route planning", "Safe driving"], minMatches: 1 }, 30),
@@ -599,22 +601,22 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       title: "Early Childhood Educator",
       department: "Centres",
       industry: "Education",
-      cityKey: "toronto",
-      suburb: "North York",
-      employmentType: "full_time",
+      cityKey: "adelaide",
+      suburb: "Mawson Lakes",
+      employmentTypes: ["full_time"],
       arrangement: "onsite",
-      salary: { min: 21, max: 26, period: "hour" },
+      salary: { min: 32, max: 38, period: "hour" },
       hours: [35, 40],
       positions: 3,
       description: "Plan and deliver play-based learning for preschool children.",
       responsibilities: ["Plan learning experiences", "Document child development", "Partner with families"],
       reqs: (_jid, center) => [
-        workRights("Canada"),
-        r("Vulnerable sector check", "essential", "documents", { type: "document", documentType: "Vulnerable sector check" }, 0, "Required for working with children."),
-        r("Early childhood qualification", "preferred", "qualifications", { type: "qualification", names: ["Early Childhood Education Diploma"], mustBeCurrent: false, requireEvidence: false }, 35),
+        workRights("Australia"),
+        r("Working with Children Check", "essential", "documents", { type: "document", documentType: "Working with Children Check" }, 0, "Required for working with children."),
+        r("Early childhood qualification", "preferred", "qualifications", { type: "qualification", names: ["Certificate III in Early Childhood Education"], mustBeCurrent: false, requireEvidence: false }, 35),
         r("Education experience", "preferred", "years_experience", { type: "numeric", min: 2, unit: "years" }, 30),
         r("Within 20 km", "preferred", "location", { type: "location_radius", center, radiusKm: 20 }, 15),
-        r("Pay expectation within range", "preferred", "salary_expectation", { type: "salary_range", min: 21, max: 26, currency: "CAD", period: "hour" }, 20),
+        r("Pay expectation within range", "preferred", "salary_expectation", { type: "salary_range", min: 32, max: 38, currency: "AUD", period: "hour" }, 20),
       ],
       applications: 70,
       createdDaysAgo: 22,
@@ -624,17 +626,17 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       title: "Learning Support Coordinator",
       department: "Programs",
       industry: "Education",
-      cityKey: "toronto",
-      suburb: "Downtown Toronto",
-      employmentType: "part_time",
+      cityKey: "adelaide",
+      suburb: "Adelaide CBD",
+      employmentTypes: ["part_time"],
       arrangement: "hybrid",
-      salary: { min: 52000, max: 60000, period: "year" },
+      salary: { min: 72000, max: 82000, period: "year" },
       hours: [24, 30],
       positions: 1,
       description: "Coordinate learning support plans across our centres.",
       responsibilities: ["Coordinate individual learning plans", "Train educators", "Liaise with families and specialists"],
       reqs: () => [
-        workRights("Canada"),
+        workRights("Australia"),
         r("Inclusive education experience", "preferred", "years_experience", { type: "numeric", min: 3, unit: "years" }, 40),
         r(
           "Support skills",
@@ -643,7 +645,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
           { type: "multi_choice", options: SKILLS_BY_INDUSTRY.Education, accepted: ["Inclusive education", "Behaviour support", "Parent communication"], minMatches: 2 },
           40,
         ),
-        r("Salary expectation within range", "preferred", "salary_expectation", { type: "salary_range", min: 52000, max: 60000, currency: "CAD", period: "year" }, 20),
+        r("Salary expectation within range", "preferred", "salary_expectation", { type: "salary_range", min: 72000, max: 82000, currency: "AUD", period: "year" }, 20),
       ],
       applications: 34,
       createdDaysAgo: 3,
@@ -653,17 +655,17 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       title: "Production Technician",
       department: "Assembly",
       industry: "Manufacturing",
-      cityKey: "austin",
-      suburb: "Round Rock",
-      employmentType: "full_time",
+      cityKey: "goldcoast",
+      suburb: "Yatala",
+      employmentTypes: ["full_time"],
       arrangement: "onsite",
-      salary: { min: 20, max: 26, period: "hour" },
+      salary: { min: 30, max: 36, period: "hour" },
       hours: [40, 40],
       positions: 5,
       description: "Operate and maintain assembly line equipment on rotating day shifts.",
       responsibilities: ["Operate assembly equipment", "Perform quality checks", "Follow safety procedures"],
       reqs: (_jid, center) => [
-        workRights("the United States"),
+        workRights("Australia"),
         r("Manufacturing experience", "preferred", "years_experience", { type: "numeric", min: 1, unit: "years" }, 35),
         r(
           "Technical skills",
@@ -683,17 +685,17 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       title: "Quality Assurance Inspector",
       department: "Quality",
       industry: "Manufacturing",
-      cityKey: "austin",
-      suburb: "Round Rock",
-      employmentType: "full_time",
+      cityKey: "goldcoast",
+      suburb: "Yatala",
+      employmentTypes: ["full_time"],
       arrangement: "onsite",
-      salary: { min: 23, max: 29, period: "hour" },
+      salary: { min: 34, max: 42, period: "hour" },
       hours: [40, 40],
       positions: 1,
       description: "Inspect components against specifications and drive root-cause fixes.",
       responsibilities: ["Inspect parts", "Record measurements", "Lead root cause investigations"],
       reqs: () => [
-        workRights("the United States"),
+        workRights("Australia"),
         r("QA experience", "preferred", "years_experience", { type: "numeric", min: 2, unit: "years" }, 50),
         r(
           "QA skills",
@@ -713,7 +715,10 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     const jobId = def.id ?? `job_${String(idx + 1).padStart(2, "0")}`;
     const city = CITIES[def.cityKey];
     const sub = city.suburbs.find((s) => s.label === def.suburb) ?? city.suburbs[0];
-    const center = { lat: sub.lat, lng: sub.lng, label: sub.label };
+    const locality = findLocalityBySuburb(sub.label, city.city);
+    const center = locality
+      ? { lat: locality.lat, lng: locality.lng, label: localityLabel(locality) }
+      : { lat: sub.lat, lng: sub.lng, label: sub.label };
     const startBy = dateOnly(daysAhead(21));
     const requirements: Requirement[] = def.reqs(jobId, center, startBy).map((req, i) => ({ ...req, id: `${jobId}-r${i + 1}`, order: i }));
     const job: Job = {
@@ -723,7 +728,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       title: def.title,
       department: def.department,
       industry: def.industry,
-      employmentType: def.employmentType,
+      employmentTypes: def.employmentTypes,
       positions: def.positions,
       description: def.description,
       responsibilities: def.responsibilities,
@@ -771,9 +776,9 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     ["sydney", 34],
     ["melbourne", 26],
     ["brisbane", 6],
-    ["manchester", 14],
-    ["toronto", 11],
-    ["austin", 9],
+    ["perth", 14],
+    ["adelaide", 11],
+    ["goldcoast", 9],
   ];
   const industryByCity: Record<string, [string, number][]> = {
     sydney: [
@@ -795,15 +800,15 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       ["Retail", 25],
       ["Administration", 25],
     ],
-    manchester: [
+    perth: [
       ["Logistics", 80],
       ["Retail", 20],
     ],
-    toronto: [
+    adelaide: [
       ["Education", 85],
       ["Administration", 15],
     ],
-    austin: [
+    goldcoast: [
       ["Manufacturing", 85],
       ["Logistics", 15],
     ],
@@ -1244,7 +1249,143 @@ export function seedDemoState(now: Date = new Date()): DemoState {
   const usage = applications.filter((a) => new Date(a.appliedAt) >= new Date(periodStart)).reduce<Record<string, number>>((acc, a) => ({ ...acc, [a.orgId]: (acc[a.orgId] ?? 0) + 1 }), {});
   const usageEvents = Object.entries(usage).map(([orgId, quantity]) => ({ id: id("use"), orgId, kind: "application_processed" as const, quantity, at: now.toISOString() }));
 
+  const samFlagshipChat: Conversation = {
+    id: "chat_sam_flagship",
+    orgId: DEMO_IDS.northwind,
+    candidateId: DEMO_IDS.samCandidate,
+    messages: [
+      {
+        id: "msg_sam_f1",
+        senderUserId: DEMO_IDS.daniel,
+        body: "Hi Sam — thanks for applying to the Pitt Street flagship role. Are you free for a quick call this week?",
+        at: daysAgo(1, 2),
+      },
+      {
+        id: "msg_sam_f2",
+        senderUserId: DEMO_IDS.sam,
+        body: "Hi Daniel — yes, Thursday afternoon works well for me.",
+        at: daysAgo(1, 1),
+      },
+      {
+        id: "msg_sam_f3",
+        senderUserId: DEMO_IDS.maya,
+        body: "Great to hear. I'll send a couple of interview times shortly.",
+        at: daysAgo(0, 3),
+      },
+    ],
+    createdAt: daysAgo(1, 2),
+    updatedAt: daysAgo(0, 3),
+    candidateLastReadAt: daysAgo(1, 0),
+    employerLastReadAt: daysAgo(0, 3),
+  };
+  const samCafeChat: Conversation = {
+    id: "chat_sam_cafe",
+    orgId: DEMO_IDS.northwind,
+    candidateId: DEMO_IDS.samCandidate,
+    messages: [
+      {
+        id: "msg_sam_c1",
+        senderUserId: DEMO_IDS.daniel,
+        body: "Sam, we'd love to shortlist you for Café Shift Supervisor. Any questions about the weekend roster?",
+        at: daysAgo(5),
+      },
+      {
+        id: "msg_sam_c2",
+        senderUserId: DEMO_IDS.sam,
+        body: "Thanks! Happy with weekend mornings — looking forward to it.",
+        at: daysAgo(4),
+      },
+    ],
+    createdAt: daysAgo(5),
+    updatedAt: daysAgo(4),
+    candidateStarred: true,
+    candidateLastReadAt: daysAgo(4),
+    employerStarred: true,
+    // Employer hasn't opened since Sam replied — shows as unread on the employer inbox.
+  };
+  const chatSnippets = [
+    "Thanks for getting back to me — I'm free Wednesday afternoon.",
+    "Could you share a bit more about the weekend roster?",
+    "I've updated my availability for Saturdays.",
+    "Happy to come in for a trial shift next week.",
+    "Just confirming I have a current RSA.",
+    "Is the role still open? I'm very interested.",
+    "I can start as early as next Monday.",
+    "Thanks! Looking forward to hearing from you.",
+    "Would remote onboarding be possible for the first week?",
+    "I've attached an updated reference from my last manager.",
+    "Sorry for the delay — yes, I can work evenings.",
+    "Quick question about the uniform policy.",
+    "I'm available for a phone screen tomorrow morning.",
+    "Great news on the shortlist — thank you!",
+    "Can we reschedule our chat to Friday?",
+    "I've got retail experience at Westfield too.",
+    "Please let me know if you need anything else.",
+    "Confirming I can do the closing shifts.",
+  ] as const;
+  const employerOpeners = [
+    "Thanks for applying — do you have time for a quick chat this week?",
+    "We liked your profile. Are you still looking?",
+    "Could you confirm your Saturday availability?",
+    "Following up on your application — any questions for us?",
+    "We'd love to shortlist you. Free for a call?",
+  ] as const;
+
+  const seenCandidates = new Set<string>([DEMO_IDS.samCandidate]);
+  const extraChats: Conversation[] = [];
+  for (const app of applications) {
+    if (app.orgId !== DEMO_IDS.northwind || seenCandidates.has(app.candidateId)) continue;
+    seenCandidates.add(app.candidateId);
+    const i = extraChats.length;
+    if (i >= 18) break;
+    const cand = candidates.find((c) => c.id === app.candidateId);
+    const opener = employerOpeners[i % employerOpeners.length]!;
+    const reply = chatSnippets[i % chatSnippets.length]!;
+    const employerUser = i % 3 === 0 ? DEMO_IDS.maya : i % 3 === 1 ? DEMO_IDS.daniel : DEMO_IDS.priya;
+    const candidateSender = cand?.userId ?? `shadow:${app.candidateId}`;
+    const openedAt = daysAgo(2 + (i % 10), i % 8);
+    const repliedAt = daysAgo(1 + (i % 6), (i * 2) % 10);
+    const unreadForEmployer = i % 3 !== 0; // ~2/3 unread
+    const starred = i % 5 === 0;
+    const messages: Conversation["messages"] = [
+      { id: `msg_demo_${i}_1`, senderUserId: employerUser, body: opener, at: openedAt },
+      { id: `msg_demo_${i}_2`, senderUserId: candidateSender, body: reply, at: repliedAt },
+    ];
+    // For a few threads, employer spoke last so they appear as read.
+    if (!unreadForEmployer) {
+      messages.push({
+        id: `msg_demo_${i}_3`,
+        senderUserId: employerUser,
+        body: "Perfect — I'll send times shortly.",
+        at: daysAgo(i % 4, 1),
+      });
+    }
+    const updatedAt = messages[messages.length - 1]!.at;
+    extraChats.push({
+      id: `chat_demo_${String(i + 1).padStart(2, "0")}`,
+      orgId: DEMO_IDS.northwind,
+      candidateId: app.candidateId,
+      messages,
+      createdAt: openedAt,
+      updatedAt,
+      employerStarred: starred,
+      employerLastReadAt: unreadForEmployer ? undefined : updatedAt,
+      candidateLastReadAt: updatedAt,
+    });
+  }
+
+  const conversations: Conversation[] = [samFlagshipChat, samCafeChat, ...extraChats];
+
   notifications.push(
+    {
+      id: id("ntf"),
+      userId: DEMO_IDS.sam,
+      kind: "message",
+      title: "Maya Chen from Northwind Collective messaged you",
+      body: samFlagshipChat.messages[2]!.body,
+      href: `/candidate/messages/${samFlagshipChat.id}`,
+      createdAt: daysAgo(0, 3),
+    },
     {
       id: id("ntf"),
       userId: DEMO_IDS.sam,
@@ -1346,6 +1487,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     candidates,
     applications,
     clarifications,
+    conversations,
     shortlists,
     savedFilters: [
       { id: "sf_1", orgId: DEMO_IDS.northwind, userId: DEMO_IDS.daniel, name: "Meets essentials · 70+ preference", query: "essential=meets&minScore=70&sort=score", createdAt: daysAgo(5) },

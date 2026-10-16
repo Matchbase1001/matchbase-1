@@ -1,6 +1,6 @@
 import { BriefcaseBusiness, CalendarClock, Clock, MapPin, Wallet } from "lucide-react";
 import type { Job } from "@/lib/domain/types";
-import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
+import { ARRANGEMENT_LABELS, formatEmploymentTypes } from "@/lib/domain/labels";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { formatDate } from "@/lib/utils";
 
@@ -18,7 +18,7 @@ export function JobPublicSummary({ job, orgName }: { job: Job; orgName: string }
             <MapPin className="size-4" aria-hidden /> {job.location.label} · {ARRANGEMENT_LABELS[job.arrangement]}
           </li>
           <li className="flex items-center gap-1.5">
-            <BriefcaseBusiness className="size-4" aria-hidden /> {EMPLOYMENT_TYPE_LABELS[job.employmentType]}
+            <BriefcaseBusiness className="size-4" aria-hidden /> {formatEmploymentTypes(job.employmentTypes)}
           </li>
           {job.salary ? (
             <li className="flex items-center gap-1.5" data-testid="job-pay">

@@ -257,6 +257,53 @@ export async function updateProfileEducation(education: unknown): Promise<Action
   });
 }
 
+const contactSchema = z.object({
+  phone: z.string().trim().max(40).optional(),
+  postcode: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "Enter a 4-digit Australian postcode"),
+  locationPreset: z
+    .number()
+    .int()
+    .min(0)
+    .max(AUSTRALIAN_REGIONS.length - 1),
+});
+
+/** Phone and location from My Dashboard contact details. */
+export async function updateProfileContact(input: z.input<typeof contactSchema>): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = contactSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your contact details.");
+    const preset = AUSTRALIAN_REGIONS[parsed.data.locationPreset];
+    candidate.phone = parsed.data.phone || undefined;
+    candidate.location = { lat: preset.lat, lng: preset.lng, label: `${preset.city} ${parsed.data.postcode}`, city: preset.city, country: "Australia" };
+    touchProfile(candidate);
+    return undefined;
+  });
+}
+
+const qualificationsSchema = z
+  .array(z.object({ name: z.string().trim().min(2, "Enter a name").max(80), issuer: z.string().trim().max(80).optional(), expiresAt: optionalDate }))
+  .max(20);
+
+export async function updateProfileQualifications(qualifications: unknown): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = qualificationsSchema.safeParse(qualifications);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your qualifications.");
+    const day = (d?: string) => d?.slice(0, 10) || undefined;
+    candidate.qualifications = parsed.data.map((q) => {
+      const next = { name: q.name, issuer: q.issuer || undefined, expiresAt: day(q.expiresAt) };
+      const prior = candidate.qualifications.find((p) => p.name === next.name && day(p.expiresAt) === next.expiresAt && (p.issuer || undefined) === next.issuer);
+      return { ...next, expiresAt: prior?.expiresAt ?? next.expiresAt, source: prior?.source ?? ("self_reported" as const) };
+    });
+    touchProfile(candidate);
+    return undefined;
+  });
+}
+
 /** Stores a PDF or DOCX on the profile. Replaces any resume already saved. */
 export async function uploadProfileResume(form: FormData): Promise<ActionResult> {
   return run(async () => {

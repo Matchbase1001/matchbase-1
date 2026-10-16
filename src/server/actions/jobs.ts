@@ -40,7 +40,7 @@ function toJobFields(v: z.output<typeof jobDetailsSchema>) {
     title: v.title,
     department: v.department,
     industry: v.industry,
-    employmentType: v.employmentType,
+    employmentTypes: v.employmentTypes,
     positions: v.positions,
     description: v.description,
     responsibilities: v.responsibilities,

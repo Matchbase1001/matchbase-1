@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { UserRound } from "lucide-react";
 import { NotificationSettings } from "@/components/candidate/notification-settings";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
 import { formatDate } from "@/lib/utils";
@@ -14,14 +12,7 @@ export default async function CandidateSettingsPage() {
   const { candidate, user } = await requireCandidate();
   return (
     <>
-      <PageHeader title="Settings" />
-      <div className="mb-6">
-        <Button asChild>
-          <Link href="/candidate/settings/details">
-            <UserRound /> My Details
-          </Link>
-        </Button>
-      </div>
+      <PageHeader title="Settings" description="Notifications and account details." />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <Card>
           <CardHeader>
@@ -42,7 +33,11 @@ export default async function CandidateSettingsPage() {
               {user.email}
             </p>
             <p className="text-[13px] text-muted-foreground">
-              Applying and keeping a profile are always free. Manage visibility and data on the{" "}
+              Profile details, qualifications, and availability live on{" "}
+              <Link href="/candidate/dashboard" className="text-primary hover:underline">
+                My Dashboard
+              </Link>
+              . Manage visibility and data on the{" "}
               <Link href="/candidate/privacy" className="text-primary hover:underline">
                 privacy page
               </Link>

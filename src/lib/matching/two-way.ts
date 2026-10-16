@@ -112,18 +112,20 @@ export function evaluateCandidateSide(job: Job, candidate: Pick<Candidate, "pref
     });
   }
 
-  // Employment type
+  // Employment type — aligned if any job type overlaps candidate preferences
   if (p.employmentTypes.length === 0) {
     dims.push({ key: "employment_type", label: "Employment type", status: "unknown", explanation: "No employment type preference set." });
   } else {
-    const ok = p.employmentTypes.includes(job.employmentType);
+    const jobTypes = job.employmentTypes?.length ? job.employmentTypes : [];
+    const ok = jobTypes.some((t) => p.employmentTypes.includes(t));
+    const jobLabel = jobTypes.map((t) => EMPLOYMENT_TYPE_LABELS[t]).join(", ") || "Not set";
     dims.push({
       key: "employment_type",
       label: "Employment type",
       status: ok ? "aligned" : "misaligned",
       explanation: ok
-        ? `${EMPLOYMENT_TYPE_LABELS[job.employmentType]} matches your preference.`
-        : `${EMPLOYMENT_TYPE_LABELS[job.employmentType]}; you prefer ${p.employmentTypes.map((t) => EMPLOYMENT_TYPE_LABELS[t].toLowerCase()).join(", ")}.`,
+        ? `${jobLabel} matches your preference.`
+        : `${jobLabel}; you prefer ${p.employmentTypes.map((t) => EMPLOYMENT_TYPE_LABELS[t].toLowerCase()).join(", ")}.`,
     });
   }
 

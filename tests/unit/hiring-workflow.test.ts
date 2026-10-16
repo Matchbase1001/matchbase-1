@@ -111,7 +111,12 @@ describe("saving a job as a draft", () => {
     const notYet = await createJob({ ...emptyJobDetails(), title: "Barista", description: "short" }, [], true, id);
     expect(notYet.ok).toBe(false);
 
-    const done = await createJob({ ...emptyJobDetails(), title: "Weekend Barista", description: "Make great coffee for our weekend market customers." }, [], true, id);
+    const done = await createJob(
+      { ...emptyJobDetails(), title: "Weekend Barista", description: "Make great coffee for our weekend market customers.", locationLabel: "Surry Hills 2010" },
+      [],
+      true,
+      id,
+    );
     expect(done).toMatchObject({ ok: true, data: { jobId: id } });
     expect(db().jobs.find((j) => j.id === id)).toMatchObject({ title: "Weekend Barista", status: "open", slug: `weekend-barista-${id.slice(-6)}` });
     expect(db().jobs.length).toBe(before + 1);

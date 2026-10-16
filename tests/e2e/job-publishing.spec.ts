@@ -12,16 +12,18 @@ async function writeJob(page: Page, title: string, description: string, responsi
   await page.locator("#title").fill(title);
   await page.locator("#description").fill(description);
   await page.locator("#resp").fill(responsibility);
+  await page.locator("#suburb").fill("2010");
+  await page.getByRole("option", { name: /Surry Hills/ }).click();
   if (pay) {
     await page.locator("#smin").fill(pay.from);
     await page.locator("#smax").fill(pay.to);
   }
-  await page.getByRole("button", { name: /Continue/ }).click();
-  await page.getByRole("button", { name: /Continue/ }).click();
+  await page.getByRole("button", { name: /^Continue/ }).click();
+  await page.getByRole("button", { name: /Review job/ }).click();
 }
 
 async function publishJob(page: Page) {
-  await page.getByRole("button", { name: /Publish job/ }).click();
+  await page.getByRole("button", { name: /Post job/ }).click();
   await page.waitForURL(/\/employer\/jobs\/job_[^/?]+\?tab=form/);
   return (await page.getByRole("link", { name: "Open form" }).getAttribute("href"))!;
 }
@@ -33,10 +35,10 @@ test("a published job advertisement is public and listed for candidates", async 
 
   const maya = await signInAs(browser, "Maya Chen");
   await writeJob(maya, title, description, responsibility);
-  await expect(maya.getByText("Public preview")).toBeVisible();
+  await expect(maya.getByText("Candidate preview")).toBeVisible();
   await expect(maya.getByRole("heading", { level: 1, name: title })).toBeVisible();
   await expect(maya.getByText(responsibility)).toBeVisible();
-  await maya.getByRole("button", { name: /Publish job/ }).click();
+  await maya.getByRole("button", { name: /Post job/ }).click();
   await maya.waitForURL(/\/employer\/jobs\/job_[^/?]+\?tab=form/);
 
   const href = await maya.getByRole("link", { name: "Open form" }).getAttribute("href");

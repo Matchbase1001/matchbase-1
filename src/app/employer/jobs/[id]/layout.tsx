@@ -7,7 +7,7 @@ import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
 import { JobTabs } from "@/components/jobs/job-tabs";
 import { PageHeader } from "@/components/ui/misc";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
-import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
+import { ARRANGEMENT_LABELS, formatEmploymentTypes } from "@/lib/domain/labels";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -31,7 +31,7 @@ export default async function JobLayout({ children, params }: LayoutProps<"/empl
             <span className="inline-flex items-center gap-1">
               <MapPin className="size-3.5" aria-hidden /> {job.location.label}
             </span>
-            <span>{EMPLOYMENT_TYPE_LABELS[job.employmentType]}</span>
+            <span>{formatEmploymentTypes(job.employmentTypes)}</span>
             <span>{ARRANGEMENT_LABELS[job.arrangement]}</span>
             {job.salary ? <span>{formatSalaryRange(job.salary)}</span> : null}
             <span>

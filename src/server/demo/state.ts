@@ -27,7 +27,7 @@ import type {
   User,
 } from "@/lib/domain/types";
 
-export const DEMO_STATE_VERSION = 5;
+export const DEMO_STATE_VERSION = 11;
 
 export interface Credential {
   userId: string;
