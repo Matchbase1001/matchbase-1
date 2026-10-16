@@ -19,7 +19,8 @@ import { cleanDetails } from "./job-details-editor";
 import { JobPublicSummary } from "./job-public-summary";
 import { RequirementsEditor, type RequirementIssueLike } from "./requirements-editor";
 
-const STEPS = ["Job details", "Requirements", "Review job"] as const;
+/** Details (+ requirements) → candidate preview → post. */
+const STEPS = ["Job details", "Review job"] as const;
 
 function detailProblems(v: JobDetailsInput): string[] {
   const p: string[] = [];
@@ -105,7 +106,7 @@ export function NewJobWizard({
       );
       if (!res.ok) {
         setIssues(res.issues ?? []);
-        if (res.issues?.length) setStep(1);
+        if (res.issues?.length) setStep(0);
         toast.error(res.error);
         return;
       }
@@ -117,8 +118,6 @@ export function NewJobWizard({
       toast.success("Your job is live. Use Preview Job to see it as candidates do.");
       router.push(`/employer/jobs/${res.data!.jobId}?tab=form`);
     });
-
-  const advanceLabel = step === 0 ? "Continue" : "Review job";
 
   return (
     <div className="space-y-6">
@@ -158,19 +157,16 @@ export function NewJobWizard({
       ) : null}
 
       {step === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Job details</CardTitle>
-            <CardDescription>What candidates will see on the application form and in their two-way fit summary.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <JobDetailsForm value={details} onChange={setDetails} disabled={pending} />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {step === 1 ? (
         <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Job details</CardTitle>
+              <CardDescription>What candidates will see on the advertisement and in their two-way fit summary.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <JobDetailsForm value={details} onChange={setDetails} disabled={pending} />
+            </CardContent>
+          </Card>
           <div className="rounded-xl border border-intelligence/30 bg-intelligence-soft p-4 text-[13px] text-intelligence-text">
             <p className="font-semibold">How matching uses these</p>
             <p className="mt-1">
@@ -182,14 +178,14 @@ export function NewJobWizard({
         </div>
       ) : null}
 
-      {step === 2 ? (
+      {step === 1 ? (
         <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Eye className="size-4 text-primary" aria-hidden /> Candidate preview
               </CardTitle>
-              <CardDescription>This is exactly what candidates will see once you post the job. Go back to any step to change it.</CardDescription>
+              <CardDescription>This is exactly what candidates will see once you post the job. Go back to change any details.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="rounded-xl border border-border bg-background p-5 sm:p-6">
@@ -236,30 +232,24 @@ export function NewJobWizard({
       ) : null}
 
       <div className="flex items-center justify-between border-t border-border pt-4">
-        <Button variant="ghost" onClick={() => (step === 0 ? router.push("/employer/jobs") : go(step - 1))} disabled={pending}>
+        <Button variant="ghost" onClick={() => (step === 0 ? router.push("/employer/jobs") : go(0))} disabled={pending}>
           <ArrowLeft /> {step === 0 ? "Cancel" : "Back"}
         </Button>
         <div className="flex items-center gap-2">
-          {step < STEPS.length - 1 ? (
-            <>
-              <Button variant="secondary" onClick={() => submit(false)} disabled={pending}>
-                <Save /> {pending ? "Saving…" : "Save as draft"}
-              </Button>
-              <Button
-                variant={incomplete && step === 0 ? "secondary" : "primary"}
-                className={cn(incomplete && step === 0 && "opacity-60")}
-                onClick={() => go(step + 1)}
-                disabled={pending}
-                aria-disabled={incomplete && step === 0 ? true : undefined}
-              >
-                {advanceLabel} <ArrowRight />
-              </Button>
-            </>
-          ) : (
-            <Button variant="secondary" onClick={() => submit(false)} disabled={pending}>
-              <Save /> {pending ? "Saving…" : "Save as draft"}
+          <Button variant="secondary" onClick={() => submit(false)} disabled={pending}>
+            <Save /> {pending ? "Saving…" : "Save as draft"}
+          </Button>
+          {step === 0 ? (
+            <Button
+              variant={incomplete ? "secondary" : "primary"}
+              className={cn(incomplete && "opacity-60")}
+              onClick={() => go(1)}
+              disabled={pending}
+              aria-disabled={incomplete ? true : undefined}
+            >
+              Review job <ArrowRight />
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
       <p className="-mt-3 text-right text-xs text-muted-foreground">Not finished? Save a draft and pick it up later from Jobs → Drafts. Drafts stay private.</p>

@@ -25,7 +25,6 @@ test("a half-finished job is saved as a draft, found under Drafts, then finished
   await maya.locator("#resp").fill("Wash up and prepare ingredients");
   await maya.locator("#suburb").fill("2010");
   await maya.getByRole("option", { name: /Surry Hills/ }).click();
-  await maya.getByRole("button", { name: /^Continue/ }).click();
   await maya.getByRole("button", { name: /Review job/ }).click();
   await maya.getByRole("button", { name: /Post job/ }).click();
   await maya.waitForURL(/\/employer\/jobs\/job_[^/?]+\?tab=form/);

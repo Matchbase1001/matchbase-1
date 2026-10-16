@@ -18,7 +18,6 @@ async function writeJob(page: Page, title: string, description: string, responsi
     await page.locator("#smin").fill(pay.from);
     await page.locator("#smax").fill(pay.to);
   }
-  await page.getByRole("button", { name: /^Continue/ }).click();
   await page.getByRole("button", { name: /Review job/ }).click();
 }
 

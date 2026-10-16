@@ -103,7 +103,7 @@ export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetail
       <Field label="Number of positions" htmlFor="positions" required>
         <Input id="positions" type="number" min={1} max={500} value={String(value.positions)} disabled={disabled} onChange={(e) => set("positions", Number(e.target.value))} />
       </Field>
-      <Field label="City" htmlFor="location" required hint="Australia only. Updates when you pick a suburb below.">
+      <Field label="City" htmlFor="location" required>
         <Select id="location" value={String(presetIndex)} disabled={disabled} onChange={(e) => applyLocation(Number(e.target.value), detail)}>
           {LOCATION_PRESETS.map((p, i) => (
             <option key={p.label} value={i}>

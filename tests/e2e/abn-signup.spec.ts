@@ -45,7 +45,6 @@ test("employer signup without the ABR goes to manual review: drafts only, nothin
   await page.locator("#resp").fill("Serve customers at the counter");
   await page.locator("#suburb").fill("2010");
   await page.getByRole("option", { name: /Surry Hills/ }).click();
-  await page.getByRole("button", { name: /^Continue/ }).click();
   await page.getByRole("button", { name: /Review job/ }).click();
   await expect(page.getByTestId("publish-blocked")).toBeVisible();
   await expect(page.getByRole("button", { name: /Post job/ })).toHaveCount(0);

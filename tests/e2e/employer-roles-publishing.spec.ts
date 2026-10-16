@@ -26,7 +26,6 @@ for (const { persona, title, responsibility } of CASES) {
     await page.locator("#resp").fill(responsibility);
     await page.locator("#suburb").fill("2010");
     await page.getByRole("option", { name: /Surry Hills/ }).click();
-    await page.getByRole("button", { name: /^Continue/ }).click();
     await page.getByRole("button", { name: /Review job/ }).click();
     await expect(page.getByText("Candidate preview")).toBeVisible();
     await expect(page.getByText("An admin can post this job.")).toHaveCount(0);
