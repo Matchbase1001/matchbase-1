@@ -49,6 +49,11 @@ export function slotHours(slot: { start: Minutes; end: Minutes }): number {
   return Math.max(0, slot.end - slot.start) / 60;
 }
 
+/** One block from midnight to midnight: the candidate is fully available that day. */
+export function isAllDay(day: DayAvailability): boolean {
+  return day.status === "available" && day.blocks.length === 1 && day.blocks[0].start === 0 && day.blocks[0].end === 1440;
+}
+
 export function emptyAvailability(timezone = "UTC"): WeeklyAvailability {
   const days = {} as Record<Weekday, DayAvailability>;
   for (const d of WEEKDAYS) days[d] = { status: "unknown", blocks: [] };

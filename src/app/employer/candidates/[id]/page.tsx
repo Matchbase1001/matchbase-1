@@ -252,15 +252,28 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
                 <div>
                   <p className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">Qualifications</p>
                   <ul className="space-y-1.5">
-                    {quals.map((q, i) => (
-                      <li key={i} className="flex items-center justify-between gap-2">
-                        <span>
-                          {q.name}
-                          {q.expiresAt ? <span className="text-xs text-muted-foreground"> · expires {formatDate(q.expiresAt)}</span> : null}
-                        </span>
-                        <EvidenceBadge source={q.source} />
-                      </li>
-                    ))}
+                    {quals.map((q, i) => {
+                      const document = q.document ?? cand.qualifications.find((item) => item.name.toLowerCase() === q.name.toLowerCase())?.document;
+                      const docId = document?.storageKey.match(/\/(qual_[\w]+)\./)?.[1];
+                      return (
+                        <li key={i} className="flex items-center justify-between gap-2">
+                          <span>
+                            {q.name}
+                            {q.achievedAt ? <span className="text-xs text-muted-foreground"> · achieved {formatDate(q.achievedAt)}</span> : null}
+                            {q.expiresAt ? <span className="text-xs text-muted-foreground"> · expires {formatDate(q.expiresAt)}</span> : null}
+                            {docId ? (
+                              <>
+                                {" "}
+                                <Link href={`/employer/candidates/${app.id}/qualifications/${docId}`} className="text-xs text-primary hover:underline">
+                                  {document?.fileName ?? "Documentation"}
+                                </Link>
+                              </>
+                            ) : null}
+                          </span>
+                          <EvidenceBadge source={q.source} />
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               ) : null}

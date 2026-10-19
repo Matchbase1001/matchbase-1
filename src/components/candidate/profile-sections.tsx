@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, updateProfileSkills } from "@/server/actions/candidate";
-import type { EducationEntry, ExperienceEntry, QualificationFact } from "@/lib/domain/types";
+import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, updateProfileSkills, uploadQualificationDocument } from "@/server/actions/candidate";
+import type { EducationEntry, ExperienceEntry, QualificationDocument, QualificationFact } from "@/lib/domain/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form-controls";
@@ -13,7 +14,7 @@ import { formatDate } from "@/lib/utils";
 
 type RoleDraft = { id?: string; title: string; employer: string; industry: string; startDate: string; endDate: string; responsibilities: string };
 type EduDraft = { id?: string; school: string; credential: string; startDate: string; endDate: string; details: string };
-type QualDraft = { name: string; issuer: string; expiresAt: string; source?: string };
+type QualDraft = { name: string; issuer: string; achievedAt: string; source?: string; document?: QualificationDocument };
 
 const SOURCE_LABEL: Record<string, string> = {
   resume_extracted: "From resume",
@@ -37,6 +38,10 @@ function range(start?: string, end?: string) {
 
 function day(iso?: string) {
   return iso?.slice(0, 10) ?? "";
+}
+
+function qualificationDocId(storageKey: string): string {
+  return storageKey.match(/\/(qual_[\w]+)\./)?.[1] ?? "";
 }
 
 export function ProfileSections({
@@ -163,7 +168,13 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                 </Field>
               </div>
               <Field label="What you did" htmlFor={`role-${i}-did`} className="md:col-span-2">
-                <Textarea id={`role-${i}-did`} rows={2} maxLength={1000} value={role.responsibilities} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, responsibilities: e.target.value } : x)))} />
+                <Textarea
+                  id={`role-${i}-did`}
+                  rows={2}
+                  maxLength={1000}
+                  value={role.responsibilities}
+                  onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, responsibilities: e.target.value } : x)))}
+                />
               </Field>
             </div>
           ))}
@@ -188,7 +199,7 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                 {role.industry ? ` · ${role.industry}` : ""}
                 {range(role.startDate, role.endDate) ? ` · ${range(role.startDate, role.endDate)}` : ""}
               </p>
-              {role.responsibilities ? <p className="mt-1 whitespace-pre-line text-sm">{role.responsibilities}</p> : null}
+              {role.responsibilities ? <p className="mt-1 text-sm whitespace-pre-line">{role.responsibilities}</p> : null}
             </li>
           ))}
         </ul>
@@ -277,7 +288,7 @@ function EducationSection({ editable, items }: { editable?: boolean; items: Educ
                 {item.school}
                 {range(item.startDate, item.endDate) ? ` · ${range(item.startDate, item.endDate)}` : ""}
               </p>
-              {item.details ? <p className="mt-1 whitespace-pre-line text-sm">{item.details}</p> : null}
+              {item.details ? <p className="mt-1 text-sm whitespace-pre-line">{item.details}</p> : null}
             </li>
           ))}
         </ul>
@@ -408,13 +419,13 @@ function QualificationsSection({ editable, items }: { editable?: boolean; items:
   if (!editable && items.length === 0) return null;
 
   const open = () => {
-    setDraft(items.map((q) => ({ name: q.name, issuer: q.issuer ?? "", expiresAt: day(q.expiresAt), source: q.source })));
+    setDraft(items.map((q) => ({ name: q.name, issuer: q.issuer ?? "", achievedAt: day(q.achievedAt), source: q.source, document: q.document })));
     setEditing(true);
   };
 
   const save = () =>
     start(async () => {
-      const res = await updateProfileQualifications(draft.map(({ name, issuer, expiresAt }) => ({ name, issuer, expiresAt })));
+      const res = await updateProfileQualifications(draft.map(({ name, issuer, achievedAt, document }) => ({ name, issuer, achievedAt, document })));
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -423,6 +434,20 @@ function QualificationsSection({ editable, items }: { editable?: boolean; items:
       setEditing(false);
       router.refresh();
     });
+
+  const attach = (index: number, file: File | undefined) => {
+    if (!file) return;
+    const data = new FormData();
+    data.set("file", file);
+    start(async () => {
+      const res = await uploadQualificationDocument(data);
+      if (!res.ok || !res.data) {
+        toast.error(res.ok ? "That file could not be stored." : res.error);
+        return;
+      }
+      setDraft((current) => current.map((x, j) => (j === index ? { ...x, document: res.data, source: "evidence_uploaded" } : x)));
+    });
+  };
 
   return (
     <SectionFrame title="Qualifications & licences" editable={editable} editing={editing} onEdit={open}>
@@ -435,25 +460,54 @@ function QualificationsSection({ editable, items }: { editable?: boolean; items:
           }}
         >
           {draft.map((q, i) => (
-            <div key={i} className="grid items-end gap-3 rounded-lg border border-border p-3 md:grid-cols-[1fr_1fr_160px_auto]">
-              <Field label="Name" htmlFor={`qual-${i}-n`} required>
-                <Input id={`qual-${i}-n`} value={q.name} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, name: e.target.value, source: undefined } : x)))} />
-              </Field>
-              <Field label="Issuer" htmlFor={`qual-${i}-i`}>
-                <Input id={`qual-${i}-i`} value={q.issuer} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, issuer: e.target.value, source: undefined } : x)))} />
-              </Field>
-              <Field label="Expires" htmlFor={`qual-${i}-x`}>
-                <Input id={`qual-${i}-x`} type="date" value={q.expiresAt} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, expiresAt: e.target.value, source: undefined } : x)))} />
-              </Field>
-              <div className="flex items-center gap-2 pb-1">
-                {q.source ? <Badge tone="outline">{SOURCE_LABEL[q.source] ?? q.source}</Badge> : null}
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${q.name || "qualification"}`} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
-                  <Trash2 />
-                </Button>
+            <div key={i} className="space-y-3 rounded-lg border border-border p-3">
+              <div className="grid items-end gap-3 md:grid-cols-[1fr_1fr_180px_auto]">
+                <Field label="Name" htmlFor={`qual-${i}-n`} required>
+                  <Input
+                    id={`qual-${i}-n`}
+                    value={q.name}
+                    onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, name: e.target.value, source: q.document ? "evidence_uploaded" : undefined } : x)))}
+                  />
+                </Field>
+                <Field label="Issuer" htmlFor={`qual-${i}-i`}>
+                  <Input
+                    id={`qual-${i}-i`}
+                    value={q.issuer}
+                    onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, issuer: e.target.value, source: q.document ? "evidence_uploaded" : undefined } : x)))}
+                  />
+                </Field>
+                <Field label="Date achieved" htmlFor={`qual-${i}-x`}>
+                  <Input
+                    id={`qual-${i}-x`}
+                    type="date"
+                    value={q.achievedAt}
+                    onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, achievedAt: e.target.value, source: q.document ? "evidence_uploaded" : undefined } : x)))}
+                  />
+                </Field>
+                <div className="flex items-center gap-2 pb-1">
+                  {q.source ? <Badge tone="outline">{SOURCE_LABEL[q.source] ?? q.source}</Badge> : null}
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${q.name || "qualification"}`} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
+                    <Trash2 />
+                  </Button>
+                </div>
               </div>
+              <Field label="Documentation" htmlFor={`qual-${i}-file`} hint="PDF or a screenshot (PNG, JPEG, or WEBP), up to 5 MB.">
+                <Input
+                  id={`qual-${i}-file`}
+                  type="file"
+                  accept="application/pdf,image/png,image/jpeg,image/webp,.pdf,.png,.jpg,.jpeg,.webp"
+                  disabled={pending}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    attach(i, file);
+                  }}
+                />
+                {q.document ? <p className="text-xs text-muted-foreground">{q.document.fileName} uploaded. Save to keep it on this qualification.</p> : null}
+              </Field>
             </div>
           ))}
-          <Button type="button" variant="secondary" size="sm" disabled={draft.length >= 20} onClick={() => setDraft([...draft, { name: "", issuer: "", expiresAt: "" }])}>
+          <Button type="button" variant="secondary" size="sm" disabled={draft.length >= 20} onClick={() => setDraft([...draft, { name: "", issuer: "", achievedAt: "" }])}>
             <Plus /> Add
           </Button>
           <SaveRow pending={pending} onCancel={() => setEditing(false)} />
@@ -464,9 +518,12 @@ function QualificationsSection({ editable, items }: { editable?: boolean; items:
             <li key={`${q.name}-${i}`} className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-sm font-medium">{q.name}</p>
-                <p className="text-[13px] text-muted-foreground">
-                  {[q.issuer, q.expiresAt ? `Expires ${formatDate(q.expiresAt.slice(0, 10))}` : null].filter(Boolean).join(" · ")}
-                </p>
+                <p className="text-[13px] text-muted-foreground">{[q.issuer, q.achievedAt ? `Achieved ${formatDate(q.achievedAt.slice(0, 10))}` : null].filter(Boolean).join(" · ")}</p>
+                {q.document ? (
+                  <Link href={`/candidate/profile/qualifications/${qualificationDocId(q.document.storageKey)}`} className="text-[13px] text-primary hover:underline">
+                    {q.document.fileName}
+                  </Link>
+                ) : null}
               </div>
               {q.source && q.source !== "self_reported" ? <Badge tone="outline">{SOURCE_LABEL[q.source] ?? q.source}</Badge> : null}
             </li>

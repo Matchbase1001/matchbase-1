@@ -215,10 +215,21 @@ export type WorkArrangement = "onsite" | "hybrid" | "remote";
  */
 export type EvidenceSource = "self_reported" | "resume_extracted" | "clarification" | "evidence_uploaded" | "employer_confirmed" | "verified";
 
+export interface QualificationDocument {
+  storageKey: string;
+  fileName: string;
+  mimeType: "application/pdf" | "image/jpeg" | "image/png" | "image/webp";
+  sizeBytes: number;
+  uploadedAt: ISODate;
+}
+
 export interface QualificationFact {
   name: string;
   issuer?: string;
+  /** Kept for licences that still have an expiry. New profile edits record `achievedAt` instead. */
   expiresAt?: ISODate;
+  achievedAt?: ISODate;
+  document?: QualificationDocument;
   source: EvidenceSource;
 }
 
