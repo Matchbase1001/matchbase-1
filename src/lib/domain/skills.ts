@@ -11,3 +11,10 @@ export const SKILLS_BY_INDUSTRY: Record<string, string[]> = {
 };
 
 export const ALL_SKILLS: string[] = Array.from(new Set(Object.values(SKILLS_BY_INDUSTRY).flat())).sort();
+
+/** Returns the employer-filter spelling when the typed skill matches one, otherwise the trimmed text. */
+export function canonicalSkill(input: string, vocabulary: readonly string[] = ALL_SKILLS): string {
+  const trimmed = input.trim().replace(/\s+/g, " ");
+  if (!trimmed) return "";
+  return vocabulary.find((skill) => skill.toLowerCase() === trimmed.toLowerCase()) ?? trimmed;
+}
