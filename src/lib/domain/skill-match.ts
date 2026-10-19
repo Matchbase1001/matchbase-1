@@ -1,4 +1,4 @@
-import { ALL_SKILLS, SKILLS_BY_INDUSTRY } from "./skills";
+import { ALL_SKILLS, CATALOG_SKILLS, SKILL_CATALOG, SKILLS_BY_INDUSTRY } from "./skills";
 
 /**
  * Shared skill language for candidates and employers.
@@ -15,12 +15,12 @@ const RELATED: SkillGroup[] = [
   {
     id: "inventory",
     labels: ["Stock control", "Inventory control", "Inventory counts"],
-    aliases: ["stock inventory", "stock management", "inventory management", "stocktake", "stock taking", "warehouse inventory", "inventory"],
+    aliases: ["stock inventory", "stock management", "inventory management", "stocktake", "stock taking", "warehouse inventory", "inventory", "stock replenishment"],
   },
   {
     id: "customer_service",
     labels: ["Customer service"],
-    aliases: ["customer support", "customer-facing", "serving customers", "guest service", "client service"],
+    aliases: ["customer support", "customer-facing", "serving customers", "guest service", "client service", "phone support", "complaint handling"],
   },
   {
     id: "cash",
@@ -133,8 +133,10 @@ export function normaliseSkill(value: string): string {
 }
 
 function groups(): SkillGroup[] {
-  const listed = new Set(RELATED.flatMap((group) => group.labels));
-  const rest = ALL_SKILLS.filter((skill) => !listed.has(skill)).map((skill) => ({ id: normaliseSkill(skill).replace(/ /g, "_"), labels: [skill], aliases: [] as string[] }));
+  const claimed = new Set(RELATED.flatMap((group) => [...group.labels, ...group.aliases].map(normaliseSkill)));
+  const rest = Array.from(new Set([...ALL_SKILLS, ...CATALOG_SKILLS]))
+    .filter((skill) => !claimed.has(normaliseSkill(skill)))
+    .map((skill) => ({ id: normaliseSkill(skill).replace(/ /g, "_"), labels: [skill], aliases: [] as string[] }));
   return [...RELATED, ...rest];
 }
 
@@ -189,22 +191,62 @@ export function expandSkillTerms(skills: string[]): string[] {
   return [...terms];
 }
 
-/** Canonical names a typed query could mean, for autocomplete. */
-export function searchSkills(query: string, exclude: string[] = []): string[] {
+export interface SkillChoice {
+  label: string;
+  category: string;
+  /** Shown when the search words match a different name for this skill. */
+  matchedAs?: string;
+}
+
+const CATEGORY_OF = new Map<string, string>();
+for (const group of SKILL_CATALOG) {
+  for (const skill of group.skills) {
+    if (!CATEGORY_OF.has(normaliseSkill(skill))) CATEGORY_OF.set(normaliseSkill(skill), group.category);
+  }
+}
+
+export function skillCategories(): string[] {
+  return SKILL_CATALOG.map((group) => group.category);
+}
+
+export function skillsInCategory(category: string): string[] {
+  return SKILL_CATALOG.find((group) => group.category === category)?.skills ?? [];
+}
+
+function categoryFor(label: string): string {
+  return CATEGORY_OF.get(normaliseSkill(label)) ?? "Other";
+}
+
+function choice(label: string, query: string): SkillChoice {
+  const group = GROUPS.find((item) => item.labels.some((itemLabel) => normaliseSkill(itemLabel) === normaliseSkill(label)));
+  const q = normaliseSkill(query);
+  const alias = group?.aliases.find((phrase) => {
+    const normalised = normaliseSkill(phrase);
+    return q.length > 0 && normalised !== normaliseSkill(label) && q.split(" ").every((token) => normalised.includes(token));
+  });
+  return { label, category: categoryFor(label), matchedAs: alias };
+}
+
+/** Canonical names a typed query could mean. Empty query returns nothing; browse the catalogue instead. */
+export function searchSkills(query: string, exclude: string[] = [], limit = 30): string[] {
+  return searchSkillChoices(query, exclude, limit).map((item) => item.label);
+}
+
+export function searchSkillChoices(query: string, exclude: string[] = [], limit = 30): SkillChoice[] {
   const q = normaliseSkill(query);
   const tokens = q.split(" ").filter((token) => token.length > 1);
   if (tokens.length === 0) return [];
-  const hits: string[] = [];
+  const hits: SkillChoice[] = [];
   for (const group of GROUPS) {
     const phrases = [...group.labels, ...group.aliases].map(normaliseSkill);
-    const hit = phrases.some((phrase) => tokens.every((token) => phrase.includes(token)));
-    if (!hit) continue;
+    if (!phrases.some((phrase) => tokens.every((token) => phrase.includes(token)))) continue;
     for (const label of group.labels) {
-      if (exclude.some((skill) => normaliseSkill(skill) === normaliseSkill(label))) continue;
-      if (!hits.includes(label)) hits.push(label);
+      if (exclude.some((skill) => normaliseSkill(skill) === normaliseSkill(label) || skillsRelated(skill, label))) continue;
+      if (hits.some((item) => item.label === label)) continue;
+      hits.push(choice(label, query));
     }
   }
-  return hits.slice(0, 8);
+  return hits.slice(0, limit);
 }
 
 const STARTER_SKILLS = ["Customer service", "Stock control", "Cash handling", "Team leadership", "Manual handling", "Microsoft Excel", "React", "Food handling"];

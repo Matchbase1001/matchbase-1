@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { coversSlot, hm } from "@/lib/domain/time";
-import { expandSkillTerms, matchedSkill, searchSkills, skillsRelated, suggestSkills } from "@/lib/domain/skill-match";
+import { expandSkillTerms, matchedSkill, searchSkillChoices, searchSkills, skillCategories, skillsRelated, suggestSkills } from "@/lib/domain/skill-match";
 import { evaluateRequirement } from "@/lib/matching/evaluate";
 import { employmentOverlap } from "@/lib/matching/two-way";
 import { availability, at, req } from "./fixtures";
@@ -15,6 +15,9 @@ describe("shared skill matching", () => {
 
   it("suggests employer skill names and completes partial wording", () => {
     expect(searchSkills("stock inv")).toEqual(expect.arrayContaining(["Stock control", "Inventory control"]));
+    expect(searchSkillChoices("stock inv").some((choice) => choice.matchedAs?.toLowerCase().includes("stock inventory"))).toBe(true);
+    expect(skillCategories().length).toBeGreaterThan(10);
+    expect(searchSkills("python")).toContain("Python");
     expect(suggestSkills(["Stock Inventory"])).not.toContain("Stock control");
     expect(suggestSkills(["Stock Inventory"]).length).toBeGreaterThan(0);
     expect(expandSkillTerms(["Stock control"]).map((term) => term.toLowerCase())).toContain("stock inventory");
