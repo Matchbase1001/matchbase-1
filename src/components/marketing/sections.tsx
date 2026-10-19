@@ -256,7 +256,7 @@ export function Faq({ items }: { items: { q: string; a: string }[] }) {
   );
 }
 
-export function FinalCta() {
+export function FinalCta({ primaryLabel = "Get Started" }: { primaryLabel?: string }) {
   return (
     <section className="px-4 pb-24 sm:px-6">
       <div className="mx-auto max-w-7xl overflow-hidden rounded-2xl bg-sidebar px-6 py-14 text-center sm:px-12">
@@ -264,7 +264,7 @@ export function FinalCta() {
         <p className="mx-auto mt-4 max-w-xl text-sidebar-muted">Explore the full product with realistic, fictional demo data — no setup or credit card required.</p>
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Button asChild size="lg">
-            <Link href="/employers/signup">Get Started</Link>
+            <Link href="/employers/signup">{primaryLabel}</Link>
           </Button>
           <Button asChild size="lg" variant="secondary" className="border-sidebar-border bg-transparent text-white hover:bg-sidebar-accent">
             <Link href="/employers/login?demo=1">Explore the demo</Link>

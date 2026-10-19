@@ -86,7 +86,7 @@ export default function EmployerHomePage() {
       </Section>
 
       <div className="pt-20 sm:pt-24">
-        <FinalCta />
+        <FinalCta primaryLabel="Create an employer account" />
       </div>
     </>
   );
