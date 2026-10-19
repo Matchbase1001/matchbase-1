@@ -1,6 +1,23 @@
-import type { Candidate, Job } from "@/lib/domain/types";
+import type { Candidate, EmploymentType, Job } from "@/lib/domain/types";
 import { EMPLOYMENT_TYPE_LABELS, ARRANGEMENT_LABELS } from "@/lib/domain/labels";
 import { distanceKm, formatMoney, toAnnual } from "./units";
+
+const RELATED_WORK: Record<EmploymentType, EmploymentType[]> = {
+  full_time: ["contract"],
+  part_time: ["casual"],
+  casual: ["part_time", "temporary"],
+  contract: ["full_time", "temporary"],
+  temporary: ["casual", "contract"],
+  internship: ["temporary"],
+  other: [],
+};
+
+/** Exact work types align. Neighbouring types, such as casual and part-time, are a partial match. */
+export function employmentOverlap(preferred: EmploymentType[], offered: EmploymentType[]): "aligned" | "partial" | "none" {
+  if (offered.some((type) => preferred.includes(type))) return "aligned";
+  if (offered.some((type) => preferred.some((want) => RELATED_WORK[want]?.includes(type)))) return "partial";
+  return "none";
+}
 
 export type PreferenceStatus = "aligned" | "partial" | "misaligned" | "unknown";
 
@@ -117,15 +134,18 @@ export function evaluateCandidateSide(job: Job, candidate: Pick<Candidate, "pref
     dims.push({ key: "employment_type", label: "Employment type", status: "unknown", explanation: "No employment type preference set." });
   } else {
     const jobTypes = job.employmentTypes?.length ? job.employmentTypes : [];
-    const ok = jobTypes.some((t) => p.employmentTypes.includes(t));
+    const overlap = employmentOverlap(p.employmentTypes, jobTypes);
     const jobLabel = jobTypes.map((t) => EMPLOYMENT_TYPE_LABELS[t]).join(", ") || "Not set";
     dims.push({
       key: "employment_type",
       label: "Employment type",
-      status: ok ? "aligned" : "misaligned",
-      explanation: ok
-        ? `${jobLabel} matches your preference.`
-        : `${jobLabel}; you prefer ${p.employmentTypes.map((t) => EMPLOYMENT_TYPE_LABELS[t].toLowerCase()).join(", ")}.`,
+      status: overlap === "none" ? "misaligned" : overlap,
+      explanation:
+        overlap === "aligned"
+          ? `${jobLabel} matches your preference.`
+          : overlap === "partial"
+            ? `${jobLabel} is close to the work type you prefer (${p.employmentTypes.map((t) => EMPLOYMENT_TYPE_LABELS[t].toLowerCase()).join(", ")}).`
+            : `${jobLabel}; you prefer ${p.employmentTypes.map((t) => EMPLOYMENT_TYPE_LABELS[t].toLowerCase()).join(", ")}.`,
     });
   }
 

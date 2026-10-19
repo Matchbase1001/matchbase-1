@@ -1,4 +1,5 @@
 import type { AttributeKey, AvailabilitySlot, CriterionResult, CriterionStatus, EssentialOutcome, Fact, Facts, MatchResult, MissingInfo, Requirement, RequirementSpec } from "@/lib/domain/types";
+import { matchedSkill } from "@/lib/domain/skill-match";
 import { DAY_LABELS, coversSlot, formatMinutes, formatSlot } from "@/lib/domain/time";
 import { convertPeriod, distanceKm, formatMoney, toAnnual } from "./units";
 
@@ -138,12 +139,20 @@ function evaluateSpec(req: Requirement, spec: RequirementSpec, fact: Fact | unde
           },
         ]);
       }
-      const have = new Set(fact.value.value.map(norm));
-      const matched = spec.accepted.filter((a) => have.has(norm(a)));
+      const choices = fact.value.value;
+      const relate = req.attribute === "skills";
+      const hit = (accepted: string) => {
+        if (relate) return matchedSkill(accepted, choices);
+        return choices.some((skill) => norm(skill) === norm(accepted)) ? { skill: accepted, related: false } : null;
+      };
+      const matched = spec.accepted.flatMap((accepted) => {
+        const found = hit(accepted);
+        return found ? [found.related ? `${found.skill} (matches ${accepted})` : accepted] : [];
+      });
       const needed = Math.max(1, spec.minMatches);
       const score = Math.min(1, matched.length / needed);
       const status: CriterionStatus = matched.length >= needed ? "met" : matched.length > 0 ? "partial" : "not_met";
-      const missingList = spec.accepted.filter((a) => !have.has(norm(a)));
+      const missingList = spec.accepted.filter((accepted) => !hit(accepted));
       return {
         status: req.kind === "essential" && status === "partial" ? "not_met" : status,
         score,
@@ -188,7 +197,7 @@ function evaluateSpec(req: Requirement, spec: RequirementSpec, fact: Fact | unde
         status: req.kind === "preferred" && score >= 0.5 ? "partial" : "not_met",
         score: Math.round(score * 100) / 100,
         explanation: belowMin
-          ? `${req.label}: ${v}${unit}, below the ${spec.min}${unit} ${req.kind === "essential" ? "required" : "preferred"}.`
+          ? `${req.label}: ${v}${unit}, below the ${spec.min}${unit} ${req.kind === "essential" ? "required" : "preferred"}${req.attribute === "years_experience" && spec.min && v / spec.min >= 0.75 ? ". Close to the experience this role is looking for" : ""}.`
           : `${req.label}: ${v}${unit}, above the ${spec.max}${unit} limit.`,
         evidence: evidenceOf(fact, "Candidate information"),
         compromise: belowMin ? `${v}${unit} vs ${spec.min}${unit} preferred` : undefined,

@@ -120,6 +120,10 @@ export function coversSlot(av: WeeklyAvailability | undefined, slot: Availabilit
     return { status: "unavailable", reason: `Not available on ${DAY_LABELS[slot.day].plural}` };
   }
 
+  if (day.blocks.length === 0) {
+    return { status: "unknown", reason: `Available on ${DAY_LABELS[slot.day].plural}, but no times were given` };
+  }
+
   for (const block of day.blocks) {
     if (block.start > slot.start) continue;
     if (block.end === null) {
@@ -131,6 +135,15 @@ export function coversSlot(av: WeeklyAvailability | undefined, slot: Availabilit
     }
     if (block.end >= slot.end) return { status: "available" };
   }
+
+  const span = slot.end - slot.start;
+  const bestOverlap = day.blocks.reduce((best, block) => {
+    if (block.end === null) return best;
+    const start = Math.max(block.start, slot.start);
+    const end = Math.min(block.end, slot.end);
+    return Math.max(best, end - start);
+  }, 0);
+  if (span > 0 && bestOverlap / span >= 0.75) return { status: "available" };
 
   const overlapsPartially = day.blocks.some((b) => b.start < slot.end && (b.end === null || b.end > slot.start));
   return {

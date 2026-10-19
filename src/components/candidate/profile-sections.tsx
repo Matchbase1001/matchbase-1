@@ -4,12 +4,13 @@ import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { searchSkills, suggestSkills } from "@/lib/domain/skill-match";
 import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, updateProfileSkills } from "@/server/actions/candidate";
 import type { EducationEntry, ExperienceEntry, QualificationFact } from "@/lib/domain/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form-controls";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 type RoleDraft = { id?: string; title: string; employer: string; industry: string; startDate: string; endDate: string; responsibilities: string };
 type EduDraft = { id?: string; school: string; credential: string; startDate: string; endDate: string; details: string };
@@ -58,7 +59,7 @@ export function ProfileSections({
     <>
       <ExperienceSection editable={editable} items={experience} />
       <EducationSection editable={editable} items={education} />
-      <TagSection editable={editable} title="Skills" empty="No skills yet." items={skills} save={updateProfileSkills} />
+      <TagSection editable={editable} title="Skills" empty="No skills yet." items={skills} save={updateProfileSkills} suggest />
       <TagSection editable={editable} title="Interests" empty="No interests yet." items={interests} save={updateProfileInterests} />
       <QualificationsSection editable={editable} items={qualifications ?? []} />
     </>
@@ -163,7 +164,13 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                 </Field>
               </div>
               <Field label="What you did" htmlFor={`role-${i}-did`} className="md:col-span-2">
-                <Textarea id={`role-${i}-did`} rows={2} maxLength={1000} value={role.responsibilities} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, responsibilities: e.target.value } : x)))} />
+                <Textarea
+                  id={`role-${i}-did`}
+                  rows={2}
+                  maxLength={1000}
+                  value={role.responsibilities}
+                  onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, responsibilities: e.target.value } : x)))}
+                />
               </Field>
             </div>
           ))}
@@ -188,7 +195,7 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                 {role.industry ? ` · ${role.industry}` : ""}
                 {range(role.startDate, role.endDate) ? ` · ${range(role.startDate, role.endDate)}` : ""}
               </p>
-              {role.responsibilities ? <p className="mt-1 whitespace-pre-line text-sm">{role.responsibilities}</p> : null}
+              {role.responsibilities ? <p className="mt-1 text-sm whitespace-pre-line">{role.responsibilities}</p> : null}
             </li>
           ))}
         </ul>
@@ -277,7 +284,7 @@ function EducationSection({ editable, items }: { editable?: boolean; items: Educ
                 {item.school}
                 {range(item.startDate, item.endDate) ? ` · ${range(item.startDate, item.endDate)}` : ""}
               </p>
-              {item.details ? <p className="mt-1 whitespace-pre-line text-sm">{item.details}</p> : null}
+              {item.details ? <p className="mt-1 text-sm whitespace-pre-line">{item.details}</p> : null}
             </li>
           ))}
         </ul>
@@ -294,29 +301,37 @@ function TagSection({
   items,
   editable,
   save,
+  suggest = false,
 }: {
   title: string;
   empty: string;
   items: string[];
   editable?: boolean;
   save: (values: string[]) => Promise<{ ok: true; data?: undefined; message?: string } | { ok: false; error: string }>;
+  suggest?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string[]>([]);
   const [text, setText] = useState("");
+  const [highlight, setHighlight] = useState(-1);
   const [pending, start] = useTransition();
   if (!editable && items.length === 0) return null;
 
-  const add = () => {
-    const next = text.trim();
+  const completions = suggest ? searchSkills(text, draft) : [];
+  const ideas = suggest && text.trim().length < 2 ? suggestSkills(draft) : [];
+
+  const add = (value = text) => {
+    const next = value.trim();
     if (!next) return;
     if (draft.some((item) => item.toLowerCase() === next.toLowerCase())) {
       setText("");
+      setHighlight(-1);
       return;
     }
     setDraft([...draft, next].slice(0, 40));
     setText("");
+    setHighlight(-1);
   };
 
   const persist = () =>
@@ -364,25 +379,69 @@ function TagSection({
             ))}
             {draft.length === 0 ? <li className="text-sm text-muted-foreground">{empty}</li> : null}
           </ul>
+          {ideas.length ? (
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Suggested skills employers filter on</p>
+              <div className="flex flex-wrap gap-1.5">
+                {ideas.map((idea) => (
+                  <Button key={idea} type="button" variant="secondary" size="sm" onClick={() => add(idea)}>
+                    <Plus /> {idea}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <div className="flex gap-2">
-            <Input
-              aria-label={`Add ${title.toLowerCase()}`}
-              value={text}
-              maxLength={60}
-              placeholder={`Add ${title.toLowerCase()} and press Enter`}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  add();
-                }
-              }}
-              className="max-w-sm"
-            />
-            <Button type="button" variant="secondary" onClick={add}>
+            <div className="relative max-w-sm flex-1">
+              <Input
+                aria-label={`Add ${title.toLowerCase()}`}
+                aria-autocomplete={suggest ? "list" : undefined}
+                aria-expanded={completions.length > 0}
+                aria-controls={completions.length ? "skill-suggestions" : undefined}
+                value={text}
+                maxLength={60}
+                placeholder={suggest ? "Type a skill, such as stock inventory" : `Add ${title.toLowerCase()} and press Enter`}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setHighlight(-1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" && completions.length) {
+                    e.preventDefault();
+                    setHighlight((index) => (index + 1) % completions.length);
+                  } else if (e.key === "ArrowUp" && completions.length) {
+                    e.preventDefault();
+                    setHighlight((index) => (index <= 0 ? completions.length - 1 : index - 1));
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    add(highlight >= 0 ? completions[highlight] : text);
+                  } else if (e.key === "Escape") {
+                    setHighlight(-1);
+                  }
+                }}
+              />
+              {completions.length ? (
+                <ul id="skill-suggestions" role="listbox" className="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md border border-border bg-surface py-1 shadow-md">
+                  {completions.map((option, index) => (
+                    <li key={option} role="option" aria-selected={index === highlight}>
+                      <button
+                        type="button"
+                        className={cn("w-full px-3 py-1.5 text-left text-sm hover:bg-surface-subtle", index === highlight && "bg-surface-subtle")}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => add(option)}
+                      >
+                        {option}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+            <Button type="button" variant="secondary" onClick={() => add()}>
               Add
             </Button>
           </div>
+          {suggest ? <p className="text-xs text-muted-foreground">Related wording counts. Stock inventory matches stock control and inventory control.</p> : null}
           <SaveRow pending={pending} onCancel={() => setEditing(false)} />
         </form>
       ) : items.length ? (
@@ -464,9 +523,7 @@ function QualificationsSection({ editable, items }: { editable?: boolean; items:
             <li key={`${q.name}-${i}`} className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-sm font-medium">{q.name}</p>
-                <p className="text-[13px] text-muted-foreground">
-                  {[q.issuer, q.expiresAt ? `Expires ${formatDate(q.expiresAt.slice(0, 10))}` : null].filter(Boolean).join(" · ")}
-                </p>
+                <p className="text-[13px] text-muted-foreground">{[q.issuer, q.expiresAt ? `Expires ${formatDate(q.expiresAt.slice(0, 10))}` : null].filter(Boolean).join(" · ")}</p>
               </div>
               {q.source && q.source !== "self_reported" ? <Badge tone="outline">{SOURCE_LABEL[q.source] ?? q.source}</Badge> : null}
             </li>

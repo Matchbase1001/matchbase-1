@@ -66,7 +66,7 @@ export const REQUIREMENT_TEMPLATES: RequirementTemplate[] = [
   {
     key: "skills",
     label: "Skills",
-    description: "Match a set of skills",
+    description: "Match a set of skills, including related wording",
     type: "multi_choice",
     build: () => ({
       label: "Key skills",

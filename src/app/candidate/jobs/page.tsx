@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { UrlSelect } from "@/components/ui/url-filters";
 import { ARRANGEMENT_LABELS, formatEmploymentTypes } from "@/lib/domain/labels";
+import { expandSkillTerms, matchedSkill } from "@/lib/domain/skill-match";
+import type { Job } from "@/lib/domain/types";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { requireCandidate } from "@/server/auth/session";
 import { brand } from "@/config/brand";
@@ -32,7 +34,7 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
     return haystack.includes(locationQ);
   };
   const rows = all
-    .filter((j) => !q || `${j.title} ${j.industry} ${j.description}`.toLowerCase().includes(q))
+    .filter((j) => !q || jobSearchText(j).includes(q))
     .filter(matchesLocation)
     .map((job) => ({ job, org: state.organisations.find((o) => o.id === job.orgId)!, fit: jobFit(candidate, job) }))
     .filter((r) => !fit || (fit === "good" ? r.fit.employerSide.essential !== "does_not_meet" : true))
@@ -75,6 +77,7 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
         <ul className="grid gap-3 md:grid-cols-2">
           {rows.map(({ job, org, fit: f }) => {
             const h = fitHeadline(f);
+            const related = relatedSkillLine(candidate.skills, job);
             return (
               <li key={job.id}>
                 <Link href={`/candidate/jobs/${job.id}`} className="block h-full rounded-xl border border-border bg-surface p-5 transition-colors hover:border-primary/50">
@@ -95,6 +98,7 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
                   ) : null}
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <Badge tone={h.tone}>{h.label}</Badge>
+                    {related ? <Badge tone="neutral">{related}</Badge> : null}
                     <Badge tone="intelligence">
                       {f.candidateSide.alignedCount}/{f.candidateSide.dimensions.length} of your preferences
                     </Badge>
@@ -108,4 +112,20 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
       )}
     </>
   );
+}
+
+function jobSearchText(job: Job): string {
+  const required = job.requirements.flatMap((requirement) => (requirement.attribute === "skills" && requirement.spec.type === "multi_choice" ? requirement.spec.accepted : []));
+  return `${job.title} ${job.industry} ${job.description} ${required.join(" ")} ${expandSkillTerms(required).join(" ")}`.toLowerCase();
+}
+
+function relatedSkillLine(skills: string[], job: Job): string | null {
+  for (const requirement of job.requirements) {
+    if (requirement.attribute !== "skills" || requirement.spec.type !== "multi_choice") continue;
+    for (const accepted of requirement.spec.accepted) {
+      const hit = matchedSkill(accepted, skills);
+      if (hit?.related) return `${hit.skill} matches ${accepted}`;
+    }
+  }
+  return null;
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Candidate, CriterionStatus, Job, MatchResult, PipelineStage } from "@/lib/domain/types";
 import { profileToFacts } from "@/lib/forms/questions";
+import { isDiscoverableBy, toPreview, type CandidatePreview } from "@/server/queries/marketplace";
 import { evaluateApplication } from "@/lib/matching/evaluate";
 import { evaluateCandidateSide, type CandidateSideResult } from "@/lib/matching/two-way";
 import { db } from "@/server/demo/store";
@@ -96,5 +97,16 @@ export function recommendedJobs(candidate: Candidate, limit = 4): { job: Job; or
     .map((job) => ({ job, orgName: state.organisations.find((o) => o.id === job.orgId)?.name ?? "", fit: jobFit(candidate, job) }))
     .filter((r) => r.fit.employerSide.essential !== "does_not_meet" && !r.fit.candidateSide.dimensions.some((d) => d.status === "misaligned" && (d.key === "location" || d.key === "arrangement")))
     .sort((a, b) => order[a.fit.employerSide.essential] - order[b.fit.employerSide.essential] || b.fit.candidateSide.alignedCount - a.fit.candidateSide.alignedCount)
+    .slice(0, limit);
+}
+
+/** Discoverable candidates ranked with the same fit used on the candidate jobs page. */
+export function suitableCandidates(job: Job, orgId: string, limit = 5): { preview: CandidatePreview; fit: JobFit }[] {
+  const order = { meets: 0, insufficient_info: 1, needs_review: 2, does_not_meet: 3 };
+  return db()
+    .candidates.filter((candidate) => isDiscoverableBy(candidate, orgId))
+    .map((candidate) => ({ preview: toPreview(candidate), fit: jobFit(candidate, job) }))
+    .filter((row) => row.fit.employerSide.essential !== "does_not_meet")
+    .sort((a, b) => order[a.fit.employerSide.essential] - order[b.fit.employerSide.essential] || (b.fit.employerSide.preferenceScore ?? 0) - (a.fit.employerSide.preferenceScore ?? 0))
     .slice(0, limit);
 }

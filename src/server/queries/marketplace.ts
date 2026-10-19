@@ -1,5 +1,6 @@
 import "server-only";
 import type { Candidate, SearchStatus, Weekday } from "@/lib/domain/types";
+import { expandSkillTerms } from "@/lib/domain/skill-match";
 import { summariseAvailability } from "@/lib/domain/time";
 import { freshness } from "@/lib/domain/freshness";
 import { isWithinPast } from "@/lib/utils";
@@ -92,7 +93,7 @@ export function searchMarketplace(orgId: string, f: MarketplaceFilters) {
     if (f.day && c.availability.days[f.day].status !== "available") return false;
     if (f.minYears && c.yearsExperience < f.minYears) return false;
     if (q) {
-      const hay = [c.headline, ...c.skills, ...c.experience.map((e) => e.title), ...c.qualifications.map((x) => x.name)].join(" ").toLowerCase();
+      const hay = [c.headline, ...c.skills, ...expandSkillTerms(c.skills), ...c.experience.map((e) => e.title), ...c.qualifications.map((x) => x.name)].join(" ").toLowerCase();
       if (!q.split(/\s+/).every((t) => hay.includes(t))) return false;
     }
     return true;

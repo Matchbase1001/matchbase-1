@@ -128,7 +128,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
                 <label htmlFor="tp-q" className="mb-1 block text-xs font-medium text-muted-foreground">
                   Skills or experience
                 </label>
-                <Input id="tp-q" name="q" defaultValue={filters.q} placeholder="e.g. barista, React" />
+                <Input id="tp-q" name="q" defaultValue={filters.q} placeholder="e.g. inventory, barista, React" />
               </div>
               <div>
                 <label htmlFor="tp-city" className="mb-1 block text-xs font-medium text-muted-foreground">
