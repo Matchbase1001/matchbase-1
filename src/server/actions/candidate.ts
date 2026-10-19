@@ -3,12 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { sanitizeAvailability } from "@/lib/domain/time";
-import type { ConsentType, Weekday } from "@/lib/domain/types";
+import type { ConsentType, QualificationDocument, Weekday } from "@/lib/domain/types";
 import { AUSTRALIAN_REGIONS } from "@/lib/jobs/details";
 import { requireCandidate } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { audit, notify } from "@/server/services/audit";
-import { deleteStoredDocument, storeDocument, storeProfilePhoto, UploadError } from "@/server/services/storage";
+import { deleteStoredDocument, qualificationDocId, readDocument, storeDocument, storeProfilePhoto, storeQualificationEvidence, UploadError } from "@/server/services/storage";
 import { answerClarification, declineClarification, moveStage } from "@/server/services/clarifications";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -284,9 +284,44 @@ export async function updateProfileContact(input: z.input<typeof contactSchema>)
   });
 }
 
+const qualificationDocumentSchema = z.object({
+  storageKey: z.string().regex(/^[\w-]+\/qual_[\w]+\.(pdf|jpg|png|webp)$/),
+  fileName: z.string().trim().min(1).max(120),
+  mimeType: z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp"]),
+  sizeBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(5 * 1024 * 1024),
+  uploadedAt: z.string().min(10).max(40),
+});
+
 const qualificationsSchema = z
-  .array(z.object({ name: z.string().trim().min(2, "Enter a name").max(80), issuer: z.string().trim().max(80).optional(), expiresAt: optionalDate }))
+  .array(
+    z.object({
+      name: z.string().trim().min(2, "Enter a name").max(80),
+      issuer: z.string().trim().max(80).optional(),
+      achievedAt: optionalDate,
+      document: qualificationDocumentSchema.optional(),
+    }),
+  )
   .max(20);
+
+export async function uploadQualificationDocument(form: FormData): Promise<ActionResult<QualificationDocument>> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const file = form.get("file");
+    if (!(file instanceof File) || file.size === 0) throw new UserFacingError("Choose a PDF or a screenshot to upload.");
+    let stored;
+    try {
+      stored = await storeQualificationEvidence(file, candidate.id);
+    } catch (err) {
+      if (err instanceof UploadError) throw new UserFacingError(err.message);
+      throw err;
+    }
+    return { ...stored, uploadedAt: new Date().toISOString() };
+  });
+}
 
 export async function updateProfileQualifications(qualifications: unknown): Promise<ActionResult> {
   return run(async () => {
@@ -294,11 +329,26 @@ export async function updateProfileQualifications(qualifications: unknown): Prom
     const parsed = qualificationsSchema.safeParse(qualifications);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your qualifications.");
     const day = (d?: string) => d?.slice(0, 10) || undefined;
+    const priorQualifications = candidate.qualifications;
+    const previousDocs = priorQualifications.flatMap((q) => (q.document ? [q.document.storageKey] : []));
+    const keptKeys = new Set<string>();
     candidate.qualifications = parsed.data.map((q) => {
-      const next = { name: q.name, issuer: q.issuer || undefined, expiresAt: day(q.expiresAt) };
-      const prior = candidate.qualifications.find((p) => p.name === next.name && day(p.expiresAt) === next.expiresAt && (p.issuer || undefined) === next.issuer);
-      return { ...next, expiresAt: prior?.expiresAt ?? next.expiresAt, source: prior?.source ?? ("self_reported" as const) };
+      const prior = priorQualifications.find((p) => p.name.toLowerCase() === q.name.toLowerCase());
+      const document = q.document && q.document.storageKey.startsWith(`${candidate.id}/`) && qualificationDocId(q.document.storageKey) && readDocument(q.document.storageKey) ? q.document : undefined;
+      if (document) keptKeys.add(document.storageKey);
+      const source = document ? "evidence_uploaded" : prior?.source && prior.source !== "evidence_uploaded" ? prior.source : "self_reported";
+      return {
+        name: q.name,
+        issuer: q.issuer || undefined,
+        achievedAt: day(q.achievedAt),
+        expiresAt: prior?.expiresAt,
+        document,
+        source,
+      };
     });
+    for (const key of previousDocs) {
+      if (!keptKeys.has(key)) deleteStoredDocument(key);
+    }
     touchProfile(candidate);
     return undefined;
   });

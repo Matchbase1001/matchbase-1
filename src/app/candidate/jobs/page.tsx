@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MapPin, Search } from "lucide-react";
+import { MapPin, Search, Sparkles } from "lucide-react";
 import { fitHeadline } from "@/components/candidate/two-way-fit";
 import { JobsLocationFilter } from "@/components/candidate/jobs-location-filter";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { UrlSelect } from "@/components/ui/url-filters";
 import { ARRANGEMENT_LABELS, formatEmploymentTypes } from "@/lib/domain/labels";
@@ -11,7 +12,7 @@ import { formatSalaryRange } from "@/lib/matching/units";
 import { requireCandidate } from "@/server/auth/session";
 import { brand } from "@/config/brand";
 import { db } from "@/server/demo/store";
-import { browsableJobs, jobFit } from "@/server/queries/candidate";
+import { browsableJobs, jobFit, recommendedJobs } from "@/server/queries/candidate";
 
 export const metadata: Metadata = { title: "Jobs" };
 
@@ -31,6 +32,7 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
     const haystack = `${j.location.city} ${j.location.label} ${j.location.country}`.toLowerCase();
     return haystack.includes(locationQ);
   };
+  const recs = candidate.notificationPrefs.jobRecommendations ? recommendedJobs(candidate) : [];
   const rows = all
     .filter((j) => !q || `${j.title} ${j.industry} ${j.description}`.toLowerCase().includes(q))
     .filter(matchesLocation)
@@ -41,6 +43,36 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
   return (
     <>
       <PageHeader title="Jobs" description={`Open roles from employers on ${brand.name}, sorted by two-way fit with your profile.`} />
+      {recs.length ? (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Sparkles className="size-4 text-intelligence" aria-hidden /> Jobs that fit you
+            </CardTitle>
+            <CardDescription>Matched both ways: their requirements and your preferences.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            {recs.map(({ job, orgName, fit: recommendation }) => {
+              const h = fitHeadline(recommendation);
+              return (
+                <Link key={job.id} href={`/candidate/jobs/${job.id}`} className="rounded-lg border border-border p-4 transition-colors hover:border-primary/50 hover:bg-surface-subtle">
+                  <p className="font-medium">{job.title}</p>
+                  <p className="text-[13px] text-muted-foreground">
+                    {orgName} · {job.location.label}
+                  </p>
+                  {job.salary ? <p className="mt-1 text-[13px]">{formatSalaryRange(job.salary)}</p> : null}
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Badge tone={h.tone}>{h.label}</Badge>
+                    <Badge tone="intelligence">
+                      {recommendation.candidateSide.alignedCount}/{recommendation.candidateSide.dimensions.length} preferences
+                    </Badge>
+                  </div>
+                </Link>
+              );
+            })}
+          </CardContent>
+        </Card>
+      ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <form className="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="search">
           <div className="relative min-w-48 flex-1 sm:max-w-sm">

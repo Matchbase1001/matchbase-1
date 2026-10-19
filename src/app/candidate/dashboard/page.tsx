@@ -1,21 +1,16 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, Eye, EyeOff, Inbox, MessageCircleQuestion, Send, Sparkles } from "lucide-react";
+import { ArrowRight, CalendarClock, Eye, EyeOff, Inbox, MessageCircleQuestion, Send } from "lucide-react";
 import { AvailabilityPanel } from "@/components/candidate/availability-panel";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
-import { fitHeadline } from "@/components/candidate/two-way-fit";
 import { FreshnessBadge } from "@/components/matching/status";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/misc";
+import { Card, CardContent } from "@/components/ui/card";
 import { freshness } from "@/lib/domain/freshness";
-import { CANDIDATE_STAGE } from "@/lib/domain/labels";
-import { formatSalaryRange } from "@/lib/matching/units";
-import { formatDateTime, relativeTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
-import { candidateApplications, recommendedJobs } from "@/server/queries/candidate";
+import { candidateApplications } from "@/server/queries/candidate";
 
 export const metadata: Metadata = { title: "My Dashboard" };
 
@@ -27,7 +22,6 @@ export default async function CandidateDashboard() {
   const pending = state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending");
   const invitations = state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending");
   const interviews = apps.filter((a) => a.nextInterview);
-  const recs = candidate.notificationPrefs.jobRecommendations ? recommendedJobs(candidate) : [];
   const orgName = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "An employer";
   const visible = candidate.marketplace.discoverable && !candidate.marketplace.paused;
   const avFresh = freshness(candidate.availabilityUpdatedAt, "availability");
@@ -84,98 +78,11 @@ export default async function CandidateDashboard() {
           </CardContent>
         </Card>
       ) : null}
-
-      <div className="space-y-6">
-          <Card>
-            <CardHeader className="flex-row items-center justify-between">
-              <div>
-                <CardTitle>Your applications</CardTitle>
-                <CardDescription>Latest updates first</CardDescription>
-              </div>
-              <Button asChild variant="ghost" size="sm">
-                <Link href="/candidate/applications">View all</Link>
-              </Button>
-            </CardHeader>
-            <CardContent className="p-0">
-              {apps.length ? (
-                <ul className="divide-y divide-border">
-                  {apps.slice(0, 5).map((a) => {
-                    const s = CANDIDATE_STAGE[a.stage];
-                    return (
-                      <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-                        <div className="min-w-0">
-                          <Link href={`/candidate/jobs/${a.jobId}`} className="font-medium hover:underline">
-                            {a.jobTitle}
-                          </Link>
-                          <p className="text-[13px] text-muted-foreground">
-                            {a.orgName} · updated {relativeTime(a.updatedAt)}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {a.nextInterview ? <span className="text-xs text-muted-foreground">Interview {formatDateTime(a.nextInterview.at)}</span> : null}
-                          <Badge tone={s.tone}>{s.label}</Badge>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <div className="p-5">
-                  <EmptyState
-                    title="No applications yet"
-                    description="Browse jobs and apply with your saved profile in a couple of clicks."
-                    action={
-                      <Button asChild size="sm">
-                        <Link href="/candidate/jobs">Browse jobs</Link>
-                      </Button>
-                    }
-                  />
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {recs.length ? (
-            <Card>
-              <CardHeader className="flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <Sparkles className="size-4 text-intelligence" aria-hidden /> Jobs that fit you
-                  </CardTitle>
-                  <CardDescription>Matched both ways: their requirements and your preferences.</CardDescription>
-                </div>
-                <Button asChild variant="ghost" size="sm">
-                  <Link href="/candidate/jobs">All jobs</Link>
-                </Button>
-              </CardHeader>
-              <CardContent className="grid gap-3 sm:grid-cols-2">
-                {recs.map(({ job, orgName: o, fit }) => {
-                  const h = fitHeadline(fit);
-                  return (
-                    <Link key={job.id} href={`/candidate/jobs/${job.id}`} className="rounded-lg border border-border p-4 transition-colors hover:border-primary/50 hover:bg-surface-subtle">
-                      <p className="font-medium">{job.title}</p>
-                      <p className="text-[13px] text-muted-foreground">
-                        {o} · {job.location.label}
-                      </p>
-                      {job.salary ? <p className="mt-1 text-[13px]">{formatSalaryRange(job.salary)}</p> : null}
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        <Badge tone={h.tone}>{h.label}</Badge>
-                        <Badge tone="intelligence">
-                          {fit.candidateSide.alignedCount}/{fit.candidateSide.dimensions.length} preferences
-                        </Badge>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          ) : null}
-      </div>
     </div>
   );
 }
 
-function Stat({ icon, label, value, href }: { icon: React.ReactNode; label: string; value: React.ReactNode; href: string }) {
+function Stat({ icon, label, value, href }: { icon: ReactNode; label: string; value: ReactNode; href: string }) {
   return (
     <Link href={href} className="flex items-center gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:border-border-strong">
       <span className="flex size-9 items-center justify-center rounded-lg bg-primary-soft text-primary [&_svg]:size-4">{icon}</span>
@@ -186,4 +93,3 @@ function Stat({ icon, label, value, href }: { icon: React.ReactNode; label: stri
     </Link>
   );
 }
-

@@ -1,6 +1,6 @@
 import type { AvailabilitySlot, WeeklyAvailability } from "@/lib/domain/types";
 import { WEEKDAYS } from "@/lib/domain/types";
-import { DAY_LABELS, formatMinutes, formatSlot } from "@/lib/domain/time";
+import { DAY_LABELS, formatMinutes, formatSlot, isAllDay } from "@/lib/domain/time";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -8,6 +8,7 @@ function daySummary(day: WeeklyAvailability["days"][keyof WeeklyAvailability["da
   if (day.status === "unknown") return { text: "Not provided", tone: "unknown" };
   if (day.status === "unavailable") return { text: "Unavailable", tone: "unavailable" };
   if (!day.blocks.length) return { text: "Available (times not given)", tone: "available" };
+  if (isAllDay(day)) return { text: "Available all day", tone: "available" };
   return {
     text: day.blocks.map((b) => `${formatMinutes(b.start)} – ${b.end === null ? "open-ended" : formatMinutes(b.end)}`).join(", "),
     tone: "available",

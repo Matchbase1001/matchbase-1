@@ -211,6 +211,46 @@ export async function storeProfilePhoto(file: File, scope: { ownerId: string }):
   return savePhoto(scope.ownerId, "jpg", jpeg);
 }
 
+const QUAL_DOC_KEY = /^[\w-]+\/(qual_[\w]+)\.(pdf|jpg|png|webp)$/;
+
+export type QualificationFile = { storageKey: string; mimeType: "application/pdf" | "image/jpeg" | "image/png" | "image/webp"; sizeBytes: number; fileName: string };
+
+/** PDF or a screenshot (JPEG, PNG, WEBP) stored against a candidate, not an employer. */
+export async function storeQualificationEvidence(file: File, ownerId: string): Promise<QualificationFile> {
+  if (!/^[\w-]+$/.test(ownerId)) throw new UploadError("That upload could not be stored.");
+  if (file.size === 0) throw new UploadError("The uploaded file is empty.");
+  if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("Files must be 5 MB or smaller.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let ext: "pdf" | "jpg" | "png" | "webp";
+  let mimeType: QualificationFile["mimeType"];
+  if (bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+    ext = "pdf";
+    mimeType = "application/pdf";
+  } else if (isJpeg(bytes)) {
+    ext = "jpg";
+    mimeType = "image/jpeg";
+  } else if (isPng(bytes)) {
+    ext = "png";
+    mimeType = "image/png";
+  } else if (isWebp(bytes)) {
+    ext = "webp";
+    mimeType = "image/webp";
+  } else {
+    throw new UploadError("Upload a PDF or a screenshot (PNG, JPEG, or WEBP).");
+  }
+  const storageKey = `${ownerId}/${newId("qual")}.${ext}`;
+  const full = path.join(root(), storageKey);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, bytes);
+  const fileName = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || `qualification.${ext}`;
+  return { storageKey, mimeType, sizeBytes: bytes.byteLength, fileName };
+}
+
+/** `cand_x/qual_abc.pdf` → `qual_abc`, or null when the key isn't qualification evidence. */
+export function qualificationDocId(storageKey: string): string | null {
+  return QUAL_DOC_KEY.exec(storageKey)?.[1] ?? null;
+}
+
 const DOC_KEY = /^[\w-]+\/[\w-]+\.(pdf|docx)$/;
 const FILE_KEY = /^[\w-]+\/[\w-]+\.(pdf|docx|jpg|png|webp)$/;
 

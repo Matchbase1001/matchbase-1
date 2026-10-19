@@ -2,9 +2,10 @@
 
 import { Plus, X } from "lucide-react";
 import { WEEKDAYS, type DayAvailability, type Weekday, type WeeklyAvailability } from "@/lib/domain/types";
-import { DAY_LABELS, hm, inputToMinutes, minutesToInput } from "@/lib/domain/time";
+import { DAY_LABELS, hm, inputToMinutes, isAllDay, minutesToInput } from "@/lib/domain/time";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form-controls";
+import { Checkbox } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
 const STATUS: { value: DayAvailability["status"]; label: string }[] = [
@@ -72,58 +73,71 @@ export function AvailabilityEditor({
               </div>
               {day.status === "available" ? (
                 <div className="flex flex-1 flex-col gap-2">
-                  {day.blocks.length === 0 ? <p className="text-xs text-muted-foreground">Available, times not given.</p> : null}
-                  {day.blocks.map((b, i) => (
-                    <div key={i} className="flex flex-wrap items-center gap-2">
-                      <label className="sr-only" htmlFor={`${idPrefix}-${d}-${i}-start`}>
-                        {DAY_LABELS[d].long} start time
-                      </label>
-                      <Input
-                        id={`${idPrefix}-${d}-${i}-start`}
-                        type="time"
-                        className="h-8 w-32"
-                        disabled={disabled}
-                        value={minutesToInput(b.start)}
-                        onChange={(e) => {
-                          const start = inputToMinutes(e.target.value);
-                          if (start === null) return;
-                          setDay(d, { ...day, blocks: day.blocks.map((x, j) => (j === i ? { ...x, start } : x)) });
-                        }}
-                      />
-                      <span className="text-xs text-muted-foreground">to</span>
-                      <label className="sr-only" htmlFor={`${idPrefix}-${d}-${i}-end`}>
-                        {DAY_LABELS[d].long} finish time (optional)
-                      </label>
-                      <Input
-                        id={`${idPrefix}-${d}-${i}-end`}
-                        type="time"
-                        className="h-8 w-32"
-                        disabled={disabled}
-                        value={b.end === null ? "" : minutesToInput(b.end === 1440 ? 1439 : b.end)}
-                        aria-invalid={b.end !== null && b.end <= b.start}
-                        onChange={(e) => {
-                          const end = e.target.value ? inputToMinutes(e.target.value) : null;
-                          setDay(d, { ...day, blocks: day.blocks.map((x, j) => (j === i ? { ...x, end } : x)) });
-                        }}
-                      />
-                      {b.end === null ? (
-                        <span className="text-xs text-warning-fg">No set finish</span>
-                      ) : b.end <= b.start ? (
-                        <span className="text-xs text-danger-fg">Finish must be after start</span>
-                      ) : null}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={disabled}
-                        aria-label={`Remove ${DAY_LABELS[d].long} time ${i + 1}`}
-                        onClick={() => setDay(d, { ...day, blocks: day.blocks.filter((_, j) => j !== i) })}
-                      >
-                        <X />
-                      </Button>
-                    </div>
-                  ))}
-                  {day.blocks.length < 4 ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={isAllDay(day)}
+                      disabled={disabled}
+                      onCheckedChange={(checked) =>
+                        setDay(d, checked === true ? { status: "available", blocks: [{ start: 0, end: 1440 }] } : { status: "available", blocks: [{ start: hm(9), end: hm(17) }] })
+                      }
+                      aria-label={`Available all day on ${DAY_LABELS[d].long}`}
+                    />
+                    Available all day
+                  </label>
+                  {isAllDay(day) ? <p className="text-xs text-muted-foreground">Fully available this day, including every shift.</p> : null}
+                  {!isAllDay(day) && day.blocks.length === 0 ? <p className="text-xs text-muted-foreground">Available, times not given.</p> : null}
+                  {!isAllDay(day) &&
+                    day.blocks.map((b, i) => (
+                      <div key={i} className="flex flex-wrap items-center gap-2">
+                        <label className="sr-only" htmlFor={`${idPrefix}-${d}-${i}-start`}>
+                          {DAY_LABELS[d].long} start time
+                        </label>
+                        <Input
+                          id={`${idPrefix}-${d}-${i}-start`}
+                          type="time"
+                          className="h-8 w-32"
+                          disabled={disabled}
+                          value={minutesToInput(b.start)}
+                          onChange={(e) => {
+                            const start = inputToMinutes(e.target.value);
+                            if (start === null) return;
+                            setDay(d, { ...day, blocks: day.blocks.map((x, j) => (j === i ? { ...x, start } : x)) });
+                          }}
+                        />
+                        <span className="text-xs text-muted-foreground">to</span>
+                        <label className="sr-only" htmlFor={`${idPrefix}-${d}-${i}-end`}>
+                          {DAY_LABELS[d].long} finish time (optional)
+                        </label>
+                        <Input
+                          id={`${idPrefix}-${d}-${i}-end`}
+                          type="time"
+                          className="h-8 w-32"
+                          disabled={disabled}
+                          value={b.end === null ? "" : minutesToInput(b.end === 1440 ? 1439 : b.end)}
+                          aria-invalid={b.end !== null && b.end <= b.start}
+                          onChange={(e) => {
+                            const end = e.target.value ? inputToMinutes(e.target.value) : null;
+                            setDay(d, { ...day, blocks: day.blocks.map((x, j) => (j === i ? { ...x, end } : x)) });
+                          }}
+                        />
+                        {b.end === null ? (
+                          <span className="text-xs text-warning-fg">No set finish</span>
+                        ) : b.end <= b.start ? (
+                          <span className="text-xs text-danger-fg">Finish must be after start</span>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={disabled}
+                          aria-label={`Remove ${DAY_LABELS[d].long} time ${i + 1}`}
+                          onClick={() => setDay(d, { ...day, blocks: day.blocks.filter((_, j) => j !== i) })}
+                        >
+                          <X />
+                        </Button>
+                      </div>
+                    ))}
+                  {!isAllDay(day) && day.blocks.length < 4 ? (
                     <Button
                       type="button"
                       variant="link"
