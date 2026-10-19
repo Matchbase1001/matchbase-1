@@ -1,13 +1,16 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { login } from "@/server/actions/auth";
+import type { Site } from "@/components/marketing/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({ next, site }: { next?: string; site: Site }) {
   const [state, action, pending] = useActionState(login, undefined);
+  const forgotHref = site === "employer" ? "/employers/forgot-password" : "/forgot-password";
   return (
     <form action={action} className="space-y-4" noValidate>
       {next ? <input type="hidden" name="next" value={next} /> : null}
@@ -22,6 +25,11 @@ export function LoginForm({ next }: { next?: string }) {
       <Field label="Password" htmlFor="password" error={state?.fieldErrors?.password}>
         <Input id="password" name="password" type="password" autoComplete="current-password" required aria-invalid={!!state?.fieldErrors?.password} />
       </Field>
+      <div className="flex justify-end">
+        <Button asChild variant="link" size="sm" className="h-auto px-0">
+          <Link href={forgotHref}>Forgot your password?</Link>
+        </Button>
+      </div>
       <Button type="submit" className="w-full" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
