@@ -46,6 +46,7 @@ function ErrorBanner({ message, testId }: { message: string; testId?: string }) 
 
 function SwitchSite({ site, action }: { site: Site; action: "login" | "signup" }) {
   if (site === "employer" && action === "login") return null;
+  if (site === "seeker" && action === "login") return null;
   return site === "employer" ? (
     <p className="text-center text-xs text-muted-foreground">
       Looking for work?{" "}
