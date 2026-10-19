@@ -45,6 +45,7 @@ function ErrorBanner({ message, testId }: { message: string; testId?: string }) 
 }
 
 function SwitchSite({ site, action }: { site: Site; action: "login" | "signup" }) {
+  if (site === "employer" && action === "login") return null;
   return site === "employer" ? (
     <p className="text-center text-xs text-muted-foreground">
       Looking for work?{" "}
@@ -69,7 +70,14 @@ function SwitchSite({ site, action }: { site: Site; action: "login" | "signup" }
 const PERSONAS = {
   employer: [
     { id: "owner", name: "Maya Chen", role: "Employer · Owner", org: "Northwind Collective", icon: Briefcase, blurb: "Full access: jobs, matching, simulator, billing." },
-    { id: "recruiter", name: "Daniel Okafor", role: "Employer · Recruiter", org: "Northwind Collective", icon: ClipboardCheck, blurb: "Screens applicants, sends clarifications, schedules interviews." },
+    {
+      id: "recruiter",
+      name: "Daniel Okafor",
+      role: "Employer · Recruiter",
+      org: "Northwind Collective",
+      icon: ClipboardCheck,
+      blurb: "Screens applicants, sends clarifications, schedules interviews.",
+    },
     { id: "hiring_manager", name: "Priya Raman", role: "Employer · Hiring manager", org: "Northwind Collective", icon: UsersRound, blurb: "Sees only assigned vacancies and leaves feedback." },
     { id: "platform_admin", name: "Alex Morgan", role: "Platform admin", org: "Operations", icon: ShieldCheck, blurb: "Aggregated platform metrics — no candidate PII by default." },
   ],
@@ -91,8 +99,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
   const session = await getSessionUser();
   if (session && !sp.demo) redirect(next ?? homeFor(session.user));
   const demoMode = env.APP_DATA_MODE === "demo";
-  const oauthError =
-    typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
+  const oauthError = typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
   const employer = site === "employer";
 
   return (
@@ -226,13 +233,7 @@ export async function CompleteSignupScreen({ site }: { site: Site }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <OAuthSignupForm
-          accountType={ACCOUNT_TYPE[site]}
-          initialName={pending.name ?? ""}
-          providerLabel={provider}
-          verifiedEmail={pending.email}
-          suggestedEmail={pending.suggestedEmail}
-        />
+        <OAuthSignupForm accountType={ACCOUNT_TYPE[site]} initialName={pending.name ?? ""} providerLabel={provider} verifiedEmail={pending.email} suggestedEmail={pending.suggestedEmail} />
         <p className="text-center text-sm text-muted-foreground">
           Not you?{" "}
           <Link href={SITES[site].login} className="font-medium text-primary hover:underline">
