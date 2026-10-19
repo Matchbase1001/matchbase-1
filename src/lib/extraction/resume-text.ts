@@ -1,3 +1,4 @@
+import { termsForSkill } from "@/lib/domain/skill-match";
 import { ALL_SKILLS } from "@/lib/domain/skills";
 
 /**
@@ -47,18 +48,6 @@ const QUALIFICATION_PATTERNS: [string, RegExp][] = [
   ["AWS Certified Cloud Practitioner", /\bAWS Certified Cloud Practitioner\b/i],
   ["Six Sigma Yellow Belt", /\bsix sigma yellow belt\b/i],
 ];
-
-const SKILL_ALIASES: Record<string, string[]> = {
-  "Customer service": ["customer service", "customer-facing", "serving customers"],
-  "POS systems": ["pos", "point of sale", "point-of-sale"],
-  Barista: ["barista", "espresso", "coffee machine"],
-  "Microsoft Excel": ["excel", "spreadsheets"],
-  "Node.js": ["node.js", "nodejs", "node js"],
-  "Forklift operation": ["forklift"],
-  "Pick and pack": ["pick and pack", "pick & pack", "picking and packing"],
-  "Team leadership": ["team leadership", "team leader", "supervised a team", "led a team", "supervising staff"],
-  "Cash handling": ["cash handling", "handling cash", "till", "cash register"],
-};
 
 const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
 const DATE = String.raw`(?:(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+|(\d{1,2})\/)?((?:19|20)\d{2})`;
@@ -121,7 +110,7 @@ export function suggestFromResumeText(text: string, known: { skills?: string[]; 
   const skills: Suggestion<string>[] = [];
   for (const skill of ALL_SKILLS) {
     if (haveSkill.has(skill.toLowerCase())) continue;
-    const terms = SKILL_ALIASES[skill] ?? [skill.toLowerCase()];
+    const terms = termsForSkill(skill);
     for (const term of terms) {
       const m = new RegExp(`(^|[^a-z])${escape(term)}($|[^a-z])`, "i").exec(input);
       if (m) {

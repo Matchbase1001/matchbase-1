@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { canonicalSkill, SKILLS_BY_INDUSTRY } from "@/lib/domain/skills";
-import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, updateProfileSkills, uploadQualificationDocument } from "@/server/actions/candidate";
+import { SkillPicker } from "@/components/candidate/skill-picker";
+import { canonicalSkill } from "@/lib/domain/skills";
+import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, uploadQualificationDocument } from "@/server/actions/candidate";
 import type { EducationEntry, ExperienceEntry, QualificationDocument, QualificationFact } from "@/lib/domain/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -64,15 +65,7 @@ export function ProfileSections({
     <>
       <ExperienceSection editable={editable} items={experience} />
       <EducationSection editable={editable} items={education} />
-      <TagSection
-        editable={editable}
-        title="Skills"
-        empty="No skills yet."
-        items={skills}
-        save={updateProfileSkills}
-        vocabulary
-        suggestions={Object.entries(SKILLS_BY_INDUSTRY).map(([group, groupSkills]) => ({ group, skills: groupSkills }))}
-      />
+      <SkillPicker editable={editable} items={skills} />
       <TagSection editable={editable} title="Interests" empty="No interests yet." items={interests} save={updateProfileInterests} />
       <QualificationsSection editable={editable} items={qualifications ?? []} />
     </>

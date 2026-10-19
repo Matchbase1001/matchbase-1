@@ -13,6 +13,7 @@ import { Field, Input, Select } from "@/components/ui/form-controls";
 import { Slider, Switch } from "@/components/ui/primitives";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
+import { searchSkills } from "@/lib/domain/skill-match";
 import { REQUIREMENT_TEMPLATES, newRequirement, type JobContext } from "./requirement-templates";
 
 export interface RequirementIssueLike {
@@ -169,7 +170,7 @@ function RequirementCard({
           <Field label="Requirement" htmlFor={`${id}-label`}>
             <Input id={`${id}-label`} value={req.label} disabled={disabled} onChange={(e) => onChange({ label: e.target.value })} />
           </Field>
-          <SpecEditor id={id} spec={req.spec} ctx={ctx} disabled={disabled} onChange={setSpec} />
+          <SpecEditor id={id} spec={req.spec} ctx={ctx} disabled={disabled} skillVocabulary={req.attribute === "skills"} onChange={setSpec} />
           {req.kind === "preferred" ? (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[13px]">
@@ -217,8 +218,26 @@ function RequirementCard({
   );
 }
 
-function ListInput({ id, label, value, onChange, disabled, hint }: { id: string; label: string; value: string[]; onChange: (v: string[]) => void; disabled?: boolean; hint?: string }) {
+function ListInput({
+  id,
+  label,
+  value,
+  onChange,
+  disabled,
+  hint,
+  suggestions,
+}: {
+  id: string;
+  label: string;
+  value: string[];
+  onChange: (v: string[]) => void;
+  disabled?: boolean;
+  hint?: string;
+  suggestions?: (query: string, exclude: string[]) => string[];
+}) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const matches = suggestions && query.trim().length >= 2 ? suggestions(query, value) : [];
   return (
     <Field label={label} htmlFor={id} hint={hint ?? "Separate with commas"}>
       <Input
@@ -241,6 +260,31 @@ function ListInput({ id, label, value, onChange, disabled, hint }: { id: string;
           setDraft(null);
         }}
       />
+      {suggestions ? (
+        <div className="relative mt-2">
+          <Input aria-label="Find a shared skill" value={query} disabled={disabled} placeholder="Find a skill, such as inventory" onChange={(e) => setQuery(e.target.value)} />
+          {matches.length ? (
+            <ul className="absolute z-10 mt-1 max-h-40 w-full overflow-auto rounded-md border border-border bg-surface py-1 shadow-md">
+              {matches.map((option) => (
+                <li key={option}>
+                  <button
+                    type="button"
+                    className="w-full px-3 py-1.5 text-left text-sm hover:bg-surface-subtle"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onChange([...value, option]);
+                      setDraft(null);
+                      setQuery("");
+                    }}
+                  >
+                    {option}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
     </Field>
   );
 }
@@ -280,7 +324,21 @@ function num(v: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-function SpecEditor({ id, spec, ctx, onChange, disabled }: { id: string; spec: RequirementSpec; ctx: JobContext; onChange: (s: RequirementSpec) => void; disabled?: boolean }) {
+function SpecEditor({
+  id,
+  spec,
+  ctx,
+  onChange,
+  disabled,
+  skillVocabulary = false,
+}: {
+  id: string;
+  spec: RequirementSpec;
+  ctx: JobContext;
+  onChange: (s: RequirementSpec) => void;
+  disabled?: boolean;
+  skillVocabulary?: boolean;
+}) {
   switch (spec.type) {
     case "yes_no":
       return (
@@ -300,7 +358,12 @@ function SpecEditor({ id, spec, ctx, onChange, disabled }: { id: string; spec: R
             label="Options"
             value={spec.options}
             disabled={disabled}
-            onChange={(options) => onChange({ ...spec, options, accepted: spec.accepted.filter((a) => options.includes(a)) })}
+            hint={skillVocabulary ? "Related wording still counts, such as stock inventory for stock control" : undefined}
+            suggestions={skillVocabulary ? searchSkills : undefined}
+            onChange={(options) => {
+              const added = options.filter((option) => !spec.options.includes(option));
+              onChange({ ...spec, options, accepted: [...spec.accepted.filter((option) => options.includes(option)), ...added] });
+            }}
           />
           <fieldset>
             <legend className="mb-1.5 text-[13px] font-medium">Accepted</legend>

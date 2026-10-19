@@ -1,3 +1,4 @@
+import { skillsRelated } from "@/lib/domain/skill-match";
 import type { AnswerValue, ApplicationQuestion, Candidate, Facts, Job, WeeklyAvailability } from "@/lib/domain/types";
 import { emptyAvailability, inputToMinutes, minutesToInput, sanitizeAvailability } from "@/lib/domain/time";
 import { jobPayBasis } from "@/lib/jobs/details";
@@ -269,8 +270,7 @@ export function prefillAnswers(job: Pick<Job, "salary" | "requirements" | "locat
         if (c.experience.length || c.yearsExperience > 0) out[q.id] = c.yearsExperience;
         break;
       case "skills": {
-        const have = new Set(c.skills.map(lower));
-        const picked = (q.options ?? []).filter((o) => have.has(lower(o)));
+        const picked = (q.options ?? []).filter((option) => c.skills.some((skill) => skillsRelated(skill, option)));
         if (picked.length) out[q.id] = picked;
         break;
       }
