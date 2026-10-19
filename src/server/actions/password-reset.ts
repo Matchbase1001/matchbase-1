@@ -1,0 +1,88 @@
+"use server";
+
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { confirmPasswordError } from "@/lib/signup-validation";
+import { hashPassword } from "@/server/auth/password";
+import { consumePasswordReset, issuePasswordReset, resetPath, type ResetSite } from "@/server/auth/password-reset";
+import { endSession } from "@/server/auth/session";
+import { signupCodeDeliveryAvailable } from "@/server/auth/signup-code";
+import { commit, db } from "@/server/demo/store";
+import { audit } from "@/server/services/audit";
+import { rateLimit } from "@/server/util/rate-limit";
+
+export type ResetRequestState =
+  | {
+      error?: string;
+      fieldErrors?: Record<string, string>;
+      /** Shown after a request. demoPath is only set for demo delivery — it is not emailed. */
+      sent?: { email: string; demoPath?: string };
+    }
+  | undefined;
+
+export type ResetCompleteState = { error?: string; fieldErrors?: Record<string, string> } | undefined;
+
+const REQUESTS_PER_EMAIL = 5;
+const REQUESTS_PER_IP = 20;
+const REQUEST_WINDOW_MS = 10 * 60_000;
+
+function parseSite(value: FormDataEntryValue | null): ResetSite | null {
+  return value === "seeker" || value === "employer" ? value : null;
+}
+
+export async function requestPasswordReset(_prev: ResetRequestState, form: FormData): Promise<ResetRequestState> {
+  const site = parseSite(form.get("site"));
+  if (!site) return { error: "Open the reset page from the sign-in screen and try again." };
+
+  const email = String(form.get("email") ?? "")
+    .trim()
+    .toLowerCase();
+  const parsed = z.email("Enter a valid email address").safeParse(email);
+  if (!parsed.success) return { fieldErrors: { email: parsed.error.issues[0]?.message ?? "Enter a valid email address" } };
+
+  const delivery = signupCodeDeliveryAvailable();
+  if (!delivery.ok) return { error: delivery.error };
+
+  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  if (!rateLimit(`password-reset:${email}`, REQUESTS_PER_EMAIL, REQUEST_WINDOW_MS).ok || !rateLimit(`password-reset-ip:${ip}`, REQUESTS_PER_IP, REQUEST_WINDOW_MS).ok) {
+    return { error: "Too many reset links requested. Please wait a few minutes and try again." };
+  }
+
+  const user = db().users.find((u) => u.email.toLowerCase() === email);
+  const demoPath = user ? resetPath(site, issuePasswordReset(user.id, site)) : undefined;
+  return { sent: { email, demoPath } };
+}
+
+function passwordFieldErrors(password: string, confirmPassword: string): Record<string, string> {
+  const fieldErrors: Record<string, string> = {};
+  if (password.length < 10) fieldErrors.password = "Use at least 10 characters";
+  else if (password.length > 200) fieldErrors.password = "Use at most 200 characters";
+  const confirmError = confirmPasswordError(password, confirmPassword);
+  if (confirmError) fieldErrors.confirmPassword = confirmError;
+  return fieldErrors;
+}
+
+export async function completePasswordReset(_prev: ResetCompleteState, form: FormData): Promise<ResetCompleteState> {
+  const token = String(form.get("token") ?? "");
+  const password = String(form.get("password") ?? "");
+  const confirmPassword = String(form.get("confirmPassword") ?? "");
+  const fieldErrors = passwordFieldErrors(password, confirmPassword);
+  if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
+
+  const pending = consumePasswordReset(token);
+  if (!pending) return { error: "This reset link is invalid or has expired. Request a new one." };
+
+  const state = db();
+  const user = state.users.find((u) => u.id === pending.userId);
+  if (!user) return { error: "This reset link is invalid or has expired. Request a new one." };
+
+  const passwordHash = hashPassword(password);
+  const cred = state.credentials.find((c) => c.userId === user.id);
+  if (cred) cred.passwordHash = passwordHash;
+  else state.credentials.push({ userId: user.id, passwordHash });
+  audit({ actorId: user.id, action: "auth.password_reset", targetType: "user", targetId: user.id });
+  commit();
+  await endSession();
+  redirect(pending.site === "employer" ? "/employers/login?reset=1" : "/login?reset=1");
+}

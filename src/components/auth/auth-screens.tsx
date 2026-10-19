@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Briefcase, CircleAlert, ClipboardCheck, ShieldCheck, UserRound, UsersRound } from "lucide-react";
+import { Briefcase, CircleAlert, CircleCheck, ClipboardCheck, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import { env } from "@/config/env";
 import { LoginForm } from "@/components/auth/login-form";
 import { OAuthButtons, OrDivider } from "@/components/auth/oauth-buttons";
@@ -69,7 +69,14 @@ function SwitchSite({ site, action }: { site: Site; action: "login" | "signup" }
 const PERSONAS = {
   employer: [
     { id: "owner", name: "Maya Chen", role: "Employer · Owner", org: "Northwind Collective", icon: Briefcase, blurb: "Full access: jobs, matching, simulator, billing." },
-    { id: "recruiter", name: "Daniel Okafor", role: "Employer · Recruiter", org: "Northwind Collective", icon: ClipboardCheck, blurb: "Screens applicants, sends clarifications, schedules interviews." },
+    {
+      id: "recruiter",
+      name: "Daniel Okafor",
+      role: "Employer · Recruiter",
+      org: "Northwind Collective",
+      icon: ClipboardCheck,
+      blurb: "Screens applicants, sends clarifications, schedules interviews.",
+    },
     { id: "hiring_manager", name: "Priya Raman", role: "Employer · Hiring manager", org: "Northwind Collective", icon: UsersRound, blurb: "Sees only assigned vacancies and leaves feedback." },
     { id: "platform_admin", name: "Alex Morgan", role: "Platform admin", org: "Operations", icon: ShieldCheck, blurb: "Aggregated platform metrics — no candidate PII by default." },
   ],
@@ -91,8 +98,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
   const session = await getSessionUser();
   if (session && !sp.demo) redirect(next ?? homeFor(session.user));
   const demoMode = env.APP_DATA_MODE === "demo";
-  const oauthError =
-    typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
+  const oauthError = typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
   const employer = site === "employer";
 
   return (
@@ -103,10 +109,15 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
           <CardDescription>{employer ? "Welcome back. Sign in to manage your jobs and team." : "Welcome back. Sign in to find work and manage your applications."}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {sp.reset === "1" ? (
+            <p role="status" className="flex items-start gap-2 rounded-md bg-intelligence-soft px-3 py-2 text-sm text-intelligence-text">
+              <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> Your password was updated. Sign in with your new password.
+            </p>
+          ) : null}
           {oauthError ? <ErrorBanner message={oauthError} testId="oauth-error" /> : null}
           <OAuthButtons options={signInOptions()} next={next} site={site} />
           <OrDivider label="or sign in with email" />
-          <LoginForm next={next} />
+          <LoginForm next={next} site={site} />
           <p className="text-center text-sm text-muted-foreground">
             New here?{" "}
             <Link href={SITES[site].signup} className="font-medium text-primary hover:underline">
@@ -226,13 +237,7 @@ export async function CompleteSignupScreen({ site }: { site: Site }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <OAuthSignupForm
-          accountType={ACCOUNT_TYPE[site]}
-          initialName={pending.name ?? ""}
-          providerLabel={provider}
-          verifiedEmail={pending.email}
-          suggestedEmail={pending.suggestedEmail}
-        />
+        <OAuthSignupForm accountType={ACCOUNT_TYPE[site]} initialName={pending.name ?? ""} providerLabel={provider} verifiedEmail={pending.email} suggestedEmail={pending.suggestedEmail} />
         <p className="text-center text-sm text-muted-foreground">
           Not you?{" "}
           <Link href={SITES[site].login} className="font-medium text-primary hover:underline">
