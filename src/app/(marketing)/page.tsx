@@ -14,9 +14,9 @@ export default function HomePage() {
             <p className="inline-flex items-center gap-2 rounded-full border border-intelligence/30 bg-intelligence-soft px-3 py-1 text-xs font-medium text-intelligence-text">
               <Sparkles className="size-3.5" aria-hidden /> Free for job seekers
             </p>
-            <h1 className="mt-5 text-4xl font-semibold tracking-tight text-navy sm:text-5xl lg:text-[56px] lg:leading-[1.05]">Find work that fits your life.</h1>
+            <h1 className="mt-5 text-4xl font-semibold tracking-tight text-navy sm:text-5xl lg:text-[56px] lg:leading-[1.05]">Where your next chapter begins.</h1>
             <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
-              Build one profile, tell us when and how you want to work, and see exactly why each job is — or isn&apos;t — a good fit before you apply.
+              Build your profile, define what matters to you, and discover jobs that match your skills, preferences, and goals — with clear insights into why each role fits.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button asChild size="lg">

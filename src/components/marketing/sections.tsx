@@ -302,7 +302,7 @@ export const EMPLOYER_BENEFITS = [
 
 export function SeekerHowItWorks() {
   const steps = [
-    { icon: UserRoundPlus, title: "Create one free profile", body: "Sign up with Google, Apple or your email. Add your skills, licences and experience once." },
+    { icon: UserRoundPlus, title: "Create a free profile", body: "Sign up with Google, Apple or your email. Add your skills, licences and experience once." },
     { icon: CalendarClock, title: "Say when and how you want to work", body: "Set your available days and hours, pay expectations, location and arrangement." },
     { icon: Search, title: "See why each job fits", body: "Every role shows how it lines up with your hours, pay and location — side by side." },
     { icon: Send, title: "Apply in minutes", body: "Short, relevant forms on your phone. If something's unclear, you get one simple question." },

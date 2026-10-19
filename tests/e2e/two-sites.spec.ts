@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("the main site is for job seekers, and its top-right button opens the employer site", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find work that fits your life.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Where your next chapter begins.");
   const header = page.getByRole("banner");
   await expect(header.getByRole("link", { name: "Get Started" })).toHaveCount(0);
   await expect(header.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
@@ -16,7 +16,7 @@ test("the main site is for job seekers, and its top-right button opens the emplo
 
   await header.getByRole("link", { name: "Employee Site" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find work that fits your life.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Where your next chapter begins.");
 });
 
 test("old marketing addresses move to the right site", async ({ page }) => {
