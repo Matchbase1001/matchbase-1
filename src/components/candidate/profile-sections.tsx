@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { canonicalSkill, SKILLS_BY_INDUSTRY } from "@/lib/domain/skills";
 import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, updateProfileSkills, uploadQualificationDocument } from "@/server/actions/candidate";
 import type { EducationEntry, ExperienceEntry, QualificationDocument, QualificationFact } from "@/lib/domain/types";
 import { Badge } from "@/components/ui/badge";
@@ -63,7 +64,15 @@ export function ProfileSections({
     <>
       <ExperienceSection editable={editable} items={experience} />
       <EducationSection editable={editable} items={education} />
-      <TagSection editable={editable} title="Skills" empty="No skills yet." items={skills} save={updateProfileSkills} />
+      <TagSection
+        editable={editable}
+        title="Skills"
+        empty="No skills yet."
+        items={skills}
+        save={updateProfileSkills}
+        vocabulary
+        suggestions={Object.entries(SKILLS_BY_INDUSTRY).map(([group, groupSkills]) => ({ group, skills: groupSkills }))}
+      />
       <TagSection editable={editable} title="Interests" empty="No interests yet." items={interests} save={updateProfileInterests} />
       <QualificationsSection editable={editable} items={qualifications ?? []} />
     </>
@@ -299,18 +308,31 @@ function EducationSection({ editable, items }: { editable?: boolean; items: Educ
   );
 }
 
+const SKILL_LIMIT = 40;
+
+function hasTag(list: string[], value: string) {
+  const key = value.toLowerCase();
+  return list.some((item) => item.toLowerCase() === key);
+}
+
 function TagSection({
   title,
   empty,
   items,
   editable,
   save,
+  suggestions,
+  vocabulary,
 }: {
   title: string;
   empty: string;
   items: string[];
   editable?: boolean;
   save: (values: string[]) => Promise<{ ok: true; data?: undefined; message?: string } | { ok: false; error: string }>;
+  /** Employer skill groups. Each name is the exact label employers filter on. */
+  suggestions?: { group: string; skills: string[] }[];
+  /** Spell typed skills the same way employers filter them. */
+  vocabulary?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -319,29 +341,58 @@ function TagSection({
   const [pending, start] = useTransition();
   if (!editable && items.length === 0) return null;
 
+  const chosen = editing ? draft : items;
+  const spell = (value: string) => (vocabulary ? canonicalSkill(value) : value.trim());
+
   const add = () => {
-    const next = text.trim();
+    const next = spell(text);
     if (!next) return;
-    if (draft.some((item) => item.toLowerCase() === next.toLowerCase())) {
+    if (hasTag(draft, next)) {
       setText("");
       return;
     }
-    setDraft([...draft, next].slice(0, 40));
+    setDraft([...draft, next].slice(0, SKILL_LIMIT));
     setText("");
   };
 
-  const persist = () =>
+  const persistList = (values: string[], done: () => void, message: string) =>
     start(async () => {
-      const res = await save(draft);
+      const res = await save(values);
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
-      toast.success(`${title} saved`);
-      setEditing(false);
-      setText("");
+      toast.success(message);
+      done();
       router.refresh();
     });
+
+  const persist = () =>
+    persistList(
+      draft,
+      () => {
+        setEditing(false);
+        setText("");
+      },
+      `${title} saved`,
+    );
+
+  const addSuggested = (skill: string) => {
+    const next = spell(skill);
+    if (!next || hasTag(chosen, next) || pending) return;
+    if (chosen.length >= SKILL_LIMIT) {
+      toast.error(`You can list up to ${SKILL_LIMIT} skills.`);
+      return;
+    }
+    const values = [...chosen, next];
+    if (editing) {
+      setDraft(values);
+      return;
+    }
+    persistList(values, () => {}, `${next} added`);
+  };
+
+  const remaining = (suggestions ?? []).map((group) => ({ ...group, skills: group.skills.filter((skill) => !hasTag(chosen, skill)) })).filter((group) => group.skills.length > 0);
 
   return (
     <SectionFrame
@@ -407,6 +458,30 @@ function TagSection({
       ) : (
         <p className="text-sm text-muted-foreground">{empty}</p>
       )}
+      {editable && remaining.length > 0 ? (
+        <div className="mt-4 space-y-3">
+          <p className="text-xs font-medium text-muted-foreground">Suggested skills employers filter on</p>
+          {remaining.map((group) => (
+            <div key={group.group}>
+              <p className="text-xs text-muted-foreground">{group.group}</p>
+              <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                {group.skills.map((skill) => (
+                  <li key={skill}>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => addSuggested(skill)}
+                      className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-xs hover:border-primary hover:bg-primary-soft hover:text-primary disabled:opacity-50"
+                    >
+                      {skill}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </SectionFrame>
   );
 }
