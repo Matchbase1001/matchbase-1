@@ -4,24 +4,56 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-/** Primary: Today, Work, Pay, Messages, Profile. Job-seeking stays one tap away; URLs unchanged. */
-const NAV = [
-  { href: "/candidate/dashboard", label: "Today" },
-  { href: "/candidate/employee", label: "Work" },
-  { href: "/candidate/employee#pay", label: "Pay" },
-  { href: "/candidate/messages", label: "Messages", badgeKey: "messages" as const },
-  { href: "/candidate/profile", label: "Profile" },
-  { href: "/candidate/jobs", label: "Jobs" },
-  { href: "/candidate/applications", label: "Applications" },
-  { href: "/candidate/invitations", label: "Invitations", badgeKey: "invitations" as const },
-  { href: "/candidate/availability", label: "Availability" },
-  { href: "/candidate/preferences", label: "Preferences" },
-  { href: "/candidate/privacy", label: "Privacy" },
-  { href: "/candidate/settings", label: "Settings" },
-];
+/**
+ * The person's navigation changes with their employment status:
+ * - seeking: finding work (no accepted offer yet)
+ * - getting_started: offer accepted — onboarding for that employment
+ * - working: employment activated — timetable, time and pay
+ * Job seeking stays available in every stage and is never disclosed to an employer.
+ */
+export type CandidateStage = "seeking" | "getting_started" | "working";
 
-export function CandidateNav({ badges }: { badges: { messages: number; invitations: number } }) {
+const NAVS: Record<CandidateStage, { href: string; label: string; badgeKey?: "messages" | "invitations" }[]> = {
+  seeking: [
+    { href: "/candidate/dashboard", label: "Today" },
+    { href: "/candidate/jobs", label: "Find work" },
+    { href: "/candidate/applications", label: "Applications" },
+    { href: "/candidate/auto-apply", label: "Application assistant" },
+    { href: "/candidate/invitations", label: "Invitations", badgeKey: "invitations" },
+    { href: "/candidate/messages", label: "Messages", badgeKey: "messages" },
+    { href: "/candidate/profile", label: "Profile" },
+    { href: "/candidate/availability", label: "Availability" },
+    { href: "/candidate/preferences", label: "Preferences" },
+    { href: "/candidate/privacy", label: "Privacy" },
+    { href: "/candidate/settings", label: "Settings" },
+  ],
+  getting_started: [
+    { href: "/candidate/dashboard", label: "Today" },
+    { href: "/candidate/employee", label: "Getting started" },
+    { href: "/candidate/jobs", label: "Find work" },
+    { href: "/candidate/applications", label: "Applications" },
+    { href: "/candidate/messages", label: "Messages", badgeKey: "messages" },
+    { href: "/candidate/profile", label: "Profile" },
+    { href: "/candidate/privacy", label: "Privacy" },
+    { href: "/candidate/settings", label: "Settings" },
+  ],
+  working: [
+    { href: "/candidate/dashboard", label: "Today" },
+    { href: "/candidate/employee", label: "My work" },
+    { href: "/candidate/employee#pay", label: "Pay" },
+    { href: "/candidate/messages", label: "Messages", badgeKey: "messages" },
+    { href: "/candidate/profile", label: "Profile" },
+    { href: "/candidate/jobs", label: "Find work" },
+    { href: "/candidate/applications", label: "Applications" },
+    { href: "/candidate/availability", label: "Availability" },
+    { href: "/candidate/privacy", label: "Privacy" },
+    { href: "/candidate/settings", label: "Settings" },
+  ],
+};
+
+export function CandidateNav({ badges, stage = "seeking" }: { badges: { messages: number; invitations: number }; stage?: CandidateStage }) {
   const path = usePathname();
+  const NAV = NAVS[stage];
   return (
     <nav aria-label="Candidate" className="-mb-px flex gap-1 overflow-x-auto">
       {NAV.map((n) => {
@@ -29,7 +61,7 @@ export function CandidateNav({ badges }: { badges: { messages: number; invitatio
         const count = n.badgeKey ? badges[n.badgeKey] : 0;
         return (
           <Link
-            key={n.href}
+            key={n.href + n.label}
             href={n.href}
             aria-current={active ? "page" : undefined}
             className={cn(

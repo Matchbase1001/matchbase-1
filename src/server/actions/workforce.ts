@@ -179,6 +179,7 @@ export async function confirmAssignment(assignmentId: string, expectedVersion: n
     shift.revision++;
     shift.updatedAt = now();
     workforceAudit(ctx.org.id, ctx.user.id, "roster.cover_confirmed", shift.id, `${employee.fullName} ${a.startsAt}–${a.endsAt}`);
+    queueGapAlerts(state, ctx.org.id);
     commit();
     revalidatePath("/employer/roster");
   });
@@ -757,6 +758,131 @@ export async function approvePayRun(payRunId: string): Promise<ActionResult> {
     workforceAudit(ctx.org.id, ctx.user.id, "payrun.finalised", runRec.id, runRec.synthetic ? "synthetic" : "live");
     commit();
     revalidatePath("/employer/payroll");
+  });
+}
+
+// ---------------------------------------------------------------- leave & extra hours
+const leaveSchema = z.object({
+  kind: z.enum(["annual", "sick", "carers", "unpaid", "other"]),
+  startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid start."),
+  endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid end."),
+  note: z.string().max(500).optional(),
+  reportedAbsence: z.boolean().optional(),
+}).superRefine((v, ctx) => { if (new Date(v.endsAt) <= new Date(v.startsAt)) ctx.addIssue({ code: "custom", message: "End must be after start.", path: ["endsAt"] }); });
+
+/** Employee requests leave or reports an unexpected absence for THEIR chosen employment. No balance is invented or promised. */
+export async function requestLeave(input: { employmentId?: string; kind: "annual" | "sick" | "carers" | "unpaid" | "other"; startsAt: string; endsAt: string; note?: string; reportedAbsence?: boolean }): Promise<ActionResult<{ leaveId: string }>> {
+  return run(async () => {
+    const parsed = leaveSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the leave details.");
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf();
+    const { resolveEmployment } = await import("@/server/auth/employee");
+    const employee = resolveEmployment(state, session.user.id, session.user.candidateId, input.employmentId);
+    if (!employee) throw new UserFacingError("Choose which employment this leave belongs to.");
+    if (employee.status === "ended") throw new UserFacingError("This employment has ended; new leave cannot be recorded against it.");
+    const id = newId("leave");
+    employee.leave.push({ id, employeeId: employee.id, kind: parsed.data.kind, startsAt: parsed.data.startsAt, endsAt: parsed.data.endsAt, status: "pending", note: parsed.data.note, reportedAbsence: parsed.data.reportedAbsence ?? (parsed.data.kind === "sick" || parsed.data.kind === "carers") });
+    employee.version++;
+    employee.updatedAt = now();
+    workforceAudit(employee.orgId, session.user.id, parsed.data.reportedAbsence ? "leave.absence_reported" : "leave.requested", id, `${employee.fullName} ${parsed.data.kind} ${parsed.data.startsAt}..${parsed.data.endsAt} (no entitlement balance asserted)`);
+    outbox(employee.orgId, "leave.requested", `${employee.fullName} ${parsed.data.reportedAbsence ? "reported an absence" : "requested leave"} (${parsed.data.kind}). Review in People. Medical details are not included.`);
+    commit();
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/employees");
+    return { leaveId: id };
+  });
+}
+
+/** Manager decides leave for their own organisation only. Approval feeds coverage and gap alerts; it never fabricates paid entitlement. */
+export async function decideLeave(leaveId: string, approve: boolean): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("roster:edit");
+    const state = wf();
+    const employee = (state.employees ?? []).find((e) => e.orgId === ctx.org.id && e.leave.some((l) => l.id === leaveId));
+    const leave = employee?.leave.find((l) => l.id === leaveId);
+    if (!employee || !leave) throw new UserFacingError("Leave record not found in this organisation.");
+    if (leave.status !== "pending") throw new UserFacingError("This leave has already been decided.");
+    leave.status = approve ? "approved" : "declined";
+    leave.decidedBy = ctx.user.id;
+    workforceAudit(ctx.org.id, ctx.user.id, approve ? "leave.approved" : "leave.declined", leaveId, employee.fullName);
+    if (approve) queueGapAlerts(state, ctx.org.id); // approved absence may open a gap
+    commit();
+    revalidatePath("/employer/employees");
+    revalidatePath("/employer/roster");
+  });
+}
+
+/** Employee asks for an open shift. Checks eligibility/conflicts; a request alone assigns nothing. */
+export async function requestExtraHours(shiftId: string, note = ""): Promise<ActionResult<{ requestId: string }>> {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf();
+    const shift = (state.shiftDemands ?? []).find((d) => d.id === shiftId);
+    if (!shift) throw new UserFacingError("Shift not found.");
+    const { employmentsFor } = await import("@/server/auth/employee");
+    const employee = employmentsFor(state, session.user.id, session.user.candidateId).find((e) => e.orgId === shift.orgId);
+    if (!employee) throw new UserFacingError("You are not employed by this organisation.");
+    if (employee.status !== "active") throw new UserFacingError("Only active employees can request extra hours.");
+    state.extraHoursRequests ??= [];
+    if (state.extraHoursRequests.some((r) => r.employeeId === employee.id && r.shiftId === shiftId && r.status === "pending")) throw new UserFacingError("You already have a pending request for this shift.");
+    const option = internalOptions(state, shift).find((o) => o.employeeId === employee.id);
+    if (!option || option.status === "unavailable") throw new UserFacingError(`This shift is not open to you: ${option?.reasons.join("; ") ?? "not eligible"}.`);
+    // Requests expire when the shift starts.
+    const id = newId("xhr");
+    state.extraHoursRequests.unshift({ id, orgId: shift.orgId, employeeId: employee.id, shiftId, status: "pending", note: note.trim() || undefined, createdAt: now(), updatedAt: now() });
+    workforceAudit(shift.orgId, session.user.id, "extra_hours.requested", id, `${employee.fullName} → ${shift.roleTitle}`);
+    commit();
+    revalidatePath("/candidate/employee");
+    return { requestId: id };
+  });
+}
+
+/** Manager decision. Approval prepares an accepted assignment — the manager still confirms it before it counts as cover. */
+export async function decideExtraHours(requestId: string, approve: boolean): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("roster:edit");
+    const state = wf();
+    state.extraHoursRequests ??= [];
+    const req = state.extraHoursRequests.find((r) => r.id === requestId && r.orgId === ctx.org.id);
+    if (!req) throw new UserFacingError("Request not found in this organisation.");
+    if (req.status !== "pending") throw new UserFacingError("This request has already been decided.");
+    const shift = findShift(ctx.org.id, req.shiftId);
+    if (shift && new Date(shift.startsAt) < new Date()) { req.status = "expired"; commit(); throw new UserFacingError("This shift has already started; the request has expired."); }
+    req.status = approve ? "approved" : "declined";
+    req.decidedBy = ctx.user.id;
+    req.updatedAt = now();
+    if (approve && shift) {
+      const option = internalOptions(state, shift).find((o) => o.employeeId === req.employeeId);
+      const interval = option?.coverage.coveredIntervals[0];
+      if (!interval || option.status === "unavailable") { req.status = "declined"; commit(); throw new UserFacingError("The employee is no longer eligible for this shift, so the request was closed instead."); }
+      const exists = (state.shiftAssignments ?? []).some((a) => a.shiftId === shift.id && a.employeeId === req.employeeId && a.status !== "declined" && a.status !== "withdrawn");
+      if (!exists) state.shiftAssignments!.unshift({ id: newId("asn"), orgId: ctx.org.id, shiftId: shift.id, employeeId: req.employeeId, startsAt: interval.startsAt, endsAt: interval.endsAt, status: "accepted", version: 1, createdAt: now(), updatedAt: now() });
+    }
+    workforceAudit(ctx.org.id, ctx.user.id, approve ? "extra_hours.approved" : "extra_hours.declined", requestId, req.employeeId);
+    commit();
+    revalidatePath("/employer/employees");
+    revalidatePath("/employer/roster");
+    revalidatePath("/candidate/employee");
+  });
+}
+
+export async function withdrawExtraHours(requestId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf();
+    state.extraHoursRequests ??= [];
+    const req = state.extraHoursRequests.find((r) => r.id === requestId);
+    const employee = req && (state.employees ?? []).find((e) => e.id === req.employeeId);
+    if (!req || !employee || employee.userId !== session.user.id) throw new UserFacingError("Request not found.");
+    if (req.status !== "pending") throw new UserFacingError("Only a pending request can be withdrawn.");
+    req.status = "withdrawn";
+    req.updatedAt = now();
+    commit();
+    revalidatePath("/candidate/employee");
   });
 }
 

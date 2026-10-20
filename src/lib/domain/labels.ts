@@ -105,6 +105,7 @@ export const SOURCE_CHANNEL_LABELS: Record<ApplicationSource, string> = {
   referral: "Referral",
   website: "Careers site",
   qr_code: "QR code",
+  auto_apply_policy: "Application assistant (candidate policy)",
 };
 
 export const ORG_ROLE_LABELS: Record<OrgRole, string> = {

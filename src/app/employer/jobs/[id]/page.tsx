@@ -305,6 +305,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
                         {preview.headline} · {preview.city}
                         {preview.skills.length ? ` · ${preview.skills.slice(0, 3).join(", ")}` : ""}
                       </p>
+                      {preview.promoted ? <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900" title="Higher scores always remain above.">Promoted within score</span> : null}
                     </div>
                     <Badge tone={fit.employerSide.essential === "meets" ? "positive" : "neutral"}>{ESSENTIAL_LABELS[fit.employerSide.essential]}</Badge>
                   </li>

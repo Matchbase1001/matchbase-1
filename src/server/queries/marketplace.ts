@@ -28,6 +28,8 @@ export interface CandidatePreview {
   weeklyHours?: { min: number; max: number };
   profileUpdatedAt: string;
   availabilityFreshness: ReturnType<typeof freshness>;
+  /** Set from server-side entitlements only; promotion applies within equal canonical scores. */
+  promoted?: boolean;
 }
 
 export function isDiscoverableBy(c: Candidate, orgId: string): boolean {

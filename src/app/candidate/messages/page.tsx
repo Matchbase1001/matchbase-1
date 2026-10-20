@@ -11,6 +11,7 @@ import { formatDate, isPast, relativeTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
+import { TeamSection } from "@/components/workforce/team-section";
 import { userName } from "@/server/queries/employer";
 
 export const metadata: Metadata = { title: "Messages" };
@@ -55,7 +56,12 @@ export default async function MessagesPage() {
 
   return (
     <>
-      <PageHeader title="Messages" description="Chats organised by employer and role, plus questions about your applications." />
+      <PageHeader title="Messages" description="Team chats with your workplace, hiring chats by employer and role, plus questions about your applications. Team access comes from active employment — never from an application." />
+      <section className="mb-6 space-y-3" aria-labelledby="team-h">
+        <h2 id="team-h" className="text-base font-semibold">Team</h2>
+        <TeamSection userId={user.id} />
+      </section>
+      <h2 className="mb-3 text-base font-semibold">Hiring</h2>
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <MessagesInbox chats={inbox} heading="Chats by employer" emptyMessage="No chats yet. An employer can message you from your application." />

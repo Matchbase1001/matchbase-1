@@ -97,6 +97,7 @@ export interface DemoState {
   employees?: Employee[];
   shiftDemands?: ShiftDemand[];
   shiftAssignments?: ShiftAssignment[];
+  extraHoursRequests?: import("@/lib/domain/workforce").ExtraHoursRequest[];
   recruitmentRequests?: RecruitmentRequest[];
   offers?: Offer[];
   contracts?: Contract[];
@@ -109,4 +110,10 @@ export interface DemoState {
   payslips?: Payslip[];
   abaExports?: AbaExport[];
   outboxEvents?: OutboxEvent[];
+  /** Workplace team messaging (employment-authorised; separate from hiring conversations). */
+  teamConversations?: import("@/lib/domain/workforce").TeamConversation[];
+  /** Candidate-owned personal entitlements (e.g. Matchbase Plus). Never client-supplied. */
+  userEntitlements?: import("@/lib/domain/workforce").UserEntitlement[];
+  autoApplyPolicies?: import("@/lib/domain/workforce").AutoApplyPolicy[];
+  autoApplyQueue?: import("@/lib/domain/workforce").AutoApplyQueueItem[];
 }

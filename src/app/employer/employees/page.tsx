@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { readinessFor, wf } from "@/server/services/workforce";
-import { EmployeeEmployerActions, IssueOfferForm, OfferEmployerActions } from "@/components/workforce/actions";
+import { EmployeeEmployerActions, ExtraHoursEmployerActions, IssueOfferForm, LeaveEmployerActions, OfferEmployerActions } from "@/components/workforce/actions";
 
 export const metadata: Metadata = { title: "Employees" };
 
@@ -19,9 +19,23 @@ export default async function EmployeesPage() {
     const job = state.jobs.find((j) => j.id === a.jobId);
     return { id: a.id, label: `${cand?.fullName ?? a.candidateId} — ${job?.title ?? a.jobId}` };
   });
+  const pendingLeave = employees.flatMap((e) => e.leave.filter((l) => l.status === "pending").map((l) => ({ e, l })));
+  const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending");
   return (
     <>
       <PageHeader title="Employees & onboarding" description="Employees are distinct from employer team members and candidates. 'Hired' in the pipeline never activates someone — activation is explicit below. Managers see onboarding status, not payroll secrets." />
+      {pendingLeave.length || pendingExtra.length ? (
+        <Card className="mb-6"><CardHeader><CardTitle>Leave, absences & extra-hours requests</CardTitle><p className="text-sm text-muted-foreground">Approving leave records it against coverage (gaps recompute) — it does not by itself create paid entitlement, which depends on employment type and verified rules. Medical notes stay here, never on the roster.</p></CardHeader><CardContent className="space-y-2 text-sm">
+          {pendingLeave.map(({ e, l }) => (
+            <p key={l.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{e.fullName}</span><Badge tone="warning">{l.reportedAbsence ? "absence reported" : "leave requested"}</Badge><span>{l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")}</span>{l.note ? <span className="text-muted-foreground">“{l.note}”</span> : null}{ctx.can("roster:edit") ? <LeaveEmployerActions leaveId={l.id} /> : null}</p>
+          ))}
+          {pendingExtra.map((r) => {
+            const emp = employees.find((e) => e.id === r.employeeId);
+            const shift = (state.shiftDemands ?? []).find((d) => d.id === r.shiftId);
+            return <p key={r.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{emp?.fullName ?? r.employeeId}</span><Badge tone="warning">extra hours</Badge><span>{shift ? `${shift.roleTitle} · ${new Date(shift.startsAt).toLocaleString("en-AU")}` : r.shiftId}</span>{ctx.can("roster:edit") ? <ExtraHoursEmployerActions requestId={r.id} /> : null}</p>;
+          })}
+        </CardContent></Card>
+      ) : null}
       {ctx.can("offers:issue") ? <Card className="mb-6"><CardHeader><CardTitle>Issue an offer</CardTitle></CardHeader><CardContent><IssueOfferForm applications={applications} /></CardContent></Card> : null}
       {offers.length ? (
         <Card className="mb-6"><CardHeader><CardTitle>Offers</CardTitle></CardHeader><CardContent><ul className="space-y-2 text-sm">

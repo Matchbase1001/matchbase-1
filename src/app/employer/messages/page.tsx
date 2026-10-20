@@ -7,6 +7,7 @@ import { requireEmployer, canSeeJob } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
 import { candidateName, userName } from "@/server/queries/employer";
+import { TeamSection } from "@/components/workforce/team-section";
 
 export const metadata: Metadata = { title: "Messages" };
 
@@ -50,7 +51,12 @@ export default async function EmployerMessagesPage() {
 
   return (
     <>
-      <PageHeader title="Messages" description="Keep track of chats with candidates — unread, starred, and read." />
+      <PageHeader title="Messages" description="Team chats with your workplace, plus hiring chats with candidates — unread, starred, and read. Coworker direct messages are private to their members." />
+      <section className="mb-6 space-y-3" aria-labelledby="team-h">
+        <h2 id="team-h" className="text-base font-semibold">Team</h2>
+        <TeamSection userId={ctx.user.id} />
+      </section>
+      <h2 className="mb-3 text-base font-semibold">Hiring</h2>
       <MessagesInbox
         chats={inbox}
         heading="Chats by candidate"

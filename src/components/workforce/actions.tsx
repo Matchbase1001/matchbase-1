@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Field } from "@/components/ui/form-controls";
 import {
   acceptPayrollHandoff, activateEmployee, applyRosterDraft, approveCoverPlan, approvePayRun, assignInternal, cancelPayRun, confirmAssignment, convertRequestToJob, createRecruitmentRequest,
-  createShift, createSyntheticPayRun, createTimesheet, decideRecruitmentRequest, decideTimesheet, getCoverPlan, previewRosterDraft,
+  createShift, createSyntheticPayRun, createTimesheet, decideExtraHours, decideLeave, decideRecruitmentRequest, decideTimesheet, getCoverPlan, previewRosterDraft, requestExtraHours, requestLeave, withdrawExtraHours,
   issueContract, issueOffer, markSyntheticPayrollSetup, recalculatePayRun, respondAssignment, respondOffer, setOnboardingTask, setShiftStatus, signContract, startOnboarding,
 } from "@/server/actions/workforce";
 
@@ -270,6 +270,24 @@ export function RosterDraftPanel({ canEdit }: { canEdit: boolean }) {
   );
 }
 
+export function LeaveEmployerActions({ leaveId }: { leaveId: string }) {
+  return (
+    <span className="flex gap-1.5">
+      <ActButton label="Approve" successMessage="Leave recorded — coverage and gaps recomputed" action={() => decideLeave(leaveId, true)} />
+      <ActButton label="Decline" variant="ghost" successMessage="Leave declined" action={() => decideLeave(leaveId, false)} />
+    </span>
+  );
+}
+
+export function ExtraHoursEmployerActions({ requestId }: { requestId: string }) {
+  return (
+    <span className="flex gap-1.5">
+      <ActButton label="Approve" successMessage="Approved — still needs your confirmation on the roster before it counts as cover" action={() => decideExtraHours(requestId, true)} />
+      <ActButton label="Decline" variant="ghost" successMessage="Request declined" action={() => decideExtraHours(requestId, false)} />
+    </span>
+  );
+}
+
 // ------------------------------------------------ employee self-service
 export function OfferRespondButtons({ offerId, revision }: { offerId: string; revision: number }) {
   return <span className="flex gap-1.5"><ActButton label="Accept offer" action={() => respondOffer(offerId, revision, true)} /><ActButton label="Decline" variant="ghost" action={() => respondOffer(offerId, revision, false)} /></span>;
@@ -290,6 +308,41 @@ export function SignContractForm({ contractId }: { contractId: string }) {
       <Button type="submit" disabled={pending}>Sign contract</Button>
     </form>
   );
+}
+
+export function LeaveForm({ employmentId }: { employmentId?: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [kind, setKind] = useState<"annual" | "sick" | "carers" | "unpaid" | "other">("annual");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [note, setNote] = useState("");
+  const absence = kind === "sick" || kind === "carers";
+  return (
+    <form className="grid gap-3 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); start(async () => {
+      const res = await requestLeave({ employmentId, kind, startsAt: new Date(from).toISOString(), endsAt: new Date(to).toISOString(), note: note || undefined, reportedAbsence: absence });
+      if (res.ok) { toast.success(absence ? "Absence reported to your manager" : "Leave requested"); router.refresh(); } else toast.error(res.error);
+    }); }}>
+      <Field label="Type" htmlFor="lv-kind"><select id="lv-kind" className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+        <option value="annual">Annual leave (request)</option>
+        <option value="sick">Sick leave (report absence)</option>
+        <option value="carers">Carer&rsquo;s leave (report absence)</option>
+        <option value="unpaid">Unpaid leave (request)</option>
+        <option value="other">Other</option>
+      </select></Field>
+      <Field label="From" htmlFor="lv-from" required><Input id="lv-from" type="datetime-local" required value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+      <Field label="To" htmlFor="lv-to" required><Input id="lv-to" type="datetime-local" required value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+      <Field label="Note (optional, private to your manager)" htmlFor="lv-note"><Input id="lv-note" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      <div className="flex items-end"><Button type="submit" disabled={pending}>{absence ? "Report absence" : "Request leave"}</Button></div>
+      <p className="text-xs text-muted-foreground sm:col-span-4">Partial days: use the actual start/end times. Leave balances are not shown because entitlements depend on your employment type and applicable rules and are not yet verified here — your manager confirms what applies. Medical details never appear on the roster or in team chat.</p>
+    </form>
+  );
+}
+
+export function ExtraHoursButtons({ shiftId, requestId, status }: { shiftId?: string; requestId?: string; status?: string }) {
+  if (requestId && status === "pending") return <ActButton label="Withdraw request" variant="ghost" successMessage="Request withdrawn" action={() => withdrawExtraHours(requestId)} />;
+  if (shiftId) return <ActButton label="Request these hours" variant="secondary" successMessage="Requested — your manager decides; nothing is assigned yet" action={async () => { const r = await requestExtraHours(shiftId); return r.ok ? { ok: true } : r; }} />;
+  return null;
 }
 
 export function TaskSubmitButton({ taskId }: { taskId: string }) {

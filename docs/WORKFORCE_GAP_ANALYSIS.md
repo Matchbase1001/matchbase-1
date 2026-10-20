@@ -1,6 +1,6 @@
 # Workforce gap analysis
 
-Updated: `main` @ `ab04501` + Phase-1/Today/planner changes (2026-10-20 later session; see implementation doc session log). Earlier baseline: branch `main` @ `fd08278` (fetched 2026-10-20), working tree clean before this work.
+Updated: `main` @ `b2835c2` + consolidated-brief session (2026-10-20; see implementation doc session log). Earlier baseline: branch `main` @ `fd08278` (fetched 2026-10-20), working tree clean before this work.
 Baseline checks (2026-10-20, this machine): `npm run lint` pass · `npx next typegen` + `npm run typecheck` pass · `npm test` 204/204 pass (20 files). `npm run build` / `test:e2e` results recorded in `WORKFORCE_IMPLEMENTATION.md` per phase.
 
 Legend: **Present** = reuse as-is · **Partial** = exists but insufficient for the workforce/payroll outcome · **Missing** = build new.
@@ -32,6 +32,13 @@ Legend: **Present** = reuse as-is · **Partial** = exists but insufficient for t
 | Notifications / audit | Present (in-app) | `src/server/services/audit.ts` (`audit`, `notify`); email not delivered and never claimed sent. Outbox model added for workforce events |
 | Production runtime (Supabase Auth/data/storage) | Partial / blocked | Migrations + RLS tests exist; `APP_DATA_MODE=supabase` still fails fast by design until runtime parity. **Guard not removed by this work** |
 | Passcode sensitive-area unlock | Present | `src/server/actions/passcode.ts`; reused for payroll/ABA areas |
+| Employer navigation | Present | **Hiring \| Workplace** workspace switch (`employer-sidebar.tsx`), route-aware + remembered on shared pages; Requests retitled "Hiring approvals" inside Hiring (no new main tab) |
+| Employee navigation by lifecycle | Present | Stage-driven nav (`seeking/getting_started/working`) from offer/employment records; pipeline labels never grant workplace access; Find work stays private in all stages |
+| Leave & sickness reporting | Present (foundations) | Absence report vs leave request distinguished; **no balances invented**; approved leave feeds gap alerts; statutory accrual/evidence rules still need verified implementation before balances or leave pay are shown |
+| Internal extra-hours requests | Present | Employee request → manager decision → accepted proposal → separate manager confirmation; requesting never assigns; cross-employer shifts never shown |
+| Team/workplace messaging | Present (core) | Employment/member-authorised DM + workplace rooms in Messages (Team \| Hiring), dedupe, idempotent sends, read cursors; in-app only — no SMS/push claimed; shift-linked rooms/announcements not yet built |
+| Candidate entitlements + score-tie promotion | Present (no charging) | Server-side `UserEntitlement` only; canonical score desc, paid priority only within equal scores, "Promoted within score" label; Plus not on sale — pricing/consumer/employment-agent review still required |
+| Application assistant (policy auto-apply) | Present (demo) | Versioned policy + review queue; unknowns/unanswered questions/unknown pay → review, never fabricated; caps, dedupe, withdrawal suppression, submit-time revalidation; Matchbase-hosted jobs only |
 
 ## Hard constraints carried into design
 - Demo calculations, synthetic rule packs, synthetic signing and ABA test files are **labelled synthetic** and cannot be used for live payment/reporting.

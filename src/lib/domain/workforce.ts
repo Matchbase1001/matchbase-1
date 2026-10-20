@@ -55,15 +55,35 @@ export interface EmploymentConditions {
   agreedPatternWeekdays?: number[];
 }
 
+export type LeaveKind = "annual" | "sick" | "carers" | "unpaid" | "other" | "leave" | "unavailable";
+
 export interface LeaveRecord {
   id: ID;
   employeeId: ID;
-  kind: "leave" | "unavailable";
-  /** Instants (ISO timestamps). */
+  kind: LeaveKind;
+  /** Instants (ISO timestamps). Partial days are start/end times, not whole-day flags. */
   startsAt: ISODate;
   endsAt: ISODate;
   status: "pending" | "approved" | "declined";
   note?: string;
+  /** True when this reports an unexpected absence (sick/carer's) rather than requesting future leave. Handling differs; neither invents a paid balance. */
+  reportedAbsence?: boolean;
+  decidedBy?: ID;
+}
+
+export type ExtraHoursStatus = "pending" | "approved" | "declined" | "withdrawn" | "expired";
+
+/** An employee asking for more work. A request never assigns anything by itself. */
+export interface ExtraHoursRequest {
+  id: ID;
+  orgId: ID;
+  employeeId: ID;
+  shiftId: ID;
+  status: ExtraHoursStatus;
+  note?: string;
+  decidedBy?: ID;
+  createdAt: ISODate;
+  updatedAt: ISODate;
 }
 
 export type ShiftStatus = "draft" | "published" | "cancelled" | "completed";
@@ -382,6 +402,79 @@ export interface PayrollHandoff {
   fingerprint: string;
   acceptedBy: ID;
   acceptedAt: ISODate;
+}
+
+/**
+ * Workplace team conversation. Authorisation comes from active employment /
+ * org membership — never from candidate/application access. Direct rooms are
+ * private to their two members; managers do not read coworker DMs by default.
+ */
+export interface TeamConversation {
+  id: ID;
+  orgId: ID;
+  kind: "direct" | "workplace";
+  /** Workplace rooms: the workplace this room belongs to. */
+  workplaceId?: ID;
+  title?: string;
+  memberUserIds: ID[];
+  messages: { id: ID; senderUserId: ID; body: string; at: ISODate; clientId?: string }[];
+  lastReadBy: Record<string, ISODate>;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+/**
+ * Candidate-owned personal entitlement (e.g. a future Matchbase Plus).
+ * Created only by server-side billing/grant flows — a client-supplied flag
+ * is never trusted. Organisation subscriptions are a separate concept.
+ */
+export interface UserEntitlement {
+  id: ID;
+  userId: ID;
+  kind: "plus";
+  status: "active" | "cancelled" | "expired" | "refunded";
+  startsAt: ISODate;
+  endsAt?: ISODate;
+  source: "stripe" | "manual_grant" | "trial";
+  createdAt: ISODate;
+}
+
+/**
+ * Candidate-authorised application policy (Matchbase Plus assistant).
+ * The threshold is a FIT INDEX, never a hiring probability. Discovery opt-in
+ * is not application consent; auto-submit needs its own explicit authorisation.
+ */
+export interface AutoApplyPolicy {
+  id: ID;
+  candidateId: ID;
+  version: number;
+  enabled: boolean;
+  /** Separate explicit consent to submit without per-job review. */
+  autoSubmitAuthorised: boolean;
+  /** Minimum fit index 0–100 (canonical integer score model v1). */
+  threshold: number;
+  roleKeywords: string[];
+  minHourlyCents?: number;
+  suburbs: string[];
+  employmentTypes: string[];
+  blockedOrgIds: ID[];
+  dailyCap: number;
+  weeklyCap: number;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export interface AutoApplyQueueItem {
+  id: ID;
+  policyId: ID;
+  policyVersion: number;
+  candidateId: ID;
+  jobId: ID;
+  fitScore: number | null;
+  decision: "queued" | "needs_review" | "submitted" | "skipped";
+  reasons: string[];
+  applicationId?: ID;
+  createdAt: ISODate;
 }
 
 export interface OutboxEvent {

@@ -1,26 +1,40 @@
+import { redirect } from "next/navigation";
 import { env } from "@/config/env";
 import { Logo } from "@/components/brand/logo";
-import { CandidateNav } from "@/components/shell/candidate-nav";
+import { CandidateNav, type CandidateStage } from "@/components/shell/candidate-nav";
 import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
 import { isConversationUnread } from "@/lib/chat/inbox";
-import { requireCandidate } from "@/server/auth/session";
+import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
 
 export default async function CandidateLayout({ children }: LayoutProps<"/candidate">) {
-  const { user, candidate } = await requireCandidate();
+  // A candidate record is NOT required for the work portal: imported employees
+  // sign in with an employment record only. Pages that need an applicant
+  // profile still enforce it themselves.
+  const session = await getSessionUser();
+  if (!session) redirect("/login");
+  const user = session.user;
   const state = db();
+  const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
   const notifications = state.notifications
     .filter((n) => n.userId === user.id)
     .slice(0, 20)
     .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
-  const pendingQuestions = state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending").length;
-  const unreadChats = listConversations().filter((c) => c.candidateId === candidate.id && isConversationUnread(c, user.id)).length;
+  const pendingQuestions = candidate ? state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending").length : 0;
+  const unreadChats = candidate ? listConversations().filter((c) => c.candidateId === candidate.id && isConversationUnread(c, user.id)).length : 0;
   const badges = {
     messages: pendingQuestions + unreadChats,
-    invitations: state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length,
+    invitations: candidate ? state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length : 0,
   };
+  // Lifecycle stage: pipeline labels never grant workplace access — only an
+  // accepted formal offer (Getting started) or an activated employment (My work).
+  const employments = (state.employees ?? []).filter((e) => e.userId === user.id || (candidate && e.candidateId === candidate.id));
+  const acceptedOffer = candidate
+    ? (state.offers ?? []).some((o) => o.status === "accepted" && state.applications.some((a) => a.id === o.applicationId && a.candidateId === candidate.id))
+    : false;
+  const stage: CandidateStage = employments.some((e) => e.status === "active") ? "working" : acceptedOffer || employments.length ? "getting_started" : "seeking";
 
   return (
     <div className="min-h-screen bg-background">
@@ -30,11 +44,11 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
           <div className="flex items-center gap-1">
             <ThemeToggle />
             <NotificationsBell items={notifications} />
-            <UserMenu name={candidate.fullName} email={user.email} subtitle="Candidate" demo={env.APP_DATA_MODE === "demo" && user.isDemo} currentPersona="candidate" profileHref="/candidate/dashboard" />
+            <UserMenu name={candidate?.fullName ?? user.name} email={user.email} subtitle={stage === "working" ? "Employee" : stage === "getting_started" ? "New starter" : "Candidate"} demo={env.APP_DATA_MODE === "demo" && user.isDemo} currentPersona="candidate" profileHref="/candidate/dashboard" />
           </div>
         </div>
         <div className="mx-auto max-w-6xl px-2 sm:px-4">
-          <CandidateNav badges={badges} />
+          <CandidateNav badges={badges} stage={stage} />
         </div>
       </header>
       <main id="main" className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">

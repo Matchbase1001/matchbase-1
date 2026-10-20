@@ -8,7 +8,8 @@ import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { employmentsFor, resolveEmployment } from "@/server/auth/employee";
 import { employeeTodayTasks } from "@/server/services/today";
-import { AssignmentRespondButtons, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import { AssignmentRespondButtons, ExtraHoursButtons, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import { gapQueue } from "@/server/services/workforce";
 
 export const metadata: Metadata = { title: "My employment" };
 
@@ -70,6 +71,21 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
               <p className="mt-2 text-xs text-muted-foreground">Payroll setup in this demo records status only. Never enter a real TFN, bank account or super member number here.</p>
             </CardContent></Card>
           <Card className="mb-4"><CardHeader><CardTitle>My shifts</CardTitle></CardHeader><CardContent>{assignments.length ? <ul className="space-y-1.5 text-sm">{assignments.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-2"><span>{new Date(a.startsAt).toLocaleString("en-AU")} – {new Date(a.endsAt).toLocaleString("en-AU")} · {a.status}</span>{a.status === "proposed" ? <AssignmentRespondButtons assignmentId={a.id} /> : null}{a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}</li>)}</ul> : <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>}</CardContent></Card>
+          <Card className="mb-4"><CardHeader><CardTitle>Leave & absences</CardTitle></CardHeader><CardContent className="space-y-3">
+            <LeaveForm employmentId={employee.id} />
+            {employee.leave.length ? <ul className="space-y-1 text-sm">{employee.leave.map((l) => <li key={l.id}>{l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")} · <span className="font-medium">{l.status}</span>{l.reportedAbsence ? " (reported absence)" : ""}</li>)}</ul> : null}
+          </CardContent></Card>
+          <Card className="mb-4"><CardHeader><CardTitle>Extra hours</CardTitle></CardHeader><CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">Open shifts at your employer that still need people. Requesting never assigns you — your manager decides, then confirms on the roster. Your other employers&rsquo; shifts are never shown here.</p>
+            {(() => {
+              const myRequests = (state.extraHoursRequests ?? []).filter((r) => r.employeeId === employee.id);
+              const open = gapQueue(state, employee.orgId).filter((g) => new Date(g.startsAt) > new Date());
+              return <>
+                {open.length ? <ul className="space-y-1.5 text-sm">{open.map((g) => { const mine = myRequests.find((r) => r.shiftId === g.shiftId && r.status === "pending"); return <li key={g.key} className="flex flex-wrap items-center gap-2"><span>{g.roleTitle} · {new Date(g.startsAt).toLocaleString("en-AU")} – {new Date(g.endsAt).toLocaleString("en-AU")} · needs {g.missing} more</span>{mine ? <ExtraHoursButtons requestId={mine.id} status={mine.status} /> : <ExtraHoursButtons shiftId={g.shiftId} />}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No open shifts right now.</p>}
+                {myRequests.length ? <ul className="space-y-1 text-sm">{myRequests.map((r) => <li key={r.id}>Request · <span className="font-medium">{r.status}</span> · {new Date(r.createdAt).toLocaleDateString("en-AU")}</li>)}</ul> : null}
+              </>;
+            })()}
+          </CardContent></Card>
           <Card className="mb-4"><CardHeader><CardTitle>Submit timesheet</CardTitle></CardHeader><CardContent><TimesheetForm employeeId={employee.id} /></CardContent></Card>
           <div id="pay">{slips.length ? <Card><CardHeader><CardTitle>My payslips (synthetic)</CardTitle></CardHeader><CardContent><ul className="space-y-1 text-sm">{slips.map((s) => <li key={s.id}>Gross ${(s.grossCents / 100).toFixed(2)} · tax ${(s.taxCents / 100).toFixed(2)} · super ${(s.superCents / 100).toFixed(2)} · net ${(s.netCents / 100).toFixed(2)} (SYNTHETIC — an estimate until verified calculation exists; no bank-arrival promise)</li>)}</ul></CardContent></Card> : <Card><CardHeader><CardTitle>Pay</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">No payslips yet. Approved timesheets appear here once your employer finalises a pay run.</p></CardContent></Card>}</div>
         </>

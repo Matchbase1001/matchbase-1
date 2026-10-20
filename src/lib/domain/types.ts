@@ -506,7 +506,7 @@ export interface PipelineStageDef {
   sensitive: boolean;
 }
 
-export type ApplicationSource = "hosted_form" | "csv_import" | "marketplace_invite" | "seek" | "indeed" | "linkedin" | "referral" | "website" | "qr_code";
+export type ApplicationSource = "hosted_form" | "csv_import" | "marketplace_invite" | "seek" | "indeed" | "linkedin" | "referral" | "website" | "qr_code" | "auto_apply_policy";
 
 export interface StageChange {
   from: PipelineStage | null;

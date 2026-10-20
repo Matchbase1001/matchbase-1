@@ -24,23 +24,67 @@ import { cn } from "@/lib/utils";
 
 export type NavKey = "dashboard" | "jobs" | "candidates" | "talent-pool" | "messages" | "interviews" | "analytics" | "team" | "billing" | "settings" | "roster" | "requests" | "employees" | "timesheets" | "payroll";
 
-/** Primary bar: Today, Roster, Hiring, People, Pay. Everything else stays one click away under More — URLs/deep links are unchanged. */
-const MAIN: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
-  { key: "dashboard", label: "Today", icon: LayoutDashboard },
-  { key: "roster", label: "Roster", icon: CalendarDays },
-  { key: "jobs", label: "Hiring", icon: BriefcaseBusiness },
-  { key: "employees", label: "People", icon: UsersRound },
-  { key: "payroll", label: "Pay", icon: CreditCard },
-];
-const MORE: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
-  { key: "requests", label: "Recruitment requests", icon: BriefcaseBusiness },
-  { key: "candidates", label: "Candidates", icon: UsersRound },
-  { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
+/**
+ * Two workspaces in one account: Hiring (find and hire people) and Workplace
+ * (run the team day to day). Messages/settings are shared. Routes/deep links
+ * are unchanged — the workspace follows the current route automatically and
+ * the last choice is remembered for shared pages.
+ */
+export type Workspace = "hiring" | "workplace";
+const ITEMS: Record<Workspace, { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[]> = {
+  hiring: [
+    { key: "jobs", label: "Jobs", icon: BriefcaseBusiness },
+    { key: "candidates", label: "Applicants", icon: UsersRound },
+    { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
+    { key: "interviews", label: "Interviews", icon: CalendarDays },
+    { key: "requests", label: "Hiring approvals", icon: ShieldUser },
+  ],
+  workplace: [
+    { key: "dashboard", label: "Today", icon: LayoutDashboard },
+    { key: "roster", label: "Roster", icon: CalendarDays },
+    { key: "employees", label: "People", icon: UsersRound },
+    { key: "timesheets", label: "Timesheets", icon: CalendarDays },
+    { key: "payroll", label: "Pay", icon: CreditCard },
+  ],
+};
+const SHARED: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
   { key: "messages", label: "Messages", icon: MessagesSquare },
-  { key: "interviews", label: "Interviews", icon: CalendarDays },
-  { key: "timesheets", label: "Timesheets", icon: CalendarDays },
   { key: "analytics", label: "Analytics", icon: ChartColumn },
 ];
+const WORKSPACE_HOME: Record<Workspace, string> = { hiring: "/employer/jobs", workplace: "/employer/dashboard" };
+
+export function workspaceForPath(pathname: string): Workspace | null {
+  if (/^\/(employer)\/(jobs|candidates|talent-pool|interviews|requests)(\/|$)/.test(pathname)) return "hiring";
+  if (/^\/(employer)\/(dashboard|roster|employees|timesheets|payroll)(\/|$)/.test(pathname)) return "workplace";
+  return null;
+}
+
+const WS_KEY = "mf-workspace";
+function useWorkspace(pathname: string): [Workspace, (w: Workspace) => void] {
+  const fromRoute = workspaceForPath(pathname);
+  const stored = (typeof window !== "undefined" && window.localStorage.getItem(WS_KEY)) as Workspace | null;
+  const active: Workspace = fromRoute ?? (stored === "hiring" || stored === "workplace" ? stored : "workplace");
+  const choose = (w: Workspace) => { window.localStorage.setItem(WS_KEY, w); window.location.href = WORKSPACE_HOME[w]; };
+  return [active, choose];
+}
+
+function WorkspaceSwitch({ active, choose, collapsed }: { active: Workspace; choose: (w: Workspace) => void; collapsed?: boolean }) {
+  return (
+    <div className={cn("flex gap-1 rounded-lg bg-sidebar-accent/50 p-1", collapsed && "flex-col")} role="group" aria-label="Workspace">
+      {(["hiring", "workplace"] as Workspace[]).map((w) => (
+        <button
+          key={w}
+          type="button"
+          onClick={() => choose(w)}
+          aria-pressed={active === w}
+          className={cn("flex-1 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors", active === w ? "bg-sidebar text-white shadow-sm" : "text-sidebar-muted hover:text-white")}
+        >
+          {collapsed ? w[0]!.toUpperCase() : w === "hiring" ? "Hiring" : "Workplace"}
+        </button>
+      ))}
+    </div>
+  );
+}
 const ADMIN: { key: NavKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "team", label: "Team", icon: ShieldUser },
   { key: "billing", label: "Billing", icon: CreditCard },
@@ -76,6 +120,7 @@ export function EmployerSidebar({
 }) {
   const pathname = usePathname();
   const collapsed = useSyncExternalStore(subscribe, getCollapsed, () => false);
+  const [workspace, chooseWorkspace] = useWorkspace(pathname);
 
   const item = (it: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }) => {
     if (hidden.includes(it.key)) return null;
@@ -141,10 +186,13 @@ export function EmployerSidebar({
           </div>
         ) : null}
       </div>
+      <div className="px-2.5 pt-3">
+        <WorkspaceSwitch active={workspace} choose={chooseWorkspace} collapsed={collapsed} />
+      </div>
       <nav className="flex-1 overflow-y-auto px-2.5 py-3">
-        <ul className="space-y-0.5">{MAIN.map(item)}</ul>
-        <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>More</p>
-        <ul className="space-y-0.5">{MORE.map(item)}</ul>
+        <ul className="space-y-0.5">{ITEMS[workspace].map(item)}</ul>
+        <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Shared</p>
+        <ul className="space-y-0.5">{SHARED.map(item)}</ul>
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Organisation</p>
         <ul className="space-y-0.5">{ADMIN.map(item)}</ul>
       </nav>
@@ -168,9 +216,12 @@ export function EmployerSidebar({
 
 export function EmployerMobileNav({ hidden, badges = {} }: { hidden: NavKey[]; badges?: Partial<Record<NavKey, number>> }) {
   const pathname = usePathname();
+  const [workspace, chooseWorkspace] = useWorkspace(pathname);
   return (
-    <nav aria-label="Employer navigation" className="flex gap-1 overflow-x-auto border-b border-border bg-surface px-3 py-2 lg:hidden">
-      {[...MAIN, ...MORE, ...ADMIN]
+    <nav aria-label="Employer navigation" className="border-b border-border bg-surface px-3 py-2 lg:hidden">
+      <WorkspaceSwitch active={workspace} choose={chooseWorkspace} />
+      <div className="mt-2 flex gap-1 overflow-x-auto">
+      {[...ITEMS[workspace], ...SHARED, ...ADMIN]
         .filter((i) => !hidden.includes(i.key))
         .map((i) => {
           const href = `/employer/${i.key}`;
@@ -193,6 +244,7 @@ export function EmployerMobileNav({ hidden, badges = {} }: { hidden: NavKey[]; b
             </Link>
           );
         })}
+      </div>
     </nav>
   );
 }

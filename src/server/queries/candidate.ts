@@ -3,6 +3,8 @@ import type { Candidate, CriterionStatus, Job, MatchResult, PipelineStage } from
 import { profileToFacts } from "@/lib/forms/questions";
 import { isDiscoverableBy, toPreview, type CandidatePreview } from "@/server/queries/marketplace";
 import { evaluateApplication } from "@/lib/matching/evaluate";
+import { compareScoreThenPromotion } from "@/lib/matching/rank";
+import { hasActivePlus } from "@/server/services/entitlements";
 import { evaluateCandidateSide, type CandidateSideResult } from "@/lib/matching/two-way";
 import { db } from "@/server/demo/store";
 import { evaluateOptions } from "@/server/services/matching";
@@ -103,10 +105,17 @@ export function recommendedJobs(candidate: Candidate, limit = 4): { job: Job; or
 /** Discoverable candidates ranked with the same fit used on the candidate jobs page. */
 export function suitableCandidates(job: Job, orgId: string, limit = 5): { preview: CandidatePreview; fit: JobFit }[] {
   const order = { meets: 0, insufficient_info: 1, needs_review: 2, does_not_meet: 3 };
-  return db()
+  const state = db();
+  return state
     .candidates.filter((candidate) => isDiscoverableBy(candidate, orgId))
-    .map((candidate) => ({ preview: toPreview(candidate), fit: jobFit(candidate, job) }))
+    .map((candidate) => {
+      const preview = toPreview(candidate);
+      // Paid priority comes only from a server-side entitlement record on the
+      // candidate's own account — it never alters the score itself.
+      preview.promoted = candidate.userId ? hasActivePlus(state, candidate.userId) : false;
+      return { preview, fit: jobFit(candidate, job) };
+    })
     .filter((row) => row.fit.employerSide.essential !== "does_not_meet")
-    .sort((a, b) => order[a.fit.employerSide.essential] - order[b.fit.employerSide.essential] || (b.fit.employerSide.preferenceScore ?? 0) - (a.fit.employerSide.preferenceScore ?? 0))
+    .sort((a, b) => order[a.fit.employerSide.essential] - order[b.fit.employerSide.essential] || compareScoreThenPromotion(a.fit.employerSide.preferenceScore, a.preview.promoted === true, b.fit.employerSide.preferenceScore, b.preview.promoted === true))
     .slice(0, limit);
 }

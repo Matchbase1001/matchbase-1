@@ -17,7 +17,7 @@ export default async function RequestsPage() {
   const rows = (state.recruitmentRequests ?? []).filter((r) => r.orgId === ctx.org.id);
   return (
     <>
-      <PageHeader title="Recruitment requests" description="External cover needs approval by a different approver (owners may use the audited exception). Creating a job from a request is retry-safe and uses the existing job pipeline." />
+      <PageHeader title="Hiring approvals" description="Recruitment requests from roster gaps. External cover needs approval by a different approver (owners may use the audited exception). An approved request is not an approved hire. Creating a job from a request is retry-safe and uses the existing job pipeline." />
       {!rows.length ? <EmptyState title="No requests yet" description="Open Roster, review internal options, then request external cover for a gap." /> : (
         <div className="space-y-4">
           {rows.map((r) => (
