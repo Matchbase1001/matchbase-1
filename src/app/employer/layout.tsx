@@ -1,6 +1,6 @@
 import { Search } from "lucide-react";
 import { env } from "@/config/env";
-import { EmployerMobileNav, EmployerSidebar, type NavKey } from "@/components/shell/employer-sidebar";
+import { EmployerMobileNav, EmployerSidebar, type BadgeKey, type NavKey } from "@/components/shell/employer-sidebar";
 import { NotificationsBell, OrgSwitcher, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
 import { resolveAccess } from "@/lib/access/member-access";
@@ -9,6 +9,7 @@ import { canSeeJob, requireEmployer } from "@/server/auth/session";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
+import { unreadTeamCount, visibleTeamConversations } from "@/server/services/team-chat";
 
 const PERSONA_BY_USER: Record<string, string> = {
   [DEMO_IDS.maya]: "owner",
@@ -27,7 +28,9 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   if (!ctx.can("settings:manage")) hidden.push("settings");
   if (!ctx.can("marketplace:search")) hidden.push("talent-pool");
   if (!ctx.can("analytics:view")) hidden.push("analytics");
-  if (!ctx.can("applications:view")) hidden.push("messages");
+  // Messages appears in both workspaces with different content; each page
+  // enforces its own access (hiring chats need applications:view, team chat
+  // needs active employment/membership), so the item is not hidden here.
   if (!ctx.can("roster:view")) hidden.push("roster");
   if (!ctx.can("requests:submit") && !ctx.can("requests:approve")) hidden.push("requests");
   if (!ctx.can("employees:view")) hidden.push("employees");
@@ -51,7 +54,13 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
         return isConversationUnreadForEmployer(c, orgMemberIds);
       }).length
     : 0;
-  const badges: Partial<Record<NavKey, number>> = unreadMessages ? { messages: unreadMessages } : {};
+  const unreadTeam = visibleTeamConversations(state, ctx.user.id)
+    .filter((c) => c.orgId === ctx.org.id)
+    .reduce((sum, c) => sum + unreadTeamCount(c, ctx.user.id), 0);
+  const badges: Partial<Record<BadgeKey, number>> = {
+    ...(unreadMessages ? { messages: unreadMessages } : {}),
+    ...(unreadTeam ? { teamMessages: unreadTeam } : {}),
+  };
 
   return (
     <div className="flex min-h-screen bg-background">

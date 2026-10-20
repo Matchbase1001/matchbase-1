@@ -85,7 +85,11 @@ export async function sendTeamMessage(conversationId: string, body: string, clie
     c.messages.push({ id: newId("msg"), senderUserId: user.id, body: text, at: now(), clientId: clientId || undefined });
     c.updatedAt = now();
     c.lastReadBy[user.id] = now();
-    for (const other of c.memberUserIds) if (other !== user.id) notify({ userId: other, kind: "message", title: "New team message", body: text.slice(0, 120), href: "/candidate/messages" });
+    for (const other of c.memberUserIds) {
+      if (other === user.id) continue;
+      const isManagerSide = (state.members ?? []).some((m) => m.orgId === c.orgId && m.userId === other);
+      notify({ userId: other, kind: "message", title: "New team message", body: text.slice(0, 120), href: isManagerSide ? "/employer/messages/team" : "/candidate/messages" });
+    }
     commit();
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");

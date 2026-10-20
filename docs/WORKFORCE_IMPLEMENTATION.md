@@ -55,6 +55,8 @@ Baseline rechecked: `main` @ `b2835c2`, **242/242** tests green before changes �
 
 **Still blocked/unchanged**: live payroll/STP/super/banking (compliance register — no signoffs), real e-signing, production Supabase runtime, Matchbase Plus charging/pricing, external job-board automation. No money moved, nothing deployed, nothing transmitted.
 
+**Addendum (same day, owner request)**: Messages is no longer shared across workspaces — Hiring → Messages shows candidate/hiring chats only (`/employer/messages`), Workplace → Messages shows team chat only (new `/employer/messages/team`); each nav item carries its own unread badge (`teamMessages` key), the bare `/employer/messages` deep link keeps resolving to the hiring inbox, and team-message notifications now route managers to the workplace page and employees to theirs. Workplace **People** renamed **My Team** (nav + page heading; route unchanged). Checks: typecheck/lint pass, 251/251 unit tests, build pass, Playwright demo-walkthrough + smoke + workforce-flow + team-access 18/18.
+
 ### 2026-10-20 (audit round) — diagnostics D1–D9, roster builder, gap queue, employee portal (on top of `8dab0e5`)
 Note: `Matchbase-latest-audit-2026-10-20.md`, the supplied diagnostic test file and `Matchbase-employee-premium-plan.md` were **not present** in this environment; the nine diagnostics were reconstructed from §1 of the brief as `tests/unit/workforce-diagnostics.test.ts` (8 failed before, all pass after; D6 idempotency already held). The uncommitted marketing homepage work was preserved untouched and its e2e passes.
 

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { MessagesInbox, type InboxChat } from "@/components/candidate/messages-inbox";
 import { PageHeader } from "@/components/ui/misc";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
@@ -7,7 +8,6 @@ import { requireEmployer, canSeeJob } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
 import { candidateName, userName } from "@/server/queries/employer";
-import { TeamSection } from "@/components/workforce/team-section";
 
 export const metadata: Metadata = { title: "Messages" };
 
@@ -51,12 +51,10 @@ export default async function EmployerMessagesPage() {
 
   return (
     <>
-      <PageHeader title="Messages" description="Team chats with your workplace, plus hiring chats with candidates — unread, starred, and read. Coworker direct messages are private to their members." />
-      <section className="mb-6 space-y-3" aria-labelledby="team-h">
-        <h2 id="team-h" className="text-base font-semibold">Team</h2>
-        <TeamSection userId={ctx.user.id} />
-      </section>
-      <h2 className="mb-3 text-base font-semibold">Hiring</h2>
+      <PageHeader title="Messages" description="Hiring chats with candidates — unread, starred, and read. Chats with your team live under Workplace → Messages." />
+      <p className="mb-4 text-sm text-muted-foreground">
+        Looking for your team? <Link href="/employer/messages/team" className="font-medium text-primary hover:underline">Team messages</Link> live in the Workplace workspace.
+      </p>
       <MessagesInbox
         chats={inbox}
         heading="Chats by candidate"

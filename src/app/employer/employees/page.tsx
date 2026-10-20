@@ -7,7 +7,7 @@ import { db } from "@/server/demo/store";
 import { readinessFor, wf } from "@/server/services/workforce";
 import { EmployeeEmployerActions, ExtraHoursEmployerActions, IssueOfferForm, LeaveEmployerActions, OfferEmployerActions } from "@/components/workforce/actions";
 
-export const metadata: Metadata = { title: "Employees" };
+export const metadata: Metadata = { title: "My Team" };
 
 export default async function EmployeesPage() {
   const ctx = await requireEmployer("employees:view");
@@ -23,7 +23,7 @@ export default async function EmployeesPage() {
   const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending");
   return (
     <>
-      <PageHeader title="Employees & onboarding" description="Employees are distinct from employer team members and candidates. 'Hired' in the pipeline never activates someone — activation is explicit below. Managers see onboarding status, not payroll secrets." />
+      <PageHeader title="My Team" description="Your employees and their onboarding. Employees are distinct from employer team members and candidates. 'Hired' in the pipeline never activates someone — activation is explicit below. Managers see onboarding status, not payroll secrets." />
       {pendingLeave.length || pendingExtra.length ? (
         <Card className="mb-6"><CardHeader><CardTitle>Leave, absences & extra-hours requests</CardTitle><p className="text-sm text-muted-foreground">Approving leave records it against coverage (gaps recompute) — it does not by itself create paid entitlement, which depends on employment type and verified rules. Medical notes stay here, never on the roster.</p></CardHeader><CardContent className="space-y-2 text-sm">
           {pendingLeave.map(({ e, l }) => (

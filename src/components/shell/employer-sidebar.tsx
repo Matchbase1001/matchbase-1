@@ -26,35 +26,51 @@ export type NavKey = "dashboard" | "jobs" | "candidates" | "talent-pool" | "mess
 
 /**
  * Two workspaces in one account: Hiring (find and hire people) and Workplace
- * (run the team day to day). Messages/settings are shared. Routes/deep links
- * are unchanged — the workspace follows the current route automatically and
- * the last choice is remembered for shared pages.
+ * (run the team day to day). Messages is split by workspace: hiring chats with
+ * candidates live under Hiring, team chat lives under Workplace. Analytics and
+ * organisation settings are shared. Routes/deep links are unchanged — the
+ * workspace follows the current route automatically and the last choice is
+ * remembered for shared pages.
  */
 export type Workspace = "hiring" | "workplace";
-const ITEMS: Record<Workspace, { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[]> = {
+export type BadgeKey = NavKey | "teamMessages";
+interface NavItem {
+  key: NavKey;
+  label: string;
+  icon: typeof LayoutDashboard;
+  intelligence?: boolean;
+  /** Defaults to `/employer/<key>`. */
+  href?: string;
+  /** Active state must match exactly (used where one href prefixes another). */
+  exact?: boolean;
+  badgeKey?: BadgeKey;
+}
+const ITEMS: Record<Workspace, NavItem[]> = {
   hiring: [
     { key: "jobs", label: "Jobs", icon: BriefcaseBusiness },
     { key: "candidates", label: "Applicants", icon: UsersRound },
     { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
     { key: "interviews", label: "Interviews", icon: CalendarDays },
+    { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages", exact: true },
     { key: "requests", label: "Hiring approvals", icon: ShieldUser },
   ],
   workplace: [
     { key: "dashboard", label: "Today", icon: LayoutDashboard },
     { key: "roster", label: "Roster", icon: CalendarDays },
-    { key: "employees", label: "People", icon: UsersRound },
+    { key: "employees", label: "My Team", icon: UsersRound },
     { key: "timesheets", label: "Timesheets", icon: CalendarDays },
     { key: "payroll", label: "Pay", icon: CreditCard },
+    { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages/team", badgeKey: "teamMessages" },
   ],
 };
-const SHARED: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
-  { key: "messages", label: "Messages", icon: MessagesSquare },
+const SHARED: NavItem[] = [
   { key: "analytics", label: "Analytics", icon: ChartColumn },
 ];
 const WORKSPACE_HOME: Record<Workspace, string> = { hiring: "/employer/jobs", workplace: "/employer/dashboard" };
 
 export function workspaceForPath(pathname: string): Workspace | null {
-  if (/^\/(employer)\/(jobs|candidates|talent-pool|interviews|requests)(\/|$)/.test(pathname)) return "hiring";
+  if (pathname.startsWith("/employer/messages/team")) return "workplace";
+  if (/^\/(employer)\/(jobs|candidates|talent-pool|interviews|requests|messages)(\/|$)/.test(pathname)) return "hiring";
   if (/^\/(employer)\/(dashboard|roster|employees|timesheets|payroll)(\/|$)/.test(pathname)) return "workplace";
   return null;
 }
@@ -85,11 +101,17 @@ function WorkspaceSwitch({ active, choose, collapsed }: { active: Workspace; cho
     </div>
   );
 }
-const ADMIN: { key: NavKey; label: string; icon: typeof LayoutDashboard }[] = [
+const ADMIN: NavItem[] = [
   { key: "team", label: "Team", icon: ShieldUser },
   { key: "billing", label: "Billing", icon: CreditCard },
   { key: "settings", label: "Settings", icon: Settings },
 ];
+
+const hrefFor = (it: NavItem) => it.href ?? `/employer/${it.key}`;
+const isActive = (it: NavItem, pathname: string) => {
+  const href = hrefFor(it);
+  return it.exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+};
 
 const KEY = "mf-sidebar-collapsed";
 const listeners = new Set<() => void>();
@@ -116,18 +138,18 @@ export function EmployerSidebar({
   hidden: NavKey[];
   orgName: string;
   planName: string;
-  badges?: Partial<Record<NavKey, number>>;
+  badges?: Partial<Record<BadgeKey, number>>;
 }) {
   const pathname = usePathname();
   const collapsed = useSyncExternalStore(subscribe, getCollapsed, () => false);
   const [workspace, chooseWorkspace] = useWorkspace(pathname);
 
-  const item = (it: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }) => {
+  const item = (it: NavItem) => {
     if (hidden.includes(it.key)) return null;
-    const href = `/employer/${it.key}`;
-    const active = pathname === href || pathname.startsWith(`${href}/`);
+    const href = hrefFor(it);
+    const active = isActive(it, pathname);
     const isLocked = locked.includes(it.key);
-    const count = badges[it.key] ?? 0;
+    const count = badges[it.badgeKey ?? it.key] ?? 0;
     const link = (
       <Link
         href={href}
@@ -214,7 +236,7 @@ export function EmployerSidebar({
   );
 }
 
-export function EmployerMobileNav({ hidden, badges = {} }: { hidden: NavKey[]; badges?: Partial<Record<NavKey, number>> }) {
+export function EmployerMobileNav({ hidden, badges = {} }: { hidden: NavKey[]; badges?: Partial<Record<BadgeKey, number>> }) {
   const pathname = usePathname();
   const [workspace, chooseWorkspace] = useWorkspace(pathname);
   return (
@@ -224,9 +246,9 @@ export function EmployerMobileNav({ hidden, badges = {} }: { hidden: NavKey[]; b
       {[...ITEMS[workspace], ...SHARED, ...ADMIN]
         .filter((i) => !hidden.includes(i.key))
         .map((i) => {
-          const href = `/employer/${i.key}`;
-          const active = pathname.startsWith(href);
-          const count = badges[i.key] ?? 0;
+          const href = hrefFor(i);
+          const active = isActive(i, pathname);
+          const count = badges[i.badgeKey ?? i.key] ?? 0;
           return (
             <Link
               key={i.key}
