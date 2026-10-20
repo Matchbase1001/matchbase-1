@@ -6,14 +6,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Field } from "@/components/ui/form-controls";
 import {
-  acceptPayrollHandoff, activateEmployee, approvePayRun, assignInternal, convertRequestToJob, createRecruitmentRequest,
-  createShift, createSyntheticPayRun, createTimesheet, decideRecruitmentRequest, decideTimesheet, exportAba,
-  issueContract, issueOffer, markSyntheticPayrollSetup, respondOffer, setOnboardingTask, setShiftStatus, signContract, startOnboarding,
+  acceptPayrollHandoff, activateEmployee, approveCoverPlan, approvePayRun, assignInternal, cancelPayRun, confirmAssignment, convertRequestToJob, createRecruitmentRequest,
+  createShift, createSyntheticPayRun, createTimesheet, decideRecruitmentRequest, decideTimesheet, getCoverPlan,
+  issueContract, issueOffer, markSyntheticPayrollSetup, recalculatePayRun, respondAssignment, respondOffer, setOnboardingTask, setShiftStatus, signContract, startOnboarding,
 } from "@/server/actions/workforce";
 
 type Res = { ok: boolean; error?: string };
 
-export function ActButton({ label, action, variant = "primary" }: { label: string; action: () => Promise<Res>; variant?: "primary" | "secondary" | "ghost" | "danger" }) {
+/** Specific outcome message, never a generic "Done". */
+export function ActButton({ label, action, variant = "primary", successMessage }: { label: string; action: () => Promise<Res>; variant?: "primary" | "secondary" | "ghost" | "danger"; successMessage?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
@@ -23,7 +24,7 @@ export function ActButton({ label, action, variant = "primary" }: { label: strin
       disabled={pending}
       onClick={() => start(async () => {
         const res = await action();
-        if (res.ok) { toast.success("Done"); router.refresh(); } else toast.error(res.error ?? "Something went wrong.");
+        if (res.ok) { toast.success(successMessage ?? `${label} — completed`); router.refresh(); } else toast.error(res.error ?? "Something went wrong.");
       })}
     >
       {pending ? "Working…" : label}
@@ -73,7 +74,20 @@ export function ShiftActions({ shiftId, status, revision }: { shiftId: string; s
 }
 
 export function AssignButton({ shiftId, employeeId, label }: { shiftId: string; employeeId: string; label: string }) {
-  return <ActButton label={label} variant="secondary" action={() => assignInternal(shiftId, employeeId)} />;
+  return <ActButton label={label} variant="secondary" successMessage="Cover proposed — it counts only after the employee accepts and you confirm" action={() => assignInternal(shiftId, employeeId)} />;
+}
+
+export function ConfirmAssignmentButton({ assignmentId, version }: { assignmentId: string; version: number }) {
+  return <ActButton label="Confirm cover" successMessage="Cover confirmed — the gap is now reduced" action={() => confirmAssignment(assignmentId, version)} />;
+}
+
+export function AssignmentRespondButtons({ assignmentId }: { assignmentId: string }) {
+  return (
+    <span className="flex gap-1.5">
+      <ActButton label="Accept shift" successMessage="Accepted — your employer still needs to confirm" action={() => respondAssignment(assignmentId, true)} />
+      <ActButton label="Decline" variant="ghost" successMessage="Declined" action={() => respondAssignment(assignmentId, false)} />
+    </span>
+  );
 }
 
 export function RequestActions({ requestId, status }: { requestId: string; status: string }) {
@@ -140,13 +154,75 @@ export function TimesheetEmployerActions({ timesheetId, status }: { timesheetId:
   return <span className="flex gap-1.5"><ActButton label="Approve" action={() => decideTimesheet(timesheetId, true)} /><ActButton label="Return" variant="ghost" action={() => decideTimesheet(timesheetId, false, "Please correct and resubmit")} /></span>;
 }
 
-export function PayrollActions({ payRunId, status }: { payRunId?: string; status?: string }) {
+export function PayrollActions({ payRunId, status, schedules }: { payRunId?: string; status?: string; schedules?: { id: string; label: string }[] }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [scheduleId, setScheduleId] = useState(schedules?.[0]?.id ?? "");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [payday, setPayday] = useState("");
+  if (!payRunId) {
+    return (
+      <form className="grid gap-3 sm:grid-cols-5" onSubmit={(e) => { e.preventDefault(); start(async () => {
+        const res = await createSyntheticPayRun({ payScheduleId: scheduleId || undefined, periodStart: from || undefined, periodEnd: to || undefined, payDate: payday || undefined });
+        if (res.ok) { toast.success("Draft prepared — timesheets reserved, not consumed"); router.refresh(); } else toast.error(res.error);
+      }); }}>
+        <Field label="Pay schedule" htmlFor="pr-schedule"><select id="pr-schedule" className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm" value={scheduleId} onChange={(e) => setScheduleId(e.target.value)}>{(schedules ?? []).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></Field>
+        <Field label="Period start" htmlFor="pr-from" required><Input id="pr-from" type="date" required value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="Period end" htmlFor="pr-to" required><Input id="pr-to" type="date" required value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        <Field label="Payday" htmlFor="pr-payday" required><Input id="pr-payday" type="date" required value={payday} onChange={(e) => setPayday(e.target.value)} /></Field>
+        <div className="flex items-end"><Button type="submit" disabled={pending}>{pending ? "Preparing…" : "Prepare pay"}</Button></div>
+      </form>
+    );
+  }
   return (
-    <span className="flex flex-wrap gap-1.5">
-      <ActButton label="Calculate synthetic pay run" action={async () => { const r = await createSyntheticPayRun(); return r.ok ? { ok: true } : r; }} />
-      {payRunId && status === "calculated" ? <ActButton label="Approve & finalise (different approver)" variant="secondary" action={() => approvePayRun(payRunId)} /> : null}
-      {payRunId ? <ActButton label="Download ABA (live)" variant="ghost" action={() => exportAba(payRunId)} /> : null}
+    <span className="flex flex-wrap items-center gap-1.5">
+      {status === "calculated" ? <ActButton label="Approve & finalise (different approver)" variant="secondary" successMessage="Pay run finalised — inputs consumed and payslips issued" action={() => approvePayRun(payRunId)} /> : null}
+      {status === "calculated" || status === "needs_recalculation" ? <ActButton label="Recalculate" variant="ghost" successMessage="Recalculated from current approved inputs" action={async () => { const r = await recalculatePayRun(payRunId); return r.ok ? { ok: true } : r; }} /> : null}
+      {status !== "finalised" && status !== "cancelled" ? <ActButton label="Cancel draft (release time)" variant="ghost" successMessage="Draft cancelled — reserved timesheets released" action={() => cancelPayRun(payRunId)} /> : null}
+      <span className="rounded-md border border-warning-fg/30 bg-warning-bg px-2 py-1 text-xs text-warning-fg">Bank file (ABA) download is blocked until bank acceptance and payroll verification exist. Preparing or downloading never pays wages.</span>
     </span>
+  );
+}
+
+type CoverPlanData = {
+  gaps: { startsAt: string; endsAt: string; missing: number }[];
+  uncoveredWorkerMinutes: number;
+  plan: { contributions: { personId: string; name: string; kind: string; minutes: number; contingent: boolean; intervals: { startsAt: string; endsAt: string }[] }[]; coveredWorkerMinutes: number; remaining: { missing: number }[]; remainingWorkerMinutes: number; why: string };
+  alternatives: { coveredWorkerMinutes: number }[];
+};
+
+/** Fill these hours: explainable cover plan for the actual uncovered intervals. */
+export function CoverPlanPanel({ shiftId }: { shiftId: string }) {
+  const [pending, start] = useTransition();
+  const [data, setData] = useState<CoverPlanData | null>(null);
+  const [error, setError] = useState("");
+  const load = () => start(async () => {
+    const res = await getCoverPlan(shiftId);
+    if (res.ok && res.data) setData(res.data as CoverPlanData); else setError(res.ok ? "No plan available." : res.error);
+  });
+  return (
+    <div className="rounded-lg border border-border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm font-semibold">Fill these hours</p>
+        <Button size="sm" variant="secondary" disabled={pending} onClick={load}>{pending ? "Checking…" : "Review cover plan"}</Button>
+        {data ? <ActButton label="Approve this plan" successMessage="Plan approved — proposals prepared; nothing is hired or confirmed yet" action={async () => { const r = await approveCoverPlan(shiftId); return r.ok ? { ok: true } : r; }} /> : null}
+      </div>
+      {error ? <p className="mt-2 text-sm text-danger-fg">{error}</p> : null}
+      {data ? (
+        <div className="mt-2 space-y-2 text-sm">
+          <p>{Math.round(data.uncoveredWorkerMinutes / 60 * 10) / 10} uncovered worker-hours across {data.gaps.length} interval{data.gaps.length > 1 ? "s" : ""}. Internal staff are considered first, then opted-in candidates. Ranking uses coverage, eligibility and preference fit only — never protected characteristics. The search is a transparent heuristic, not a guaranteed optimum.</p>
+          <p className="text-muted-foreground">{data.plan.why}</p>
+          <ul className="space-y-1">
+            {data.plan.contributions.map((c) => (
+              <li key={c.personId} className="flex flex-wrap gap-2"><span className="font-medium">{c.name}</span><span>{c.kind === "internal" ? "existing staff" : "opted-in candidate"}</span><span>{Math.round(c.minutes)} min</span>{c.contingent ? <span className="text-warning-fg">contingent — needs response/acceptance</span> : <span className="text-positive-fg">confirmed-eligible interval</span>}</li>
+            ))}
+          </ul>
+          {data.plan.remainingWorkerMinutes > 0 ? <p className="text-warning-fg">Still uncovered after this plan: {Math.round(data.plan.remainingWorkerMinutes)} worker-minutes. Approving prepares internal proposals and one recruitment request for the remainder — publishing stays a separate step.</p> : <p className="text-positive-fg">This plan covers everything once proposals are accepted and confirmed. Proposals alone do not remove the gap.</p>}
+          <p className="text-xs text-muted-foreground">Cost: not verified (no reviewed rates/awards applied). Candidate acceptance and employer approval remain explicit.</p>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -182,17 +258,23 @@ export function TimesheetForm({ employeeId }: { employeeId?: string }) {
   const [date, setDate] = useState("");
   const [from, setFrom] = useState("09:00");
   const [to, setTo] = useState("17:00");
-  const [brk, setBrk] = useState(30);
+  const [breakFrom, setBreakFrom] = useState("");
+  const [breakTo, setBreakTo] = useState("");
+  const [brk, setBrk] = useState(0);
   return (
     <form className="grid gap-3 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); start(async () => {
-      const res = await createTimesheet({ employeeId, startsAt: new Date(`${date}T${from}:00`).toISOString(), endsAt: new Date(`${date}T${to}:00`).toISOString(), unpaidBreakMinutes: brk });
-      if (res.ok) { toast.success("Timesheet submitted"); router.refresh(); } else toast.error(res.error);
+      const breaks = breakFrom && breakTo ? [{ startsAt: new Date(`${date}T${breakFrom}:00`).toISOString(), endsAt: new Date(`${date}T${breakTo}:00`).toISOString(), paid: false }] : undefined;
+      const res = await createTimesheet({ employeeId, startsAt: new Date(`${date}T${from}:00`).toISOString(), endsAt: new Date(`${date}T${to}:00`).toISOString(), breaks, unpaidBreakMinutes: breaks ? undefined : brk });
+      if (res.ok) { toast.success("Timesheet submitted for approval"); router.refresh(); } else toast.error(res.error);
     }); }}>
-      <Field label="Date" htmlFor="ts-date" required><Input id="ts-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+      <Field label="Work date" htmlFor="ts-date" required><Input id="ts-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       <Field label="Start" htmlFor="ts-from"><Input id="ts-from" type="time" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
       <Field label="End" htmlFor="ts-to"><Input id="ts-to" type="time" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-      <Field label="Unpaid break (min)" htmlFor="ts-brk"><Input id="ts-brk" type="number" min={0} value={brk} onChange={(e) => setBrk(Number(e.target.value))} /></Field>
-      <div><Button type="submit" disabled={pending}>Submit timesheet</Button></div>
+      <Field label="Break start (optional)" htmlFor="ts-bfrom"><Input id="ts-bfrom" type="time" value={breakFrom} onChange={(e) => setBreakFrom(e.target.value)} /></Field>
+      <Field label="Break end (optional)" htmlFor="ts-bto"><Input id="ts-bto" type="time" value={breakTo} onChange={(e) => setBreakTo(e.target.value)} /></Field>
+      <Field label="Or unpaid break total (min)" htmlFor="ts-brk"><Input id="ts-brk" type="number" min={0} value={brk} onChange={(e) => setBrk(Number(e.target.value))} /></Field>
+      <div className="flex items-end"><Button type="submit" disabled={pending}>Submit timesheet</Button></div>
+      <p className="text-xs text-muted-foreground sm:col-span-4">Enter the actual break start/end when you know them. A minutes-only total is recorded as a total — no break position is invented. Time with no matching rostered shift is flagged for review.</p>
     </form>
   );
 }

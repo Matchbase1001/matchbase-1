@@ -23,7 +23,9 @@ export function shiftGaps(state: DemoState, orgId: string) {
   return (state.shiftDemands ?? [])
     .filter((s) => s.orgId === orgId && s.status !== "cancelled")
     .map((shift) => {
-      const assignments = (state.shiftAssignments ?? []).filter((a) => a.shiftId === shift.id && (a.status === "confirmed" || a.status === "accepted"));
+      // Only CONFIRMED assignments remove operational gaps. Proposals and
+      // employee acceptances are contingent until a manager confirms them.
+      const assignments = (state.shiftAssignments ?? []).filter((a) => a.shiftId === shift.id && a.status === "confirmed");
       const coverage = computeCoverage(shift, assignments);
       return { shift, ...coverage };
     });

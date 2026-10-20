@@ -1,13 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { assertJobAccess, getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
+import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { contentHash, internalOptions, outbox, readinessFor, shiftGaps, wf, workforceAudit } from "@/server/services/workforce";
 import { notify } from "@/server/services/audit";
 import { calculatePay, SYNTHETIC_RULE_PACK, UnsupportedPayrollCase } from "@/lib/payroll/calc";
+import { buildCoverPlans, type PlannerPerson } from "@/lib/workforce/planner";
+import { strictDatedCoverage } from "@/lib/workforce/coverage";
+import { zonedParts } from "@/lib/workforce/intervals";
 import { generateAba } from "@/lib/payroll/aba";
 import { createJob } from "./jobs";
 import { emptyJobDetails } from "@/lib/jobs/details";
@@ -53,27 +58,86 @@ export async function setShiftStatus(shiftId: string, status: "published" | "can
   });
 }
 
+/**
+ * Propose internal cover. Only the employee's ACTUAL covered interval is
+ * proposed; unknown/unverified eligibility can never be proposed as confirmed
+ * coverage. The proposal counts for nothing until the employee accepts AND a
+ * manager confirms (confirmAssignment).
+ */
 export async function assignInternal(shiftId: string, employeeId: string, expectedShiftRevision?: number): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("roster:edit");
     const state = wf();
     const shift = findShift(ctx.org.id, shiftId);
     const employee = findEmployee(ctx.org.id, employeeId);
-    if (!shift || !employee) throw new UserFacingError("Shift or employee not found.");
-    if (expectedShiftRevision !== undefined && shift.revision !== expectedShiftRevision) throw new UserFacingError("This shift changed while you were reviewing it. Reload before assigning.");
+    if (!shift || !employee) throw new UserFacingError("Shift or employee not found in this organisation.");
+    if (expectedShiftRevision !== undefined && shift.revision !== expectedShiftRevision) throw new UserFacingError("This shift changed while you were reviewing it. Reload before proposing.");
     const option = internalOptions(state, shift).find((o) => o.employeeId === employeeId);
-    if (!option || option.status === "unavailable") throw new UserFacingError(`Cannot assign: ${option?.reasons.join("; ") || "not eligible"}`);
-    if ((state.shiftAssignments ?? []).some((a) => a.shiftId === shiftId && a.employeeId === employeeId && a.status !== "declined" && a.status !== "withdrawn")) throw new UserFacingError("Already assigned to this shift.");
-    // Revalidate headcount at assignment time: never overfill.
-    const coverage = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shiftId);
-    if (coverage && option.coverage.coveredMs > 0) {
-      const seg = coverage.gaps[0];
-      // Partial cover is allowed only against a real gap segment.
-      if (!seg) throw new UserFacingError("This shift is already fully covered.");
+    if (!option || option.status === "unavailable" || option.status === "unverified" || option.status === "needs_confirmation") {
+      throw new UserFacingError(`Cannot propose cover yet (${option?.status.replaceAll("_", " ") ?? "unknown"}): ${option?.reasons.join("; ") || "eligibility is not confirmed"}. Unknown availability never counts as coverage.`);
     }
-    state.shiftAssignments!.unshift({ id: newId("asn"), orgId: ctx.org.id, shiftId, employeeId, startsAt: shift.startsAt, endsAt: shift.endsAt, status: "confirmed", version: 1, createdAt: now(), updatedAt: now() });
+    if (!option.coverage.coveredIntervals.length) throw new UserFacingError("This person covers no part of the shift.");
+    if ((state.shiftAssignments ?? []).some((a) => a.shiftId === shiftId && a.employeeId === employeeId && a.status !== "declined" && a.status !== "withdrawn")) throw new UserFacingError("A live proposal or assignment already exists for this person and shift.");
+    const gaps = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shiftId)?.gaps ?? [];
+    if (!gaps.length) throw new UserFacingError("This shift is already fully covered by confirmed assignments.");
+    const interval = option.coverage.coveredIntervals[0]!;
+    state.shiftAssignments!.unshift({ id: newId("asn"), orgId: ctx.org.id, shiftId, employeeId, startsAt: interval.startsAt, endsAt: interval.endsAt, status: "proposed", version: 1, createdAt: now(), updatedAt: now() });
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.cover_proposed", shift.id, `${employee.fullName} (${option.status}) ${interval.startsAt}–${interval.endsAt}`);
+    commit();
+    revalidatePath("/employer/roster");
+    revalidatePath("/candidate/employee");
+  });
+}
+
+/** Employee accepts or declines their own proposed shift. */
+export async function respondAssignment(assignmentId: string, accept: boolean): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const { candidate } = await requireCandidate();
+    const state = wf();
+    const a = state.shiftAssignments!.find((x) => x.id === assignmentId);
+    if (!a) throw new UserFacingError("Shift proposal not found.");
+    const employee = state.employees!.find((e) => e.id === a.employeeId);
+    if (!employee || (employee.userId !== candidate.userId && employee.candidateId !== candidate.id)) throw new UserFacingError("This proposal is not yours.");
+    if (a.status !== "proposed") throw new UserFacingError("This proposal can no longer be changed.");
+    a.status = accept ? "accepted" : "declined";
+    a.version++;
+    a.updatedAt = now();
+    workforceAudit(a.orgId, candidate.userId ?? candidate.id, accept ? "roster.cover_accepted" : "roster.cover_declined", a.id, `${a.startsAt}–${a.endsAt}`);
+    commit();
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/roster");
+  });
+}
+
+/**
+ * Manager confirmation. Revalidates eligibility, status, revision and
+ * remaining demand at confirmation time; persists only the accepted interval.
+ */
+export async function confirmAssignment(assignmentId: string, expectedVersion: number): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("roster:edit");
+    const state = wf();
+    const a = state.shiftAssignments!.find((x) => x.id === assignmentId && x.orgId === ctx.org.id);
+    if (!a) throw new UserFacingError("Assignment not found in this organisation.");
+    if (a.version !== expectedVersion) throw new UserFacingError("This proposal changed since you reviewed it. Reload before confirming.");
+    if (a.status !== "accepted") throw new UserFacingError("The employee has not accepted this proposal, so it cannot be confirmed.");
+    const shift = findShift(ctx.org.id, a.shiftId);
+    const employee = findEmployee(ctx.org.id, a.employeeId);
+    if (!shift || !employee) throw new UserFacingError("Shift or employee not found.");
+    const option = internalOptions(state, shift).find((o) => o.employeeId === employee.id);
+    if (!option || (option.status !== "eligible_full" && option.status !== "eligible_partial")) {
+      throw new UserFacingError(`This can no longer be confirmed (${option?.status.replaceAll("_", " ") ?? "unknown"}): ${option?.reasons.join("; ") ?? ""}`);
+    }
+    const stillCovers = option.coverage.coveredIntervals.some((i) => i.startsAt <= a.startsAt && i.endsAt >= a.endsAt);
+    if (!stillCovers) throw new UserFacingError("The accepted time is no longer inside this person's confirmed availability.");
+    const gaps = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shift.id)?.gaps ?? [];
+    if (!gaps.some((g) => g.startsAt < a.endsAt && a.startsAt < g.endsAt)) throw new UserFacingError("This shift no longer needs this cover — it is already filled by confirmed assignments.");
+    a.status = "confirmed";
+    a.version++;
+    a.updatedAt = now();
     shift.revision++;
-    workforceAudit(ctx.org.id, ctx.user.id, "roster.assigned", shift.id, `${employee.fullName} (${option.status})`);
+    shift.updatedAt = now();
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.cover_confirmed", shift.id, `${employee.fullName} ${a.startsAt}–${a.endsAt}`);
     commit();
     revalidatePath("/employer/roster");
   });
@@ -87,7 +151,11 @@ export async function createRecruitmentRequest(shiftId: string, justification: s
     const shift = findShift(ctx.org.id, shiftId);
     if (!shift) throw new UserFacingError("Shift not found.");
     const gap = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shiftId);
-    const missing = gap?.gaps[0]?.missing ?? shift.requiredHeadcount;
+    // Capture ALL current gap intervals, not just the first segment. Headcount
+    // is the peak simultaneous shortfall; the intervals carry the detail.
+    const allGaps = gap?.gaps ?? [];
+    if (!allGaps.length) throw new UserFacingError("This shift is already covered by confirmed assignments — no recruitment request is needed.");
+    const missing = Math.max(...allGaps.map((g) => g.missing));
     const options = internalOptions(state, shift);
     const idempotencyKey = `req_${shift.id}_r${shift.revision}`;
     const existing = state.recruitmentRequests!.find((r) => r.orgId === ctx.org.id && r.idempotencyKey === idempotencyKey && r.status !== "cancelled" && r.status !== "rejected");
@@ -95,6 +163,7 @@ export async function createRecruitmentRequest(shiftId: string, justification: s
     const req: RecruitmentRequest = {
       id: newId("rrq"), orgId: ctx.org.id, gapShiftIds: [shift.id], workplaceId: shift.workplaceId, workplaceLabel: shift.workplaceLabel,
       roleTitle: shift.roleTitle, startsAt: shift.startsAt, endsAt: shift.endsAt, timezone: shift.timezone, requiredHeadcount: missing,
+      gapIntervals: allGaps,
       employmentTypes: ["part_time", "casual"], intendedStartDate: shift.startsAt.slice(0, 10), internalReviewSummary: options.map((o) => `${o.name}: ${o.status}`).join("; ") || "No internal employees reviewed",
       justification: justification || "Internal cover insufficient for the remaining gap.", status: "submitted", submittedBy: ctx.user.id,
       idempotencyKey, revisions: [{ at: now(), by: ctx.user.id, note: "Submitted" }], version: 1, createdAt: now(), updatedAt: now(),
@@ -143,12 +212,24 @@ export async function convertRequestToJob(requestId: string): Promise<ActionResu
     if (!req) throw new UserFacingError("Request not found.");
     if (req.jobId) return { jobId: req.jobId }; // retry-safe: never create a second job
     if (req.status !== "approved" && req.status !== "recruiting") throw new UserFacingError("Approve the request before creating a job.");
-    const details = { ...emptyJobDetails(), title: req.roleTitle, industry: state.jobs.find((j) => j.orgId === ctx.org.id)?.industry ?? "Retail", employmentTypes: req.employmentTypes, positions: req.requiredHeadcount, description: `Cover needed at ${req.workplaceLabel} from ${req.startsAt.slice(0, 10)}. Created from an approved roster recruitment request.`, locationLabel: req.workplaceLabel.includes("Melbourne") ? "Melbourne CBD 3000" : "Sydney CBD 2000", city: req.workplaceLabel.includes("Melbourne") ? "Melbourne" : "Sydney", startDate: req.intendedStartDate };
+    // Recheck the need is still live before creating anything.
+    const stillNeeded = req.gapShiftIds.some((id) => (shiftGaps(state, ctx.org.id).find((g) => g.shift.id === id)?.gaps.length ?? 0) > 0);
+    if (!stillNeeded) throw new UserFacingError("This gap is now covered by confirmed assignments. Close the request instead of creating a job.");
+    // Locality is resolved from the verified workplace against the AU locality
+    // list — never guessed from the label. No match = honest error, not a city.
+    const { searchLocalities, localityLabel } = await import("@/lib/geo/au-localities");
+    const match = searchLocalities(req.workplaceLabel)[0];
+    if (!match) throw new UserFacingError(`Could not resolve “${req.workplaceLabel}” to an Australian suburb/postcode. Fix the workplace location before creating a job.`);
+    const details = { ...emptyJobDetails(), title: req.roleTitle, industry: state.jobs.find((j) => j.orgId === ctx.org.id)?.industry ?? "Retail", employmentTypes: req.employmentTypes, positions: req.requiredHeadcount, description: `Cover needed at ${req.workplaceLabel} from ${req.startsAt.slice(0, 10)}. Created from an approved roster recruitment request.`, locationLabel: localityLabel(match), city: match.suburb, startDate: req.intendedStartDate };
     const res = await createJob(details, [], true);
+    // A fallback draft is NOT active recruiting: it stays unpublished until an
+    // explicit authorised publish, and the request records that plainly.
     const fallback = res.ok ? res : await createJob(details, [], false);
     if (!fallback.ok) throw new UserFacingError(fallback.error);
     req.jobId = fallback.data!.jobId;
-    req.status = "recruiting";
+    const job = state.jobs.find((j) => j.id === req.jobId);
+    req.status = job?.status === "draft" ? "approved" : "recruiting";
+    if (job?.status === "draft") req.revisions.push({ at: now(), by: ctx.user.id, note: "Draft job created (unpublished). Publishing is a separate authorised step — this is not active recruiting yet." });
     req.version++;
     req.updatedAt = now();
     workforceAudit(ctx.org.id, ctx.user.id, "request.converted_to_job", req.id, `job ${req.jobId}`);
@@ -211,6 +292,7 @@ export async function issueContract(offerId: string): Promise<ActionResult<{ con
     const state = wf();
     const offer = state.offers!.find((o) => o.id === offerId && o.orgId === ctx.org.id);
     if (!offer) throw new UserFacingError("Offer not found.");
+    if (offer.status !== "accepted") throw new UserFacingError("The candidate must accept the current offer before a contract is issued. Superseded, withdrawn, expired or unaccepted offers cannot produce a contract.");
     const existing = state.contracts!.find((c) => c.offerId === offerId && c.offerRevision === offer.revision && c.status !== "revoked");
     if (existing) return { contractId: existing.id };
     const content = [
@@ -244,6 +326,11 @@ export async function signContract(contractId: string, typedName: string, consen
     if (!consent) throw new UserFacingError("Electronic-signing consent is required.");
     if (!typedName.trim()) throw new UserFacingError("Type your full name to sign (synthetic demo signing).");
     if (contract.status !== "issued") throw new UserFacingError("This contract version is no longer open for signing.");
+    // Offer currency is rechecked from the live offer at signing time: a
+    // superseded/withdrawn/expired/unaccepted offer kills the contract.
+    if (offer.status !== "accepted") throw new UserFacingError("The offer behind this contract is no longer accepted. Ask your employer for a fresh contract.");
+    if (offer.revision !== contract.offerRevision) throw new UserFacingError("The offer has been revised since this contract was issued. Ask your employer to reissue against the current revision.");
+    if (new Date(offer.expiresAt) < new Date()) throw new UserFacingError("The offer behind this contract has expired.");
     if (contentHash(contract.content) !== contract.contentHash) throw new UserFacingError("Contract content does not match its recorded hash. Signing is blocked.");
     contract.signatures.push({ signerName: typedName.trim(), signerRole: "employee", consent: true, signedAt: now(), contentHash: contract.contentHash, synthetic: true });
     contract.status = "signed";
@@ -275,7 +362,7 @@ export async function startOnboarding(offerId: string): Promise<ActionResult<{ e
       id: newId("emp"), orgId: ctx.org.id, userId: candidate?.userId, candidateId: candidate?.id, sourceOfferId: offer.id, sourceApplicationId: offer.applicationId,
       fullName: candidate?.fullName ?? "New employee", email: candidate?.email ?? "", workplaceIds: [], roleTitle: offer.roleTitle,
       skills: candidate?.skills ?? [], qualifications: candidate?.qualifications ?? [], employmentTypes: offer.employmentTypes,
-      startDate: offer.startDate, status: "onboarding", leave: [], version: 1, createdAt: now(), updatedAt: now(),
+      startDate: offer.startDate, hourlyRateCents: offer.payRateCents, status: "onboarding", leave: [], version: 1, createdAt: now(), updatedAt: now(),
     };
     state.employees!.unshift(employee);
     for (const [kind, label] of TASK_DEFS) state.onboardingTasks!.push({ id: newId("tsk"), orgId: ctx.org.id, employeeId: employee.id, kind, label, status: "not_started", provenance: "created from accepted offer", updatedAt: now() });
@@ -300,7 +387,10 @@ export async function setOnboardingTask(taskId: string, status: "submitted" | "r
       const employee = state.employees!.find((e) => e.id === task.employeeId);
       if (!employee || employee.userId !== session.user.id) throw new UserFacingError("Only the employee can submit this task.");
     } else {
-      await requireEmployer("onboarding:review");
+      const ctx = await requireEmployer("onboarding:review");
+      if (task.orgId !== ctx.org.id) throw new UserFacingError("Task not found in this organisation.");
+      // Review requires submitted evidence. There is no mark-everything-reviewed shortcut.
+      if (task.status !== "submitted") throw new UserFacingError("Only submitted evidence can be reviewed. Ask the employee to submit first.");
     }
     task.status = status;
     task.updatedAt = now();
@@ -314,6 +404,7 @@ export async function setOnboardingTask(taskId: string, status: "submitted" | "r
 export async function markSyntheticPayrollSetup(employeeId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("payroll:manage_data");
+    await requireUnlocked(ctx);
     const state = wf();
     const profile = state.payrollProfiles!.find((p) => p.employeeId === employeeId && p.orgId === ctx.org.id);
     if (!profile) throw new UserFacingError("Payroll profile not found.");
@@ -334,6 +425,7 @@ export async function markSyntheticPayrollSetup(employeeId: string): Promise<Act
 export async function acceptPayrollHandoff(employeeId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("payroll:manage_data");
+    await requireUnlocked(ctx);
     const state = wf();
     const employee = findEmployee(ctx.org.id, employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
@@ -366,26 +458,65 @@ export async function activateEmployee(employeeId: string, allowPayrollBlockers 
 }
 
 // ---------------------------------------------------------------- timesheets & pay runs
-export async function createTimesheet(input: { employeeId?: string; startsAt: string; endsAt: string; unpaidBreakMinutes: number }): Promise<ActionResult<{ timesheetId: string }>> {
+const timesheetInputSchema = z.object({
+  employeeId: z.string().min(1).optional(),
+  startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid start time."),
+  endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid end time."),
+  unpaidBreakMinutes: z.coerce.number().int().min(0).max(720).optional(),
+  breaks: z.array(z.object({
+    startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid break start."),
+    endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid break end."),
+    paid: z.boolean().default(false),
+  })).max(8).optional(),
+}).superRefine((v, ctx) => {
+  const start = new Date(v.startsAt).getTime(), end = new Date(v.endsAt).getTime();
+  if (end <= start) ctx.addIssue({ code: "custom", message: "Timesheet end must be after start.", path: ["endsAt"] });
+  if (end - start > 24 * 3600_000) ctx.addIssue({ code: "custom", message: "Timesheet cannot exceed 24 hours.", path: ["endsAt"] });
+  for (const b of v.breaks ?? []) {
+    if (new Date(b.endsAt) <= new Date(b.startsAt)) ctx.addIssue({ code: "custom", message: "Break end must be after break start.", path: ["breaks"] });
+    if (new Date(b.startsAt).getTime() < start || new Date(b.endsAt).getTime() > end) ctx.addIssue({ code: "custom", message: "Breaks must sit inside the shift.", path: ["breaks"] });
+  }
+});
+
+export async function createTimesheet(input: { employeeId?: string; startsAt: string; endsAt: string; unpaidBreakMinutes?: number; breaks?: { startsAt: string; endsAt: string; paid?: boolean }[] }): Promise<ActionResult<{ timesheetId: string }>> {
   return run(async () => {
+    const parsed = timesheetInputSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the timesheet details.");
+    const v = parsed.data;
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
     const state = wf();
-    const employee = input.employeeId ? state.employees!.find((e) => e.id === input.employeeId) : state.employees!.find((e) => e.userId === session.user.id);
+    const employee = v.employeeId ? state.employees!.find((e) => e.id === v.employeeId) : state.employees!.find((e) => e.userId === session.user.id);
     if (!employee) throw new UserFacingError("Employee record not found.");
     const isSelf = employee.userId === session.user.id;
-    if (!isSelf) await requireEmployer("roster:edit");
-    if (new Date(input.endsAt) <= new Date(input.startsAt)) throw new UserFacingError("Timesheet end must be after start.");
-    const overlap = state.timesheets!.some((t) => t.employeeId === employee!.id && t.status !== "returned" && new Date(t.startsAt) < new Date(input.endsAt) && new Date(input.startsAt) < new Date(t.endsAt));
+    if (!isSelf) {
+      // Dedicated permission + organisation scope: a manager in org A can
+      // never create or mutate org B time.
+      const ctx = await requireEmployer("timesheets:create");
+      if (employee.orgId !== ctx.org.id) throw new UserFacingError("That employee belongs to a different organisation.");
+    }
+    const startMs = new Date(v.startsAt).getTime(), endMs = new Date(v.endsAt).getTime();
+    const breakMinutes = (v.breaks ?? []).filter((b) => !b.paid).reduce((a, b) => a + (new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000, 0);
+    const unpaid = breakMinutes > 0 ? breakMinutes : (v.unpaidBreakMinutes ?? 0);
+    if (unpaid * 60_000 >= endMs - startMs) throw new UserFacingError("Unpaid break cannot cover the whole shift.");
+    const overlap = state.timesheets!.some((t) => t.employeeId === employee.id && t.status !== "returned" && !t.consumedByPayRunId && new Date(t.startsAt).getTime() < endMs && startMs < new Date(t.endsAt).getTime());
     if (overlap) throw new UserFacingError("This overlaps an existing timesheet entry.");
+    // Workplace timezone comes from the shift/organisation, never hardcoded.
+    const rosterShift = (state.shiftAssignments ?? []).find((a) => a.employeeId === employee.id && a.status === "confirmed" && new Date(a.startsAt).getTime() === startMs);
+    const demand = rosterShift ? state.shiftDemands!.find((d) => d.id === rosterShift.shiftId) : undefined;
+    const timezone = demand?.timezone ?? state.organisations?.find((o) => o.id === employee.orgId)?.settings?.timezone ?? "Australia/Sydney";
     const ts: Timesheet = {
-      id: newId("tsh"), orgId: employee.orgId, employeeId: employee.id, workplaceLabel: employee.roleTitle, roleTitle: employee.roleTitle, timezone: "Australia/Sydney",
-      startsAt: input.startsAt, endsAt: input.endsAt, breaks: input.unpaidBreakMinutes ? [{ startsAt: input.startsAt, endsAt: new Date(new Date(input.startsAt).getTime() + input.unpaidBreakMinutes * 60_000).toISOString(), paid: false }] : [],
+      id: newId("tsh"), orgId: employee.orgId, employeeId: employee.id, shiftId: rosterShift?.shiftId,
+      workplaceLabel: demand?.workplaceLabel ?? employee.roleTitle, roleTitle: employee.roleTitle, timezone,
+      startsAt: v.startsAt, endsAt: v.endsAt,
+      // Minutes-only input is stored as a total; a break position is never invented.
+      breaks: (v.breaks ?? []).map((b) => ({ startsAt: b.startsAt, endsAt: b.endsAt, paid: b.paid })),
+      unpaidBreakMinutes: breakMinutes > 0 ? undefined : (v.unpaidBreakMinutes || undefined),
+      unrostered: !rosterShift,
       status: "submitted", revision: 1, submittedBy: session.user.id, version: 1, createdAt: now(), updatedAt: now(),
     };
-    // Store unpaid break minutes on the break record via duration from startsAt (UI enters minutes; end recomputed at calc)
     state.timesheets!.unshift(ts);
-    workforceAudit(employee.orgId, session.user.id, "timesheet.submitted", ts.id, employee.fullName);
+    workforceAudit(employee.orgId, session.user.id, "timesheet.submitted", ts.id, `${employee.fullName}${ts.unrostered ? " (unrostered — needs review)" : ""}`);
     commit();
     revalidatePath("/employer/timesheets");
     revalidatePath("/candidate/employee");
@@ -404,27 +535,61 @@ export async function decideTimesheet(timesheetId: string, approve: boolean, rea
     ts.status = approve ? "approved" : "returned";
     ts.approvedBy = ctx.user.id;
     if (!approve) ts.returnReason = reason || "Needs correction";
+    ts.revision++;
     ts.version++;
     ts.updatedAt = now();
+    // A decided timesheet that fed a draft run invalidates that draft.
+    if (ts.reservedByPayRunId) {
+      const runRec = state.payRuns!.find((p) => p.id === ts.reservedByPayRunId);
+      if (runRec && runRec.status === "calculated") runRec.status = "needs_recalculation";
+      ts.reservedByPayRunId = undefined;
+    }
     workforceAudit(ctx.org.id, ctx.user.id, approve ? "timesheet.approved" : "timesheet.returned", ts.id, ts.returnReason ?? "");
     commit();
     revalidatePath("/employer/timesheets");
   });
 }
 
-export async function createSyntheticPayRun(): Promise<ActionResult<{ payRunId: string }>> {
+function releaseRunReservations(state: ReturnType<typeof wf>, runId: string) {
+  for (const t of state.timesheets!) if (t.reservedByPayRunId === runId) { t.reservedByPayRunId = undefined; t.updatedAt = now(); }
+}
+
+const unpaidMinutes = (t: Timesheet) => t.unpaidBreakMinutes ?? t.breaks.filter((b) => !b.paid).reduce((acc, b) => acc + Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
+
+/**
+ * Prepare a draft pay run for ONE selected schedule/period/payday. Inputs are
+ * RESERVED, not consumed; cancellation or recalculation releases them. Only
+ * finalisation consumes. The calculator is the explicitly synthetic fixture
+ * adapter until a reviewed native rule pack exists.
+ */
+export async function createSyntheticPayRun(input: { payScheduleId?: string; periodStart?: string; periodEnd?: string; payDate?: string; employeeIds?: string[] } = {}): Promise<ActionResult<{ payRunId: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("payroll:calculate");
+    await requireUnlocked(ctx);
     const state = wf();
-    const approved = state.timesheets!.filter((t) => t.orgId === ctx.org.id && t.status === "approved" && !t.consumedByPayRunId);
-    if (!approved.length) throw new UserFacingError("No approved, unconsumed timesheets for a pay run.");
+    const schedule = input.payScheduleId
+      ? state.paySchedules!.find((s) => s.id === input.payScheduleId && s.orgId === ctx.org.id)
+      : state.paySchedules!.find((s) => s.orgId === ctx.org.id);
+    if (input.payScheduleId && !schedule) throw new UserFacingError("Pay schedule not found in this organisation.");
+    const periodStart = input.periodStart ?? now().slice(0, 10);
+    const periodEnd = input.periodEnd ?? periodStart;
+    const payDate = input.payDate ?? periodEnd;
+    const approved = state.timesheets!.filter((t) => {
+      if (t.orgId !== ctx.org.id || t.status !== "approved" || t.consumedByPayRunId || t.reservedByPayRunId) return false;
+      if (input.employeeIds?.length && !input.employeeIds.includes(t.employeeId)) return false;
+      // Period membership is by the WORK DATE in the timesheet's timezone, never the UTC date.
+      const workDate = zonedParts(t.startsAt, t.timezone).date;
+      return workDate >= periodStart && workDate <= periodEnd;
+    });
+    if (!approved.length) throw new UserFacingError("No approved, unreserved timesheets in the selected period. Check the period, schedule and approvals.");
     const byEmployee = new Map<string, typeof approved>();
     for (const t of approved) byEmployee.set(t.employeeId, [...(byEmployee.get(t.employeeId) ?? []), t]);
     const runId = newId("pay");
     const linesByEmployee = [];
     for (const [employeeId, sheets] of byEmployee) {
+      const employee = state.employees!.find((e) => e.id === employeeId);
       try {
-        const calc = calculatePay(sheets.map((s) => ({ startsAt: s.startsAt, endsAt: s.endsAt, unpaidBreakMinutes: s.breaks.filter((b) => !b.paid).reduce((acc, b) => acc + Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0), timezone: s.timezone })), SYNTHETIC_RULE_PACK);
+        const calc = calculatePay(sheets.map((s) => ({ startsAt: s.startsAt, endsAt: s.endsAt, unpaidBreakMinutes: unpaidMinutes(s), timezone: s.timezone })), SYNTHETIC_RULE_PACK, employee?.hourlyRateCents ?? SYNTHETIC_RULE_PACK.baseHourlyCents);
         linesByEmployee.push({ employeeId, lines: calc.lines, grossCents: calc.grossCents, taxCents: calc.taxCents, superCents: calc.superCents, netCents: calc.netCents });
       } catch (e) {
         if (e instanceof UnsupportedPayrollCase) throw new UserFacingError(e.message);
@@ -433,30 +598,82 @@ export async function createSyntheticPayRun(): Promise<ActionResult<{ payRunId: 
     }
     const totals = linesByEmployee.reduce((a, l) => ({ grossCents: a.grossCents + l.grossCents, taxCents: a.taxCents + l.taxCents, superCents: a.superCents + l.superCents, netCents: a.netCents + l.netCents }), { grossCents: 0, taxCents: 0, superCents: 0, netCents: 0 });
     state.payRuns!.unshift({
-      id: runId, orgId: ctx.org.id, periodStartsAt: approved.map((t) => t.startsAt).sort()[0]!, periodEndsAt: approved.map((t) => t.endsAt).sort().at(-1)!, payDate: now().slice(0, 10),
+      id: runId, orgId: ctx.org.id, payScheduleId: schedule?.id, periodStartsAt: `${periodStart}T00:00:00.000Z`, periodEndsAt: `${periodEnd}T23:59:59.999Z`, payDate,
       status: "calculated", synthetic: true, rulePackId: SYNTHETIC_RULE_PACK.id, inputSnapshot: approved.map((t) => ({ timesheetId: t.id, revision: t.revision })),
       linesByEmployee, totals, createdBy: ctx.user.id, version: 1, createdAt: now(), updatedAt: now(),
     });
-    for (const t of approved) { t.consumedByPayRunId = runId; t.updatedAt = now(); }
-    workforceAudit(ctx.org.id, ctx.user.id, "payrun.calculated_synthetic", runId, `net ${totals.netCents} cents`);
+    for (const t of approved) { t.reservedByPayRunId = runId; t.updatedAt = now(); }
+    workforceAudit(ctx.org.id, ctx.user.id, "payrun.prepared_synthetic", runId, `period ${periodStart}..${periodEnd} net ${totals.netCents} cents (reserved, not consumed)`);
     commit();
     revalidatePath("/employer/payroll");
     return { payRunId: runId };
   });
 }
 
-export async function approvePayRun(payRunId: string): Promise<ActionResult> {
+export async function cancelPayRun(payRunId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
-    const ctx = await requireEmployer("payroll:approve");
+    const ctx = await requireEmployer("payroll:calculate");
     const state = wf();
     const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
     if (!runRec) throw new UserFacingError("Pay run not found.");
-    if (runRec.createdBy === ctx.user.id) throw new UserFacingError("A different approver must approve this pay run.");
-    if (runRec.status !== "calculated") throw new UserFacingError("Only a calculated pay run can be approved.");
+    if (runRec.status === "finalised") throw new UserFacingError("A finalised pay run cannot be cancelled; record a reversal or adjustment instead.");
+    releaseRunReservations(state, payRunId);
+    runRec.status = "cancelled";
+    runRec.version++;
+    runRec.updatedAt = now();
+    workforceAudit(ctx.org.id, ctx.user.id, "payrun.cancelled_reservations_released", payRunId, "");
+    commit();
+    revalidatePath("/employer/payroll");
+  });
+}
+
+export async function recalculatePayRun(payRunId: string): Promise<ActionResult<{ payRunId: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("payroll:calculate");
+    const state = wf();
+    const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
+    if (!runRec) throw new UserFacingError("Pay run not found.");
+    if (runRec.status === "finalised") throw new UserFacingError("A finalised pay run is immutable. Record a reversal or adjustment instead.");
+    const employeeIds = [...new Set(runRec.linesByEmployee.map((l) => l.employeeId))];
+    const period = { payScheduleId: runRec.payScheduleId, periodStart: runRec.periodStartsAt.slice(0, 10), periodEnd: runRec.periodEndsAt.slice(0, 10), payDate: runRec.payDate, employeeIds };
+    releaseRunReservations(state, payRunId);
+    runRec.status = "cancelled";
+    runRec.version++;
+    runRec.updatedAt = now();
+    commit();
+    const r = await createSyntheticPayRun(period);
+    if (!r.ok || !r.data) throw new UserFacingError(r.ok ? "Recalculation failed." : r.error);
+    return r.data;
+  });
+}
+
+export async function approvePayRun(payRunId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("payroll:approve");
+    await requireUnlocked(ctx);
+    const state = wf();
+    const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
+    if (!runRec) throw new UserFacingError("Pay run not found.");
+    if (runRec.createdBy === ctx.user.id) throw new UserFacingError("A different approver must approve this pay run. There is no silent owner bypass.");
+    if (runRec.status !== "calculated") throw new UserFacingError("Only a prepared (calculated) draft can be approved and finalised.");
+    // Revalidate the locked input snapshot: any changed input invalidates approval.
+    for (const snap of runRec.inputSnapshot) {
+      const t = state.timesheets!.find((x) => x.id === snap.timesheetId);
+      if (!t || t.status !== "approved" || t.revision !== snap.revision || t.reservedByPayRunId !== runRec.id) {
+        runRec.status = "needs_recalculation";
+        commit();
+        throw new UserFacingError("Payroll inputs changed since this run was prepared. Recalculate before approving — stale numbers are never finalised silently.");
+      }
+    }
     runRec.status = "finalised";
     runRec.approvedBy = ctx.user.id;
     runRec.version++;
     runRec.updatedAt = now();
+    // Consumption happens only now, at finalisation.
+    for (const snap of runRec.inputSnapshot) {
+      const t = state.timesheets!.find((x) => x.id === snap.timesheetId);
+      if (t) { t.consumedByPayRunId = runRec.id; t.reservedByPayRunId = undefined; t.updatedAt = now(); }
+    }
     for (const l of runRec.linesByEmployee) {
       if (!state.payslips!.some((p) => p.payRunId === runRec.id && p.employeeId === l.employeeId)) {
         state.payslips!.push({ id: newId("slp"), orgId: ctx.org.id, payRunId: runRec.id, employeeId: l.employeeId, synthetic: runRec.synthetic, lines: l.lines, grossCents: l.grossCents, taxCents: l.taxCents, superCents: l.superCents, netCents: l.netCents, createdAt: now() });
@@ -468,10 +685,74 @@ export async function approvePayRun(payRunId: string): Promise<ActionResult> {
   });
 }
 
+// ---------------------------------------------------------------- Fill these hours (coverage planner)
+/**
+ * Explainable cover plan for the actual uncovered intervals of one shift:
+ * internal staff first, then opted-in candidates, scored on marginal
+ * uncovered worker-minutes removed. Deterministic greedy heuristic —
+ * disclosed as not globally optimal. Nothing here hires or confirms anyone.
+ */
+export async function getCoverPlan(shiftId: string): Promise<ActionResult<{ gaps: { startsAt: string; endsAt: string; missing: number }[]; uncoveredWorkerMinutes: number; plan: ReturnType<typeof buildCoverPlans>["best"]; alternatives: ReturnType<typeof buildCoverPlans>["alternatives"] }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("roster:view");
+    const state = wf();
+    const shift = findShift(ctx.org.id, shiftId);
+    if (!shift) throw new UserFacingError("Shift not found.");
+    const gapRow = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shiftId);
+    const gaps = gapRow?.gaps ?? [];
+    if (!gaps.length) throw new UserFacingError("This shift is already fully covered by confirmed assignments.");
+    const people: PlannerPerson[] = internalOptions(state, shift).map((o) => ({
+      id: o.employeeId, name: o.name, kind: "internal" as const,
+      status: o.status === "eligible_full" ? "eligible_full" : o.status === "eligible_partial" ? "eligible_partial" : o.status === "needs_confirmation" ? "needs_confirmation" : o.status === "unverified" ? "unverified" : "unavailable",
+      coveredIntervals: o.coverage.coveredIntervals,
+    }));
+    for (const cand of state.candidates) {
+      if (!cand.marketplace?.discoverable || cand.marketplace.paused) continue; // shared discovery only with explicit opt-in
+      if (cand.marketplace.hiddenOrgIds?.includes(ctx.org.id)) continue;
+      const cov = strictDatedCoverage(cand.availability, shift, shift.timezone);
+      if (cov.coveredMs <= 0) continue;
+      people.push({ id: cand.id, name: cand.fullName, kind: "candidate", status: cov.status === "fully_covers" ? "eligible_partial" : cov.status === "partly_covers" ? "eligible_partial" : "needs_confirmation", coveredIntervals: cov.coveredIntervals, preferenceFit: `Availability updated ${cand.availabilityUpdatedAt.slice(0, 10)}` });
+    }
+    const { best, alternatives } = buildCoverPlans(gaps.map((g) => ({ startsAt: g.startsAt, endsAt: g.endsAt, required: g.missing })), people);
+    return { gaps, uncoveredWorkerMinutes: gapRow?.uncoveredWorkerMinutes ?? 0, plan: best, alternatives };
+  });
+}
+
+/**
+ * Approve a reviewed cover plan: prepares internal proposals for the internal
+ * contributors and creates/links ONE recruitment request for the remaining
+ * gap. Publishing and hiring stay explicit separate steps. Retry-safe.
+ */
+export async function approveCoverPlan(shiftId: string): Promise<ActionResult<{ requestId?: string; proposed: number }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("roster:edit");
+    const shift = findShift(ctx.org.id, shiftId);
+    if (!shift) throw new UserFacingError("Shift not found.");
+    const planRes = await getCoverPlan(shiftId);
+    if (!planRes.ok || !planRes.data) throw new UserFacingError(planRes.ok ? "No cover plan available." : planRes.error);
+    let proposed = 0;
+    for (const c of planRes.data.plan.contributions) {
+      if (c.kind !== "internal") continue;
+      const r = await assignInternal(shiftId, c.personId, shift.revision);
+      if (r.ok) proposed++;
+    }
+    let requestId: string | undefined;
+    if (planRes.data.plan.remainingWorkerMinutes > 0) {
+      const r = await createRecruitmentRequest(shiftId, "Created from an approved cover plan (Fill these hours). Internal proposals are contingent until accepted and confirmed.");
+      if (r.ok && r.data) requestId = r.data.requestId;
+    }
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.cover_plan_approved", shift.id, `proposed ${proposed}, remaining ${Math.round(planRes.data.plan.remainingWorkerMinutes)} worker-min`);
+    commit();
+    revalidatePath("/employer/roster");
+    return { requestId, proposed };
+  });
+}
+
 /** Live ABA is blocked for synthetic runs and until bank acceptance exists. Never marks anything paid. */
 export async function exportAba(payRunId: string): Promise<ActionResult<{ content: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("payroll:export_aba");
+    await requireUnlocked(ctx);
     const state = wf();
     const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
     if (!runRec) throw new UserFacingError("Pay run not found.");

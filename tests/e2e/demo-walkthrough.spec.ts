@@ -39,6 +39,6 @@ test("retired simulator and matching pages redirect to the dashboard", async ({ 
     await expect(maya).toHaveURL(/\/employer\/dashboard$/);
   }
   const nav = maya.getByRole("complementary", { name: "Employer navigation" });
-  await expect(nav.getByRole("link", { name: "Jobs" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Hiring" })).toBeVisible();
   await expect(nav.getByRole("link", { name: /Simulator|Matching/ })).toHaveCount(0);
 });

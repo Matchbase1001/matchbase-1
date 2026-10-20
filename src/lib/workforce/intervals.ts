@@ -58,6 +58,23 @@ export function zonedTimeToUtc(date: string, minutesOfDay: number, timeZone: str
   return new Date(guess);
 }
 
+export function addDaysToDate(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + days)).toISOString().slice(0, 10);
+}
+
+/** The instant of the next local midnight after `instant` in a zone (DST-correct: 23/24/25-hour days). */
+export function nextLocalMidnight(instant: string | Date, timeZone: string): Date {
+  const p = zonedParts(instant, timeZone);
+  return zonedTimeToUtc(addDaysToDate(p.date, 1), 0, timeZone);
+}
+
+/** Instant for a local date + minutes-of-day (1440 = next midnight). */
+export function localInstant(date: string, minutesOfDay: number, timeZone: string): Date {
+  if (minutesOfDay >= 1440) return zonedTimeToUtc(addDaysToDate(date, 1), minutesOfDay - 1440, timeZone);
+  return zonedTimeToUtc(date, minutesOfDay, timeZone);
+}
+
 /** Next occurrence of a weekday (0=Mon..6=Sun) on/after `from` in a zone, as a local date string. */
 export function nextWeekdayDate(from: Date, weekday: number, timeZone: string): string {
   for (let add = 0; add < 8; add++) {

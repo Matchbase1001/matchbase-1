@@ -1,6 +1,6 @@
 # Workforce gap analysis
 
-Baseline: branch `main` @ `fd08278` (fetched 2026-10-20), working tree clean before this work.
+Updated: `main` @ `ab04501` + Phase-1/Today/planner changes (2026-10-20 later session; see implementation doc session log). Earlier baseline: branch `main` @ `fd08278` (fetched 2026-10-20), working tree clean before this work.
 Baseline checks (2026-10-20, this machine): `npm run lint` pass · `npx next typegen` + `npm run typecheck` pass · `npm test` 204/204 pass (20 files). `npm run build` / `test:e2e` results recorded in `WORKFORCE_IMPLEMENTATION.md` per phase.
 
 Legend: **Present** = reuse as-is · **Partial** = exists but insufficient for the workforce/payroll outcome · **Missing** = build new.
@@ -13,7 +13,7 @@ Legend: **Present** = reuse as-is · **Partial** = exists but insufficient for t
 | Contract templates/versions, signing evidence, executed copies | Missing | No contract/signature types, hash, or private contract storage flow |
 | Marketplace opt-in, pause, hidden orgs, anonymised previews, invitations | Present | `src/server/queries/marketplace.ts`, `src/server/actions/marketplace.ts` |
 | Weekly availability, preferences, `coversSlot()` | Partial | `src/lib/domain/time.ts` — 75%-overlap rule is recruitment-lenient; **must not** be reused for dated operational coverage. Exceptions are `{date, note}` only (`WeeklyAvailability.exceptions`) |
-| Strict dated coverage (instants, IANA tz, half-open, DST) | Missing | New `src/lib/workforce/` |
+| Strict dated coverage (instants, IANA tz, half-open, DST) | Present (fixed) | `src/lib/workforce/coverage.ts` returns exact merged intersections, availability-tz day splitting at true midnights, confirmation precedence/expiry; proposals never count as coverage |
 | Skills, licences, freshness, two-way fit, clarifications | Present (recruitment) | `src/lib/matching/`, `src/lib/domain/skill-match.ts`, `freshness.ts`, `src/lib/fairness/` |
 | Date-specific candidate matching (full/partial/unavailable/needs-confirmation) | Missing | Built on strict dated coverage; recruitment scorer unchanged |
 | Employees / employment records | Missing | `OrgMember` (`src/lib/domain/types.ts`) is app access, **not** employment. No employee entity |
@@ -22,9 +22,11 @@ Legend: **Present** = reuse as-is · **Partial** = exists but insufficient for t
 | Recruitment requests (draft→approved→recruiting→filled) linked to gaps/jobs | Missing | General job creation keeps working independently |
 | Onboarding tasks/evidence, employee self-service, claim path | Missing | Candidate profile is not onboarding; no employee area |
 | Sensitive payroll data (TFN/bank/super) protection | Missing | Demo store is **plaintext JSON** (`.data/demo-state.json`) — live sensitive submissions must be rejected server-side until encrypted production storage exists |
-| Native payroll: rule packs, pay runs, ledgers, payslips | Missing | Stripe (`src/server/services/billing.ts`) is subscription billing, **not** payroll. No payroll engine exists |
-| Timesheets (actuals, revisions, approvals, pay-run consumption) | Missing | Interviews/availability are not timesheets |
-| ABA export, STP/super reporting | Missing | No bank file code; STP/super must stay blocked/unconfigured (no third-party payroll provider) |
+| Native payroll: rule packs, pay runs, ledgers, payslips | Partial | Synthetic fixture adapter only (`src/lib/payroll/calc.ts`); pay runs now select schedule/period/payday, reserve (not consume) inputs, release on cancel/recalculate, consume only at finalise, and refuse stale inputs. No reviewed rule pack or live calculation exists |
+| Timesheets (actuals, revisions, approvals, pay-run consumption) | Partial | Org-scoped creation with dedicated `timesheets:create` permission, Zod validation, real break intervals, unrostered review flag; clock-in/out state machine and offline queue still missing |
+| ABA export, STP/super reporting | Partial / blocked | ABA generator fixed (self-balancing totals + independent parser + fixtures); live download blocked — no bank acceptance. STP/Payday Super not implemented; no third-party payroll provider |
+| "Fill these hours" cover planner | Present (hypothesis) | `src/lib/workforce/planner.ts` + roster panel; greedy heuristic disclosed as not globally optimal; differentiation vs Tanda/Employment Hero **not yet validated** in current AU demos |
+| Employee context (multi-employer) | Partial | `src/server/auth/employee.ts` explicit selection; per-employment time/pay scoping enforced in actions; full employee Today/Work/Pay surfaces still growing |
 | Permissions: roster/requests/offers/payroll separation | Partial | `src/lib/access/permissions.ts` + SQL mirror `app.role_permissions()` — extended together in this work |
 | Site-level (workplace) workforce policy | Partial | `Organisation.workplaces`, member `locations` (city-based job access) exist; roster uses workplace IDs explicitly |
 | Notifications / audit | Present (in-app) | `src/server/services/audit.ts` (`audit`, `notify`); email not delivered and never claimed sent. Outbox model added for workforce events |

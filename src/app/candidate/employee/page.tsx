@@ -5,18 +5,24 @@ import { Badge } from "@/components/ui/badge";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
-import { OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import { employmentsFor, resolveEmployment } from "@/server/auth/employee";
+import { employeeTodayTasks } from "@/server/services/today";
+import { AssignmentRespondButtons, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
 
 export const metadata: Metadata = { title: "My employment" };
 
-export default async function CandidateEmployeePage() {
+export default async function CandidateEmployeePage({ searchParams }: { searchParams: Promise<{ employment?: string }> }) {
   const { candidate, user } = await requireCandidate();
   const state = wf(db());
   const apps = state.applications.filter((a) => a.candidateId === candidate.id);
   const appIds = new Set(apps.map((a) => a.id));
   const offers = (state.offers ?? []).filter((o) => appIds.has(o.applicationId));
   const contracts = (state.contracts ?? []).filter((c) => offers.some((o) => o.id === c.offerId));
-  const employee = (state.employees ?? []).find((e) => e.userId === user.id || e.candidateId === candidate.id);
+  // Employee context is explicit: with multiple employers the person chooses;
+  // we never silently act on the first record found.
+  const employments = employmentsFor(state, user.id, candidate.id);
+  const { employment: requested } = await searchParams;
+  const employee = resolveEmployment(state, user.id, candidate.id, requested);
   const tasks = employee ? (state.onboardingTasks ?? []).filter((t) => t.employeeId === employee.id) : [];
   const slips = employee ? (state.payslips ?? []).filter((p) => p.employeeId === employee.id) : [];
   const assignments = employee ? (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id) : [];
@@ -24,6 +30,14 @@ export default async function CandidateEmployeePage() {
     <>
       <PageHeader title="My employment" description="Offers, contracts, onboarding, shifts, timesheets and payslips. Signing here is a synthetic demonstration only — it is not a live legally-binding signing service." />
       {!offers.length && !employee ? <EmptyState title="Nothing here yet" description="When an employer issues you an offer, it will appear here. Applying never auto-creates an offer or a job." /> : null}
+      {employments.length > 1 ? (
+        <Card className="mb-4"><CardHeader><CardTitle>Your employers</CardTitle></CardHeader><CardContent>
+          <ul className="space-y-1 text-sm">{employments.map((e) => (
+            <li key={e.id}><a className="underline" href={`/candidate/employee?employment=${e.id}`}>{e.roleTitle} — {state.organisations.find((o) => o.id === e.orgId)?.name ?? "Employer"}</a>{employee?.id === e.id ? " (selected)" : ""}</li>
+          ))}</ul>
+          {!employee ? <p className="mt-2 text-sm text-muted-foreground">Choose which employment to view — shifts, time and pay are kept separate per employer.</p> : null}
+        </CardContent></Card>
+      ) : null}
       {offers.map((o) => (
         <Card key={o.id} className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">{o.roleTitle} <Badge>{o.status} · revision {o.revision}</Badge></CardTitle>
           <p className="text-sm text-muted-foreground">{o.workplaceLabel} · {o.employmentTypes.join(", ")} · starts {o.startDate} · {o.hoursPerWeek} hrs/week{o.payRateCents ? ` · $${(o.payRateCents / 100).toFixed(2)}/hr (synthetic)` : ""} · expires {o.expiresAt.slice(0, 10)}</p></CardHeader>
@@ -41,13 +55,16 @@ export default async function CandidateEmployeePage() {
       ))}
       {employee ? (
         <>
+          <Card className="mb-4"><CardHeader><CardTitle>Today</CardTitle></CardHeader><CardContent>
+            {(() => { const tasks = employeeTodayTasks(state, employee); return tasks.length ? <ul className="space-y-2 text-sm">{tasks.map((t) => <li key={t.id}><span className="font-medium">{t.title}</span> — {t.detail}</li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing needs your action right now.</p>; })()}
+          </CardContent></Card>
           <Card className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">Onboarding — {employee.fullName} <Badge>{employee.status}</Badge></CardTitle></CardHeader>
             <CardContent><ul className="space-y-1.5 text-sm">{tasks.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-2"><span className="flex-1">{t.label} — {t.status.replaceAll("_", " ")}</span>{t.status === "not_started" || t.status === "needs_changes" ? <TaskSubmitButton taskId={t.id} /> : null}</li>)}</ul>
               <p className="mt-2 text-xs text-muted-foreground">Payroll setup in this demo records status only. Never enter a real TFN, bank account or super member number here.</p>
             </CardContent></Card>
-          <Card className="mb-4"><CardHeader><CardTitle>My shifts</CardTitle></CardHeader><CardContent>{assignments.length ? <ul className="space-y-1 text-sm">{assignments.map((a) => <li key={a.id}>{new Date(a.startsAt).toLocaleString("en-AU")} – {new Date(a.endsAt).toLocaleString("en-AU")} · {a.status}</li>)}</ul> : <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>}</CardContent></Card>
+          <Card className="mb-4"><CardHeader><CardTitle>My shifts</CardTitle></CardHeader><CardContent>{assignments.length ? <ul className="space-y-1.5 text-sm">{assignments.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-2"><span>{new Date(a.startsAt).toLocaleString("en-AU")} – {new Date(a.endsAt).toLocaleString("en-AU")} · {a.status}</span>{a.status === "proposed" ? <AssignmentRespondButtons assignmentId={a.id} /> : null}{a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}</li>)}</ul> : <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>}</CardContent></Card>
           <Card className="mb-4"><CardHeader><CardTitle>Submit timesheet</CardTitle></CardHeader><CardContent><TimesheetForm employeeId={employee.id} /></CardContent></Card>
-          {slips.length ? <Card><CardHeader><CardTitle>My payslips (synthetic)</CardTitle></CardHeader><CardContent><ul className="space-y-1 text-sm">{slips.map((s) => <li key={s.id}>Gross ${(s.grossCents / 100).toFixed(2)} · tax ${(s.taxCents / 100).toFixed(2)} · super ${(s.superCents / 100).toFixed(2)} · net ${(s.netCents / 100).toFixed(2)} (SYNTHETIC)</li>)}</ul></CardContent></Card> : null}
+          <div id="pay">{slips.length ? <Card><CardHeader><CardTitle>My payslips (synthetic)</CardTitle></CardHeader><CardContent><ul className="space-y-1 text-sm">{slips.map((s) => <li key={s.id}>Gross ${(s.grossCents / 100).toFixed(2)} · tax ${(s.taxCents / 100).toFixed(2)} · super ${(s.superCents / 100).toFixed(2)} · net ${(s.netCents / 100).toFixed(2)} (SYNTHETIC — an estimate until verified calculation exists; no bank-arrival promise)</li>)}</ul></CardContent></Card> : <Card><CardHeader><CardTitle>Pay</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">No payslips yet. Approved timesheets appear here once your employer finalises a pay run.</p></CardContent></Card>}</div>
         </>
       ) : null}
     </>

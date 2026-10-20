@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { internalOptions, shiftGaps } from "@/server/services/workforce";
-import { AssignButton, CreateShiftForm, ShiftActions } from "@/components/workforce/actions";
+import { AssignButton, ConfirmAssignmentButton, CoverPlanPanel, CreateShiftForm, ShiftActions } from "@/components/workforce/actions";
 
 export const metadata: Metadata = { title: "Roster" };
 
@@ -26,6 +26,7 @@ export default async function RosterPage() {
         <div className="space-y-4">
           {rows.map(({ shift, gaps, segments }) => {
             const options = internalOptions(state, shift);
+            const shiftAssignments = (state.shiftAssignments ?? []).filter((a) => a.shiftId === shift.id && a.status !== "declined" && a.status !== "withdrawn");
             return (
               <Card key={shift.id}>
                 <CardHeader>
@@ -37,6 +38,26 @@ export default async function RosterPage() {
                     {segments.map((s) => <li key={s.startsAt}>{fmt(s.startsAt, shift.timezone)} – {fmt(s.endsAt, shift.timezone)}: {s.assigned}/{s.required} assigned{s.missing ? ` — missing ${s.missing}` : ""}</li>)}
                   </ul>
                   {ctx.can("roster:edit") ? <ShiftActions shiftId={shift.id} status={shift.status} revision={shift.revision} /> : null}
+                  {shiftAssignments.length ? (
+                    <div>
+                      <p className="mb-2 text-sm font-semibold">Cover pipeline (only confirmed cover reduces the gap)</p>
+                      <ul className="space-y-1.5 text-sm">
+                        {shiftAssignments.map((a) => {
+                          const emp = (state.employees ?? []).find((e) => e.id === a.employeeId);
+                          return (
+                            <li key={a.id} className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium">{emp?.fullName ?? a.employeeId}</span>
+                              <Badge tone={a.status === "confirmed" ? "positive" : "warning"}>{a.status}</Badge>
+                              <span className="text-muted-foreground">{fmt(a.startsAt, shift.timezone)} – {fmt(a.endsAt, shift.timezone)}</span>
+                              {ctx.can("roster:edit") && a.status === "accepted" ? <ConfirmAssignmentButton assignmentId={a.id} version={a.version} /> : null}
+                              {a.status === "proposed" ? <span className="text-muted-foreground">waiting for the employee to respond</span> : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {gaps.length ? <CoverPlanPanel shiftId={shift.id} /> : null}
                   {gaps.length ? (
                     <div>
                       <p className="mb-2 text-sm font-semibold">Internal options (this shift only — no unrelated coworker details)</p>
@@ -46,7 +67,7 @@ export default async function RosterPage() {
                             <span className="font-medium">{o.name}</span>
                             <Badge tone={o.status === "eligible_full" ? "positive" : o.status === "unavailable" ? "danger" : "warning"}>{o.status.replaceAll("_", " ")}</Badge>
                             <span className="text-muted-foreground">{o.reasons.join("; ")}{o.costCentsEstimate ? ` · est. $${(o.costCentsEstimate / 100).toFixed(2)} (synthetic rate, assumptions: base demo rate, no loadings)` : ""}</span>
-                            {ctx.can("roster:edit") && o.status !== "unavailable" ? <AssignButton shiftId={shift.id} employeeId={o.employeeId} label="Propose / confirm cover" /> : null}
+                            {ctx.can("roster:edit") && o.status !== "unavailable" ? <AssignButton shiftId={shift.id} employeeId={o.employeeId} label="Propose cover" /> : null}
                           </li>
                         ))}
                       </ul>

@@ -109,14 +109,15 @@ describe("ABA generation", () => {
   const cfg = { bankAbbreviation: "WBC", userName: "Demo Employer", userId: "123456", description: "PAYROLL", processingDate: "2026-10-30", traceBsb: "062000", traceAccount: "12345678" };
   const payment = { bsb: "062123", accountNumber: "87654321", accountTitle: "A Nguyen", amountCents: 23_800, lodgementReference: "PAY 2026-10-30", remitterName: "Demo Employer" };
 
-  it("produces 120-char records with matching totals and counts", () => {
+  it("produces 120-char self-balancing records with matching totals and counts", () => {
     const { content, totalCents, recordCount } = generateAba([payment, { ...payment, amountCents: 10_000 }], cfg);
     const lines = content.split("\r\n").filter((l, i, a) => !(i === a.length - 1 && l === ""));
     expect(lines.every((l) => l.length === 120)).toBe(true);
-    expect(totalCents).toBe(33_800);
-    expect(recordCount).toBe(2);
+    expect(totalCents).toBe(33_800); // credit total
+    expect(recordCount).toBe(3); // 2 credit details + 1 balancing debit (code 13)
     expect(lines[0]!.startsWith("0")).toBe(true);
-    expect(lines.at(-1)).toContain("0000033800");
+    // Trailer: net 0 (credits − debits), then credit and debit totals.
+    expect(lines.at(-1)).toContain("0000000000" + "0000033800" + "0000033800");
   });
 
   it("rejects zero payments, bad BSBs and over-length titles instead of truncating", () => {

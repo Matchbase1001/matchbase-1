@@ -1,8 +1,14 @@
 import type { PayLine, RulePack } from "@/lib/domain/workforce";
-import { zonedParts } from "@/lib/workforce/intervals";
+import { nextLocalMidnight, zonedParts } from "@/lib/workforce/intervals";
 
-/** Integer-cents payroll math. Never floating-point currency, never browser-supplied net pay. */
-export const mulBps = (cents: number, bps: number) => Math.round((cents * bps) / 10_000);
+/** Integer-cents payroll math (exact BigInt bps multiplication). Never floating-point currency, never browser-supplied net pay. */
+export const mulBps = (cents: number, bps: number): number => {
+  if (!Number.isSafeInteger(cents) || !Number.isSafeInteger(bps)) throw new UnsupportedPayrollCase("Money values must be safe integers (cents/bps).");
+  const n = BigInt(cents) * BigInt(bps);
+  const rounded = (n + BigInt(5_000)) / BigInt(10_000);
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) throw new UnsupportedPayrollCase("Money result exceeds safe integer range.");
+  return Number(rounded);
+};
 
 export interface CalcEntry {
   startsAt: string;
@@ -27,7 +33,7 @@ export class UnsupportedPayrollCase extends Error {}
  * not cover an entry date, the pack is not synthetic/reviewed, or entries are
  * invalid. A synthetic result can never be used for live payment (gated at export).
  */
-export function calculatePay(entries: CalcEntry[], rule: RulePack): CalcResult {
+export function calculatePay(entries: CalcEntry[], rule: RulePack, hourlyRateCents: number = rule.baseHourlyCents): CalcResult {
   if (!entries.length) throw new UnsupportedPayrollCase("No approved timesheets to calculate.");
   for (const e of entries) {
     const start = new Date(e.startsAt).getTime(), end = new Date(e.endsAt).getTime();
@@ -39,28 +45,40 @@ export function calculatePay(entries: CalcEntry[], rule: RulePack): CalcResult {
     if (d < rule.effectiveFrom || (rule.effectiveTo && d > rule.effectiveTo)) throw new UnsupportedPayrollCase(`Rule pack ${rule.id} does not cover ${d}.`);
   }
   // Ordinary vs overtime across the calculation window (weekly threshold approximation, documented in UI).
+  // Entries are split at local day boundaries so penalties follow the work date, not just the start.
   let ordinaryLeft = rule.weeklyOrdinaryMinutes;
   const buckets = new Map<string, { minutes: number; multiplierBps: number }>();
   let payableMinutes = 0;
   for (const e of [...entries].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) {
-    let mins = Math.round((new Date(e.endsAt).getTime() - new Date(e.startsAt).getTime()) / 60_000) - e.unpaidBreakMinutes;
-    payableMinutes += mins;
-    const weekday = zonedParts(e.startsAt, e.timezone).weekday;
-    const penalty = rule.penaltyBpsByWeekday[weekday] ?? 10_000;
-    while (mins > 0) {
-      const ordinary = ordinaryLeft > 0;
-      const take = ordinary ? Math.min(mins, ordinaryLeft) : mins;
-      const mult = ordinary ? penalty : Math.max(penalty, rule.overtimeMultiplierBps);
-      const key = `${ordinary ? "ordinary" : "overtime"}-${mult}`;
-      buckets.set(key, { minutes: (buckets.get(key)?.minutes ?? 0) + take, multiplierBps: mult });
-      if (ordinary) ordinaryLeft -= take;
-      mins -= take;
+    const totalMins = Math.round((new Date(e.endsAt).getTime() - new Date(e.startsAt).getTime()) / 60_000) - e.unpaidBreakMinutes;
+    payableMinutes += totalMins;
+    // Split proportionally across local days.
+    let cursor = new Date(e.startsAt).getTime();
+    const endMs = new Date(e.endsAt).getTime();
+    let remaining = totalMins;
+    while (cursor < endMs && remaining > 0) {
+      const dayEnd = Math.min(endMs, nextLocalMidnight(new Date(cursor), e.timezone).getTime());
+      const dayMins = Math.min(remaining, Math.round((dayEnd - cursor) / 60_000));
+      let mins = dayMins;
+      const weekday = zonedParts(new Date(cursor), e.timezone).weekday;
+      const penalty = rule.penaltyBpsByWeekday[weekday] ?? 10_000;
+      while (mins > 0) {
+        const ordinary = ordinaryLeft > 0;
+        const take = ordinary ? Math.min(mins, ordinaryLeft) : mins;
+        const mult = ordinary ? penalty : Math.max(penalty, rule.overtimeMultiplierBps);
+        const key = `${ordinary ? "ordinary" : "overtime"}-${mult}`;
+        buckets.set(key, { minutes: (buckets.get(key)?.minutes ?? 0) + take, multiplierBps: mult });
+        if (ordinary) ordinaryLeft -= take;
+        mins -= take;
+      }
+      remaining -= dayMins;
+      cursor = dayEnd;
     }
   }
   const lines: PayLine[] = [];
   let gross = 0;
   for (const [key, b] of buckets) {
-    const amount = mulBps(Math.round((b.minutes * rule.baseHourlyCents) / 60), b.multiplierBps);
+    const amount = mulBps(Math.round((b.minutes * hourlyRateCents) / 60), b.multiplierBps);
     gross += amount;
     lines.push({ code: key, label: key.startsWith("overtime") ? `Overtime @ ${(b.multiplierBps / 10_000).toFixed(2)}×` : `Ordinary @ ${(b.multiplierBps / 10_000).toFixed(2)}× (synthetic rule pack)`, kind: "earning", minutes: b.minutes, amountCents: amount });
   }

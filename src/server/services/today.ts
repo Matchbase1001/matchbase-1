@@ -1,0 +1,90 @@
+import "server-only";
+import type { DemoState } from "@/server/demo/state";
+import type { Employee } from "@/lib/domain/workforce";
+import { shiftGaps, wf } from "./workforce";
+
+/**
+ * Shared task model for Today screens. Tasks are DERIVED from source records
+ * at read time — there are no independently editable counters, so a task
+ * disappears exactly when its source record changes.
+ */
+export interface WorkTask {
+  id: string;
+  kind: "shift_at_risk" | "cover_to_confirm" | "time_to_approve" | "starter_blocked" | "payroll_blocked" | "request_to_decide" | "shift_proposal" | "onboarding_task" | "pay_status";
+  title: string;
+  detail: string;
+  href: string;
+  actionLabel: string;
+  severity: "high" | "normal";
+  dueAt?: string;
+}
+
+const fmtT = (iso: string, tz: string) => new Intl.DateTimeFormat("en-AU", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+
+export function employerTodayTasks(state: DemoState, orgId: string): WorkTask[] {
+  const s = wf(state);
+  const tasks: WorkTask[] = [];
+  for (const { shift, gaps } of shiftGaps(state, orgId)) {
+    if (shift.status === "cancelled") continue;
+    for (const g of gaps) {
+      tasks.push({
+        id: `gap_${shift.id}_${g.startsAt}`,
+        kind: "shift_at_risk",
+        title: `${g.missing} ${g.missing === 1 ? "person" : "people"} missing — ${shift.roleTitle}`,
+        detail: `${fmtT(g.startsAt, shift.timezone)} – ${fmtT(g.endsAt, shift.timezone)} at ${shift.workplaceLabel}. Only confirmed cover reduces this.`,
+        href: "/employer/roster", actionLabel: "Review cover plan", severity: "high", dueAt: g.startsAt,
+      });
+    }
+    for (const a of (s.shiftAssignments ?? []).filter((x) => x.shiftId === shift.id && x.status === "accepted")) {
+      const emp = s.employees?.find((e) => e.id === a.employeeId);
+      tasks.push({
+        id: `confirm_${a.id}`, kind: "cover_to_confirm",
+        title: `${emp?.fullName ?? "Employee"} accepted a shift — confirmation needed`,
+        detail: `${fmtT(a.startsAt, shift.timezone)} – ${fmtT(a.endsAt, shift.timezone)}. The gap stays open until you confirm.`,
+        href: "/employer/roster", actionLabel: "Confirm cover", severity: "high", dueAt: a.startsAt,
+      });
+    }
+  }
+  for (const t of (s.timesheets ?? []).filter((t) => t.orgId === orgId && t.status === "submitted")) {
+    const emp = s.employees?.find((e) => e.id === t.employeeId);
+    tasks.push({
+      id: `ts_${t.id}`, kind: "time_to_approve",
+      title: `Timesheet to approve — ${emp?.fullName ?? "Employee"}`,
+      detail: `${fmtT(t.startsAt, t.timezone)} – ${fmtT(t.endsAt, t.timezone)}${t.unrostered ? " · unrostered time — needs review" : ""}`,
+      href: "/employer/timesheets", actionLabel: "Review timesheet", severity: "normal", dueAt: t.startsAt,
+    });
+  }
+  for (const e of (s.employees ?? []).filter((e) => e.orgId === orgId && e.status === "onboarding")) {
+    const open = (s.onboardingTasks ?? []).filter((t) => t.employeeId === e.id && t.status !== "reviewed");
+    if (open.length) tasks.push({
+      id: `onb_${e.id}`, kind: "starter_blocked",
+      title: `${e.fullName} starts ${e.startDate} — ${open.length} onboarding item${open.length > 1 ? "s" : ""} open`,
+      detail: open.map((t) => t.label).join("; "),
+      href: "/employer/employees", actionLabel: "Help starter", severity: "normal", dueAt: `${e.startDate}T09:00:00.000Z`,
+    });
+  }
+  for (const r of (s.payRuns ?? []).filter((r) => r.orgId === orgId && r.status === "needs_recalculation")) {
+    tasks.push({ id: `run_${r.id}`, kind: "payroll_blocked", title: "Pay run inputs changed — recalculation needed", detail: `${r.periodStartsAt.slice(0, 10)} – ${r.periodEndsAt.slice(0, 10)}. Stale numbers cannot be approved.`, href: "/employer/payroll", actionLabel: "Recalculate pay", severity: "high" });
+  }
+  const unprepared = (s.timesheets ?? []).filter((t) => t.orgId === orgId && t.status === "approved" && !t.consumedByPayRunId && !t.reservedByPayRunId).length;
+  if (unprepared) tasks.push({ id: "pay_prepare", kind: "payroll_blocked", title: `${unprepared} approved timesheet${unprepared > 1 ? "s" : ""} not in a pay run`, detail: "Prepare pay for the chosen schedule and period when ready. Live payment stays blocked.", href: "/employer/payroll", actionLabel: "Prepare pay", severity: "normal" });
+  for (const r of (s.recruitmentRequests ?? []).filter((r) => r.orgId === orgId && r.status === "submitted")) {
+    tasks.push({ id: `req_${r.id}`, kind: "request_to_decide", title: `Recruitment request to decide — ${r.roleTitle} ×${r.requiredHeadcount}`, detail: `${r.workplaceLabel} · ${fmtT(r.startsAt, r.timezone)}`, href: "/employer/requests", actionLabel: "Decide request", severity: "normal", dueAt: r.startsAt });
+  }
+  return tasks.sort((a, b) => (a.severity === b.severity ? (a.dueAt ?? "9999").localeCompare(b.dueAt ?? "9999") : a.severity === "high" ? -1 : 1));
+}
+
+export function employeeTodayTasks(state: DemoState, employee: Employee): WorkTask[] {
+  const s = wf(state);
+  const tasks: WorkTask[] = [];
+  const tz = s.shiftDemands?.find((d) => d.orgId === employee.orgId)?.timezone ?? "Australia/Sydney";
+  for (const a of (s.shiftAssignments ?? []).filter((x) => x.employeeId === employee.id && x.status === "proposed")) {
+    tasks.push({ id: `prop_${a.id}`, kind: "shift_proposal", title: "Shift proposed to you", detail: `${fmtT(a.startsAt, tz)} – ${fmtT(a.endsAt, tz)}. Accepting does not confirm it — your employer confirms next.`, href: "/candidate/employee", actionLabel: "Respond", severity: "high", dueAt: a.startsAt });
+  }
+  for (const t of (s.onboardingTasks ?? []).filter((t) => t.employeeId === employee.id && (t.status === "not_started" || t.status === "needs_changes"))) {
+    tasks.push({ id: `task_${t.id}`, kind: "onboarding_task", title: t.label, detail: t.status === "needs_changes" ? "Your employer asked for changes." : "Needed before your first shift / payroll readiness.", href: "/candidate/employee", actionLabel: "Open task", severity: "normal" });
+  }
+  const next = (s.shiftAssignments ?? []).filter((x) => x.employeeId === employee.id && x.status === "confirmed" && new Date(x.startsAt) > new Date()).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+  if (next) tasks.unshift({ id: `next_${next.id}`, kind: "pay_status", title: "Your next shift", detail: `${fmtT(next.startsAt, tz)} – ${fmtT(next.endsAt, tz)} (${tz})`, href: "/candidate/employee", actionLabel: "View work", severity: "normal", dueAt: next.startsAt });
+  return tasks;
+}

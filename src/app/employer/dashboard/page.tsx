@@ -13,6 +13,7 @@ import type { ApplicationSource } from "@/lib/domain/types";
 import { formatDateTime, formatNumber, pct, relativeTime } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
 import { candidateName, dashboardData, summariseJob, userName } from "@/server/queries/employer";
+import { employerTodayTasks } from "@/server/services/today";
 import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -36,6 +37,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
     .map(summariseJob)
     .sort((a, b) => b.applications - a.applications);
   const jobTitle = (id: string) => db().jobs.find((j) => j.id === id)?.title ?? "Job";
+  const todayTasks = employerTodayTasks(db(), ctx.org.id);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
@@ -78,6 +80,31 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
           <DemoGuide />
         </div>
       ) : null}
+
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle>Today — what needs you</CardTitle>
+          <CardDescription>Shifts at risk, starters to help, time to approve and what blocks the next pay run. One row, one next action; derived live from the underlying records.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {todayTasks.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nothing needs attention right now. New gaps, proposals, timesheets and pay blockers will appear here as they happen.</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {todayTasks.slice(0, 8).map((task) => (
+                <li key={task.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                  <Badge tone={task.severity === "high" ? "danger" : "neutral"}>{task.kind.replaceAll("_", " ")}</Badge>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{task.title}</span>
+                    <span className="block truncate text-[13px] text-muted-foreground">{task.detail}</span>
+                  </span>
+                  <Button asChild size="sm" variant="secondary"><Link href={task.href}>{task.actionLabel}</Link></Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label="Active jobs" value={t.activeJobs} icon={BriefcaseBusiness} href="/employer/jobs" />

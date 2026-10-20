@@ -175,6 +175,8 @@ export interface SlotConfirmation {
   end: Minutes;
   available: boolean;
   confirmedAt: ISODate;
+  /** Confirmations go stale: after this instant they no longer count as confirmed. */
+  expiresAt?: ISODate;
 }
 
 export interface WeeklyAvailability {

@@ -24,18 +24,21 @@ import { cn } from "@/lib/utils";
 
 export type NavKey = "dashboard" | "jobs" | "candidates" | "talent-pool" | "messages" | "interviews" | "analytics" | "team" | "billing" | "settings" | "roster" | "requests" | "employees" | "timesheets" | "payroll";
 
+/** Primary bar: Today, Roster, Hiring, People, Pay. Everything else stays one click away under More — URLs/deep links are unchanged. */
 const MAIN: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
-  { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { key: "jobs", label: "Jobs", icon: BriefcaseBusiness },
+  { key: "dashboard", label: "Today", icon: LayoutDashboard },
+  { key: "roster", label: "Roster", icon: CalendarDays },
+  { key: "jobs", label: "Hiring", icon: BriefcaseBusiness },
+  { key: "employees", label: "People", icon: UsersRound },
+  { key: "payroll", label: "Pay", icon: CreditCard },
+];
+const MORE: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
+  { key: "requests", label: "Recruitment requests", icon: BriefcaseBusiness },
   { key: "candidates", label: "Candidates", icon: UsersRound },
   { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
   { key: "messages", label: "Messages", icon: MessagesSquare },
   { key: "interviews", label: "Interviews", icon: CalendarDays },
-  { key: "roster", label: "Roster", icon: CalendarDays },
-  { key: "requests", label: "Recruitment requests", icon: BriefcaseBusiness },
-  { key: "employees", label: "Employees", icon: UsersRound },
   { key: "timesheets", label: "Timesheets", icon: CalendarDays },
-  { key: "payroll", label: "Payroll", icon: CreditCard },
   { key: "analytics", label: "Analytics", icon: ChartColumn },
 ];
 const ADMIN: { key: NavKey; label: string; icon: typeof LayoutDashboard }[] = [
@@ -140,6 +143,8 @@ export function EmployerSidebar({
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 py-3">
         <ul className="space-y-0.5">{MAIN.map(item)}</ul>
+        <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>More</p>
+        <ul className="space-y-0.5">{MORE.map(item)}</ul>
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Organisation</p>
         <ul className="space-y-0.5">{ADMIN.map(item)}</ul>
       </nav>
@@ -165,7 +170,7 @@ export function EmployerMobileNav({ hidden, badges = {} }: { hidden: NavKey[]; b
   const pathname = usePathname();
   return (
     <nav aria-label="Employer navigation" className="flex gap-1 overflow-x-auto border-b border-border bg-surface px-3 py-2 lg:hidden">
-      {[...MAIN, ...ADMIN]
+      {[...MAIN, ...MORE, ...ADMIN]
         .filter((i) => !hidden.includes(i.key))
         .map((i) => {
           const href = `/employer/${i.key}`;

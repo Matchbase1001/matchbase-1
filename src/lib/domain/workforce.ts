@@ -25,6 +25,8 @@ export interface Employee {
   employmentTypes: EmploymentType[];
   startDate: ISODate;
   endDate?: ISODate;
+  /** Reviewed employment-terms hourly rate (cents). Payroll never falls back to a shared invented rate when this is set. */
+  hourlyRateCents?: number;
   status: EmployeeStatus;
   availability?: WeeklyAvailability;
   leave: LeaveRecord[];
@@ -125,6 +127,8 @@ export interface RecruitmentRequest {
   /** True only via the explicitly configured, audited owner exception. */
   sameApproverException?: boolean;
   jobId?: ID;
+  /** ALL uncovered intervals captured at creation (never just the first segment). */
+  gapIntervals?: CoverageSegment[];
   idempotencyKey: string;
   revisions: { at: ISODate; by: ID; note: string }[];
   version: number;
@@ -279,6 +283,12 @@ export interface Timesheet {
   submittedBy: ID;
   approvedBy?: ID;
   returnReason?: string;
+  /** Unpaid-break total when only minutes are known; no break position is invented. */
+  unpaidBreakMinutes?: number;
+  /** True when no confirmed roster assignment covers this entry; needs review. */
+  unrostered?: boolean;
+  /** Draft pay-run reservation. Consumption happens only on finalise. */
+  reservedByPayRunId?: ID;
   consumedByPayRunId?: ID;
   version: number;
   createdAt: ISODate;
@@ -293,11 +303,12 @@ export interface PayLine {
   amountCents: number;
 }
 
-export type PayRunStatus = "draft" | "calculated" | "approved" | "finalised" | "reversed";
+export type PayRunStatus = "draft" | "calculated" | "approved" | "finalised" | "reversed" | "cancelled" | "needs_recalculation";
 
 export interface PayRun {
   id: ID;
   orgId: ID;
+  payScheduleId?: ID;
   periodStartsAt: ISODate;
   periodEndsAt: ISODate;
   payDate: ISODate;

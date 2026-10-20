@@ -32,6 +32,7 @@ export type Permission =
   | "contracts:issue"
   | "employees:view"
   | "onboarding:review"
+  | "timesheets:create"
   | "timesheets:approve"
   | "payroll:view"
   | "payroll:manage_data"
@@ -72,6 +73,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   "contracts:issue",
   "employees:view",
   "onboarding:review",
+  "timesheets:create",
   "timesheets:approve",
   "payroll:view",
   "payroll:manage_data",
@@ -134,6 +136,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "contracts:issue": "Issue contracts from offers",
   "employees:view": "View employees and onboarding status",
   "onboarding:review": "Review onboarding tasks and evidence",
+  "timesheets:create": "Create timesheets for employees in this organisation",
   "timesheets:approve": "Approve or return timesheets",
   "payroll:view": "View payroll readiness and pay runs (no bank/TFN details)",
   "payroll:manage_data": "Manage payroll profiles and rule packs",
@@ -155,7 +158,7 @@ export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] =
   { label: "Billing", permissions: ["billing:manage"] },
   { label: "Settings", permissions: ["settings:manage"] },
   { label: "Roster and requests", permissions: ["roster:view", "roster:edit", "roster:publish", "requests:submit", "requests:approve"] },
-  { label: "Offers, contracts and onboarding", permissions: ["offers:issue", "contracts:issue", "employees:view", "onboarding:review", "timesheets:approve"] },
+  { label: "Offers, contracts and onboarding", permissions: ["offers:issue", "contracts:issue", "employees:view", "onboarding:review", "timesheets:create", "timesheets:approve"] },
   { label: "Payroll", permissions: ["payroll:view", "payroll:manage_data", "payroll:calculate", "payroll:approve", "payroll:export_aba", "payroll:report"] },
 ];
 

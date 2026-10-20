@@ -1,12 +1,11 @@
 import type { Employee, ShiftDemand } from "@/lib/domain/workforce";
 import type { WeeklyAvailability } from "@/lib/domain/types";
 import { WEEKDAYS } from "@/lib/domain/types";
-import { intervalMs, mergeIntervals, overlaps, zonedParts, type InstantInterval } from "./intervals";
+import { intervalMs, mergeIntervals, overlaps, localInstant, nextLocalMidnight, zonedParts, type InstantInterval } from "./intervals";
 import type { CoverageSegment } from "@/lib/domain/workforce";
 
 /** Sweep-line coverage: at each instant, distinct assigned people vs required headcount. */
-export function computeCoverage(shift: Pick<ShiftDemand, "startsAt" | "endsAt" | "requiredHeadcount">, assignments: { employeeId: string; startsAt: string; endsAt: string }[]): { segments: CoverageSegment[]; gaps: CoverageSegment[]; assignedPeople: number } {
-  // Count a person once: merge each employee's own overlaps first, clip to the shift.
+export function computeCoverage(shift: Pick<ShiftDemand, "startsAt" | "endsAt" | "requiredHeadcount">, assignments: { employeeId: string; startsAt: string; endsAt: string }[]): { segments: CoverageSegment[]; gaps: CoverageSegment[]; assignedPeople: number; uncoveredWorkerMinutes: number } {
   const byEmployee = new Map<string, InstantInterval[]>();
   for (const a of assignments) {
     if (!overlaps(a, shift)) continue;
@@ -27,59 +26,101 @@ export function computeCoverage(shift: Pick<ShiftDemand, "startsAt" | "endsAt" |
     if (last && last.assigned === seg.assigned && last.endsAt === seg.startsAt) last.endsAt = seg.endsAt;
     else segments.push(seg);
   }
-  return { segments, gaps: segments.filter((s) => s.missing > 0), assignedPeople: people.length };
+  const gaps = segments.filter((s) => s.missing > 0);
+  const uncoveredWorkerMinutes = gaps.reduce((acc, g) => acc + (intervalMs(g) / 60_000) * g.missing, 0);
+  return { segments, gaps, assignedPeople: people.length, uncoveredWorkerMinutes };
 }
 
 export type DatedCoverageStatus = "fully_covers" | "partly_covers" | "unavailable" | "needs_confirmation";
-export interface DatedCoverage { status: DatedCoverageStatus; coveredMs: number; totalMs: number; reasons: string[] }
+export interface DatedCoverage {
+  status: DatedCoverageStatus;
+  coveredMs: number;
+  totalMs: number;
+  /** Actual covered intersections (merged, adjacent blocks combined). Unknown time is never included. */
+  coveredIntervals: InstantInterval[];
+  reasons: string[];
+  codes: string[];
+}
 
 /**
- * STRICT dated availability: full containment only. Partial/unknown never
- * becomes full cover (unlike recruitment `coversSlot`, which is unchanged).
- * Uses workplace timezone, structured dated exceptions and confirmations.
+ * STRICT dated availability. Availability is interpreted in the availability's
+ * own timezone; the shift is mapped into that zone. Day splitting uses real
+ * next-midnight instants (DST gaps/ambiguity respected), confirmations have
+ * precedence (latest wins) and expiry, structured exceptions override weekly
+ * patterns, and partial intersections are returned exactly. The recruitment
+ * `coversSlot()` scorer is untouched.
  */
-export function strictDatedCoverage(av: WeeklyAvailability | undefined, shift: InstantInterval, timezone: string): DatedCoverage {
+export function strictDatedCoverage(av: WeeklyAvailability | undefined, shift: InstantInterval, _workplaceTimezone?: string): DatedCoverage {
   const totalMs = intervalMs(shift);
-  if (!av) return { status: "needs_confirmation", coveredMs: 0, totalMs, reasons: ["No availability provided"] };
-  // Split the shift into local-day segments in the workplace timezone.
-  const segments: { date: string; weekday: number; startMin: number; endMin: number }[] = [];
+  if (!av) return { status: "needs_confirmation", coveredMs: 0, totalMs, coveredIntervals: [], reasons: ["No availability provided"], codes: ["no_availability"] };
+  const tz = av.timezone || _workplaceTimezone || "UTC";
+  const covered: InstantInterval[] = [];
+  const reasons: string[] = [];
+  const codes: string[] = [];
+  let sawUnknown = false, sawUnavailable = false;
+
+  // Split into availability-local days using true midnights.
   let cursor = new Date(shift.startsAt).getTime();
   const end = new Date(shift.endsAt).getTime();
   while (cursor < end) {
-    const p = zonedParts(new Date(cursor), timezone);
-    const segEnd = Math.min(end, cursor + (1440 - p.minutes) * 60_000);
-    segments.push({ date: p.date, weekday: p.weekday, startMin: p.minutes, endMin: p.minutes + (segEnd - cursor) / 60_000 });
+    const segEnd = Math.min(end, nextLocalMidnight(new Date(cursor), tz).getTime());
+    const p = zonedParts(new Date(cursor), tz);
+    const segStartMin = p.minutes;
+    // Segment end in WALL-CLOCK minutes of the segment's local day. Elapsed
+    // minutes are wrong across DST transitions (a 23-hour day is not 1440
+    // elapsed minutes, but its wall clock still runs 0–1440).
+    const ep = zonedParts(new Date(segEnd), tz);
+    const segEndMin = ep.date === p.date ? ep.minutes : 1440;
+    const intersect = (startMin: number, endMin: number) => {
+      const s = Math.max(startMin, segStartMin), e = Math.min(endMin, segEndMin);
+      if (e <= s) return;
+      covered.push({ startsAt: localInstant(p.date, s, tz).toISOString(), endsAt: localInstant(p.date, e, tz).toISOString() });
+    };
+
+    const ex = av.exceptions.find((x) => x.date === p.date && x.kind !== undefined && x.kind !== "note_only");
+    const legacy = av.exceptions.some((x) => x.date === p.date && (x.kind === undefined || x.kind === "note_only"));
+    if (ex?.kind === "unavailable" || ex?.kind === "leave") { sawUnavailable = true; reasons.push(`${p.date}: on ${ex.kind}`); codes.push(`exception_${ex.kind}`); }
+    else if (ex?.kind === "available" && ex.startsAtMinutes !== undefined && ex.endsAtMinutes !== undefined) intersect(ex.startsAtMinutes, ex.endsAtMinutes);
+    else {
+      const weekday = WEEKDAYS[p.weekday]!;
+      // Confirmations: latest non-expired confirmation for this weekday covering any part takes precedence.
+      const confs = av.confirmations
+        .filter((c) => c.day === weekday && (!c.expiresAt || new Date(c.expiresAt).getTime() > cursor))
+        .sort((a, b) => b.confirmedAt.localeCompare(a.confirmedAt));
+      const conf = confs.find((c) => c.start < segEndMin && c.end > segStartMin);
+      if (conf) {
+        if (conf.available) intersect(conf.start, conf.end);
+        else { sawUnavailable = true; reasons.push(`${p.date}: confirmed unavailable for this time`); codes.push("confirmed_unavailable"); }
+      } else {
+        const day = av.days[weekday];
+        if (legacy || !day || day.status === "unknown") { sawUnknown = true; reasons.push(`${p.date}: availability not confirmed`); codes.push("availability_unknown"); }
+        else if (day.status === "unavailable") { sawUnavailable = true; reasons.push(`${p.date}: unavailable`); codes.push("weekly_unavailable"); }
+        else {
+          let any = false;
+          for (const b of day.blocks) {
+            if (b.end === null) {
+              if (b.start < segEndMin) { sawUnknown = true; reasons.push(`${p.date}: finish time unconfirmed`); codes.push("open_ended_block"); }
+              continue;
+            }
+            if (b.start < segEndMin && b.end > segStartMin) { intersect(b.start, b.end); any = true; }
+          }
+          if (!any && !day.blocks.some((b) => b.end === null)) { sawUnavailable = true; reasons.push(`${p.date}: outside stated availability`); codes.push("outside_availability"); }
+        }
+      }
+    }
     cursor = segEnd;
   }
-  let covered = 0, sawUnknown = false, sawPartial = false;
-  const reasons: string[] = [];
-  for (const seg of segments) {
-    const lenMs = (seg.endMin - seg.startMin) * 60_000;
-    const ex = av.exceptions.find((x) => x.date === seg.date && x.kind !== undefined && x.kind !== "note_only");
-    // Legacy {date,note} exceptions carry no machine times: they make the day unknown, not unavailable.
-    const legacy = av.exceptions.some((x) => x.date === seg.date && (x.kind === undefined || x.kind === "note_only"));
-    if (ex?.kind === "unavailable" || ex?.kind === "leave") { reasons.push(`${seg.date}: on ${ex.kind}`); continue; }
-    if (ex?.kind === "available" && ex.startsAtMinutes !== undefined && ex.endsAtMinutes !== undefined) {
-      if (ex.startsAtMinutes <= seg.startMin && ex.endsAtMinutes >= seg.endMin) covered += lenMs;
-      else { sawPartial = true; reasons.push(`${seg.date}: dated availability only partly covers this shift`); }
-      continue;
-    }
-    const weekday = WEEKDAYS[seg.weekday]!;
-    const conf = av.confirmations.find((c) => c.day === weekday && c.start <= seg.startMin && c.end >= seg.endMin);
-    if (conf) { if (conf.available) covered += lenMs; else reasons.push(`${seg.date}: confirmed unavailable for this time`); continue; }
-    const day = av.days[weekday];
-    if (legacy || !day || day.status === "unknown") { sawUnknown = true; reasons.push(`${seg.date}: availability not confirmed`); continue; }
-    if (day.status === "unavailable") { reasons.push(`${seg.date}: unavailable`); continue; }
-    const block = day.blocks.find((b) => b.start <= seg.startMin && b.end !== null && b.end >= seg.endMin);
-    if (block) { covered += lenMs; continue; }
-    const open = day.blocks.find((b) => b.start <= seg.startMin && b.end === null);
-    if (open) { sawUnknown = true; reasons.push(`${seg.date}: finish time unconfirmed`); continue; }
-    if (day.blocks.some((b) => b.end !== null && b.start < seg.endMin && b.end > seg.startMin)) { sawPartial = true; reasons.push(`${seg.date}: only partly available`); }
-    else reasons.push(`${seg.date}: outside stated availability`);
-  }
-  const status: DatedCoverageStatus = covered >= totalMs ? "fully_covers" : covered > 0 || sawPartial ? "partly_covers" : sawUnknown ? "needs_confirmation" : "unavailable";
-  return { status, coveredMs: covered, totalMs, reasons: [...new Set(reasons)] };
+
+  const coveredIntervals = mergeIntervals(covered);
+  const coveredMs = coveredIntervals.reduce((a, i) => a + intervalMs(i), 0);
+  const status: DatedCoverageStatus = coveredMs >= totalMs ? "fully_covers" : coveredMs > 0 ? "partly_covers" : sawUnknown ? "needs_confirmation" : "unavailable";
+  void sawUnavailable;
+  return { status, coveredMs, totalMs, coveredIntervals, reasons: [...new Set(reasons)], codes: [...new Set(codes)] };
 }
+
+export type OptionCode =
+  | "employment_dates" | "not_active" | "wrong_workplace" | "missing_skill" | "qualification_missing" | "qualification_expired" | "qualification_unverified"
+  | "approved_leave" | "conflict" | "rules_unverified" | "ok";
 
 export interface InternalOption {
   employeeId: string;
@@ -87,38 +128,42 @@ export interface InternalOption {
   status: "eligible_full" | "eligible_partial" | "unavailable" | "needs_confirmation" | "unverified";
   coverage: DatedCoverage;
   reasons: string[];
+  codes: OptionCode[];
   costCentsEstimate?: number;
 }
 
-/** Internal coverage review. Coworker-private data is never included — only status/reasons for this shift. */
-export function internalOption(employee: Employee, shift: ShiftDemand, allAssignments: { employeeId: string; shiftId: string; startsAt: string; endsAt: string }[], hourlyRateCents?: number): InternalOption {
+const FATAL: OptionCode[] = ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict"];
+
+/** Internal coverage review. Eligibility is derived from stable codes, never from message text. */
+export function internalOption(employee: Employee, shift: ShiftDemand, allAssignments: { employeeId: string; shiftId: string; startsAt: string; endsAt: string; status?: string }[], hourlyRateCents?: number): InternalOption {
   const reasons: string[] = [];
+  const codes: OptionCode[] = [];
+  const add = (code: OptionCode, msg: string) => { codes.push(code); reasons.push(msg); };
   let unverified = false;
-  if (new Date(employee.startDate).getTime() > new Date(shift.startsAt).getTime() || (employee.endDate && new Date(employee.endDate).getTime() < new Date(shift.endsAt).getTime())) reasons.push("Employment dates do not cover this shift");
-  if (employee.status !== "active") reasons.push(`Employee is ${employee.status}, not active`);
-  if (employee.workplaceIds.length && !employee.workplaceIds.includes(shift.workplaceId)) reasons.push("Not assigned to this workplace");
+  if (new Date(employee.startDate).getTime() > new Date(shift.startsAt).getTime() || (employee.endDate && new Date(employee.endDate).getTime() < new Date(shift.endsAt).getTime())) add("employment_dates", "Employment dates do not cover this shift");
+  if (employee.status !== "active") add("not_active", `Employee is ${employee.status}, not active`);
+  if (employee.workplaceIds.length && !employee.workplaceIds.includes(shift.workplaceId)) add("wrong_workplace", "Not assigned to this workplace");
   const missingSkills = shift.requiredSkills.filter((s) => !employee.skills.some((x) => x.toLowerCase() === s.toLowerCase()));
-  if (missingSkills.length) reasons.push(`Missing required skill: ${missingSkills.join(", ")}`);
+  if (missingSkills.length) add("missing_skill", `Missing required skill: ${missingSkills.join(", ")}`);
   for (const q of shift.requiredQualifications) {
     const fact = employee.qualifications.find((x) => x.name.toLowerCase() === q.toLowerCase());
-    if (!fact) reasons.push(`Required qualification not on record: ${q}`);
-    else if (fact.expiresAt && new Date(fact.expiresAt).getTime() < new Date(shift.startsAt).getTime()) reasons.push(`Qualification expired: ${q}`);
-    else if (!fact.expiresAt) { unverified = true; reasons.push(`Qualification currency unverified: ${q}`); }
+    if (!fact) add("qualification_missing", `Required qualification not on record: ${q}`);
+    else if (fact.expiresAt && new Date(fact.expiresAt).getTime() < new Date(shift.startsAt).getTime()) add("qualification_expired", `Qualification expired: ${q}`);
+    else if (!fact.expiresAt) { unverified = true; add("qualification_unverified", `Qualification currency unverified: ${q}`); }
   }
-  const leave = employee.leave.find((l) => l.status === "approved" && overlaps(l, shift));
-  if (leave) reasons.push("Approved leave covers this shift");
-  const conflict = allAssignments.find((a) => a.employeeId === employee.id && a.shiftId !== shift.id && overlaps(a, shift));
-  if (conflict) reasons.push("Already assigned to an overlapping shift");
-  if (!employee.rulesVerified || employee.maxWeeklyHours === undefined) { unverified = true; reasons.push("Hours/rest rule compliance unverified"); }
+  if (employee.leave.find((l) => l.status === "approved" && overlaps(l, shift))) add("approved_leave", "Approved leave covers this shift");
+  // Declined/withdrawn assignments are not conflicts.
+  const conflict = allAssignments.find((a) => a.employeeId === employee.id && a.shiftId !== shift.id && a.status !== "declined" && a.status !== "withdrawn" && overlaps(a, shift));
+  if (conflict) add("conflict", "Already assigned to an overlapping shift");
+  if (!employee.rulesVerified || employee.maxWeeklyHours === undefined) { unverified = true; add("rules_unverified", "Hours/rest rule compliance unverified"); }
   const coverage = strictDatedCoverage(employee.availability, shift, shift.timezone);
   reasons.push(...coverage.reasons);
-  const fatal = reasons.some((r) => /Employment dates|not active|Not assigned|Missing required|not on record|expired|Approved leave|overlapping shift/.test(r));
   let status: InternalOption["status"];
-  if (fatal || coverage.status === "unavailable") status = "unavailable";
+  if (codes.some((c) => FATAL.includes(c)) || coverage.status === "unavailable") status = "unavailable";
   else if (unverified) status = "unverified";
   else if (coverage.status === "needs_confirmation") status = "needs_confirmation";
   else if (coverage.status === "partly_covers") status = "eligible_partial";
   else status = "eligible_full";
-  const costCentsEstimate = hourlyRateCents ? Math.round((intervalMs(shift) / 3_600_000) * hourlyRateCents) : undefined;
-  return { employeeId: employee.id, name: employee.fullName, status, coverage, reasons: [...new Set(reasons)], ...(costCentsEstimate !== undefined ? { costCentsEstimate } : {}) };
+  const costCentsEstimate = hourlyRateCents ? Math.round((coverage.coveredMs / 3_600_000) * hourlyRateCents) : undefined;
+  return { employeeId: employee.id, name: employee.fullName, status, coverage, reasons: [...new Set(reasons)], codes, ...(costCentsEstimate !== undefined ? { costCentsEstimate } : {}) };
 }
