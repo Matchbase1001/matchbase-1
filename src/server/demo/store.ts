@@ -5,6 +5,7 @@ import { env } from "@/config/env";
 import { ensureAccessModel } from "./access-backfill";
 import { ensureJobEmploymentTypes, needsJobEmploymentTypes } from "./job-backfill";
 import { ensureOrgVerification, needsOrgVerification } from "./org-backfill";
+import { ensureWorkforce, needsWorkforce } from "./workforce-backfill";
 import { DEMO_MEMBER_PROFILES, seedDemoState } from "./seed";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
 
@@ -40,7 +41,7 @@ function load(): DemoState {
     try {
       const parsed = JSON.parse(readFileSync(file, "utf8")) as DemoState;
       if (parsed.version === DEMO_STATE_VERSION) {
-        return ensureJobEmploymentTypes(ensureOrgVerification(ensureAccessModel(parsed, DEMO_MEMBER_PROFILES)));
+        return ensureWorkforce(ensureJobEmploymentTypes(ensureOrgVerification(ensureAccessModel(parsed, DEMO_MEMBER_PROFILES))));
       }
       console.warn(`[demo-store] Demo data version ${parsed.version} is outdated; reseeding.`);
     } catch (err) {
@@ -73,6 +74,10 @@ export function db(): DemoState {
     if (needsOrgVerification(holder.state.organisations)) ensureOrgVerification(holder.state);
     if (needsJobEmploymentTypes(holder.state.jobs)) {
       ensureJobEmploymentTypes(holder.state);
+      commit();
+    }
+    if (needsWorkforce(holder.state)) {
+      ensureWorkforce(holder.state);
       commit();
     }
   }

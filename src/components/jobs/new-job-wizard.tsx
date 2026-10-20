@@ -20,7 +20,7 @@ import { JobPublicSummary } from "./job-public-summary";
 import { RequirementsEditor, type RequirementIssueLike } from "./requirements-editor";
 
 /** Details (+ requirements) → candidate preview → post. */
-const STEPS = ["Job details", "Review job"] as const;
+const STEPS = ["Job details", "Preview"] as const;
 
 function detailProblems(v: JobDetailsInput): string[] {
   const p: string[] = [];

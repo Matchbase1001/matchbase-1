@@ -26,6 +26,7 @@ import type {
   UsageEvent,
   User,
 } from "@/lib/domain/types";
+import type { AbaExport, Contract, Employee, Offer, OnboardingTask, OutboxEvent, PayRun, PayrollHandoff, PayrollProfile, PaySchedule, Payslip, RecruitmentRequest, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
 
 export const DEMO_STATE_VERSION = 11;
 
@@ -92,4 +93,20 @@ export interface DemoState {
   matchingRuns: MatchingRun[];
   supportIssues: SupportIssue[];
   deletionRequests: DeletionRequest[];
+  /** Workforce/payroll collections. Absent on data saved before this feature; backfilled on load. */
+  employees?: Employee[];
+  shiftDemands?: ShiftDemand[];
+  shiftAssignments?: ShiftAssignment[];
+  recruitmentRequests?: RecruitmentRequest[];
+  offers?: Offer[];
+  contracts?: Contract[];
+  onboardingTasks?: OnboardingTask[];
+  payrollProfiles?: PayrollProfile[];
+  paySchedules?: PaySchedule[];
+  payrollHandoffs?: PayrollHandoff[];
+  timesheets?: Timesheet[];
+  payRuns?: PayRun[];
+  payslips?: Payslip[];
+  abaExports?: AbaExport[];
+  outboxEvents?: OutboxEvent[];
 }

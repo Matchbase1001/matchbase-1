@@ -22,12 +22,13 @@ function locationDetail(value: JobDetailsInput, presetIndex: number): string {
   if (presetIndex < 0) return value.locationLabel;
   const preset = LOCATION_PRESETS[presetIndex];
   if (!preset || value.locationLabel === preset.label) return "";
-  if (/^.+\s\d{4}$/.test(value.locationLabel.trim())) return value.locationLabel.trim();
   if (/^\d{4}$/.test(value.locationLabel.trim())) return value.locationLabel.trim();
+  // "Sydney 2010" is a typed postcode against the city preset, not a suburb: show just the postcode so locality suggestions stay visible.
   const cityPrefix = `${preset.city} `;
   if (value.locationLabel.startsWith(cityPrefix) && /^\d{4}$/.test(value.locationLabel.slice(cityPrefix.length))) {
     return value.locationLabel.slice(cityPrefix.length);
   }
+  if (/^.+\s\d{4}$/.test(value.locationLabel.trim())) return value.locationLabel.trim();
   const stateSuffix = `, ${preset.state}`;
   if (value.locationLabel.endsWith(stateSuffix)) return value.locationLabel.slice(0, -stateSuffix.length);
   return value.locationLabel === preset.label ? "" : value.locationLabel;

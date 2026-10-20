@@ -22,7 +22,7 @@ import { LogoMark } from "@/components/brand/logo";
 import { Tooltip } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
-export type NavKey = "dashboard" | "jobs" | "candidates" | "talent-pool" | "messages" | "interviews" | "analytics" | "team" | "billing" | "settings";
+export type NavKey = "dashboard" | "jobs" | "candidates" | "talent-pool" | "messages" | "interviews" | "analytics" | "team" | "billing" | "settings" | "roster" | "requests" | "employees" | "timesheets" | "payroll";
 
 const MAIN: { key: NavKey; label: string; icon: typeof LayoutDashboard; intelligence?: boolean }[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -31,6 +31,11 @@ const MAIN: { key: NavKey; label: string; icon: typeof LayoutDashboard; intellig
   { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
   { key: "messages", label: "Messages", icon: MessagesSquare },
   { key: "interviews", label: "Interviews", icon: CalendarDays },
+  { key: "roster", label: "Roster", icon: CalendarDays },
+  { key: "requests", label: "Recruitment requests", icon: BriefcaseBusiness },
+  { key: "employees", label: "Employees", icon: UsersRound },
+  { key: "timesheets", label: "Timesheets", icon: CalendarDays },
+  { key: "payroll", label: "Payroll", icon: CreditCard },
   { key: "analytics", label: "Analytics", icon: ChartColumn },
 ];
 const ADMIN: { key: NavKey; label: string; icon: typeof LayoutDashboard }[] = [

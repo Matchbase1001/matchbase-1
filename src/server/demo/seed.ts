@@ -36,6 +36,7 @@ import { applyClarificationAnswer } from "@/lib/matching/clarification";
 import { hashPassword } from "@/server/auth/password";
 import { ensureAccessModel, type DemoMemberProfile } from "./access-backfill";
 import { ensureOrgVerification } from "./org-backfill";
+import { ensureWorkforce } from "./workforce-backfill";
 import { createRng, type Rng } from "./random";
 import { findLocalityBySuburb, localityLabel } from "@/lib/geo/au-localities";
 import { CITIES, FIRST_NAMES, LAST_NAMES, PREVIOUS_EMPLOYERS, SKILLS_BY_INDUSTRY, TITLES_BY_INDUSTRY, type DemoCity } from "./catalog";
@@ -1508,7 +1509,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     supportIssues,
     deletionRequests: [],
   };
-  return ensureOrgVerification(ensureAccessModel(seeded, DEMO_MEMBER_PROFILES), now);
+  return ensureWorkforce(ensureOrgVerification(ensureAccessModel(seeded, DEMO_MEMBER_PROFILES), now), now);
 }
 
 // ---------------------------------------------------------------------------

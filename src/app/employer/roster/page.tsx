@@ -1,0 +1,63 @@
+import type { Metadata } from "next";
+import { PageHeader, EmptyState } from "@/components/ui/misc";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { requireEmployer } from "@/server/auth/session";
+import { db } from "@/server/demo/store";
+import { internalOptions, shiftGaps } from "@/server/services/workforce";
+import { AssignButton, CreateShiftForm, ShiftActions } from "@/components/workforce/actions";
+
+export const metadata: Metadata = { title: "Roster" };
+
+const fmt = (iso: string, tz: string) => new Intl.DateTimeFormat("en-AU", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+
+export default async function RosterPage() {
+  const ctx = await requireEmployer("roster:view");
+  const state = db();
+  const rows = shiftGaps(state, ctx.org.id);
+  const workplaces = ctx.org.workplaces?.length ? ctx.org.workplaces : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
+  return (
+    <>
+      <PageHeader title="Roster & coverage" description="Dated demand by workplace. Gaps are calculated strictly by interval — partial cover never counts as full cover. Estimates use synthetic demo rates and are not award-correct costing." />
+      {ctx.can("roster:edit") ? (
+        <Card className="mb-6"><CardHeader><CardTitle>Create shift</CardTitle></CardHeader><CardContent><CreateShiftForm workplaces={workplaces} /></CardContent></Card>
+      ) : null}
+      {!rows.length ? <EmptyState title="No shifts yet" description="Create a dated shift to see coverage gaps and internal options." /> : (
+        <div className="space-y-4">
+          {rows.map(({ shift, gaps, segments }) => {
+            const options = internalOptions(state, shift);
+            return (
+              <Card key={shift.id}>
+                <CardHeader>
+                  <CardTitle className="flex flex-wrap items-center gap-2">{shift.roleTitle} · {shift.workplaceLabel} <Badge tone={shift.status === "published" ? "positive" : "neutral"}>{shift.status}</Badge>{gaps.length ? <Badge tone="danger">{gaps.reduce((a, g) => a + g.missing, 0)} gap segment{gaps.length > 1 ? "s" : ""}</Badge> : <Badge tone="positive">Fully covered</Badge>}</CardTitle>
+                  <p className="text-sm text-muted-foreground">{fmt(shift.startsAt, shift.timezone)} – {fmt(shift.endsAt, shift.timezone)} ({shift.timezone}) · needs {shift.requiredHeadcount}</p>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <ul className="space-y-1 text-sm">
+                    {segments.map((s) => <li key={s.startsAt}>{fmt(s.startsAt, shift.timezone)} – {fmt(s.endsAt, shift.timezone)}: {s.assigned}/{s.required} assigned{s.missing ? ` — missing ${s.missing}` : ""}</li>)}
+                  </ul>
+                  {ctx.can("roster:edit") ? <ShiftActions shiftId={shift.id} status={shift.status} revision={shift.revision} /> : null}
+                  {gaps.length ? (
+                    <div>
+                      <p className="mb-2 text-sm font-semibold">Internal options (this shift only — no unrelated coworker details)</p>
+                      <ul className="space-y-1.5 text-sm">
+                        {options.map((o) => (
+                          <li key={o.employeeId} className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium">{o.name}</span>
+                            <Badge tone={o.status === "eligible_full" ? "positive" : o.status === "unavailable" ? "danger" : "warning"}>{o.status.replaceAll("_", " ")}</Badge>
+                            <span className="text-muted-foreground">{o.reasons.join("; ")}{o.costCentsEstimate ? ` · est. $${(o.costCentsEstimate / 100).toFixed(2)} (synthetic rate, assumptions: base demo rate, no loadings)` : ""}</span>
+                            {ctx.can("roster:edit") && o.status !== "unavailable" ? <AssignButton shiftId={shift.id} employeeId={o.employeeId} label="Propose / confirm cover" /> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}

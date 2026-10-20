@@ -28,6 +28,11 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   if (!ctx.can("marketplace:search")) hidden.push("talent-pool");
   if (!ctx.can("analytics:view")) hidden.push("analytics");
   if (!ctx.can("applications:view")) hidden.push("messages");
+  if (!ctx.can("roster:view")) hidden.push("roster");
+  if (!ctx.can("requests:submit") && !ctx.can("requests:approve")) hidden.push("requests");
+  if (!ctx.can("employees:view")) hidden.push("employees");
+  if (!ctx.can("timesheets:approve")) hidden.push("timesheets");
+  if (!ctx.can("payroll:view")) hidden.push("payroll");
   const sets = state.permissionSets;
 
   const notifications = state.notifications

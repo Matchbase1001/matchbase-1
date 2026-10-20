@@ -184,7 +184,12 @@ export interface WeeklyAvailability {
   minWeeklyHours?: number;
   /** Explicit answers to slot-level clarification questions take precedence. */
   confirmations: SlotConfirmation[];
-  exceptions: { date: ISODate; note: string }[];
+  /**
+   * Dated exceptions. Legacy entries are `{date, note}` only (kind absent):
+   * they carry no machine-readable times and must never be read as leave.
+   * New entries set kind and, for kind="available", minute bounds.
+   */
+  exceptions: { date: ISODate; note: string; kind?: "note_only" | "leave" | "unavailable" | "available"; startsAtMinutes?: number; endsAtMinutes?: number }[];
 }
 
 export interface Money {

@@ -22,7 +22,23 @@ export type Permission =
   | "team:manage"
   | "locations:assign"
   | "billing:manage"
-  | "settings:manage";
+  | "settings:manage"
+  | "roster:view"
+  | "roster:edit"
+  | "roster:publish"
+  | "requests:submit"
+  | "requests:approve"
+  | "offers:issue"
+  | "contracts:issue"
+  | "employees:view"
+  | "onboarding:review"
+  | "timesheets:approve"
+  | "payroll:view"
+  | "payroll:manage_data"
+  | "payroll:calculate"
+  | "payroll:approve"
+  | "payroll:export_aba"
+  | "payroll:report";
 
 export const ALL_PERMISSIONS: Permission[] = [
   "jobs:create",
@@ -47,6 +63,22 @@ export const ALL_PERMISSIONS: Permission[] = [
   "locations:assign",
   "billing:manage",
   "settings:manage",
+  "roster:view",
+  "roster:edit",
+  "roster:publish",
+  "requests:submit",
+  "requests:approve",
+  "offers:issue",
+  "contracts:issue",
+  "employees:view",
+  "onboarding:review",
+  "timesheets:approve",
+  "payroll:view",
+  "payroll:manage_data",
+  "payroll:calculate",
+  "payroll:approve",
+  "payroll:export_aba",
+  "payroll:report",
 ];
 
 /** Full access is everything except changing the plan and payment details, which stays with the account owner unless a set adds it. */
@@ -59,8 +91,11 @@ export const FULL_ACCESS_PERMISSIONS: Permission[] = ALL_PERMISSIONS.filter((p) 
 export const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: FULL_ACCESS_PERMISSIONS,
-  recruiter: ALL_PERMISSIONS.filter((p) => !["billing:manage", "team:manage", "locations:assign", "settings:manage", "scenarios:apply"].includes(p)),
-  hiring_manager: ["jobs:create", "jobs:edit", "jobs:publish", "applications:view", "applications:move", "notes:write", "feedback:write", "interviews:manage", "scenarios:run", "analytics:view"],
+  recruiter: ALL_PERMISSIONS.filter(
+    (p) =>
+      !["billing:manage", "team:manage", "locations:assign", "settings:manage", "scenarios:apply", "requests:approve", "roster:publish", "onboarding:review", "timesheets:approve", "payroll:view", "payroll:manage_data", "payroll:calculate", "payroll:approve", "payroll:export_aba", "payroll:report"].includes(p),
+  ),
+  hiring_manager: ["jobs:create", "jobs:edit", "jobs:publish", "applications:view", "applications:move", "notes:write", "feedback:write", "interviews:manage", "scenarios:run", "analytics:view", "roster:view", "requests:submit", "employees:view", "timesheets:approve"],
 };
 
 export function roleCan(role: OrgRole, permission: Permission): boolean {
@@ -90,6 +125,22 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "locations:assign": "Change the locations team members can access",
   "billing:manage": "Change the plan and payment details",
   "settings:manage": "Manage organisation settings",
+  "roster:view": "View roster, shifts and coverage gaps",
+  "roster:edit": "Create and edit shifts and assignments",
+  "roster:publish": "Publish roster changes",
+  "requests:submit": "Submit recruitment requests",
+  "requests:approve": "Approve recruitment requests (separate from submitting)",
+  "offers:issue": "Issue, revise and withdraw offers",
+  "contracts:issue": "Issue contracts from offers",
+  "employees:view": "View employees and onboarding status",
+  "onboarding:review": "Review onboarding tasks and evidence",
+  "timesheets:approve": "Approve or return timesheets",
+  "payroll:view": "View payroll readiness and pay runs (no bank/TFN details)",
+  "payroll:manage_data": "Manage payroll profiles and rule packs",
+  "payroll:calculate": "Calculate pay runs",
+  "payroll:approve": "Approve and finalise pay runs",
+  "payroll:export_aba": "Download ABA bank files (sensitive area)",
+  "payroll:report": "Manage STP/super reporting status",
 };
 
 export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] = [
@@ -103,6 +154,9 @@ export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] =
   { label: "Team", permissions: ["team:manage", "locations:assign"] },
   { label: "Billing", permissions: ["billing:manage"] },
   { label: "Settings", permissions: ["settings:manage"] },
+  { label: "Roster and requests", permissions: ["roster:view", "roster:edit", "roster:publish", "requests:submit", "requests:approve"] },
+  { label: "Offers, contracts and onboarding", permissions: ["offers:issue", "contracts:issue", "employees:view", "onboarding:review", "timesheets:approve"] },
+  { label: "Payroll", permissions: ["payroll:view", "payroll:manage_data", "payroll:calculate", "payroll:approve", "payroll:export_aba", "payroll:report"] },
 ];
 
 export const LEVEL_PRESETS: Record<PermissionLevel, { label: string; description: string; permissions: Permission[] }> = {
