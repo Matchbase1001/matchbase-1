@@ -31,11 +31,28 @@ export interface Employee {
   availability?: WeeklyAvailability;
   leave: LeaveRecord[];
   maxWeeklyHours?: number;
+  /** Effective-dated employment conditions used by the roster builder. Hard constraints are enforced; targets are preferences. */
+  conditions?: EmploymentConditions;
   /** False/absent means hours/rest compliance is unverified, never assumed compliant. */
   rulesVerified?: boolean;
   version: number;
   createdAt: ISODate;
   updatedAt: ISODate;
+}
+
+export interface EmploymentConditions {
+  effectiveFrom: ISODate;
+  effectiveTo?: ISODate;
+  /** Contracted minimum hours per week (hard obligation — shortfalls are surfaced, never silently rostered away). */
+  contractedMinHoursPerWeek?: number;
+  /** Target hours per week (preference, used to order draft proposals). */
+  targetHoursPerWeek?: number;
+  /** Extra hours the employee wants beyond target (preference; private to this employment). */
+  desiredExtraHoursPerWeek?: number;
+  /** Minimum rest hours between shifts (hard when set). */
+  minRestHoursBetweenShifts?: number;
+  /** Agreed part-time pattern: weekdays (0=Mon..6=Sun) the employee is contracted to be available. */
+  agreedPatternWeekdays?: number[];
 }
 
 export interface LeaveRecord {
@@ -290,6 +307,8 @@ export interface Timesheet {
   /** Draft pay-run reservation. Consumption happens only on finalise. */
   reservedByPayRunId?: ID;
   consumedByPayRunId?: ID;
+  /** Linked correction: this entry corrects an earlier (possibly consumed) entry instead of duplicating the same work. */
+  correctsTimesheetId?: ID;
   version: number;
   createdAt: ISODate;
   updatedAt: ISODate;
@@ -316,6 +335,8 @@ export interface PayRun {
   synthetic: boolean;
   rulePackId: string;
   inputSnapshot: { timesheetId: string; revision: number }[];
+  /** Readiness fingerprints per employee at preparation time. Any changed rate/classification/rule/profile input invalidates approval. */
+  inputFingerprints?: Record<string, string>;
   linesByEmployee: { employeeId: ID; lines: PayLine[]; grossCents: number; taxCents: number; superCents: number; netCents: number }[];
   totals: { grossCents: number; taxCents: number; superCents: number; netCents: number };
   approvedBy?: ID;

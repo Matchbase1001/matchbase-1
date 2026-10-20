@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { requireCandidate } from "@/server/auth/session";
+import { redirect } from "next/navigation";
+import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { employmentsFor, resolveEmployment } from "@/server/auth/employee";
@@ -12,17 +13,23 @@ import { AssignmentRespondButtons, OfferRespondButtons, SignContractForm, TaskSu
 export const metadata: Metadata = { title: "My employment" };
 
 export default async function CandidateEmployeePage({ searchParams }: { searchParams: Promise<{ employment?: string }> }) {
-  const { candidate, user } = await requireCandidate();
+  // Work portal access comes from an EMPLOYMENT record. An applicant/candidate
+  // record is not required (imported employees, direct hires); application
+  // identity stays separate and only unlocks the offer/contract sections.
+  const session = await getSessionUser();
+  if (!session) redirect("/login");
+  const user = session.user;
   const state = wf(db());
-  const apps = state.applications.filter((a) => a.candidateId === candidate.id);
+  const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
+  const apps = candidate ? state.applications.filter((a) => a.candidateId === candidate.id) : [];
   const appIds = new Set(apps.map((a) => a.id));
   const offers = (state.offers ?? []).filter((o) => appIds.has(o.applicationId));
   const contracts = (state.contracts ?? []).filter((c) => offers.some((o) => o.id === c.offerId));
   // Employee context is explicit: with multiple employers the person chooses;
   // we never silently act on the first record found.
-  const employments = employmentsFor(state, user.id, candidate.id);
+  const employments = employmentsFor(state, user.id, candidate?.id);
   const { employment: requested } = await searchParams;
-  const employee = resolveEmployment(state, user.id, candidate.id, requested);
+  const employee = resolveEmployment(state, user.id, candidate?.id, requested);
   const tasks = employee ? (state.onboardingTasks ?? []).filter((t) => t.employeeId === employee.id) : [];
   const slips = employee ? (state.payslips ?? []).filter((p) => p.employeeId === employee.id) : [];
   const assignments = employee ? (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id) : [];

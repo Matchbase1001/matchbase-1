@@ -6,8 +6,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Field } from "@/components/ui/form-controls";
 import {
-  acceptPayrollHandoff, activateEmployee, approveCoverPlan, approvePayRun, assignInternal, cancelPayRun, confirmAssignment, convertRequestToJob, createRecruitmentRequest,
-  createShift, createSyntheticPayRun, createTimesheet, decideRecruitmentRequest, decideTimesheet, getCoverPlan,
+  acceptPayrollHandoff, activateEmployee, applyRosterDraft, approveCoverPlan, approvePayRun, assignInternal, cancelPayRun, confirmAssignment, convertRequestToJob, createRecruitmentRequest,
+  createShift, createSyntheticPayRun, createTimesheet, decideRecruitmentRequest, decideTimesheet, getCoverPlan, previewRosterDraft,
   issueContract, issueOffer, markSyntheticPayrollSetup, recalculatePayRun, respondAssignment, respondOffer, setOnboardingTask, setShiftStatus, signContract, startOnboarding,
 } from "@/server/actions/workforce";
 
@@ -220,6 +220,50 @@ export function CoverPlanPanel({ shiftId }: { shiftId: string }) {
           </ul>
           {data.plan.remainingWorkerMinutes > 0 ? <p className="text-warning-fg">Still uncovered after this plan: {Math.round(data.plan.remainingWorkerMinutes)} worker-minutes. Approving prepares internal proposals and one recruitment request for the remainder — publishing stays a separate step.</p> : <p className="text-positive-fg">This plan covers everything once proposals are accepted and confirmed. Proposals alone do not remove the gap.</p>}
           <p className="text-xs text-muted-foreground">Cost: not verified (no reviewed rates/awards applied). Candidate acceptance and employer approval remain explicit.</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type RosterDraftData = {
+  proposals: { shiftId: string; name: string; startsAt: string; endsAt: string }[];
+  uncovered: { shiftId: string; roleTitle: string; uncoveredWorkerMinutes: number }[];
+  unmetMinimums: { name: string; shortfallMinutes: number }[];
+  reasons: { shiftId: string; message: string }[];
+  method: string;
+};
+
+/** Draft roster builder: preview first; applying creates proposals only (confirmation is separate). */
+export function RosterDraftPanel({ canEdit }: { canEdit: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [data, setData] = useState<RosterDraftData | null>(null);
+  const [error, setError] = useState("");
+  const preview = () => start(async () => {
+    const res = await previewRosterDraft(from, to);
+    if (res.ok && res.data) { setData(res.data as RosterDraftData); setError(""); } else setError(res.ok ? "No preview available." : res.error);
+  });
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Field label="From" htmlFor="rb-from" required><Input id="rb-from" type="date" required value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="To" htmlFor="rb-to" required><Input id="rb-to" type="date" required value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        <div className="flex items-end gap-2">
+          <Button type="button" variant="secondary" disabled={pending || !from || !to} onClick={preview}>{pending ? "Building…" : "Preview draft"}</Button>
+          {canEdit && data ? <ActButton label="Create proposals" successMessage="Draft proposals created — employees still respond and you confirm" action={async () => { const r = await applyRosterDraft(from, to); return r.ok ? { ok: true } : r; }} /> : null}
+        </div>
+      </div>
+      {error ? <p className="text-sm text-danger-fg">{error}</p> : null}
+      {data ? (
+        <div className="space-y-2 text-sm">
+          <p className="text-muted-foreground">{data.method}</p>
+          {data.proposals.length ? <ul className="space-y-1">{data.proposals.map((p, i) => <li key={i}><span className="font-medium">{p.name}</span> — {new Date(p.startsAt).toLocaleString("en-AU")} – {new Date(p.endsAt).toLocaleString("en-AU")}</li>)}</ul> : <p>No proposals: no eligible employees for the uncovered demand in this window.</p>}
+          {data.uncovered.map((u) => <p key={u.shiftId} className="text-warning-fg">{u.roleTitle}: still {Math.round(u.uncoveredWorkerMinutes)} uncovered worker-minutes after the draft.</p>)}
+          {data.unmetMinimums.map((u) => <p key={u.name} className="text-warning-fg">{u.name} is {Math.round(u.shortfallMinutes / 60 * 10) / 10}h below their contracted minimum this week — an obligation to review, separate from shift demand.</p>)}
+          {data.reasons.map((r) => <p key={r.shiftId} className="text-xs text-muted-foreground">{r.message}</p>)}
         </div>
       ) : null}
     </div>

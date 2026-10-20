@@ -1,22 +1,22 @@
 import { expect, test } from "@playwright/test";
 
-test("the main site is for job seekers, and its top-right button opens the employer site", async ({ page }) => {
+test("the main site serves both audiences and preserves separate sign-in routes", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Where your next chapter begins.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find work that fits.Build a team that works.");
   const header = page.getByRole("banner");
   await expect(header.getByRole("link", { name: "Get Started" })).toHaveCount(0);
   await expect(header.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
 
-  await header.getByRole("link", { name: "Employer Site" }).click();
+  await header.getByRole("link", { name: "For employers" }).click();
   await expect(page).toHaveURL(/\/employers$/);
-  await expect(page.getByText("Recruitment intelligence for employers")).toBeVisible();
-  await expect(header.getByRole("link", { name: "Employer Site" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Hire for the hours your team needs." })).toBeVisible();
+  await expect(header.getByRole("link", { name: "For employers" })).toHaveCount(0);
   await expect(header.getByRole("link", { name: "Get Started" })).toHaveCount(0);
   await expect(header.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/employers/login");
 
-  await header.getByRole("link", { name: "Employee Site" }).click();
+  await header.getByRole("link", { name: "For job seekers" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Where your next chapter begins.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Find work that fits.Build a team that works.");
 });
 
 test("old marketing addresses move to the right site", async ({ page }) => {

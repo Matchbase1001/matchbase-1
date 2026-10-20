@@ -3,7 +3,7 @@ import type { Contract, Employee, PayrollProfile, PayrollReadinessSnapshot, Rule
 /** Stable fingerprint of the inputs readiness depends on. Changing any invalidates handoffs/pending calcs. */
 export function readinessFingerprint(employee: Employee, contract: Contract | undefined, profile: PayrollProfile | undefined, rule: RulePack | undefined): string {
   return [
-    employee.id, employee.startDate, employee.endDate ?? "", employee.roleTitle, employee.employmentTypes.join(","),
+    employee.id, employee.startDate, employee.endDate ?? "", employee.roleTitle, employee.employmentTypes.join(","), `rate:${employee.hourlyRateCents ?? "unset"}`, `v${employee.version}`,
     contract ? `${contract.id}:${contract.offerRevision}:${contract.status}:${contract.contentHash}` : "no-contract",
     profile ? `${profile.classification ?? ""}:${profile.payScheduleId ?? ""}:${profile.taxDeclarationStatus}:${profile.bankStatus}:${profile.superStatus}:v${profile.version}` : "no-profile",
     rule ? `${rule.id}:${rule.status}:${rule.effectiveFrom}:${rule.effectiveTo ?? ""}` : "no-rule",

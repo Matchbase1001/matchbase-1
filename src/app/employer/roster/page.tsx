@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { internalOptions, shiftGaps } from "@/server/services/workforce";
-import { AssignButton, ConfirmAssignmentButton, CoverPlanPanel, CreateShiftForm, ShiftActions } from "@/components/workforce/actions";
+import { AssignButton, ConfirmAssignmentButton, CoverPlanPanel, CreateShiftForm, RosterDraftPanel, ShiftActions } from "@/components/workforce/actions";
 
 export const metadata: Metadata = { title: "Roster" };
 
@@ -22,6 +22,7 @@ export default async function RosterPage() {
       {ctx.can("roster:edit") ? (
         <Card className="mb-6"><CardHeader><CardTitle>Create shift</CardTitle></CardHeader><CardContent><CreateShiftForm workplaces={workplaces} /></CardContent></Card>
       ) : null}
+      <Card className="mb-6"><CardHeader><CardTitle>Draft roster builder</CardTitle><p className="text-sm text-muted-foreground">Builds proposals from actual demand, availability, leave and employment conditions. Hard constraints are never relaxed; publication and confirmation stay separate decisions. Costs are not award-costed.</p></CardHeader><CardContent><RosterDraftPanel canEdit={ctx.can("roster:edit")} /></CardContent></Card>
       {!rows.length ? <EmptyState title="No shifts yet" description="Create a dated shift to see coverage gaps and internal options." /> : (
         <div className="space-y-4">
           {rows.map(({ shift, gaps, segments }) => {

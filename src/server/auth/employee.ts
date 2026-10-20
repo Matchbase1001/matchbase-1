@@ -12,6 +12,15 @@ export function employmentsFor(state: DemoState, userId: string, candidateId?: s
 }
 
 /**
+ * Portal access check: a signed-in user with at least one employment record
+ * may use the work portal WITHOUT any applicant/candidate record. Returns the
+ * user's employments; empty means no portal access.
+ */
+export function portalEmployments(state: DemoState, userId: string): Employee[] {
+  return (state.employees ?? []).filter((e) => e.userId === userId && e.status !== "ended");
+}
+
+/**
  * Resolve the active employment. Returns the employment only when it is
  * unambiguous (exactly one) or explicitly selected and owned by this user.
  */

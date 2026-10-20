@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme";
 import { MobileNav, type NavLink } from "./mobile-nav";
 
-/** The job-seeker site lives at "/", the employer site at "/employers". Each has its own sign-in and signup. */
+/** The main site introduces both audiences; employer authentication remains separate. */
 export type Site = "seeker" | "employer";
 
 export const SITES = {
@@ -15,12 +15,12 @@ export const SITES = {
     signup: "/signup",
     nav: [
       { href: "/#how-it-works", label: "How it works" },
-      { href: "/#why", label: "Why Matchbase" },
-      { href: "/#privacy", label: "Your privacy" },
+      { href: "/#for-employees", label: "For job seekers" },
+      { href: "/#features", label: "Features & status" },
       { href: "/#faq", label: "Questions" },
     ],
     /** Top-right button: each site links to the other one. */
-    cta: { href: "/employers", label: "Employer Site" },
+    cta: { href: "/employers", label: "For employers" },
   },
   employer: {
     home: "/employers",
@@ -31,7 +31,7 @@ export const SITES = {
       { href: "/employers/solutions", label: "Solutions" },
       { href: "/employers/pricing", label: "Pricing" },
     ],
-    cta: { href: "/", label: "Employee Site" },
+    cta: { href: "/", label: "For job seekers" },
   },
 } satisfies Record<Site, { home: string; login: string; signup: string; nav: NavLink[]; cta: NavLink }>;
 
@@ -39,7 +39,7 @@ export function SiteLogo({ site }: { site: Site }) {
   return (
     <span className="inline-flex items-center gap-2">
       <Logo href={SITES[site].home} />
-      <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">{site === "employer" ? "Employers" : "Employees"}</span>
+      <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">{site === "employer" ? "Employers" : "People & teams"}</span>
     </span>
   );
 }
@@ -129,7 +129,7 @@ export function SiteFooter({ site }: { site: Site }) {
           <p className="mt-4 text-xs text-muted-foreground">
             {site === "employer"
               ? "Recommendations support people — they never make hiring decisions on their own."
-              : "Free for job seekers, always. Your applications stay private to the employer you send them to."}
+              : "Finding jobs and applying are free. Choose whether to opt in to employer discovery."}
           </p>
         </div>
         {cols.map((c) => (

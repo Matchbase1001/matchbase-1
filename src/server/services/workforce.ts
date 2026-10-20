@@ -31,6 +31,32 @@ export function shiftGaps(state: DemoState, orgId: string) {
     });
 }
 
+/**
+ * Deduplicated gap queue. Keys bind demand revision + exact interval +
+ * headcount, so the same gap never alerts twice, while any demand change
+ * produces a fresh key. Derived from live records — no stored counters.
+ */
+export function gapQueue(state: DemoState, orgId: string) {
+  return shiftGaps(state, orgId).flatMap(({ shift, gaps }) =>
+    gaps.map((g) => ({
+      key: `${shift.id}@r${shift.revision}:${g.startsAt}..${g.endsAt}:x${g.missing}`,
+      shiftId: shift.id, roleTitle: shift.roleTitle, workplaceLabel: shift.workplaceLabel, timezone: shift.timezone,
+      startsAt: g.startsAt, endsAt: g.endsAt, missing: g.missing,
+    })),
+  );
+}
+
+/** Queue one in-app manager alert per NEW gap key (delivery stays honestly in_app_only — no provider is configured). */
+export function queueGapAlerts(state: DemoState, orgId: string) {
+  wf(state);
+  const seen = new Set((state.outboxEvents ?? []).map((e) => e.summary));
+  for (const g of gapQueue(state, orgId)) {
+    const tag = `[gap:${g.key}]`;
+    if ([...seen].some((s) => s.includes(tag))) continue;
+    outbox(orgId, "roster.gap_open", `${tag} ${g.missing} more ${g.roleTitle} needed at ${g.workplaceLabel} (${g.startsAt}). Review cover in Roster.`);
+  }
+}
+
 export function internalOptions(state: DemoState, shift: ShiftDemand): InternalOption[] {
   wf(state);
   const assignments = (state.shiftAssignments ?? []).filter((a) => a.orgId === shift.orgId);

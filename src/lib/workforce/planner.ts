@@ -1,11 +1,17 @@
 import { intervalMs, mergeIntervals, overlaps, type InstantInterval } from "./intervals";
 
 /**
- * "Fill these hours" planner. Deterministic greedy marginal-coverage
- * heuristic (disclosed: not globally optimal). A person's contribution is
- * only ever the exact intersection with still-uncovered demand — hours are
- * never double-counted. Ranking signals are coverage, eligibility and
- * preference fit only; never protected characteristics or finances.
+ * "Fill these hours" planner — POTENTIAL cover only. Nothing returned here is
+ * confirmed operational staffing: proposals, acceptances and candidate
+ * suggestions stay contingent until the assignment workflow confirms them.
+ *
+ * Accounting is exact segmented headcount/capacity: time is split into atomic
+ * micro-segments at every demand AND person-interval boundary (overlapping
+ * demand accumulates headcount), and one person contributes at most ONE
+ * simultaneous worker to any instant. Unavailable intervals (breaks, leave)
+ * are removed from a person's covered time first. Deterministic greedy
+ * marginal heuristic — disclosed: not globally optimal; no product cap on
+ * the number of people in a plan.
  */
 export interface PlannerDemand extends InstantInterval { required: number }
 export interface PlannerPerson {
@@ -14,29 +20,30 @@ export interface PlannerPerson {
   kind: "internal" | "candidate";
   status: "eligible_full" | "eligible_partial" | "needs_confirmation" | "unverified" | "unavailable";
   coveredIntervals: InstantInterval[];
+  /** Breaks/leave inside covered time: never counted as covered. */
+  unavailableIntervals?: InstantInterval[];
   preferenceFit?: string;
 }
 
 export interface PlanContribution { personId: string; name: string; kind: PlannerPerson["kind"]; intervals: InstantInterval[]; minutes: number; contingent: boolean }
 export interface CoverPlan {
+  /** These plans are always potential cover, never confirmed staffing. */
+  planKind: "potential";
   contributions: PlanContribution[];
+  /** Potential worker-minutes this combination would remove if everyone confirms. */
   coveredWorkerMinutes: number;
+  /** True uncovered segments after the plan (exact intervals + missing counts). */
   remaining: { interval: InstantInterval; missing: number }[];
   remainingWorkerMinutes: number;
-  /** Plain-language reason this combination beats the best single person. */
+  /** Why this combination beats the best single person, in plain language. */
   why: string;
+  /** Disclosure: greedy heuristic, plus how many people were considered. */
+  method: string;
 }
 
-/** Expand demand into required-person intervals: each missing person is a separate demand layer. */
-function demandLayers(demand: PlannerDemand[]): InstantInterval[] {
-  const layers: InstantInterval[] = [];
-  for (const d of demand) for (let i = 0; i < d.required; i++) layers.push({ startsAt: d.startsAt, endsAt: d.endsAt });
-  return layers;
-}
-
-function subtractAll(layers: InstantInterval[], cover: InstantInterval[]): InstantInterval[] {
-  let out = layers;
-  for (const c of mergeIntervals(cover)) {
+function subtractIntervals(base: InstantInterval[], cuts: InstantInterval[]): InstantInterval[] {
+  let out = mergeIntervals(base);
+  for (const c of mergeIntervals(cuts)) {
     const next: InstantInterval[] = [];
     for (const l of out) {
       if (!overlaps(l, c)) { next.push(l); continue; }
@@ -45,61 +52,97 @@ function subtractAll(layers: InstantInterval[], cover: InstantInterval[]): Insta
     }
     out = next;
   }
-  return out.filter((l) => intervalMs(l) > 0);
+  return out.filter((i) => intervalMs(i) > 0);
 }
 
-const minutesIn = (layers: InstantInterval[], cover: InstantInterval[]) =>
-  layers.reduce((acc, l) => acc + mergeIntervals(cover.filter((c) => overlaps(c, l)).map((c) => ({ startsAt: new Date(Math.max(new Date(c.startsAt).getTime(), new Date(l.startsAt).getTime())).toISOString(), endsAt: new Date(Math.min(new Date(c.endsAt).getTime(), new Date(l.endsAt).getTime())).toISOString() }))).reduce((a, i) => a + intervalMs(i), 0) / 60_000, 0);
+const effective = (p: PlannerPerson) => subtractIntervals(p.coveredIntervals, p.unavailableIntervals ?? []);
 
-export function buildCoverPlans(demand: PlannerDemand[], people: PlannerPerson[], maxPeople = 4): { best: CoverPlan; alternatives: CoverPlan[] } {
-  const totalWorkerMinutes = demand.reduce((a, d) => a + (intervalMs(d) / 60_000) * d.required, 0);
-  const usable = people.filter((p) => p.status !== "unavailable" && p.coveredIntervals.length);
+interface Micro { startsAt: number; endsAt: number; required: number; assigned: number }
 
-  const evaluate = (chosen: PlannerPerson[]): CoverPlan => {
-    let remaining = demandLayers(demand);
-    const contributions: PlanContribution[] = [];
-    for (const p of chosen) {
-      const mins = minutesIn(remaining, p.coveredIntervals);
-      const used = remaining.flatMap((l) => mergeIntervals(p.coveredIntervals.filter((c) => overlaps(c, l)).map((c) => ({ startsAt: new Date(Math.max(new Date(c.startsAt).getTime(), new Date(l.startsAt).getTime())).toISOString(), endsAt: new Date(Math.min(new Date(c.endsAt).getTime(), new Date(l.endsAt).getTime())).toISOString() }))));
-      if (mins > 0) contributions.push({ personId: p.id, name: p.name, kind: p.kind, intervals: used, minutes: mins, contingent: p.status === "needs_confirmation" || p.status === "unverified" });
-      remaining = subtractAll(remaining, p.coveredIntervals);
+/** Atomic micro-segments across demand and (optionally) people's effective intervals. */
+function microSegments(demand: PlannerDemand[], people: PlannerPerson[]): Micro[] {
+  const bounds = new Set<number>();
+  for (const d of demand) { bounds.add(new Date(d.startsAt).getTime()); bounds.add(new Date(d.endsAt).getTime()); }
+  for (const p of people) for (const i of effective(p)) { bounds.add(new Date(i.startsAt).getTime()); bounds.add(new Date(i.endsAt).getTime()); }
+  const sorted = [...bounds].sort((a, b) => a - b);
+  const out: Micro[] = [];
+  for (let i = 0; i + 1 < sorted.length; i++) {
+    const s = sorted[i]!, e = sorted[i + 1]!;
+    if (e <= s) continue;
+    const required = demand.filter((d) => new Date(d.startsAt).getTime() <= s && new Date(d.endsAt).getTime() >= e).reduce((a, d) => a + d.required, 0);
+    if (required > 0) out.push({ startsAt: s, endsAt: e, required, assigned: 0 });
+  }
+  return out;
+}
+
+const covers = (p: PlannerPerson, m: Micro) => effective(p).some((c) => new Date(c.startsAt).getTime() <= m.startsAt && new Date(c.endsAt).getTime() >= m.endsAt);
+const microMinutes = (m: Micro) => (m.endsAt - m.startsAt) / 60_000;
+
+/** Marginal worker-minutes a person adds given current counts (never above required, never twice at one instant). */
+function marginalGain(p: PlannerPerson, micros: Micro[]): number {
+  let gain = 0;
+  for (const m of micros) if (m.assigned < m.required && covers(p, m)) gain += microMinutes(m);
+  return gain;
+}
+
+function evaluate(chosen: PlannerPerson[], demand: PlannerDemand[], usable: PlannerPerson[]): CoverPlan {
+  const micros = microSegments(demand, chosen);
+  const totalWorkerMinutes = micros.reduce((a, m) => a + microMinutes(m) * m.required, 0);
+  const contributions: PlanContribution[] = [];
+  for (const p of chosen) {
+    const used: InstantInterval[] = [];
+    let minutes = 0;
+    for (const m of micros) {
+      if (m.assigned >= m.required || !covers(p, m)) continue;
+      used.push({ startsAt: new Date(m.startsAt).toISOString(), endsAt: new Date(m.endsAt).toISOString() });
+      minutes += microMinutes(m);
+      m.assigned += 1;
     }
-    const coveredWorkerMinutes = totalWorkerMinutes - remaining.reduce((a, l) => a + intervalMs(l) / 60_000, 0);
-    // Rebuild remaining segments with missing counts per original demand interval.
-    const rem = demand.map((d) => {
-      const layersLeft = remaining.filter((l) => overlaps(l, d)).length;
-      return { interval: { startsAt: d.startsAt, endsAt: d.endsAt }, missing: layersLeft };
-    }).filter((r) => r.missing > 0);
-    const bestSingle = Math.max(0, ...usable.map((p) => minutesIn(demandLayers(demand), p.coveredIntervals)));
-    return {
-      contributions, coveredWorkerMinutes, remaining: rem, remainingWorkerMinutes: totalWorkerMinutes - coveredWorkerMinutes,
-      why: chosen.length > 1 && coveredWorkerMinutes > bestSingle
-        ? `Together they remove ${Math.round(coveredWorkerMinutes)} uncovered worker-minutes — more than the best single person (${Math.round(bestSingle)}) — because their available intervals complement each other.`
-        : "This is the strongest single available option; no combination adds more coverage.",
-    };
+    if (minutes > 0) contributions.push({ personId: p.id, name: p.name, kind: p.kind, intervals: mergeIntervals(used), minutes, contingent: p.status === "needs_confirmation" || p.status === "unverified" || p.kind === "candidate" });
+  }
+  const remaining: { interval: InstantInterval; missing: number }[] = [];
+  let remainingWorkerMinutes = 0;
+  for (const m of micros) {
+    if (m.assigned >= m.required) continue;
+    const missing = m.required - m.assigned;
+    remainingWorkerMinutes += microMinutes(m) * missing;
+    const last = remaining.at(-1);
+    if (last && last.missing === missing && new Date(last.interval.endsAt).getTime() === m.startsAt) last.interval.endsAt = new Date(m.endsAt).toISOString();
+    else remaining.push({ interval: { startsAt: new Date(m.startsAt).toISOString(), endsAt: new Date(m.endsAt).toISOString() }, missing });
+  }
+  const coveredWorkerMinutes = totalWorkerMinutes - remainingWorkerMinutes;
+  const bestSingle = Math.max(0, ...usable.map((p) => marginalGain(p, microSegments(demand, [p]))));
+  return {
+    planKind: "potential",
+    contributions, coveredWorkerMinutes, remaining, remainingWorkerMinutes,
+    why: contributions.length > 1 && coveredWorkerMinutes > bestSingle
+      ? `Together they remove ${Math.round(coveredWorkerMinutes)} uncovered worker-minutes — more than the best single person (${Math.round(bestSingle)}) — because their available intervals complement each other.`
+      : "This is the strongest single available option; no combination adds more coverage.",
+    method: `Deterministic greedy search over ${usable.length} eligible people (internal first on ties). Heuristic — not a guaranteed global optimum. Potential cover only: nothing is staffed until proposals are accepted and confirmed.`,
   };
+}
 
-  // Greedy: repeatedly add the person removing the most still-uncovered minutes (internal first on ties).
+export function buildCoverPlans(demand: PlannerDemand[], people: PlannerPerson[]): { best: CoverPlan; alternatives: CoverPlan[] } {
+  const usable = people.filter((p) => p.status !== "unavailable" && effective(p).length > 0);
+  const micros = microSegments(demand, usable);
   const chosen: PlannerPerson[] = [];
-  let remaining = demandLayers(demand);
   const pool = [...usable];
-  while (chosen.length < maxPeople) {
+  for (;;) {
     let bestP: PlannerPerson | undefined, bestGain = 0;
     for (const p of pool) {
-      const gain = minutesIn(remaining, p.coveredIntervals);
-      const tie = p.kind === "internal" ? 0.001 : 0;
-      if (gain + tie > bestGain) { bestGain = gain; bestP = p; }
+      const gain = marginalGain(p, micros) + (p.kind === "internal" ? 0.001 : 0);
+      if (gain > bestGain) { bestGain = gain; bestP = p; }
     }
-    if (!bestP || bestGain <= 0) break;
+    if (!bestP || bestGain <= 0.001) break;
     chosen.push(bestP);
     pool.splice(pool.indexOf(bestP), 1);
-    remaining = subtractAll(remaining, bestP.coveredIntervals);
+    for (const m of micros) if (m.assigned < m.required && covers(bestP, m)) m.assigned += 1;
   }
-  const best = evaluate(chosen);
+  const best = evaluate(chosen, demand, usable);
   const alternatives: CoverPlan[] = [];
-  const bestSinglePerson = [...usable].sort((a, b) => minutesIn(demandLayers(demand), b.coveredIntervals) - minutesIn(demandLayers(demand), a.coveredIntervals))[0];
-  if (bestSinglePerson && !chosen.every((c) => c.id === bestSinglePerson.id)) alternatives.push(evaluate([bestSinglePerson]));
+  const ranked = [...usable].sort((a, b) => marginalGain(b, microSegments(demand, [b])) - marginalGain(a, microSegments(demand, [a])));
+  if (ranked[0] && chosen.length !== 1) alternatives.push(evaluate([ranked[0]], demand, usable));
   const internalOnly = chosen.filter((c) => c.kind === "internal");
-  if (internalOnly.length && internalOnly.length !== chosen.length) alternatives.push(evaluate(internalOnly));
+  if (internalOnly.length && internalOnly.length !== chosen.length) alternatives.push(evaluate(internalOnly, demand, usable));
   return { best, alternatives };
 }
