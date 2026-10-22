@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { Briefcase, ShieldCheck } from "lucide-react";
 import { AvailabilityView } from "@/components/matching/availability-view";
 import { InviteDialog, PoolMenu } from "@/components/talent/talent-actions";
+import { InviteToCompany } from "@/components/employer/invite-to-company";
+import { effectiveInvitationStatus, existingInvitationFor } from "@/server/services/employment-invitations";
 import { PreviewCard } from "@/components/talent/preview-card";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,6 +37,8 @@ export default async function TalentPreviewPage({ params }: PageProps<"/employer
     .filter((j) => j.status === "open")
     .map((j) => ({ id: j.id, title: j.title }));
   const prefs = c.preferences;
+  const existingInv = existingInvitationFor(state, ctx.org.id, c.id);
+  const existingProp = existingInv ? { id: existingInv.id, status: effectiveInvitationStatus(existingInv), roleTitle: existingInv.roleTitle } : null;
 
   return (
     <>
@@ -47,6 +51,7 @@ export default async function TalentPreviewPage({ params }: PageProps<"/employer
           <>
             <PoolMenu candidateId={c.id} pools={pools.map((tp) => ({ id: tp.id, name: tp.name, has: tp.candidateIds.includes(c.id) }))} />
             {ctx.can("marketplace:invite") ? <InviteDialog candidateId={c.id} alias={p.alias} jobs={openJobs} orgName={ctx.org.name} /> : null}
+            {ctx.can("marketplace:invite") ? <InviteToCompany candidateId={c.id} candidateName={p.alias} companyName={ctx.org.name} jobs={openJobs} existing={existingProp} /> : null}
           </>
         }
       />

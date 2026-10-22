@@ -57,7 +57,7 @@ test("a published job advertisement is public and listed for candidates", async 
   await expect(visitor.getByText(responsibility)).toBeVisible();
   await expect(visitor.getByRole("heading", { name: "Apply for this role" })).toBeVisible();
 
-  const sam = await signInAs(browser, "Sam Rivera");
+  const sam = await signInAs(browser, "Jonah Kim");
   await sam.goto("/candidate/jobs");
   await sam.getByRole("link", { name: new RegExp(title) }).click();
   await expect(sam.getByRole("heading", { level: 1, name: title })).toBeVisible();
@@ -95,7 +95,7 @@ test("a job without pay shows no pay on its advertisement or job card", async ({
   await expect(visitor.getByTestId("job-pay")).toHaveCount(0);
   await expect(visitor.getByText(/\$\d/)).toHaveCount(0);
 
-  const sam = await signInAs(browser, "Sam Rivera");
+  const sam = await signInAs(browser, "Jonah Kim");
   await sam.goto("/candidate/jobs");
   const card = sam.getByRole("link", { name: new RegExp(title) });
   await expect(card).toBeVisible();
@@ -115,7 +115,7 @@ test("a job with pay shows it, and clearing pay removes it from the advertisemen
   await visitor.goto(href);
   await expect(visitor.getByTestId("job-pay")).toHaveText("A$28.00–A$32.00/hr");
 
-  const sam = await signInAs(browser, "Sam Rivera");
+  const sam = await signInAs(browser, "Jonah Kim");
   await sam.goto("/candidate/jobs");
   await expect(sam.getByRole("link", { name: new RegExp(title) }).getByTestId("job-pay")).toHaveText("A$28.00–A$32.00/hr");
 
@@ -158,7 +158,7 @@ test("a draft job stays private", async ({ browser }) => {
   const res = await visitor.goto(`/apply/draft-pastry-chef-${id.slice(-6)}`);
   expect(res?.status()).toBe(404);
 
-  const sam = await signInAs(browser, "Sam Rivera");
+  const sam = await signInAs(browser, "Jonah Kim");
   await sam.goto("/candidate/jobs");
   await expect(sam.getByRole("link", { name: new RegExp(title) })).toHaveCount(0);
   const detail = await sam.goto(`/candidate/jobs/${id}`);

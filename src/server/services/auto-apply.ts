@@ -12,6 +12,34 @@ export interface AutoApplyEvaluation {
 }
 
 /**
+ * Durable submission usage, counted from the applications actually sent by
+ * the assistant — never from in-memory counters, so caps survive queue
+ * refreshes, retries and concurrent runs. Day/week boundaries use UTC dates
+ * (stated in the policy copy).
+ */
+export function autoApplyUsage(state: DemoState, candidateId: string, nowIso: string): { today: number; week: number } {
+  const today = nowIso.slice(0, 10);
+  const d = new Date(`${today}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); // Monday
+  const weekStart = d.toISOString().slice(0, 10);
+  let t = 0, w = 0;
+  for (const a of state.applications) {
+    if (a.candidateId !== candidateId || a.source !== "auto_apply_policy") continue;
+    const day = a.appliedAt.slice(0, 10);
+    if (day === today) t++;
+    if (day >= weekStart && day <= today) w++;
+  }
+  return { today: t, week: w };
+}
+
+export function autoApplyCapCheck(state: DemoState, policy: AutoApplyPolicy, candidateId: string, nowIso: string): { ok: true } | { ok: false; reason: string } {
+  const usage = autoApplyUsage(state, candidateId, nowIso);
+  if (usage.today >= policy.dailyCap) return { ok: false, reason: `Your daily assistant cap (${policy.dailyCap}/day) is reached. You can still apply yourself from the job page.` };
+  if (usage.week >= policy.weeklyCap) return { ok: false, reason: `Your weekly assistant cap (${policy.weeklyCap}/week) is reached. You can still apply yourself from the job page.` };
+  return { ok: true };
+}
+
+/**
  * Pure gate evaluation for the application assistant. The threshold is a fit
  * INDEX (canonical integer score), never a hiring probability. Every unknown
  * or unanswerable mandatory condition routes to human review — answers and

@@ -14,17 +14,51 @@ export function teamConversations(state: DemoState): TeamConversation[] {
   return state.teamConversations;
 }
 
-export function canUseTeamChat(state: DemoState, orgId: string, userId: string): boolean {
-  const isMember = (state.members ?? []).some((m) => m.orgId === orgId && m.userId === userId);
-  const isActiveEmployee = (state.employees ?? []).some((e) => e.orgId === orgId && e.userId === userId && e.status === "active");
-  return isMember || isActiveEmployee;
+export function isOrgMember(state: DemoState, orgId: string, userId: string): boolean {
+  return (state.members ?? []).some((m) => m.orgId === orgId && m.userId === userId);
 }
 
-/** People this user may start a direct conversation with inside one organisation: active coworkers + org members. No candidate/application contacts. */
+export function activeEmployeeAt(state: DemoState, orgId: string, userId: string) {
+  return (state.employees ?? []).find((e) => e.orgId === orgId && e.userId === userId && e.status === "active");
+}
+
+export function canUseTeamChat(state: DemoState, orgId: string, userId: string): boolean {
+  return isOrgMember(state, orgId, userId) || !!activeEmployeeAt(state, orgId, userId);
+}
+
+/**
+ * Room-level access, rechecked against CURRENT records on every list, open,
+ * send and notification. Historical membership alone never suffices:
+ * - workplace rooms require current assignment to that workplace (org
+ *   members/managers exempt), so a site transfer revokes the old site's room;
+ * - ended employment (without membership) revokes everything.
+ */
+export function canAccessRoom(state: DemoState, c: TeamConversation, userId: string): boolean {
+  if (!c.memberUserIds.includes(userId)) return false;
+  if (!canUseTeamChat(state, c.orgId, userId)) return false;
+  if (c.kind === "workplace") {
+    if (isOrgMember(state, c.orgId, userId)) return true;
+    const emp = activeEmployeeAt(state, c.orgId, userId);
+    return !!emp && !!c.workplaceId && emp.workplaceIds.includes(c.workplaceId);
+  }
+  return true;
+}
+
+/**
+ * People this user may start a direct conversation with inside one
+ * organisation. Coworker DMs require a SHARED WORKPLACE; org members
+ * (managers) can reach any active employee, and any employee can reach the
+ * management team. No candidate/application contacts ever appear.
+ */
 export function teamPeople(state: DemoState, orgId: string, userId: string): { userId: string; name: string; role: string }[] {
   const out = new Map<string, { userId: string; name: string; role: string }>();
+  const actorIsMember = isOrgMember(state, orgId, userId);
+  const actorEmp = activeEmployeeAt(state, orgId, userId);
   for (const e of state.employees ?? []) {
-    if (e.orgId === orgId && e.userId && e.status === "active" && e.userId !== userId) out.set(e.userId, { userId: e.userId, name: e.fullName, role: e.roleTitle });
+    if (e.orgId !== orgId || !e.userId || e.status !== "active" || e.userId === userId) continue;
+    const sharesWorkplace = !!actorEmp && e.workplaceIds.some((w) => actorEmp.workplaceIds.includes(w));
+    if (!actorIsMember && !sharesWorkplace) continue;
+    out.set(e.userId, { userId: e.userId, name: e.fullName, role: e.roleTitle });
   }
   for (const m of state.members ?? []) {
     if (m.orgId !== orgId || m.userId === userId || out.has(m.userId)) continue;
@@ -36,7 +70,7 @@ export function teamPeople(state: DemoState, orgId: string, userId: string): { u
 
 export function visibleTeamConversations(state: DemoState, userId: string): TeamConversation[] {
   return teamConversations(state)
-    .filter((c) => c.memberUserIds.includes(userId) && canUseTeamChat(state, c.orgId, userId))
+    .filter((c) => canAccessRoom(state, c, userId))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 

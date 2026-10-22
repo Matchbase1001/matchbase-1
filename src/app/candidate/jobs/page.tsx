@@ -6,6 +6,7 @@ import { JobsLocationFilter } from "@/components/candidate/jobs-location-filter"
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
+import { SectionSubnav } from "@/components/shell/section-subnav";
 import { UrlSelect } from "@/components/ui/url-filters";
 import { ARRANGEMENT_LABELS, formatEmploymentTypes } from "@/lib/domain/labels";
 import { expandSkillTerms, matchedSkill } from "@/lib/domain/skill-match";
@@ -44,6 +45,7 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
 
   return (
     <>
+      <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
       <PageHeader title="Jobs" description={`Open roles from employers on ${brand.name}, sorted by two-way fit with your profile.`} />
       {recs.length ? (
         <Card className="mb-6">

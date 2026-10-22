@@ -7,7 +7,7 @@ const PAGES: { persona: Persona; path: string; heading: RegExp }[] = [
   { persona: "Maya Chen", path: "/employer/talent-pool/cand_0000a", heading: /.+/ },
   { persona: "Maya Chen", path: "/employer/billing", heading: /Billing/ },
   { persona: "Maya Chen", path: "/employer/settings", heading: /Settings/ },
-  { persona: "Sam Rivera", path: "/candidate/messages", heading: /.+/ },
+  { persona: "Jonah Kim", path: "/candidate/messages", heading: /.+/ },
   { persona: "Alex Morgan", path: "/admin", heading: /.+/ },
 ];
 

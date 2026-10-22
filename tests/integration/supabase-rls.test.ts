@@ -69,7 +69,7 @@ const FIXTURES = `
     ('org_a', '${U.maya}', 'owner', '{}'), ('org_a', '${U.daniel}', 'recruiter', '{}'),
     ('org_a', '${U.priya}', 'hiring_manager', '{job_a1}'), ('org_b', '${U.grace}', 'owner', '{}');
   insert into public.candidates (id, user_id, full_name, email, phone, location, availability, preferences, notification_prefs, marketplace_discoverable, hidden_org_ids, headline) values
-    ('cand_sam', '${U.sam}', 'Sam Rivera', 'sam@c.test', '+61 400 000 000', '{"city":"Sydney"}', '{}', '{}', '{}', false, '{}', 'Retail all-rounder'),
+    ('cand_sam', '${U.sam}', 'Jonah Kim', 'sam@c.test', '+61 400 000 000', '{"city":"Sydney"}', '{}', '{}', '{}', false, '{}', 'Retail all-rounder'),
     ('cand_open', null, 'Open Person', 'open@c.test', '+61 400 000 001', '{"city":"Sydney"}', '{}', '{}', '{}', true, '{}', 'Barista'),
     ('cand_hidden', null, 'Hidden From A', 'hidden@c.test', null, '{"city":"Sydney"}', '{}', '{}', '{}', true, '{org_a}', 'Chef'),
     ('cand_b', null, 'Applied To B', 'b@c.test', null, '{"city":"Perth"}', '{}', '{}', '{}', false, '{}', 'Driver');

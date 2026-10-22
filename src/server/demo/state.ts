@@ -116,4 +116,6 @@ export interface DemoState {
   userEntitlements?: import("@/lib/domain/workforce").UserEntitlement[];
   autoApplyPolicies?: import("@/lib/domain/workforce").AutoApplyPolicy[];
   autoApplyQueue?: import("@/lib/domain/workforce").AutoApplyQueueItem[];
+  /** Employer invitations to join a company (acceptance creates the employment). */
+  employmentInvitations?: import("@/lib/domain/workforce").EmploymentInvitation[];
 }

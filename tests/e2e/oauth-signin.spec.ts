@@ -106,12 +106,12 @@ test("Google without a confirmed email connects to an existing account once the 
   await page.goto("/login");
   await page.getByRole("link", { name: "Continue with Google" }).click();
   await page.locator("#si-name").fill("Sam R");
-  await page.locator("#si-email").fill("sam.rivera@example.demo");
+  await page.locator("#si-email").fill("jonah.kim@example.demo");
   await page.getByRole("checkbox", { name: /has confirmed this email/ }).uncheck();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 
   await page.waitForURL(/\/signup\/complete/);
-  await expect(page.locator("#email")).toHaveValue("sam.rivera@example.demo");
+  await expect(page.locator("#email")).toHaveValue("jonah.kim@example.demo");
   await page.getByRole("button", { name: "Send code" }).click();
   await expect(page.getByTestId("oauth-link-existing")).toBeVisible();
   const code = (await page.locator("[role=status] .font-mono").textContent())!.trim();

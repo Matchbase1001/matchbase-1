@@ -6,7 +6,7 @@ import { commit } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { wf } from "@/server/services/workforce";
-import { canUseTeamChat, directRoomKey, teamConversations, teamPeople } from "@/server/services/team-chat";
+import { canAccessRoom, canUseTeamChat, directRoomKey, teamConversations, teamPeople } from "@/server/services/team-chat";
 import { notify } from "@/server/services/audit";
 import type { TeamConversation } from "@/lib/domain/workforce";
 
@@ -21,7 +21,9 @@ async function me() {
 function mine(state: ReturnType<typeof wf>, conversationId: string, userId: string): TeamConversation {
   const c = teamConversations(state).find((x) => x.id === conversationId);
   // Guessed IDs get the same answer as missing ones: no tenant/site leaks.
-  if (!c || !c.memberUserIds.includes(userId) || !canUseTeamChat(state, c.orgId, userId)) throw new UserFacingError("Conversation not found.");
+  // Room access is rechecked against CURRENT assignment/employment, so a
+  // transferred or offboarded member loses the room immediately.
+  if (!c || !canAccessRoom(state, c, userId)) throw new UserFacingError("Conversation not found.");
   return c;
 }
 
@@ -87,6 +89,9 @@ export async function sendTeamMessage(conversationId: string, body: string, clie
     c.lastReadBy[user.id] = now();
     for (const other of c.memberUserIds) {
       if (other === user.id) continue;
+      // Never deliver message previews to people whose access has ended
+      // (transferred site, offboarded): recheck room access per recipient.
+      if (!canAccessRoom(state, c, other)) continue;
       const isManagerSide = (state.members ?? []).some((m) => m.orgId === c.orgId && m.userId === other);
       notify({ userId: other, kind: "message", title: "New team message", body: text.slice(0, 120), href: isManagerSide ? "/employer/messages/team" : "/candidate/messages" });
     }

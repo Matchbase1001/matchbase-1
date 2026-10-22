@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
 import { DemoNotice, PageHeader } from "@/components/ui/misc";
+import { InviteToCompany } from "@/components/employer/invite-to-company";
+import { effectiveInvitationStatus, existingInvitationFor } from "@/server/services/employment-invitations";
 import { freshness } from "@/lib/domain/freshness";
 import { ESSENTIAL_LABELS, SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { AvailabilitySlot, WeeklyAvailability } from "@/lib/domain/types";
@@ -59,6 +61,8 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
   const questionLabels = new Map(job.questions.map((q) => [q.id, q.label]));
   const resume = resumeFor(app, cand);
+  const existingInv = existingInvitationFor(state, ctx.org.id, cand.id);
+  const existingProp = existingInv ? { id: existingInv.id, status: effectiveInvitationStatus(existingInv), roleTitle: existingInv.roleTitle } : null;
 
   return (
     <>
@@ -78,14 +82,17 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
           </span>
         }
         actions={
-          <StageControl
-            applicationId={app.id}
-            stage={app.stage}
-            sensitiveStages={sensitive}
-            canMove={ctx.can("applications:move")}
-            canSensitive={ctx.can("applications:move_sensitive")}
-            marked={app.markedForReview}
-          />
+          <>
+            <InviteToCompany candidateId={cand.id} candidateName={cand.fullName} companyName={ctx.org.name} jobs={[{ id: job.id, title: job.title }]} existing={existingProp} />
+            <StageControl
+              applicationId={app.id}
+              stage={app.stage}
+              sensitiveStages={sensitive}
+              canMove={ctx.can("applications:move")}
+              canSensitive={ctx.can("applications:move_sensitive")}
+              marked={app.markedForReview}
+            />
+          </>
         }
       />
 

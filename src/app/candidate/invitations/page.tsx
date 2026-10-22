@@ -3,9 +3,12 @@ import Link from "next/link";
 import { InvitationActions } from "@/components/candidate/candidate-actions";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
+import { SectionSubnav } from "@/components/shell/section-subnav";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
+import { EmploymentInvitationCard } from "@/components/candidate/employment-invitation-card";
+import { candidateInvitationProps } from "@/server/services/employment-invitations";
 import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "Invitations" };
@@ -22,10 +25,19 @@ export default async function InvitationsPage() {
   const { candidate } = await requireCandidate();
   const state = db();
   const invitations = state.candidateInvitations.filter((i) => i.candidateId === candidate.id).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+  const companyInvitations = candidateInvitationProps(state, candidate.id);
 
   return (
     <>
-      <PageHeader title="Invitations" description="Employers who found your marketplace profile and invited you to apply. Your contact details are only shared if you apply." />
+      <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
+      <PageHeader title="Invitations" description="Invitations to apply for a job — and, separately, invitations to join a company. Joining starts only if you accept." />
+      {companyInvitations.length ? (
+        <section className="mb-6 space-y-2" aria-labelledby="co-inv-h">
+          <h2 id="co-inv-h" className="text-base font-semibold">Invitations to join a company</h2>
+          {companyInvitations.map((inv) => <EmploymentInvitationCard key={inv.id} inv={inv} />)}
+        </section>
+      ) : null}
+      <h2 className="mb-2 text-base font-semibold">Invitations to apply</h2>
       {!candidate.marketplace.discoverable ? (
         <p className="mb-4 rounded-lg bg-neutral-bg p-3 text-sm">
           Your profile isn&apos;t visible on the marketplace, so employers can&apos;t invite you.{" "}

@@ -7,7 +7,7 @@ import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
-import { contentHash, internalOptions, outbox, queueGapAlerts, readinessFor, shiftGaps, wf, workforceAudit } from "@/server/services/workforce";
+import { contentHash, internalOptions, ONBOARDING_TASK_DEFS, outbox, queueGapAlerts, readinessFor, shiftGaps, wf, workforceAudit } from "@/server/services/workforce";
 import { buildRosterDraft } from "@/lib/workforce/roster-builder";
 import { notify } from "@/server/services/audit";
 import { calculatePay, SYNTHETIC_RULE_PACK, UnsupportedPayrollCase } from "@/lib/payroll/calc";
@@ -384,10 +384,7 @@ export async function signContract(contractId: string, typedName: string, consen
 }
 
 // ---------------------------------------------------------------- onboarding & activation
-const TASK_DEFS = [
-  ["identity_contact", "Legal identity and contact details"], ["emergency_contact", "Emergency contact"], ["work_rights", "Work-rights evidence"],
-  ["credentials", "Role-required credentials"], ["employment_terms", "Employment terms confirmed"], ["payroll_setup", "Payroll setup (status only in demo)"],
-] as const;
+const TASK_DEFS = ONBOARDING_TASK_DEFS;
 
 export async function startOnboarding(offerId: string): Promise<ActionResult<{ employeeId: string }>> {
   return run(async () => {

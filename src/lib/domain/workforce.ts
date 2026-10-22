@@ -16,6 +16,8 @@ export interface Employee {
   /** Set when created from an accepted offer; idempotency anchor (one employee per offer). */
   sourceOfferId?: ID;
   sourceApplicationId?: ID;
+  /** Set when created by accepting an employment invitation; idempotency anchor (one employee per invitation). */
+  sourceInvitationId?: ID;
   fullName: string;
   email: string;
   workplaceIds: ID[];
@@ -72,6 +74,32 @@ export interface LeaveRecord {
 }
 
 export type ExtraHoursStatus = "pending" | "approved" | "declined" | "withdrawn" | "expired";
+
+export type EmploymentInvitationStatus = "pending" | "accepted" | "declined" | "expired" | "withdrawn";
+
+/**
+ * An employer's invitation for a candidate to JOIN the company (distinct from
+ * a marketplace invite-to-apply). Opening/clicking never grants access:
+ * only an explicit, still-valid acceptance creates the employment record
+ * (in onboarding state — roster/payroll readiness remain separate steps).
+ */
+export interface EmploymentInvitation {
+  id: ID;
+  orgId: ID;
+  candidateId: ID;
+  /** Optional position this invitation relates to. */
+  jobId?: ID;
+  roleTitle: string;
+  message: string;
+  status: EmploymentInvitationStatus;
+  sentBy: ID;
+  createdAt: ISODate;
+  expiresAt: ISODate;
+  respondedAt?: ISODate;
+  /** Employment created on acceptance (exactly one per invitation). */
+  employmentId?: ID;
+  version: number;
+}
 
 /** An employee asking for more work. A request never assigns anything by itself. */
 export interface ExtraHoursRequest {

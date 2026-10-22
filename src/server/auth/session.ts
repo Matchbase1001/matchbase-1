@@ -197,5 +197,8 @@ export function homeFor(user: User): string {
   if (user.platformRole === "platform_admin") return "/admin";
   if (db().members.some((m) => m.userId === user.id)) return "/employer/dashboard";
   if (user.candidateId) return "/candidate/dashboard";
+  // Imported employees may have no applicant profile at all: their home is
+  // My Job, never the signup page.
+  if ((db().employees ?? []).some((e) => e.userId === user.id)) return "/candidate/employee";
   return "/signup";
 }

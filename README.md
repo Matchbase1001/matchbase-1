@@ -20,7 +20,7 @@ Open `/login` and pick a demo persona. No setup or credentials are needed; demo 
 | Maya Chen     | Owner, Northwind (Business plan) | Employer dashboard                            |
 | Daniel Okafor | Recruiter, Northwind             | Employer dashboard                            |
 | Priya Raman   | Hiring manager, Northwind        | Only the jobs she's assigned to               |
-| Sam Rivera    | Candidate                        | Candidate dashboard                           |
+| Jonah Kim    | Candidate                        | Candidate dashboard                           |
 | Alex Morgan   | Platform administrator           | `/admin` (aggregates only, no candidate data) |
 
 Seeded demo accounts also accept email + password sign-in with the password `matchbase-demo` (e.g. `maya@northwind.demo`). One-click persona sign-in is disabled outside demo mode.
@@ -35,8 +35,8 @@ The 17-step flow from the product brief works end to end on demo data:
 2. Open **Jobs → Retail Team Member — Pitt Street Flagship** (≈2,400 applications).
 3. Review applications: filter by essential outcome, preferred score, missing information or stage; open a candidate to see each requirement's result, evidence source and explanation.
 4. Edit the job's requirements (e.g. relax an essential, change a preferred weight) — matching recalculates on save and the requirements version increments.
-5. On **Sam Rivera's** application, use **Request clarification** for the requirement with unknown information.
-6. Switch to **Sam Rivera** (`/login`) → **Messages** → answer the question.
+5. On **Jonah Kim's** application, use **Request clarification** for the requirement with unknown information.
+6. Switch to **Jonah Kim** (`/login`) → **Messages** → answer the question.
 7. Switch back to Maya → Sam's application now shows the answered requirement as self-reported evidence and the updated outcome.
 
 Automated coverage of this flow: `tests/e2e/demo-walkthrough.spec.ts`.

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -9,11 +10,25 @@ import { wf } from "@/server/services/workforce";
 import { employmentsFor, resolveEmployment } from "@/server/auth/employee";
 import { employeeTodayTasks } from "@/server/services/today";
 import { AssignmentRespondButtons, ExtraHoursButtons, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import { AvailabilityView } from "@/components/matching/availability-view";
+import { TeamSection } from "@/components/workforce/team-section";
 import { gapQueue } from "@/server/services/workforce";
+import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "My employment" };
+export const metadata: Metadata = { title: "My Job" };
 
-export default async function CandidateEmployeePage({ searchParams }: { searchParams: Promise<{ employment?: string }> }) {
+const VIEWS = [
+  { id: "overview", label: "Overview" },
+  { id: "schedule", label: "My Schedule" },
+  { id: "timesheets", label: "My Timesheets" },
+  { id: "requests", label: "Requests" },
+  { id: "team", label: "Team & Messages" },
+  { id: "availability", label: "My Availability" },
+  { id: "employment", label: "My Employment" },
+] as const;
+type WorkView = (typeof VIEWS)[number]["id"];
+
+export default async function CandidateEmployeePage({ searchParams }: { searchParams: Promise<{ employment?: string; view?: string }> }) {
   // Work portal access comes from an EMPLOYMENT record. An applicant/candidate
   // record is not required (imported employees, direct hires); application
   // identity stays separate and only unlocks the offer/contract sections.
@@ -29,48 +44,127 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
   // Employee context is explicit: with multiple employers the person chooses;
   // we never silently act on the first record found.
   const employments = employmentsFor(state, user.id, candidate?.id);
-  const { employment: requested } = await searchParams;
+  const { employment: requested, view: viewParam } = await searchParams;
+  const LEGACY: Record<string, WorkView> = { pay: "employment", documents: "employment" };
+  const view: WorkView = VIEWS.some((v) => v.id === viewParam) ? (viewParam as WorkView) : (LEGACY[viewParam ?? ""] ?? "overview");
   const employee = resolveEmployment(state, user.id, candidate?.id, requested);
   const tasks = employee ? (state.onboardingTasks ?? []).filter((t) => t.employeeId === employee.id) : [];
   const slips = employee ? (state.payslips ?? []).filter((p) => p.employeeId === employee.id) : [];
   const assignments = employee ? (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id) : [];
+  const ownTimesheets = employee ? (state.timesheets ?? []).filter((t) => t.employeeId === employee.id).sort((a, b) => b.startsAt.localeCompare(a.startsAt)) : [];
+  const demandById = new Map<string, import("@/lib/domain/workforce").ShiftDemand>((state.shiftDemands ?? []).map((d) => [d.id, d]));
+  const nowMs = new Date().getTime();
+  const upcoming = assignments.filter((a) => a.status !== "declined" && new Date(a.endsAt).getTime() > nowMs).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const nextShift = upcoming[0];
+  const orgName = employee ? state.organisations.find((o) => o.id === employee.orgId)?.name ?? "Employer" : "";
+  const empQuery = employee ? `employment=${employee.id}&` : "";
+  const gettingStarted = !!employee && employee.status !== "active";
+
   return (
     <>
-      <PageHeader title="My employment" description="Offers, contracts, onboarding, shifts, timesheets and payslips. Signing here is a synthetic demonstration only — it is not a live legally-binding signing service." />
-      {!offers.length && !employee ? <EmptyState title="Nothing here yet" description="When an employer issues you an offer, it will appear here. Applying never auto-creates an offer or a job." /> : null}
+      <PageHeader title="My Job" description={employee ? `${employee.roleTitle} · ${orgName} · ${employee.status}` : "Your workplace opens when you accept a company invitation."} />
+      {!offers.length && !employee ? (
+        <div className="space-y-3">
+          <EmptyState title="My Job unlocks when you accept an invitation" description="When an employer invites you to join their company and you accept, your workplace — schedule, timesheets, team messages and employment details — appears here. Applying for jobs never creates employment on its own." />
+          <p className="text-sm"><Link href="/candidate/invitations" className="font-medium text-primary hover:underline">Check your invitations</Link> · <Link href="/candidate/jobs" className="font-medium text-primary hover:underline">Keep searching jobs</Link></p>
+        </div>
+      ) : null}
       {employments.length > 1 ? (
         <Card className="mb-4"><CardHeader><CardTitle>Your employers</CardTitle></CardHeader><CardContent>
           <ul className="space-y-1 text-sm">{employments.map((e) => (
-            <li key={e.id}><a className="underline" href={`/candidate/employee?employment=${e.id}`}>{e.roleTitle} — {state.organisations.find((o) => o.id === e.orgId)?.name ?? "Employer"}</a>{employee?.id === e.id ? " (selected)" : ""}</li>
+            <li key={e.id}><a className="underline" href={`/candidate/employee?employment=${e.id}&view=${view}`}>{e.roleTitle} — {state.organisations.find((o) => o.id === e.orgId)?.name ?? "Employer"}</a>{employee?.id === e.id ? " (selected)" : ""}</li>
           ))}</ul>
           {!employee ? <p className="mt-2 text-sm text-muted-foreground">Choose which employment to view — shifts, time and pay are kept separate per employer.</p> : null}
         </CardContent></Card>
       ) : null}
-      {offers.map((o) => (
-        <Card key={o.id} className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">{o.roleTitle} <Badge>{o.status} · revision {o.revision}</Badge></CardTitle>
-          <p className="text-sm text-muted-foreground">{o.workplaceLabel} · {o.employmentTypes.join(", ")} · starts {o.startDate} · {o.hoursPerWeek} hrs/week{o.payRateCents ? ` · $${(o.payRateCents / 100).toFixed(2)}/hr (synthetic)` : ""} · expires {o.expiresAt.slice(0, 10)}</p></CardHeader>
-          {o.status === "issued" ? <CardContent><OfferRespondButtons offerId={o.id} revision={o.revision} /></CardContent> : null}
-        </Card>
-      ))}
-      {contracts.map((c) => (
-        <Card key={c.id} className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">Contract <Badge>{c.status}</Badge><Badge tone="warning">synthetic template</Badge></CardTitle>
-          <p className="text-sm text-muted-foreground">{c.legalEntity} · hash {c.contentHash.slice(0, 16)}… · template {c.templateId} v{c.templateVersion} ({c.templateStatus})</p></CardHeader>
-          <CardContent className="space-y-3"><pre className="whitespace-pre-wrap rounded-lg bg-surface-subtle p-3 text-xs">{c.content}</pre>
-            {c.status === "issued" ? <SignContractForm contractId={c.id} /> : null}
-            {c.signatures.map((s, i) => <p key={i} className="text-sm">Signed by {s.signerName} at {s.signedAt} (synthetic) · hash {s.contentHash.slice(0, 16)}…</p>)}
-          </CardContent>
-        </Card>
-      ))}
-      {employee ? (
+
+      {employee || offers.length ? (
+        <nav aria-label="My Job views" className="mb-5 flex gap-1 overflow-x-auto border-b border-border md:hidden">
+          {VIEWS.map((v) => (
+            <Link key={v.id} href={`/candidate/employee?${empQuery}view=${v.id}`} aria-current={view === v.id ? "page" : undefined} className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap", view === v.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+              {v.id === "overview" && gettingStarted ? "Getting started" : v.label}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+
+      {view === "overview" ? (
         <>
-          <Card className="mb-4"><CardHeader><CardTitle>Today</CardTitle></CardHeader><CardContent>
-            {(() => { const tasks = employeeTodayTasks(state, employee); return tasks.length ? <ul className="space-y-2 text-sm">{tasks.map((t) => <li key={t.id}><span className="font-medium">{t.title}</span> — {t.detail}</li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing needs your action right now.</p>; })()}
+          {offers.filter((o) => o.status === "issued").map((o) => (
+            <Card key={o.id} className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">{o.roleTitle} <Badge>{o.status} · revision {o.revision}</Badge></CardTitle>
+              <p className="text-sm text-muted-foreground">{o.workplaceLabel} · {o.employmentTypes.join(", ")} · starts {o.startDate} · {o.hoursPerWeek} hrs/week{o.payRateCents ? ` · $${(o.payRateCents / 100).toFixed(2)}/hr (synthetic)` : ""} · expires {o.expiresAt.slice(0, 10)}</p></CardHeader>
+              <CardContent><OfferRespondButtons offerId={o.id} revision={o.revision} /></CardContent>
+            </Card>
+          ))}
+          {employee ? (
+            <>
+              <Card className="mb-4"><CardHeader><CardTitle>{gettingStarted ? "Getting started" : "Today"}</CardTitle></CardHeader><CardContent>
+                {nextShift ? <p className="mb-2 text-sm"><span className="font-medium">Next shift:</span> {new Date(nextShift.startsAt).toLocaleString("en-AU")} – {new Date(nextShift.endsAt).toLocaleString("en-AU")} · {demandById.get(nextShift.shiftId)?.workplaceLabel ?? "Workplace"} · {nextShift.status}</p> : <p className="mb-2 text-sm text-muted-foreground">No upcoming shift rostered yet.</p>}
+                {(() => { const t = employeeTodayTasks(state, employee); return t.length ? <ul className="space-y-2 text-sm">{t.map((x) => <li key={x.id}><span className="font-medium">{x.title}</span> — {x.detail}</li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing needs your action right now.</p>; })()}
+                <p className="mt-3 flex flex-wrap gap-3 text-sm">
+                  <Link href={`/candidate/employee?${empQuery}view=schedule`} className="font-medium text-primary hover:underline">My Schedule</Link>
+                  <Link href={`/candidate/employee?${empQuery}view=timesheets`} className="font-medium text-primary hover:underline">My Timesheets</Link>
+                  <Link href="/candidate/messages?view=team" className="font-medium text-primary hover:underline">Team messages</Link>
+                  <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">Requests</Link>
+                  <Link href={`/candidate/employee?${empQuery}view=employment`} className="font-medium text-primary hover:underline">My Employment</Link>
+                </p>
+              </CardContent></Card>
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {view === "schedule" && employee ? (
+        <Card className="mb-4"><CardHeader><CardTitle>My Schedule</CardTitle></CardHeader><CardContent>
+          <p className="mb-2 text-xs text-muted-foreground">These are rostered shifts your employer has assigned or proposed — different from your general availability. Cancelled or changed shifts are marked.</p>
+          {assignments.length ? <ul className="space-y-1.5 text-sm">{[...assignments].sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((a) => { const d = demandById.get(a.shiftId); const brk = d ? d.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0) : 0; return <li key={a.id} className="flex flex-wrap items-center gap-2"><span className={d?.status === "cancelled" ? "line-through" : undefined}>{new Date(a.startsAt).toLocaleString("en-AU")} – {new Date(a.endsAt).toLocaleString("en-AU")} · {d?.roleTitle ?? employee.roleTitle} · {d?.workplaceLabel ?? ""}{brk ? ` · ${brk}m unpaid break` : ""} · <span className="font-medium">{a.status}</span>{d?.status === "cancelled" ? " · shift cancelled by employer" : ""}</span>{a.status === "proposed" ? <AssignmentRespondButtons assignmentId={a.id} /> : null}{a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>}
+        </CardContent></Card>
+      ) : null}
+
+      {view === "timesheets" && employee ? (
+        <>
+          <Card className="mb-4"><CardHeader><CardTitle>My Timesheets</CardTitle></CardHeader><CardContent>
+            <p className="mb-2 text-xs text-muted-foreground">Recorded hours are estimates until your manager approves them. Approved timesheets can&apos;t be edited here — ask your manager about corrections.</p>
+            {ownTimesheets.length ? <ul className="space-y-1.5 text-sm">{ownTimesheets.map((t) => { const mins = Math.max(0, Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60000) - (t.unpaidBreakMinutes ?? t.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0))); return <li key={t.id}>{new Date(t.startsAt).toLocaleDateString("en-AU")} · {t.roleTitle} · {t.workplaceLabel} · {(mins / 60).toFixed(2)} hrs recorded · <span className="font-medium">{t.status}</span>{t.status === "approved" ? " (approved hours)" : " (not yet approved)"}{t.returnReason ? ` · returned: ${t.returnReason}` : ""}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No timesheets yet.</p>}
           </CardContent></Card>
-          <Card className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">Onboarding — {employee.fullName} <Badge>{employee.status}</Badge></CardTitle></CardHeader>
-            <CardContent><ul className="space-y-1.5 text-sm">{tasks.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-2"><span className="flex-1">{t.label} — {t.status.replaceAll("_", " ")}</span>{t.status === "not_started" || t.status === "needs_changes" ? <TaskSubmitButton taskId={t.id} /> : null}</li>)}</ul>
-              <p className="mt-2 text-xs text-muted-foreground">Payroll setup in this demo records status only. Never enter a real TFN, bank account or super member number here.</p>
-            </CardContent></Card>
-          <Card className="mb-4"><CardHeader><CardTitle>My shifts</CardTitle></CardHeader><CardContent>{assignments.length ? <ul className="space-y-1.5 text-sm">{assignments.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-2"><span>{new Date(a.startsAt).toLocaleString("en-AU")} – {new Date(a.endsAt).toLocaleString("en-AU")} · {a.status}</span>{a.status === "proposed" ? <AssignmentRespondButtons assignmentId={a.id} /> : null}{a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}</li>)}</ul> : <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>}</CardContent></Card>
+          <Card className="mb-4"><CardHeader><CardTitle>Submit timesheet</CardTitle></CardHeader><CardContent><TimesheetForm employeeId={employee.id} /></CardContent></Card>
+        </>
+      ) : null}
+
+      {view === "team" && employee ? (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">Workplace conversations with {orgName} only — separate from hiring messages. Team chat opens once your employment is activated by your employer.</p>
+          <TeamSection userId={user.id} orgId={employee.orgId} />
+        </div>
+      ) : null}
+
+      {view === "availability" && employee ? (
+        <Card className="mb-4"><CardHeader><CardTitle>My Availability</CardTitle></CardHeader><CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">This is your general availability from your Matchbase profile — what managers use when rostering. It is not a confirmed shift. Changes you save in your profile apply to your workplaces.</p>
+          {candidate ? <><AvailabilityView availability={candidate.availability} /><p><Link href="/candidate/availability" className="font-medium text-primary hover:underline">Update my availability</Link></p></> : employee.availability ? <AvailabilityView availability={employee.availability} /> : <p className="text-sm text-muted-foreground">No availability recorded yet — ask your manager how to set it.</p>}
+        </CardContent></Card>
+      ) : null}
+
+      {view === "employment" && employee ? (
+        <>
+          <Card className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">My Employment <Badge>{employee.status}</Badge></CardTitle></CardHeader><CardContent className="space-y-1 text-sm">
+            <p><span className="font-medium">Company:</span> {orgName}</p>
+            <p><span className="font-medium">Position:</span> {employee.roleTitle}</p>
+            <p><span className="font-medium">Employment type:</span> {employee.employmentTypes.join(", ")}</p>
+            <p><span className="font-medium">Start date:</span> {employee.startDate}</p>
+            <p><span className="font-medium">Workplaces:</span> {employee.workplaceIds.map((id) => state.organisations.find((o) => o.id === employee.orgId)?.workplaces?.find((w) => w.id === id)?.label ?? id).join(", ") || "—"}</p>
+            {employee.endDate ? <p><span className="font-medium">End date:</span> {employee.endDate.slice(0, 10)}</p> : null}
+          </CardContent></Card>
+          <Card className="mb-4"><CardHeader><CardTitle>Onboarding & setup</CardTitle></CardHeader><CardContent><ul className="space-y-1.5 text-sm">{tasks.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-2"><span className="flex-1">{t.label} — {t.status.replaceAll("_", " ")}</span>{t.status === "not_started" || t.status === "needs_changes" ? <TaskSubmitButton taskId={t.id} /> : null}</li>)}</ul>
+            <p className="mt-2 text-xs text-muted-foreground">Payroll setup in this demo records status only. Never enter a real TFN, bank account or super member number here.</p>
+          </CardContent></Card>
+          {contracts.length ? <Card className="mb-4"><CardHeader><CardTitle>Agreements</CardTitle></CardHeader><CardContent className="space-y-3">{contracts.map((c) => <div key={c.id} className="space-y-2"><p className="text-sm">Contract · {c.status} · {c.legalEntity} <Badge tone="warning">synthetic template</Badge></p>{c.status === "issued" ? <><pre className="whitespace-pre-wrap rounded-lg bg-surface-subtle p-3 text-xs">{c.content}</pre><SignContractForm contractId={c.id} /></> : null}{c.signatures.map((s, i) => <p key={i} className="text-xs text-muted-foreground">Signed by {s.signerName} at {s.signedAt} (synthetic)</p>)}</div>)}<p className="text-xs text-muted-foreground">Signing here is a synthetic demonstration only — it is not a live legally-binding signing service.</p></CardContent></Card> : null}
+          {slips.length ? <Card><CardHeader><CardTitle>My payslips (synthetic)</CardTitle></CardHeader><CardContent><ul className="space-y-1 text-sm">{slips.map((s) => <li key={s.id}>Gross ${(s.grossCents / 100).toFixed(2)} · tax ${(s.taxCents / 100).toFixed(2)} · super ${(s.superCents / 100).toFixed(2)} · net ${(s.netCents / 100).toFixed(2)} (SYNTHETIC — an estimate until verified calculation exists; no bank-arrival promise)</li>)}</ul></CardContent></Card> : <Card><CardHeader><CardTitle>Pay</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">No payslips yet. Approved timesheets appear here once your employer finalises a pay run.</p></CardContent></Card>}
+        </>
+      ) : null}
+
+      {view === "requests" && employee ? (
+        <>
           <Card className="mb-4"><CardHeader><CardTitle>Leave & absences</CardTitle></CardHeader><CardContent className="space-y-3">
             <LeaveForm employmentId={employee.id} />
             {employee.leave.length ? <ul className="space-y-1 text-sm">{employee.leave.map((l) => <li key={l.id}>{l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")} · <span className="font-medium">{l.status}</span>{l.reportedAbsence ? " (reported absence)" : ""}</li>)}</ul> : null}
@@ -86,10 +180,10 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
               </>;
             })()}
           </CardContent></Card>
-          <Card className="mb-4"><CardHeader><CardTitle>Submit timesheet</CardTitle></CardHeader><CardContent><TimesheetForm employeeId={employee.id} /></CardContent></Card>
-          <div id="pay">{slips.length ? <Card><CardHeader><CardTitle>My payslips (synthetic)</CardTitle></CardHeader><CardContent><ul className="space-y-1 text-sm">{slips.map((s) => <li key={s.id}>Gross ${(s.grossCents / 100).toFixed(2)} · tax ${(s.taxCents / 100).toFixed(2)} · super ${(s.superCents / 100).toFixed(2)} · net ${(s.netCents / 100).toFixed(2)} (SYNTHETIC — an estimate until verified calculation exists; no bank-arrival promise)</li>)}</ul></CardContent></Card> : <Card><CardHeader><CardTitle>Pay</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">No payslips yet. Approved timesheets appear here once your employer finalises a pay run.</p></CardContent></Card>}</div>
         </>
       ) : null}
+
+{/* Offers awaiting a response stay actionable on Overview. */}
     </>
   );
 }

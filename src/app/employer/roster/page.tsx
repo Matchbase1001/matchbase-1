@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
+import { SectionSubnav } from "@/components/shell/section-subnav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
@@ -18,6 +19,7 @@ export default async function RosterPage() {
   const workplaces = ctx.org.workplaces?.length ? ctx.org.workplaces : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
   return (
     <>
+      <SectionSubnav label="Schedule views" items={[{ href: "/employer/roster", label: "Roster" }, { href: "/employer/timesheets", label: "Timesheets" }]} />
       <PageHeader title="Roster & coverage" description="Dated demand by workplace. Gaps are calculated strictly by interval — partial cover never counts as full cover. Estimates use synthetic demo rates and are not award-correct costing." />
       {ctx.can("roster:edit") ? (
         <Card className="mb-6"><CardHeader><CardTitle>Create shift</CardTitle></CardHeader><CardContent><CreateShiftForm workplaces={workplaces} /></CardContent></Card>

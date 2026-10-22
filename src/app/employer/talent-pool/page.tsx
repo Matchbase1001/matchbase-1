@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/form-controls";
 import { EmptyState, NoAccess, PageHeader, UpgradePrompt } from "@/components/ui/misc";
+import { SectionSubnav } from "@/components/shell/section-subnav";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { hasFeature } from "@/lib/billing/plans";
 import { WEEKDAYS, type Weekday } from "@/lib/domain/types";
@@ -67,6 +68,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
         title="Talent pool"
         description="Candidates who chose to be discoverable. You see a privacy-preserving preview; names and contact details are only shared when a candidate applies."
       />
+      <SectionSubnav label="Talent views" items={[{ href: "/employer/candidates", label: "Applicants" }, { href: "/employer/talent-pool", label: "Talent pool" }]} />
       <nav aria-label="Talent pool sections" className="mb-5 flex gap-5 border-b border-border">
         {tabLink("search", "Discover", result.discoverable)}
         {tabLink("invitations", "Invitations", invitations.length)}

@@ -27,6 +27,7 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
   if (!candidate) notFound();
   const conversation = conversationBetween(ctx.org.id, candidate.id);
   if (!conversation) notFound();
+  const orgMemberIds = new Set(state.members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
   await markConversationRead(conversation.id);
   const orgName = ctx.org.name;
 
@@ -49,13 +50,19 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
           <ChatRoom
             conversationId={conversation.id}
             messages={conversation.messages.map((m) => {
-              const fromCandidate = m.senderUserId === candidate.userId;
+              // Sides are party-based: anyone on the employer team sits on the
+              // right, the candidate on the left — regardless of which team
+              // member is viewing, and even when a candidate record has no
+              // linked user id.
+              const fromCandidate = !orgMemberIds.has(m.senderUserId);
               return {
                 id: m.id,
                 body: m.body,
                 at: relativeTime(m.at),
-                mine: m.senderUserId === ctx.user.id,
+                side: fromCandidate ? ("left" as const) : ("right" as const),
+                own: m.senderUserId === ctx.user.id,
                 senderName: fromCandidate ? candidate.fullName : `${userName(m.senderUserId)} · ${orgName}`,
+                avatarUrl: fromCandidate && candidate.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined,
               };
             })}
           />

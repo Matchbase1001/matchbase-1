@@ -4,7 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Avatar } from "@/components/ui/misc";
 import { Input } from "@/components/ui/form-controls";
+import { cn } from "@/lib/utils";
 import { markTeamRead, openTeamDirect, openTeamWorkplace, sendTeamMessage } from "@/server/actions/team-chat";
 
 export interface TeamConvoProp {
@@ -57,9 +59,10 @@ export function TeamChatPanel({ conversations, people, workplaces, defaultOpen }
         <ul className="divide-y divide-border rounded-lg border border-border">
           {conversations.map((c) => (
             <li key={c.id}>
-              <button type="button" onClick={() => openConvo(c.id)} aria-current={openId === c.id ? "true" : undefined} className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm ${openId === c.id ? "bg-surface-subtle font-medium" : ""}`}>
-                <span className="truncate">{c.title}</span>
-                {c.unread ? <span className="ml-2 rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg">{c.unread}</span> : null}
+              <button type="button" onClick={() => openConvo(c.id)} aria-current={openId === c.id ? "true" : undefined} className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm ${openId === c.id ? "bg-surface-subtle font-medium" : ""}`}>
+                <Avatar name={c.title} className="size-7 text-[10px]" />
+                <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                {c.unread ? <span className="rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg">{c.unread}</span> : null}
               </button>
             </li>
           ))}
@@ -68,7 +71,7 @@ export function TeamChatPanel({ conversations, people, workplaces, defaultOpen }
         {people.length ? (
           <div>
             <p className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">New message — person</p>
-            <ul className="space-y-1">{people.slice(0, 12).map((p) => <li key={p.userId}><button type="button" disabled={pending} onClick={() => startDirect(p)} className="w-full rounded-md border border-border px-2 py-1.5 text-left text-sm hover:bg-surface-subtle">{p.name} <span className="text-muted-foreground">· {p.role} · {p.orgName}</span></button></li>)}</ul>
+            <ul className="space-y-1">{people.slice(0, 12).map((p) => <li key={p.userId}><button type="button" disabled={pending} onClick={() => startDirect(p)} className="flex w-full items-center gap-2 rounded-md border border-border px-2 py-1.5 text-left text-sm hover:bg-surface-subtle"><Avatar name={p.name} className="size-7 text-[10px]" /><span className="min-w-0 truncate">{p.name} <span className="text-muted-foreground">· {p.role} · {p.orgName}</span></span></button></li>)}</ul>
           </div>
         ) : null}
         {workplaces.length ? (
@@ -84,9 +87,17 @@ export function TeamChatPanel({ conversations, people, workplaces, defaultOpen }
             <p className="border-b border-border px-3 py-2 text-sm font-medium">{open.title}</p>
             <ul className="flex-1 space-y-2 overflow-y-auto px-3 py-3">
               {open.messages.map((m) => (
-                <li key={m.id} className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${m.mine ? "ml-auto bg-primary-soft" : "bg-surface-subtle"}`}>
-                  <p>{m.body}</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">{m.mine ? "You" : m.senderName} · {new Date(m.at).toLocaleString("en-AU")}</p>
+                <li key={m.id} className={cn("flex max-w-[85%] items-start gap-2", m.mine ? "ml-auto flex-row-reverse" : "mr-auto")}>
+                  <Avatar name={m.senderName} tone={m.mine ? "primary" : "neutral"} className="mt-0.5 size-8 ring-1 ring-border" />
+                  <div className={cn("min-w-0", m.mine && "flex flex-col items-end")}>
+                    <p className={cn("mb-1 flex items-baseline gap-2 text-[11px]", m.mine && "flex-row-reverse")}>
+                      <span className="font-medium text-foreground">{m.mine ? "You" : m.senderName}</span>
+                      <span className="text-muted-foreground">{new Date(m.at).toLocaleString("en-AU")}</span>
+                    </p>
+                    <div className={cn("px-3 py-2 text-sm", m.mine ? "rounded-2xl rounded-tr-md bg-primary text-primary-foreground" : "rounded-2xl rounded-tl-md bg-surface-subtle")}>
+                      <p className="whitespace-pre-line">{m.body}</p>
+                    </div>
+                  </div>
                 </li>
               ))}
               {!open.messages.length ? <li className="text-sm text-muted-foreground">No messages yet. A message here never approves a roster or leave change.</li> : null}

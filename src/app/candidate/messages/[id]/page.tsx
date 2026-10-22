@@ -50,8 +50,10 @@ export default async function CandidateChatPage({ params }: PageProps<"/candidat
                 id: m.id,
                 body: m.body,
                 at: relativeTime(m.at),
-                mine,
+                side: mine ? ("right" as const) : ("left" as const),
+                own: mine,
                 senderName: mine ? candidate.fullName : `${userName(m.senderUserId)} · ${orgName}`,
+                avatarUrl: mine && candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined,
               };
             })}
           />

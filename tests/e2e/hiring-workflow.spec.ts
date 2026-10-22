@@ -50,9 +50,9 @@ test("reviewing a candidate: resume, mark for review, and moving stage", async (
   await maya.goto("/employer/candidates/app_sam_flagship");
 
   await maya.getByRole("button", { name: "Resume" }).click();
-  const resume = maya.getByRole("dialog", { name: "Sam Rivera's resume" });
+  const resume = maya.getByRole("dialog", { name: "Jonah Kim's resume" });
   await expect(resume.getByText("Sam-Rivera-Resume.pdf")).toBeVisible();
-  await expect(resume.getByTestId("resume-preview").getByRole("heading", { name: "Sam Rivera" })).toBeVisible();
+  await expect(resume.getByTestId("resume-preview").getByRole("heading", { name: "Jonah Kim" })).toBeVisible();
   await maya.keyboard.press("Escape");
 
   await maya.getByRole("button", { name: "Mark for review" }).click();
@@ -67,7 +67,7 @@ test("reviewing a candidate: resume, mark for review, and moving stage", async (
 
   await maya.goto("/employer/jobs/job_flagship/applications?sort=recent");
   const rows = maya.locator("tbody tr");
-  await expect(rows.filter({ hasText: "Sam Rivera" }).getByText("Marked for review")).toBeVisible();
+  await expect(rows.filter({ hasText: "Jonah Kim" }).getByText("Marked for review")).toBeVisible();
   const marked = await rows.evaluateAll((trs) => trs.map((tr) => tr.hasAttribute("data-marked")));
   expect(marked.indexOf(false)).toBeGreaterThan(0);
   expect(marked.slice(marked.indexOf(false))).not.toContain(true);
@@ -78,6 +78,6 @@ test("reviewing a candidate: resume, mark for review, and moving stage", async (
   }
   await stages.getByRole("link", { name: /^Interview \d+$/ }).click();
   await expect(maya).toHaveURL(/stage=interview/);
-  await expect(maya.locator("tbody tr").filter({ hasText: "Sam Rivera" })).toHaveCount(1);
+  await expect(maya.locator("tbody tr").filter({ hasText: "Jonah Kim" })).toHaveCount(1);
   await maya.context().close();
 });

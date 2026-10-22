@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ApplicationsView } from "@/components/applications/applications-view";
 import { PageHeader } from "@/components/ui/misc";
+import { SectionSubnav } from "@/components/shell/section-subnav";
 import { requireEmployer } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "Candidates" };
@@ -9,6 +10,7 @@ export default async function CandidatesPage({ searchParams }: PageProps<"/emplo
   const ctx = await requireEmployer("applications:view");
   return (
     <>
+      <SectionSubnav label="Talent views" items={[{ href: "/employer/candidates", label: "Applicants" }, { href: "/employer/talent-pool", label: "Talent pool" }]} />
       <PageHeader title="Candidates" description="Everyone who has applied to your vacancies, with live matching results. Sorted by essential outcome, then preference alignment." />
       <ApplicationsView ctx={ctx} sp={await searchParams} basePath="/employer/candidates" />
     </>

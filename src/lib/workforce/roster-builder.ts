@@ -70,25 +70,39 @@ export function buildRosterDraft(input: {
       const all = [...assignments, ...draft];
       const option = internalOption(emp, shift, all);
       if (option.status !== "eligible_full" && option.status !== "eligible_partial") { blockedReasons.add(`${emp.fullName}: ${option.status.replaceAll("_", " ")}`); continue; }
-      const interval = option.coverage.coveredIntervals[0];
-      if (!interval) continue;
-      // Hard: weekly maximum.
-      const wk = key(emp.id, interval.startsAt, shift.timezone);
-      const used = weekly.get(wk) ?? 0;
-      if (emp.maxWeeklyHours !== undefined && used + minutes(interval) > emp.maxWeeklyHours * 60) { blockedReasons.add(`${emp.fullName}: weekly maximum would be exceeded`); continue; }
-      // Hard: minimum rest vs confirmed/drafted neighbours.
-      const rest = emp.conditions?.minRestHoursBetweenShifts;
-      if (rest !== undefined) {
-        const clash = [...confirmed, ...draft].filter((a) => a.employeeId === emp.id).some((a) => {
-          const gapH = Math.max(new Date(a.startsAt).getTime() - new Date(interval.endsAt).getTime(), new Date(interval.startsAt).getTime() - new Date(a.endsAt).getTime()) / 3_600_000;
-          return !overlaps(a, interval) && gapH < rest;
-        });
-        if (clash) { blockedReasons.add(`${emp.fullName}: minimum rest would be breached`); continue; }
+      // Propose ONLY the actual residual demand: intersect the employee's
+      // covered intervals with the currently uncovered gap segments. A person
+      // available 9–5 is never proposed for 9–5 when only 1–5 remains.
+      const residual: InstantInterval[] = [];
+      for (const ci of option.coverage.coveredIntervals) {
+        for (const g of gaps) {
+          const s = new Date(Math.max(new Date(ci.startsAt).getTime(), new Date(g.startsAt).getTime())).toISOString();
+          const e = new Date(Math.min(new Date(ci.endsAt).getTime(), new Date(g.endsAt).getTime())).toISOString();
+          if (s < e) residual.push({ startsAt: s, endsAt: e });
+        }
       }
-      draft.push({ employeeId: emp.id, shiftId: shift.id, startsAt: interval.startsAt, endsAt: interval.endsAt, status: "proposed" });
-      proposals.push({ shiftId: shift.id, employeeId: emp.id, name: emp.fullName, startsAt: interval.startsAt, endsAt: interval.endsAt, minutes: minutes(interval) });
-      weekly.set(wk, used + minutes(interval));
-      gaps = computeCoverage(shift, [...live, ...draft.filter((a) => a.shiftId === shift.id)]).gaps;
+      if (!residual.length) continue;
+      let proposedForEmp = false;
+      for (const interval of residual) {
+        // Hard: weekly maximum (cumulative across this employee's proposals).
+        const wk = key(emp.id, interval.startsAt, shift.timezone);
+        const used = weekly.get(wk) ?? 0;
+        if (emp.maxWeeklyHours !== undefined && used + minutes(interval) > emp.maxWeeklyHours * 60) { blockedReasons.add(`${emp.fullName}: weekly maximum would be exceeded`); continue; }
+        // Hard: minimum rest vs confirmed/drafted neighbours.
+        const rest = emp.conditions?.minRestHoursBetweenShifts;
+        if (rest !== undefined) {
+          const clash = [...confirmed, ...draft].filter((a) => a.employeeId === emp.id).some((a) => {
+            const gapH = Math.max(new Date(a.startsAt).getTime() - new Date(interval.endsAt).getTime(), new Date(interval.startsAt).getTime() - new Date(a.endsAt).getTime()) / 3_600_000;
+            return !overlaps(a, interval) && gapH < rest;
+          });
+          if (clash) { blockedReasons.add(`${emp.fullName}: minimum rest would be breached`); continue; }
+        }
+        draft.push({ employeeId: emp.id, shiftId: shift.id, startsAt: interval.startsAt, endsAt: interval.endsAt, status: "proposed" });
+        proposals.push({ shiftId: shift.id, employeeId: emp.id, name: emp.fullName, startsAt: interval.startsAt, endsAt: interval.endsAt, minutes: minutes(interval) });
+        weekly.set(wk, used + minutes(interval));
+        proposedForEmp = true;
+      }
+      if (proposedForEmp) gaps = computeCoverage(shift, [...live, ...draft.filter((a) => a.shiftId === shift.id)]).gaps;
     }
     const finalCov = computeCoverage(shift, [...confirmed, ...draft].filter((a) => a.shiftId === shift.id));
     if (finalCov.gaps.length) {

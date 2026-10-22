@@ -166,7 +166,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     mkUser(DEMO_IDS.maya, "Maya Chen", "maya@northwind.demo"),
     mkUser(DEMO_IDS.daniel, "Daniel Okafor", "daniel@northwind.demo"),
     mkUser(DEMO_IDS.priya, "Priya Raman", "priya@northwind.demo"),
-    mkUser(DEMO_IDS.sam, "Sam Rivera", "sam.rivera@example.demo", { candidateId: DEMO_IDS.samCandidate }),
+    mkUser(DEMO_IDS.sam, "Jonah Kim", "jonah.kim@example.demo", { candidateId: DEMO_IDS.samCandidate }),
     mkUser(DEMO_IDS.alex, "Alex Morgan", "alex@matchbase.demo", { platformRole: "platform_admin" }),
     mkUser(DEMO_IDS.grace, "Grace Nakamura", "grace@harbourline.demo"),
     mkUser(DEMO_IDS.oliver, "Oliver Hughes", "oliver@kestrel.demo"),
@@ -870,7 +870,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     }
   }
 
-  // Sam's applications: flagship (open-ended Saturday) and café (shortlisted).
+  // Jonah's applications: flagship (open-ended Saturday) and café (shortlisted).
   const samFacts = profileToFacts(sam);
   const samFlagship: Application = {
     id: "app_sam_flagship",
@@ -889,7 +889,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       {
         id: "doc_sam_resume",
         kind: "resume",
-        fileName: "Sam-Rivera-Resume.pdf",
+        fileName: "Jonah-Kim-Resume.pdf",
         mimeType: "application/pdf",
         sizeBytes: 182_000,
         uploadedAt: daysAgo(2, 5),
@@ -1100,7 +1100,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     }
   }
 
-  // Sam's café interview (upcoming, proposed) to demonstrate candidate confirmation.
+  // Jonah's café interview (upcoming, proposed) to demonstrate candidate confirmation.
   const samInterviewAt = new Date(now.getTime() + 3 * 86_400_000);
   samInterviewAt.setUTCHours(23, 0, 0, 0);
   interviews.push({
@@ -1179,7 +1179,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       orgId: DEMO_IDS.harbourline,
       jobId: receptionJob.id,
       candidateId: sam.id,
-      message: "Hi Sam — your customer service background looks like a great fit for our Fitzroy clinic front desk. Would you like to apply?",
+      message: "Hi Jonah — your customer service background looks like a great fit for our Fitzroy clinic front desk. Would you like to apply?",
       status: "pending" as const,
       sentBy: DEMO_IDS.grace,
       sentAt: daysAgo(1),
@@ -1258,7 +1258,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       {
         id: "msg_sam_f1",
         senderUserId: DEMO_IDS.daniel,
-        body: "Hi Sam — thanks for applying to the Pitt Street flagship role. Are you free for a quick call this week?",
+        body: "Hi Jonah — thanks for applying to the Pitt Street flagship role. Are you free for a quick call this week?",
         at: daysAgo(1, 2),
       },
       {
@@ -1287,7 +1287,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       {
         id: "msg_sam_c1",
         senderUserId: DEMO_IDS.daniel,
-        body: "Sam, we'd love to shortlist you for Café Shift Supervisor. Any questions about the weekend roster?",
+        body: "Jonah, we'd love to shortlist you for Café Shift Supervisor. Any questions about the weekend roster?",
         at: daysAgo(5),
       },
       {
@@ -1302,7 +1302,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     candidateStarred: true,
     candidateLastReadAt: daysAgo(4),
     employerStarred: true,
-    // Employer hasn't opened since Sam replied — shows as unread on the employer inbox.
+    // Employer hasn't opened since Jonah replied — shows as unread on the employer inbox.
   };
   const chatSnippets = [
     "Thanks for getting back to me — I'm free Wednesday afternoon.",
@@ -1757,9 +1757,9 @@ function makeSam(d: DateHelpers): Candidate {
   return {
     id: DEMO_IDS.samCandidate,
     userId: DEMO_IDS.sam,
-    fullName: "Sam Rivera",
-    preferredName: "Sam",
-    email: "sam.rivera@example.demo",
+    fullName: "Jonah Kim",
+    preferredName: "Jonah",
+    email: "jonah.kim@example.demo",
     phone: "+61 400 000 000",
     location: { lat: -33.8979, lng: 151.1794, label: "Newtown", city: "Sydney", country: "Australia" },
     headline: "Retail & café all-rounder · 3 years customer-facing experience",

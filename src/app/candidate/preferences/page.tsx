@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PreferencesEditor } from "@/components/candidate/preferences-editor";
 import { PageHeader } from "@/components/ui/misc";
+import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
 import { LOCATION_PRESETS } from "@/lib/jobs/details";
 import { requireCandidate } from "@/server/auth/session";
 
@@ -12,6 +13,7 @@ export default async function PreferencesPage() {
   const currency = LOCATION_PRESETS.find((x) => x.city === c.location.city)?.currency ?? "AUD";
   return (
     <>
+      <SectionSubnav label="Me" items={ME_VIEWS} />
       <PageHeader title="Preferences" description="Tell employers what works for you. Jobs are matched to your preferences as well as theirs." />
       <PreferencesEditor
         key={c.profileUpdatedAt}

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { env } from "@/config/env";
 import { Logo } from "@/components/brand/logo";
-import { CandidateNav, type CandidateStage } from "@/components/shell/candidate-nav";
+import { CandidateBottomBar, CandidateNav, CandidateSidebar, type CandidateStage } from "@/components/shell/candidate-nav";
 import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
 import { isConversationUnread } from "@/lib/chat/inbox";
@@ -29,31 +29,37 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     invitations: candidate ? state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length : 0,
   };
   // Lifecycle stage: pipeline labels never grant workplace access — only an
-  // accepted formal offer (Getting started) or an activated employment (My work).
+  // accepted formal offer (Getting started) or an activated employment (My Job).
   const employments = (state.employees ?? []).filter((e) => e.userId === user.id || (candidate && e.candidateId === candidate.id));
   const acceptedOffer = candidate
     ? (state.offers ?? []).some((o) => o.status === "accepted" && state.applications.some((a) => a.id === o.applicationId && a.candidateId === candidate.id))
     : false;
   const stage: CandidateStage = employments.some((e) => e.status === "active") ? "working" : acceptedOffer || employments.length ? "getting_started" : "seeking";
 
+  const stageLabel = stage === "working" ? "Employee" : stage === "getting_started" ? "New starter" : "Candidate";
   return (
-    <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Logo href="/candidate/dashboard" />
-          <div className="flex items-center gap-1">
-            <ThemeToggle />
-            <NotificationsBell items={notifications} />
-            <UserMenu name={candidate?.fullName ?? user.name} email={user.email} subtitle={stage === "working" ? "Employee" : stage === "getting_started" ? "New starter" : "Candidate"} demo={env.APP_DATA_MODE === "demo" && user.isDemo} currentPersona="candidate" profileHref="/candidate/dashboard" />
+    <div className="min-h-screen bg-background lg:flex">
+      <CandidateSidebar name={candidate?.fullName ?? user.name} subtitle={stageLabel} badges={badges} />
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
+          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+            <span className="lg:hidden"><Logo href="/candidate/dashboard" /></span>
+            <span className="hidden lg:block" aria-hidden />
+            <div className="flex items-center gap-1">
+              <ThemeToggle />
+              <NotificationsBell items={notifications} />
+              <UserMenu name={candidate?.fullName ?? user.name} email={user.email} subtitle={stageLabel} demo={env.APP_DATA_MODE === "demo" && user.isDemo} currentPersona="candidate" profileHref="/candidate/profile" />
+            </div>
           </div>
-        </div>
-        <div className="mx-auto max-w-6xl px-2 sm:px-4">
-          <CandidateNav badges={badges} stage={stage} />
-        </div>
-      </header>
-      <main id="main" className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-        {children}
-      </main>
+          <div className="mx-auto max-w-6xl px-2 sm:px-4">
+            <CandidateNav badges={badges} stage={stage} />
+          </div>
+        </header>
+        <main id="main" className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 sm:py-8 md:pb-8">
+          {children}
+        </main>
+      </div>
+      <CandidateBottomBar badges={badges} stage={stage} />
     </div>
   );
 }

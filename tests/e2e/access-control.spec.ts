@@ -24,7 +24,7 @@ test("other organisations' candidates and the admin area return 404", async ({ b
   const admin = await daniel.goto("/admin");
   expect(admin?.status()).toBe(404);
 
-  const sam = await signInAs(browser, "Sam Rivera");
+  const sam = await signInAs(browser, "Jonah Kim");
   const employerPage = await sam.goto("/employer/candidates/app_sam_flagship");
   expect(employerPage?.url()).not.toContain("/employer/candidates/");
 });
@@ -33,7 +33,7 @@ test("platform admin sees aggregates without candidate details", async ({ browse
   const alex = await signInAs(browser, "Alex Morgan");
   await alex.goto("/admin");
   await expect(alex.getByRole("heading", { name: "Platform overview" })).toBeVisible();
-  await expect(alex.getByText("Sam Rivera")).toHaveCount(0);
+  await expect(alex.getByText("Jonah Kim")).toHaveCount(0);
   const candidatePage = await alex.goto("/employer/candidates/app_sam_flagship");
   expect(candidatePage?.url()).not.toContain("/employer/candidates/");
 });

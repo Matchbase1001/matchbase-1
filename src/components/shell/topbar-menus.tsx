@@ -78,7 +78,7 @@ const PERSONAS = [
   { id: "owner", label: "Maya — Owner" },
   { id: "recruiter", label: "Daniel — Recruiter" },
   { id: "hiring_manager", label: "Priya — Hiring manager" },
-  { id: "candidate", label: "Sam — Candidate" },
+  { id: "candidate", label: "Jonah — Candidate" },
   { id: "platform_admin", label: "Alex — Platform admin" },
 ];
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
+import { SectionSubnav } from "@/components/shell/section-subnav";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
@@ -16,6 +17,7 @@ export default async function TimesheetsPage() {
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
   return (
     <>
+      <SectionSubnav label="Schedule views" items={[{ href: "/employer/roster", label: "Roster" }, { href: "/employer/timesheets", label: "Timesheets" }]} />
       <PageHeader title="Timesheets" description="Actual work, not roster estimates. You cannot approve a timesheet you submitted. Corrections after finalisation become adjustments, never rewritten history." />
       <Card className="mb-6"><CardHeader><CardTitle>Record timesheet for an employee</CardTitle></CardHeader><CardContent>
         {employees.map((e) => <div key={e.id} className="mb-4"><p className="mb-1 text-sm font-medium">{e.fullName}</p><TimesheetForm employeeId={e.id} /></div>)}

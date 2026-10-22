@@ -82,7 +82,7 @@ const PERSONAS = {
     { id: "hiring_manager", name: "Priya Raman", role: "Employer · Hiring manager", org: "Northwind Collective", icon: UsersRound, blurb: "Sees only assigned vacancies and leaves feedback." },
     { id: "platform_admin", name: "Alex Morgan", role: "Platform admin", org: "Operations", icon: ShieldCheck, blurb: "Aggregated platform metrics — no candidate PII by default." },
   ],
-  seeker: [{ id: "candidate", name: "Sam Rivera", role: "Job seeker", org: "Sydney", icon: UserRound, blurb: "Answers clarifications, manages availability and privacy." }],
+  seeker: [{ id: "candidate", name: "Jonah Kim", role: "Job seeker", org: "Sydney", icon: UserRound, blurb: "Answers clarifications, manages availability and privacy." }],
 } as const;
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -174,8 +174,8 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
             ))}
             <DemoNotice className="mt-3">
               {employer
-                ? "Suggested path: sign in as Maya, open “Retail Team Member — Pitt Street”, change a requirement, then request a clarification from Sam."
-                : "Suggested path: sign in as Sam, browse recommended jobs, answer an employer's question and update your availability."}
+                ? "Suggested path: sign in as Maya, open “Retail Team Member — Pitt Street”, change a requirement, then request a clarification from Jonah."
+                : "Suggested path: sign in as Jonah, browse recommended jobs, answer an employer's question and update your availability."}
             </DemoNotice>
           </CardContent>
         </Card>

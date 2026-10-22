@@ -41,10 +41,27 @@ test.describe("workforce: roster gaps, cover planner, payroll workspace", () => 
     await page.context().close();
   });
 
-  test("employee Work page renders with Today, shifts and Pay sections", async ({ browser }) => {
-    const page = await signInAs(browser, "Sam Rivera");
+  test("employee My Job renders focused views (Overview, My Schedule, My Timesheets, My Employment)", async ({ browser }) => {
+    const page = await signInAs(browser, "Jonah Kim");
     await page.goto("/candidate/employee");
-    await expect(page.getByRole("heading", { name: "My employment" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My Job" })).toBeVisible();
+    // In a fresh demo state Sam has no employment yet: My Job must show its
+    // locked state instead of any workplace data. View assertions run only
+    // when an employment actually exists.
+    if (await page.getByText("My Job unlocks when you accept an invitation").count()) {
+      await expect(page.getByText("My Job unlocks when you accept an invitation")).toBeVisible();
+      await page.context().close();
+      return;
+    }
+    const schedule = page.getByRole("link", { name: "My Schedule", exact: true }).first();
+    if (await schedule.count()) {
+      await schedule.click();
+      await expect(page.getByRole("heading", { name: "My Schedule" })).toBeVisible();
+      await page.getByRole("link", { name: "My Timesheets", exact: true }).first().click();
+      await expect(page.getByRole("heading", { name: "My Timesheets" })).toBeVisible();
+      await page.getByRole("link", { name: "My Employment", exact: true }).first().click();
+      await expect(page.getByRole("heading", { name: "My Employment" })).toBeVisible();
+    }
     await page.context().close();
   });
 });

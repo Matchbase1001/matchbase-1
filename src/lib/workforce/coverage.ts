@@ -120,7 +120,7 @@ export function strictDatedCoverage(av: WeeklyAvailability | undefined, shift: I
 
 export type OptionCode =
   | "employment_dates" | "not_active" | "wrong_workplace" | "missing_skill" | "qualification_missing" | "qualification_expired" | "qualification_unverified"
-  | "approved_leave" | "conflict" | "rules_unverified" | "ok";
+  | "approved_leave" | "conflict" | "rules_unverified" | "weekly_max" | "ok";
 
 export interface InternalOption {
   employeeId: string;
@@ -132,7 +132,33 @@ export interface InternalOption {
   costCentsEstimate?: number;
 }
 
-const FATAL: OptionCode[] = ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict"];
+const FATAL: OptionCode[] = ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict", "weekly_max"];
+
+/** Monday of the workplace-local week containing an instant, as a date key. */
+export function localWeekKey(iso: string, tz: string): string {
+  const p = zonedParts(iso, tz);
+  const d = new Date(`${p.date}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() - p.weekday);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Minutes of confirmed/accepted work already committed in the same
+ * workplace-local week as `shift` (excluding assignments for the shift
+ * itself, whose covered time is measured separately). Uses each
+ * assignment's start-week — consistent with the draft roster builder.
+ */
+export function weeklyCommittedMinutes(employeeId: string, shift: ShiftDemand, allAssignments: { employeeId: string; shiftId: string; startsAt: string; endsAt: string; status?: string }[]): number {
+  const wk = localWeekKey(shift.startsAt, shift.timezone || "UTC");
+  let total = 0;
+  for (const a of allAssignments) {
+    if (a.employeeId !== employeeId || a.shiftId === shift.id) continue;
+    if (a.status !== "confirmed" && a.status !== "accepted" && a.status !== undefined) continue;
+    if (localWeekKey(a.startsAt, shift.timezone || "UTC") !== wk) continue;
+    total += intervalMs(a) / 60_000;
+  }
+  return total;
+}
 
 /** Internal coverage review. Eligibility is derived from stable codes, never from message text. */
 export function internalOption(employee: Employee, shift: ShiftDemand, allAssignments: { employeeId: string; shiftId: string; startsAt: string; endsAt: string; status?: string }[], hourlyRateCents?: number): InternalOption {
@@ -157,6 +183,16 @@ export function internalOption(employee: Employee, shift: ShiftDemand, allAssign
   if (conflict) add("conflict", "Already assigned to an overlapping shift");
   if (!employee.rulesVerified || employee.maxWeeklyHours === undefined) { unverified = true; add("rules_unverified", "Hours/rest rule compliance unverified"); }
   const coverage = strictDatedCoverage(employee.availability, shift, shift.timezone);
+  // Hard: configured weekly maximum, counting work already committed in the
+  // shift's local week plus this shift's covered time. Enforced here so EVERY
+  // path that consults eligibility (proposal, extra-hours, draft, confirm)
+  // shares the same check — never only in the draft builder.
+  if (employee.maxWeeklyHours !== undefined && coverage.coveredMs > 0) {
+    const used = weeklyCommittedMinutes(employee.id, shift, allAssignments);
+    if (used + coverage.coveredMs / 60_000 > employee.maxWeeklyHours * 60) {
+      add("weekly_max", `Weekly maximum of ${employee.maxWeeklyHours}h would be exceeded (${Math.round(used / 60)}h already committed this week)`);
+    }
+  }
   reasons.push(...coverage.reasons);
   let status: InternalOption["status"];
   if (codes.some((c) => FATAL.includes(c)) || coverage.status === "unavailable") status = "unavailable";

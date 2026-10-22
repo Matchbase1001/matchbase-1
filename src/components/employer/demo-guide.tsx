@@ -5,8 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 const STEPS = [
   { label: "Open the Retail Team Member vacancy", href: "/employer/jobs/job_flagship" },
   { label: "Change a requirement and watch matching recalculate", href: "/employer/jobs/job_flagship?tab=requirements" },
-  { label: "Open Sam Rivera and request a clarification", href: "/employer/candidates/app_sam_flagship" },
-  { label: "Switch to Sam (user menu) and answer it", href: "/candidate/messages" },
+  { label: "Open Jonah Kim and request a clarification", href: "/employer/candidates/app_sam_flagship" },
+  { label: "Switch to Jonah (user menu) and answer it", href: "/candidate/messages" },
   { label: "Return and see the updated compatibility", href: "/employer/candidates/app_sam_flagship" },
 ];
 

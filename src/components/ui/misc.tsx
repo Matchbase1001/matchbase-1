@@ -7,7 +7,12 @@ export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cn("animate-skeleton rounded-md bg-neutral-bg", className)} />;
 }
 
-export function Avatar({ name, className, tone = "neutral" }: { name: string; className?: string; tone?: "neutral" | "primary" | "intelligence" }) {
+export function Avatar({ name, className, tone = "neutral", src }: { name: string; className?: string; tone?: "neutral" | "primary" | "intelligence"; /** Real profile photo when one exists; initials are the fallback. */ src?: string }) {
+  if (src) {
+    // Decorative: the person's name is always rendered adjacent in our layouts.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt="" aria-hidden className={cn("size-8 shrink-0 rounded-full object-cover", className)} />;
+  }
   const toneCls = { neutral: "bg-neutral-bg text-neutral-fg", primary: "bg-primary-soft text-primary", intelligence: "bg-intelligence-soft text-intelligence-text" }[tone];
   return (
     <span aria-hidden className={cn("inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold", toneCls, className)}>

@@ -8,28 +8,38 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader } from "@/components/ui/misc";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
-import { requireCandidate } from "@/server/auth/session";
+import { getSessionUser } from "@/server/auth/session";
+import { redirect } from "next/navigation";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
 import { TeamSection } from "@/components/workforce/team-section";
+import { EmploymentInvitationCard } from "@/components/candidate/employment-invitation-card";
+import { candidateInvitationProps } from "@/server/services/employment-invitations";
 import { userName } from "@/server/queries/employer";
 
 export const metadata: Metadata = { title: "Messages" };
 
 const STATUS_TEXT = { answered: "Answered", declined: "Not answered", expired: "Expired", cancelled: "Withdrawn by employer", pending: "Waiting" } as const;
 
-export default async function MessagesPage() {
-  const { candidate, user } = await requireCandidate();
+export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+  // A candidate record is NOT required: imported employees use Team messages
+  // here without any applicant profile. Hiring sections render only when an
+  // applicant profile exists.
+  const session = await getSessionUser();
+  if (!session) redirect("/login");
+  const user = session.user;
   const state = db();
-  const mine = state.clarifications.filter((c) => c.candidateId === candidate.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
+  const view = (await searchParams).view === "team" ? "team" : "hiring";
+  const mine = candidate ? state.clarifications.filter((c) => c.candidateId === candidate.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
   const pending = mine.filter((c) => c.status === "pending");
   const history = mine.filter((c) => c.status !== "pending").slice(0, 30);
   const org = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "Employer";
   const job = (id: string) => state.jobs.find((j) => j.id === id)?.title ?? "Role";
   const notifications = state.notifications.filter((n) => n.userId === user.id).slice(0, 15);
-  const chats = listConversations()
-    .filter((c) => c.candidateId === candidate.id)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const chats = candidate
+    ? listConversations().filter((c) => c.candidateId === candidate.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    : [];
 
   const inbox: InboxChat[] = chats.map((c) => {
     const last = c.messages[c.messages.length - 1];
@@ -54,16 +64,32 @@ export default async function MessagesPage() {
     };
   });
 
+  const invitations = candidate ? candidateInvitationProps(state, candidate.id) : [];
+  const showTeam = view === "team" || !candidate;
+  const showHiring = view === "hiring" && !!candidate;
   return (
     <>
-      <PageHeader title="Messages" description="Team chats with your workplace, hiring chats by employer and role, plus questions about your applications. Team access comes from active employment — never from an application." />
-      <section className="mb-6 space-y-3" aria-labelledby="team-h">
-        <h2 id="team-h" className="text-base font-semibold">Team</h2>
-        <TeamSection userId={user.id} />
-      </section>
-      <h2 className="mb-3 text-base font-semibold">Hiring</h2>
+      <PageHeader title="Messages" description="One inbox, two views. Team access comes from active employment — never from an application." />
+      <nav aria-label="Message views" className="mb-5 flex gap-1 border-b border-border">
+        <Link href="/candidate/messages?view=team" aria-current={showTeam && !showHiring ? "page" : undefined} className={`border-b-2 px-3 py-2 text-sm font-medium ${showTeam && !showHiring ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>Team</Link>
+        {candidate ? <Link href="/candidate/messages?view=hiring" aria-current={showHiring ? "page" : undefined} className={`border-b-2 px-3 py-2 text-sm font-medium ${showHiring ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>Hiring</Link> : null}
+      </nav>
+      {showTeam ? (
+        <section className="mb-6 space-y-3" aria-labelledby="team-h">
+          <h2 id="team-h" className="sr-only">Team</h2>
+          <TeamSection userId={user.id} />
+        </section>
+      ) : null}
+      {showHiring ? (
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
+          {invitations.length ? (
+            <section className="space-y-2" aria-labelledby="emp-inv-h">
+              <h2 id="emp-inv-h" className="text-base font-semibold">Company invitations {invitations.some((i) => i.status === "pending") ? <Badge tone="warning">{invitations.filter((i) => i.status === "pending").length} waiting</Badge> : null}</h2>
+              <p className="text-xs text-muted-foreground">An invitation to join a company is not an ordinary message. Nothing starts and no workplace opens until you accept.</p>
+              {invitations.map((inv) => <EmploymentInvitationCard key={inv.id} inv={inv} />)}
+            </section>
+          ) : null}
           <MessagesInbox chats={inbox} heading="Chats by employer" emptyMessage="No chats yet. An employer can message you from your application." />
 
           <section className="space-y-3" aria-labelledby="pending-h">
@@ -93,7 +119,7 @@ export default async function MessagesPage() {
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              Employers can ask at most {candidate.notificationPrefs.maxClarificationsPerWeek} questions per week.{" "}
+              Employers can ask at most {candidate!.notificationPrefs.maxClarificationsPerWeek} questions per week.{" "}
               <Link href="/candidate/settings" className="text-primary hover:underline">
                 Change this limit
               </Link>
@@ -148,6 +174,7 @@ export default async function MessagesPage() {
           </CardContent>
         </Card>
       </div>
+      ) : null}
     </>
   );
 }

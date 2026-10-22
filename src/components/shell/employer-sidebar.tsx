@@ -10,19 +10,19 @@ import {
   ChevronsLeft,
   ChevronsRight,
   CreditCard,
+  Gauge,
   LayoutDashboard,
   Lock,
   MessagesSquare,
   Settings,
   UsersRound,
-  UserRoundSearch,
   ShieldUser,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { Tooltip } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
-export type NavKey = "dashboard" | "jobs" | "candidates" | "talent-pool" | "messages" | "interviews" | "analytics" | "team" | "billing" | "settings" | "roster" | "requests" | "employees" | "timesheets" | "payroll";
+export type NavKey = "dashboard" | "hiring-overview" | "jobs" | "candidates" | "talent-pool" | "messages" | "interviews" | "analytics" | "team" | "billing" | "settings" | "roster" | "requests" | "employees" | "timesheets" | "payroll";
 
 /**
  * Two workspaces in one account: Hiring (find and hire people) and Workplace
@@ -43,22 +43,22 @@ interface NavItem {
   href?: string;
   /** Active state must match exactly (used where one href prefixes another). */
   exact?: boolean;
+  /** Extra path prefixes that also mark this item active (grouped sub-areas). */
+  activePrefixes?: string[];
   badgeKey?: BadgeKey;
 }
 const ITEMS: Record<Workspace, NavItem[]> = {
   hiring: [
+    { key: "hiring-overview", label: "Overview", icon: Gauge, href: "/employer/hiring" },
     { key: "jobs", label: "Jobs", icon: BriefcaseBusiness },
-    { key: "candidates", label: "Applicants", icon: UsersRound },
-    { key: "talent-pool", label: "Talent pool", icon: UserRoundSearch },
+    { key: "candidates", label: "Talent", icon: UsersRound, activePrefixes: ["/employer/talent-pool"] },
     { key: "interviews", label: "Interviews", icon: CalendarDays },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages", exact: true },
-    { key: "requests", label: "Hiring approvals", icon: ShieldUser },
   ],
   workplace: [
     { key: "dashboard", label: "Today", icon: LayoutDashboard },
-    { key: "roster", label: "Roster", icon: CalendarDays },
-    { key: "employees", label: "My Team", icon: UsersRound },
-    { key: "timesheets", label: "Timesheets", icon: CalendarDays },
+    { key: "roster", label: "Schedule", icon: CalendarDays, activePrefixes: ["/employer/timesheets"] },
+    { key: "employees", label: "People", icon: UsersRound },
     { key: "payroll", label: "Pay", icon: CreditCard },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages/team", badgeKey: "teamMessages" },
   ],
@@ -66,11 +66,11 @@ const ITEMS: Record<Workspace, NavItem[]> = {
 const SHARED: NavItem[] = [
   { key: "analytics", label: "Analytics", icon: ChartColumn },
 ];
-const WORKSPACE_HOME: Record<Workspace, string> = { hiring: "/employer/jobs", workplace: "/employer/dashboard" };
+const WORKSPACE_HOME: Record<Workspace, string> = { hiring: "/employer/hiring", workplace: "/employer/dashboard" };
 
 export function workspaceForPath(pathname: string): Workspace | null {
   if (pathname.startsWith("/employer/messages/team")) return "workplace";
-  if (/^\/(employer)\/(jobs|candidates|talent-pool|interviews|requests|messages)(\/|$)/.test(pathname)) return "hiring";
+  if (/^\/(employer)\/(hiring|jobs|candidates|talent-pool|interviews|requests|messages)(\/|$)/.test(pathname)) return "hiring";
   if (/^\/(employer)\/(dashboard|roster|employees|timesheets|payroll)(\/|$)/.test(pathname)) return "workplace";
   return null;
 }
@@ -109,6 +109,7 @@ const ADMIN: NavItem[] = [
 
 const hrefFor = (it: NavItem) => it.href ?? `/employer/${it.key}`;
 const isActive = (it: NavItem, pathname: string) => {
+  if (it.activePrefixes?.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
   const href = hrefFor(it);
   return it.exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 };

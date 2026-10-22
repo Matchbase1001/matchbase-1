@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
+import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import type { ConsentType } from "@/lib/domain/types";
 import { requireCandidate } from "@/server/auth/session";
@@ -37,6 +38,7 @@ export default async function PrivacyPage() {
 
   return (
     <>
+      <SectionSubnav label="Me" items={ME_VIEWS} />
       <PageHeader title="Privacy" description="You control who can find you and what they see." />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

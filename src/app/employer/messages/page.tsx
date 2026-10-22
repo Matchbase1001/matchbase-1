@@ -33,11 +33,13 @@ export default async function EmployerMessagesPage() {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
     const jobTitle = state.jobs.find((j) => j.id === app.jobId)?.title ?? "Application";
     const name = candidateName(c.candidateId);
+    const cand = state.candidates.find((x) => x.id === c.candidateId);
     const unread = isConversationUnreadForEmployer(c, orgMemberIds);
     const lastFromCandidate = last && !orgMemberIds.has(last.senderUserId);
     return {
       id: c.id,
       title: name,
+      avatarUrl: cand?.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(cand.photo.uploadedAt)}` : undefined,
       subtitle: jobTitle,
       href: `/employer/candidates/${app.id}/chat`,
       preview: last ? last.body : "No messages yet",

@@ -7,7 +7,7 @@ import { commit, db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import type { AutoApplyPolicy } from "@/lib/domain/workforce";
-import { evaluateAutoApply } from "@/server/services/auto-apply";
+import { autoApplyCapCheck, evaluateAutoApply } from "@/server/services/auto-apply";
 import { browsableJobs } from "@/server/queries/candidate";
 import { answersToFacts, profileToFacts, validateAnswers } from "@/lib/forms/questions";
 import { ApplicationError, submitApplication } from "@/server/services/applications";
@@ -103,14 +103,13 @@ export async function refreshAutoApplyQueue(): Promise<ActionResult<{ queued: nu
       if (ev.decision === "queued") queued++;
       if (ev.decision === "needs_review") review++;
     }
-    // Caps apply to automatic submissions (and are re-checked at submit time).
+    // Caps are enforced durably inside submitQueueItemInternal (counted from
+    // applications actually sent), so refreshes/retries cannot reset them.
     const ready = state.autoApplyQueue.filter((q) => q.candidateId === candidate.id && q.decision === "queued").sort((a, b) => (b.fitScore ?? 0) - (a.fitScore ?? 0));
     if (policy.autoSubmitAuthorised) {
-      let sentToday = 0;
       for (const item of ready) {
-        if (sentToday >= policy.dailyCap) { item.decision = "needs_review"; item.reasons = ["Your daily automatic-submission cap is reached. You can still apply manually from here."]; continue; }
         const res = await submitQueueItemInternal(candidate.id, item.id);
-        if (res.ok) { submitted++; sentToday++; } else { item.decision = "needs_review"; item.reasons = [res.error]; }
+        if (res.ok) submitted++; else { item.decision = "needs_review"; item.reasons = [res.error]; }
       }
     }
     notify({ userId: user.id, kind: "system", title: "Application assistant queue updated", body: `${queued} ready, ${review} need your review${submitted ? `, ${submitted} submitted under your authorisation` : ""}.`, href: "/candidate/auto-apply" });
@@ -136,6 +135,10 @@ async function submitQueueItemInternal(candidateId: string, itemId: string): Pro
   if (ev.decision !== "queued") { item.decision = ev.decision; item.reasons = ev.reasons; return { ok: false, error: ev.reasons[0] ?? "This job needs your review first." }; }
   const checked = validateAnswers(job.questions, {});
   if (!checked.ok) { item.decision = "needs_review"; item.reasons = ["This job asks questions your saved profile cannot answer."]; return { ok: false, error: item.reasons[0]! }; }
+  // Durable cap enforcement at the single submission choke point: counted
+  // from sent applications, so no refresh/retry/concurrent path can exceed it.
+  const cap = autoApplyCapCheck(state, policy, candidateId, now());
+  if (!cap.ok) { item.decision = "needs_review"; item.reasons = [cap.reason]; return { ok: false, error: cap.reason }; }
   try {
     const result = submitApplication({
       job, candidate,

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/misc";
+import { SectionSubnav } from "@/components/shell/section-subnav";
 import { AutoApplyPanel } from "@/components/candidate/auto-apply-panel";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -20,6 +21,7 @@ export default async function AutoApplyPage() {
     });
   return (
     <>
+      <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
       <PageHeader
         title="Application assistant"
         description="A policy-bound helper that prepares applications from your saved profile. Mandatory conditions must pass first; anything unknown comes back to you. It never auto-accepts offers, signs contracts or fabricates answers."

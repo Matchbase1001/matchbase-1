@@ -1,6 +1,29 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { PageHeader } from "@/components/ui/misc";
+import { AvailabilityPanel } from "@/components/candidate/availability-panel";
+import { FreshnessBadge } from "@/components/matching/status";
+import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
+import { freshness } from "@/lib/domain/freshness";
+import { requireCandidate } from "@/server/auth/session";
+import { candidateApplications } from "@/server/queries/candidate";
 
-/** Availability editing now lives on My Dashboard. */
-export default function AvailabilityRedirect() {
-  redirect("/candidate/dashboard#availability");
+export const metadata: Metadata = { title: "Availability" };
+
+/** Availability editing lives here (under Me), not embedded in Today. */
+export default async function AvailabilityPage() {
+  const { candidate } = await requireCandidate();
+  const avFresh = freshness(candidate.availabilityUpdatedAt, "availability");
+  const shareApps = candidateApplications(candidate)
+    .filter((a) => a.stage !== "closed" && a.stage !== "hired")
+    .map((a) => ({ id: a.id, label: `${a.jobTitle} · ${a.orgName}` }));
+  return (
+    <>
+      <PageHeader title="Availability" description="When you can work. Keep it fresh — employers see how recently this was updated." />
+      <SectionSubnav label="Me" items={ME_VIEWS} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <FreshnessBadge status={avFresh.status} label={avFresh.label} />
+      </div>
+      <AvailabilityPanel key={candidate.availabilityUpdatedAt} initial={candidate.availability} applications={shareApps} />
+    </>
+  );
 }

@@ -4,9 +4,9 @@ import { canUseTeamChat, teamPeople, unreadTeamCount, visibleTeamConversations }
 import { TeamChatPanel, type TeamConvoProp, type TeamPersonProp, type TeamWorkplaceProp } from "./team-chat-panel";
 
 /** Server-built Team tab content for Messages (used from both employer and employee sides). */
-export function TeamSection({ userId }: { userId: string }) {
+export function TeamSection({ userId, orgId: onlyOrgId }: { userId: string; orgId?: string }) {
   const state = wf(db());
-  const convos = visibleTeamConversations(state, userId);
+  const convos = visibleTeamConversations(state, userId).filter((c) => !onlyOrgId || c.orgId === onlyOrgId);
   const nameOf = (id: string) => state.users.find((u) => u.id === id)?.name ?? (state.employees ?? []).find((e) => e.userId === id)?.fullName ?? "Teammate";
   const conversations: TeamConvoProp[] = convos.map((c) => ({
     id: c.id, orgId: c.orgId, kind: c.kind,
@@ -17,6 +17,7 @@ export function TeamSection({ userId }: { userId: string }) {
   const orgIds = new Set<string>();
   for (const e of state.employees ?? []) if (e.userId === userId && e.status === "active") orgIds.add(e.orgId);
   for (const m of state.members ?? []) if (m.userId === userId) orgIds.add(m.orgId);
+  if (onlyOrgId) for (const id of [...orgIds]) if (id !== onlyOrgId) orgIds.delete(id);
   const people: TeamPersonProp[] = [];
   const workplaces: TeamWorkplaceProp[] = [];
   for (const orgId of orgIds) {

@@ -3,17 +3,20 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Briefcase, Star, UserRound } from "lucide-react";
+import { Briefcase, Star } from "lucide-react";
 import { toast } from "sonner";
 import { toggleConversationStarred } from "@/server/actions/chat";
 import type { InboxFilter } from "@/lib/chat/inbox";
 import { Badge } from "@/components/ui/badge";
+import { Avatar } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 
 export interface InboxChat {
   id: string;
   /** Primary label: company name for candidates, candidate name for employers. */
   title: string;
+  /** Profile photo where one exists (employer view: the candidate's photo). */
+  avatarUrl?: string;
   /** Secondary line: job title. */
   subtitle: string;
   href: string;
@@ -135,11 +138,11 @@ export function MessagesInbox({
                 )}
               >
                 <span className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", c.unread ? "bg-primary" : "bg-transparent")} aria-hidden />
+                <Avatar name={c.title} src={c.avatarUrl} className="mt-0.5 size-9" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0">
                       <span className={cn("flex items-center gap-1.5 truncate text-sm", c.unread ? "font-semibold text-foreground" : "font-medium")}>
-                        <UserRound className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                         {c.title}
                         {c.unread ? (
                           <Badge tone="primary" className="ml-1">

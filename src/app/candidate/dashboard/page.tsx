@@ -1,64 +1,46 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, Eye, EyeOff, Inbox, MessageCircleQuestion, Send } from "lucide-react";
-import { AvailabilityPanel } from "@/components/candidate/availability-panel";
-import { CandidateProfileView } from "@/components/candidate/profile-view";
-import { FreshnessBadge } from "@/components/matching/status";
+import { redirect } from "next/navigation";
+import { ArrowRight, CalendarClock, Inbox, MessageCircleQuestion, Send } from "lucide-react";
+import { PageHeader } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { freshness } from "@/lib/domain/freshness";
-import { requireCandidate } from "@/server/auth/session";
+import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { wf } from "@/server/services/workforce";
 import { candidateApplications } from "@/server/queries/candidate";
 
-export const metadata: Metadata = { title: "My Dashboard" };
+export const metadata: Metadata = { title: "Today" };
 
-export default async function CandidateDashboard() {
-  const { candidate, user } = await requireCandidate();
-  const state = db();
+/**
+ * Today is a task home: what needs you, your next shift/interview and a few
+ * shortcuts. The editable profile lives under Me → Profile and availability
+ * under Me → Availability — they are not embedded here.
+ */
+export default async function CandidateToday() {
+  const session = await getSessionUser();
+  if (!session) redirect("/login");
+  const user = session.user;
+  const state = wf(db());
+  const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
+  if (!candidate) redirect("/candidate/employee"); // employee-only users land on My Job
+
   const apps = candidateApplications(candidate);
   const active = apps.filter((a) => a.stage !== "closed" && a.stage !== "hired");
   const pending = state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending");
   const invitations = state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending");
-  const interviews = apps.filter((a) => a.nextInterview);
+  const nextInterview = apps.find((a) => a.nextInterview);
   const orgName = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "An employer";
-  const visible = candidate.marketplace.discoverable && !candidate.marketplace.paused;
-  const avFresh = freshness(candidate.availabilityUpdatedAt, "availability");
-  const shareApps = active.map((a) => ({ id: a.id, label: `${a.jobTitle} · ${a.orgName}` }));
+
+  const employee = (state.employees ?? []).find((e) => e.userId === user.id && e.status === "active");
+  const nextShift = employee
+    ? (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id && a.status === "confirmed" && new Date(a.endsAt) > new Date()).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0]
+    : undefined;
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={<Send />} label="Active applications" value={active.length} href="/candidate/applications" />
-        <Stat icon={<CalendarClock />} label="Upcoming interviews" value={interviews.length} href="/candidate/applications" />
-        <Stat icon={<Inbox />} label="New invitations" value={invitations.length} href="/candidate/invitations" />
-        <Stat icon={visible ? <Eye /> : <EyeOff />} label="Marketplace" value={visible ? "Visible" : candidate.marketplace.discoverable ? "Paused" : "Hidden"} href="/candidate/privacy" />
-      </div>
-
-      <div>
-        <Button asChild>
-          <Link href="/candidate/dashboard/preview">
-            <Eye /> Preview Profile
-          </Link>
-        </Button>
-      </div>
-      <CandidateProfileView
-        candidate={candidate}
-        email={candidate.email}
-        photoUrl={candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
-        demo={user.isDemo}
-        editable
-        messageHref="/candidate/messages"
-      />
-
-      <section id="availability" className="scroll-mt-28 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-semibold">Availability</h2>
-          <FreshnessBadge status={avFresh.status} label={avFresh.label} />
-        </div>
-        <AvailabilityPanel key={candidate.availabilityUpdatedAt} initial={candidate.availability} applications={shareApps} />
-      </section>
+      <PageHeader title={`Today`} description={`What's next for you, ${candidate.preferredName || candidate.fullName.split(" ")[0]}.`} />
 
       {pending.length ? (
         <Card className="border-warning-fg/30 bg-warning-bg/40">
@@ -67,17 +49,43 @@ export default async function CandidateDashboard() {
               <MessageCircleQuestion className="size-5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="font-semibold">{pending.length === 1 ? `${orgName(pending[0].orgId)} has a quick question` : `${pending.length} quick questions from employers`}</p>
-              <p className="truncate text-sm text-muted-foreground">{pending[0].question}</p>
+              <p className="font-semibold">{pending.length === 1 ? `${orgName(pending[0]!.orgId)} has a quick question` : `${pending.length} quick questions from employers`}</p>
+              <p className="truncate text-sm text-muted-foreground">{pending[0]!.question}</p>
             </div>
             <Button asChild>
-              <Link href="/candidate/messages">
+              <Link href="/candidate/messages?view=hiring">
                 Answer now <ArrowRight />
               </Link>
             </Button>
           </CardContent>
         </Card>
       ) : null}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat icon={<Send />} label="Active applications" value={active.length} href="/candidate/applications" />
+        <Stat icon={<CalendarClock />} label="Upcoming interviews" value={apps.filter((a) => a.nextInterview).length} href="/candidate/applications" />
+        <Stat icon={<Inbox />} label="New invitations" value={invitations.length} href="/candidate/invitations" />
+        <Stat icon={<CalendarClock />} label={employee ? "Next shift" : "My Job"} value={nextShift ? new Date(nextShift.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }) : employee ? "None rostered" : "—"} href="/candidate/employee?view=schedule" />
+      </div>
+
+      {nextInterview?.nextInterview ? (
+        <Card><CardContent className="p-5">
+          <p className="font-semibold">Next interview</p>
+          <p className="text-sm text-muted-foreground">{nextInterview.jobTitle} · {nextInterview.orgName} · {new Date(nextInterview.nextInterview.at).toLocaleString("en-AU")}</p>
+          <p className="mt-2 text-sm"><Link href="/candidate/applications" className="font-medium text-primary hover:underline">View application</Link></p>
+        </CardContent></Card>
+      ) : null}
+
+      <Card><CardContent className="p-5">
+        <p className="font-semibold">Shortcuts</p>
+        <p className="mt-2 flex flex-wrap gap-3 text-sm">
+          <Link href="/candidate/jobs" className="font-medium text-primary hover:underline">Find work</Link>
+          {employee ? <Link href="/candidate/employee?view=requests" className="font-medium text-primary hover:underline">Request leave or extra hours</Link> : null}
+          {employee ? <Link href="/candidate/employee?view=employment" className="font-medium text-primary hover:underline">Check pay</Link> : null}
+          <Link href="/candidate/profile" className="font-medium text-primary hover:underline">My profile</Link>
+          <Link href="/candidate/availability" className="font-medium text-primary hover:underline">My availability</Link>
+        </p>
+      </CardContent></Card>
     </div>
   );
 }

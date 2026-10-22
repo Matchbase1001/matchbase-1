@@ -49,7 +49,7 @@ for (const { persona, title, responsibility } of CASES) {
 }
 
 test("candidates still can't reach job creation", async ({ browser }) => {
-  const sam = await signInAs(browser, "Sam Rivera");
+  const sam = await signInAs(browser, "Jonah Kim");
   await sam.goto("/employer/jobs/new");
   expect(new URL(sam.url()).pathname).not.toBe("/employer/jobs/new");
 });

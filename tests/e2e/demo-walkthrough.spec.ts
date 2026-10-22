@@ -14,7 +14,7 @@ test("clarification loop: missing information becomes a confirmed match", async 
   await maya.getByRole("button", { name: /Request clarification/ }).click();
   await expect(maya.getByText(/^Sent \d question/)).toBeVisible();
 
-  const sam = await signInAs(browser, "Sam Rivera");
+  const sam = await signInAs(browser, "Jonah Kim");
   await sam.goto("/candidate/messages");
   const card = sam.locator("[data-clarification]").first();
   await expect(card).toBeVisible();
@@ -39,10 +39,12 @@ test("retired simulator and matching pages redirect to the dashboard", async ({ 
     await expect(maya).toHaveURL(/\/employer\/dashboard$/);
   }
   const nav = maya.getByRole("complementary", { name: "Employer navigation" });
-  // Dashboard is the Workplace workspace home; switch to Hiring to see Jobs.
+  // Dashboard is the Workplace workspace home; switch to Hiring for its Overview.
   await nav.getByRole("button", { name: "Hiring", exact: true }).click();
-  await expect(maya).toHaveURL(/\/employer\/jobs$/);
+  await expect(maya).toHaveURL(/\/employer\/hiring$/);
   await expect(nav.getByRole("link", { name: "Jobs" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Hiring approvals" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Talent" })).toBeVisible();
+  // Hiring approvals are a workflow inside Hiring, not a primary tab.
+  await expect(maya.getByRole("link", { name: "All hiring approvals" })).toBeVisible();
   await expect(nav.getByRole("link", { name: /Simulator|Matching/ })).toHaveCount(0);
 });

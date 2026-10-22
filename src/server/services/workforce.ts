@@ -87,6 +87,20 @@ export function outbox(orgId: string, type: string, summary: string) {
   state.outboxEvents!.unshift({ id: newId("out"), orgId, type, summary, delivery: "blocked_no_provider", attempts: 0, createdAt: new Date().toISOString() });
 }
 
+/** Shared onboarding checklist used by both accepted offers and accepted employment invitations. */
+export const ONBOARDING_TASK_DEFS = [
+  ["identity_contact", "Legal identity and contact details"], ["emergency_contact", "Emergency contact"], ["work_rights", "Work-rights evidence"],
+  ["credentials", "Role-required credentials"], ["employment_terms", "Employment terms confirmed"], ["payroll_setup", "Payroll setup (status only in demo)"],
+] as const;
+
+/** Seeds the onboarding checklist + status-only payroll profile for a newly created employee. */
+export function seedOnboarding(state: DemoState, employee: { id: string; orgId: string }, provenance: string) {
+  const s = wf(state);
+  const at = new Date().toISOString();
+  for (const [kind, label] of ONBOARDING_TASK_DEFS) s.onboardingTasks!.push({ id: newId("tsk"), orgId: employee.orgId, employeeId: employee.id, kind, label, status: "not_started", provenance, updatedAt: at });
+  s.payrollProfiles!.push({ id: newId("ppr"), orgId: employee.orgId, employeeId: employee.id, taxDeclarationStatus: "missing", bankStatus: "missing", superStatus: "missing", updatedAt: at, version: 1 });
+}
+
 export function workforceAudit(orgId: string, actorId: string, action: string, targetId: string, detail: string) {
   audit({ orgId, actorId, action, targetType: "workforce", targetId, detail });
 }
