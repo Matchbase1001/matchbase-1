@@ -19,8 +19,8 @@ export default async function RosterPage() {
   const workplaces = ctx.org.workplaces?.length ? ctx.org.workplaces : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
   return (
     <>
-      <SectionSubnav label="Schedule views" items={[{ href: "/employer/roster", label: "Roster" }, { href: "/employer/timesheets", label: "Timesheets" }]} />
-      <PageHeader title="Roster & coverage" description="Dated demand by workplace. Gaps are calculated strictly by interval — partial cover never counts as full cover. Estimates use synthetic demo rates and are not award-correct costing." />
+      <SectionSubnav label="Schedule views" items={[{ href: "/employer/roster", label: "Roster" }, { href: "/employer/payroll/timesheets", label: "Timesheets" }]} />
+      <PageHeader title="Roster & coverage" description="Dated demand by workplace. When you confirm someone on a shift, their hours go straight into Payroll → Timesheets as approved — no re-keying or roster vs timesheet compare. Gaps are calculated by interval; costs stay synthetic in demo." />
       {ctx.can("roster:edit") ? (
         <Card className="mb-6"><CardHeader><CardTitle>Create shift</CardTitle></CardHeader><CardContent><CreateShiftForm workplaces={workplaces} /></CardContent></Card>
       ) : null}

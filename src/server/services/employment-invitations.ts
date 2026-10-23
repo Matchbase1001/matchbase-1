@@ -3,9 +3,9 @@ import { EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
 import type { EmploymentInvitation } from "@/lib/domain/workforce";
 import type { DemoState } from "@/server/demo/state";
 
-/** Pending invitations past their expiry read as expired everywhere. */
+/** Pending invitations past their expiry read as expired everywhere. No expiry date means they stay pending until answered or withdrawn. */
 export function effectiveInvitationStatus(inv: EmploymentInvitation, atIso = new Date().toISOString()): EmploymentInvitation["status"] {
-  return inv.status === "pending" && inv.expiresAt <= atIso ? "expired" : inv.status;
+  return inv.status === "pending" && !!inv.expiresAt && inv.expiresAt <= atIso ? "expired" : inv.status;
 }
 
 export function invitationsOf(state: DemoState): EmploymentInvitation[] {
@@ -32,7 +32,7 @@ export function candidateInvitationProps(state: DemoState, candidateId: string) 
       employmentTypesLabel: job ? job.employmentTypes.map((t) => EMPLOYMENT_TYPE_LABELS[t] ?? t).join(", ") : undefined,
       message: inv.message,
       createdAtLabel: inv.createdAt.slice(0, 10),
-      expiresAtLabel: inv.expiresAt.slice(0, 10),
+      expiresAtLabel: inv.expiresAt ? inv.expiresAt.slice(0, 10) : undefined,
       status: effectiveInvitationStatus(inv),
     };
   });

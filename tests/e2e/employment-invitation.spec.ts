@@ -23,6 +23,9 @@ test("employer invites → candidate accepts in Messages → My Job unlocks", as
   await sam.goto("/candidate/messages?view=hiring");
   await expect(sam.getByText("Company invitations")).toBeVisible();
   await sam.getByRole("button", { name: "Accept invitation" }).click();
+  await expect(sam.getByRole("heading", { name: "Congratulations!" })).toBeVisible();
+  await expect(sam.getByText(/Welcome to/)).toBeVisible();
+  await sam.getByRole("button", { name: "Continue" }).click();
   await expect(sam.getByRole("heading", { name: "My Job" })).toBeVisible();
   await expect(sam.getByText("No upcoming shift rostered yet.")).toBeVisible();
 

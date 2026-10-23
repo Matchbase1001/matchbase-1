@@ -19,7 +19,7 @@ export interface NotificationItem {
   read: boolean;
 }
 
-export function NotificationsBell({ items }: { items: NotificationItem[] }) {
+export function NotificationsBell({ items, inboxHref }: { items: NotificationItem[]; /** Full inbox page when provided (candidates). */ inboxHref?: string }) {
   const unread = items.filter((i) => !i.read).length;
   const [pending, start] = useTransition();
   return (
@@ -37,11 +37,18 @@ export function NotificationsBell({ items }: { items: NotificationItem[] }) {
       <PopoverContent className="w-96">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <p className="text-sm font-semibold">Notifications</p>
-          {unread ? (
-            <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={pending} onClick={() => start(() => markAllNotificationsRead())}>
-              Mark all as read
-            </Button>
-          ) : null}
+          <div className="flex items-center gap-2">
+            {unread ? (
+              <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={pending} onClick={() => start(() => markAllNotificationsRead())}>
+                Mark all as read
+              </Button>
+            ) : null}
+            {inboxHref ? (
+              <Button asChild variant="link" size="sm" className="h-auto p-0 text-xs">
+                <Link href={inboxHref}>View all</Link>
+              </Button>
+            ) : null}
+          </div>
         </div>
         <ul className="max-h-96 divide-y divide-border overflow-y-auto">
           {items.length === 0 ? <li className="px-4 py-8 text-center text-sm text-muted-foreground">You’re all caught up.</li> : null}

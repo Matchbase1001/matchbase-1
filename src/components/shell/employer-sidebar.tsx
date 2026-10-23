@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import {
+  Bell,
   BriefcaseBusiness,
   CalendarDays,
   ChartColumn,
@@ -22,18 +23,34 @@ import { LogoMark } from "@/components/brand/logo";
 import { Tooltip } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
-export type NavKey = "dashboard" | "hiring-overview" | "jobs" | "candidates" | "talent-pool" | "messages" | "interviews" | "analytics" | "team" | "billing" | "settings" | "roster" | "requests" | "employees" | "timesheets" | "payroll";
+export type NavKey =
+  | "dashboard"
+  | "hiring-overview"
+  | "jobs"
+  | "candidates"
+  | "talent-pool"
+  | "messages"
+  | "notifications"
+  | "interviews"
+  | "analytics"
+  | "team"
+  | "billing"
+  | "settings"
+  | "roster"
+  | "requests"
+  | "employees"
+  | "timesheets"
+  | "payroll";
 
 /**
  * Two workspaces in one account: Hiring (find and hire people) and Workplace
  * (run the team day to day). Messages is split by workspace: hiring chats with
- * candidates live under Hiring, team chat lives under Workplace. Analytics and
- * organisation settings are shared. Routes/deep links are unchanged — the
- * workspace follows the current route automatically and the last choice is
- * remembered for shared pages.
+ * candidates live under Hiring, team chat lives under Workplace. Notifications
+ * are also split (Hiring vs Workplace inboxes) and stay separate from Messages.
+ * Analytics and organisation settings are shared.
  */
 export type Workspace = "hiring" | "workplace";
-export type BadgeKey = NavKey | "teamMessages";
+export type BadgeKey = NavKey | "teamMessages" | "hiringNotifications" | "workplaceNotifications";
 interface NavItem {
   key: NavKey;
   label: string;
@@ -54,13 +71,29 @@ const ITEMS: Record<Workspace, NavItem[]> = {
     { key: "candidates", label: "Talent", icon: UsersRound, activePrefixes: ["/employer/talent-pool"] },
     { key: "interviews", label: "Interviews", icon: CalendarDays },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages", exact: true },
+    {
+      key: "notifications",
+      label: "Notifications",
+      icon: Bell,
+      href: "/employer/notifications?section=hiring",
+      activePrefixes: ["/employer/notifications"],
+      badgeKey: "hiringNotifications",
+    },
   ],
   workplace: [
     { key: "dashboard", label: "Today", icon: LayoutDashboard },
-    { key: "roster", label: "Schedule", icon: CalendarDays, activePrefixes: ["/employer/timesheets"] },
+    { key: "roster", label: "Schedule", icon: CalendarDays },
     { key: "employees", label: "People", icon: UsersRound },
-    { key: "payroll", label: "Pay", icon: CreditCard },
+    { key: "payroll", label: "Pay", icon: CreditCard, activePrefixes: ["/employer/payroll", "/employer/timesheets"] },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages/team", badgeKey: "teamMessages" },
+    {
+      key: "notifications",
+      label: "Notifications",
+      icon: Bell,
+      href: "/employer/notifications?section=workplace",
+      activePrefixes: ["/employer/notifications"],
+      badgeKey: "workplaceNotifications",
+    },
   ],
 };
 const SHARED: NavItem[] = [
@@ -68,19 +101,25 @@ const SHARED: NavItem[] = [
 ];
 const WORKSPACE_HOME: Record<Workspace, string> = { hiring: "/employer/hiring", workplace: "/employer/dashboard" };
 
-export function workspaceForPath(pathname: string): Workspace | null {
+export function workspaceForPath(pathname: string, search = ""): Workspace | null {
   if (pathname.startsWith("/employer/messages/team")) return "workplace";
+  if (pathname.startsWith("/employer/notifications")) {
+    return new URLSearchParams(search.replace(/^\?/, "")).get("section") === "workplace" ? "workplace" : "hiring";
+  }
   if (/^\/(employer)\/(hiring|jobs|candidates|talent-pool|interviews|requests|messages)(\/|$)/.test(pathname)) return "hiring";
   if (/^\/(employer)\/(dashboard|roster|employees|timesheets|payroll)(\/|$)/.test(pathname)) return "workplace";
   return null;
 }
 
 const WS_KEY = "mf-workspace";
-function useWorkspace(pathname: string): [Workspace, (w: Workspace) => void] {
-  const fromRoute = workspaceForPath(pathname);
+function useWorkspace(pathname: string, search = ""): [Workspace, (w: Workspace) => void] {
+  const fromRoute = workspaceForPath(pathname, search);
   const stored = (typeof window !== "undefined" && window.localStorage.getItem(WS_KEY)) as Workspace | null;
   const active: Workspace = fromRoute ?? (stored === "hiring" || stored === "workplace" ? stored : "workplace");
-  const choose = (w: Workspace) => { window.localStorage.setItem(WS_KEY, w); window.location.href = WORKSPACE_HOME[w]; };
+  const choose = (w: Workspace) => {
+    window.localStorage.setItem(WS_KEY, w);
+    window.location.href = WORKSPACE_HOME[w];
+  };
   return [active, choose];
 }
 
@@ -142,8 +181,9 @@ export function EmployerSidebar({
   badges?: Partial<Record<BadgeKey, number>>;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const collapsed = useSyncExternalStore(subscribe, getCollapsed, () => false);
-  const [workspace, chooseWorkspace] = useWorkspace(pathname);
+  const [workspace, chooseWorkspace] = useWorkspace(pathname, searchParams.toString());
 
   const item = (it: NavItem) => {
     if (hidden.includes(it.key)) return null;
@@ -239,7 +279,8 @@ export function EmployerSidebar({
 
 export function EmployerMobileNav({ hidden, badges = {} }: { hidden: NavKey[]; badges?: Partial<Record<BadgeKey, number>> }) {
   const pathname = usePathname();
-  const [workspace, chooseWorkspace] = useWorkspace(pathname);
+  const searchParams = useSearchParams();
+  const [workspace, chooseWorkspace] = useWorkspace(pathname, searchParams.toString());
   return (
     <nav aria-label="Employer navigation" className="border-b border-border bg-surface px-3 py-2 lg:hidden">
       <WorkspaceSwitch active={workspace} choose={chooseWorkspace} />

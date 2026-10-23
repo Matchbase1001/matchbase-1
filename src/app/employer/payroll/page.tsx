@@ -1,44 +1,117 @@
 import type { Metadata } from "next";
-import { PageHeader, EmptyState } from "@/components/ui/misc";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
-import { readinessFor, wf } from "@/server/services/workforce";
-import { PayrollActions } from "@/components/workforce/actions";
+import { wf } from "@/server/services/workforce";
+import { aud, employeePayrollTab, payRunStatusLabel, timesheetFilter } from "@/lib/payroll/display";
 import { SYNTHETIC_RULE_PACK } from "@/lib/payroll/calc";
+import { XeroPageHeader, XeroPanel, XeroPrimaryButton } from "@/components/payroll/payroll-chrome";
 
-export const metadata: Metadata = { title: "Payroll" };
+export const metadata: Metadata = { title: "Payroll overview" };
 
-const aud = (c: number) => `$${(c / 100).toFixed(2)}`;
-
-export default async function PayrollPage() {
+export default async function PayrollOverviewPage() {
   const ctx = await requireEmployer("payroll:view");
   const state = wf(db());
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
-  const schedules = (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id).map((s) => ({ id: s.id, label: `${s.label} (${s.frequency})` }));
+  const current = employees.filter((e) => employeePayrollTab(e) === "current").length;
+  const onboarding = employees.filter((e) => employeePayrollTab(e) === "onboarding").length;
+  const timesheets = (state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id);
+  const pendingTs = timesheets.filter((t) => timesheetFilter(t) === "pending").length;
   const runs = (state.payRuns ?? []).filter((p) => p.orgId === ctx.org.id);
-  const slips = (state.payslips ?? []).filter((p) => p.orgId === ctx.org.id);
+  const draftRuns = runs.filter((r) => r.status === "draft" || r.status === "calculated" || r.status === "needs_recalculation");
+
   return (
     <>
-      <PageHeader title="Payroll (synthetic demo)" description="Native Matchbase payroll demonstration with a synthetic rule pack. This is not award-correct, not ATO-calculated, and cannot produce live payment instructions. STP and super reporting are blocked/unconfigured — an ABA file would not pay super or lodge STP anyway." />
-      <div className="mb-6 rounded-lg border border-warning-fg/30 bg-warning-bg p-3 text-sm text-warning-fg">
-        Live payroll is blocked. Rule pack: {SYNTHETIC_RULE_PACK.label}. See Payroll compliance register for the evidence required to open live gates.
+      <XeroPageHeader
+        title="Payroll overview"
+        actions={<XeroPrimaryButton href="/employer/payroll/pay-runs">Pay employees</XeroPrimaryButton>}
+      />
+
+      <div className="mb-4 rounded-lg border border-[#ff8b00]/35 bg-[#fffae6] px-4 py-3 text-[14px] text-[#172b4d] dark:border-warning-fg/40 dark:bg-warning-bg dark:text-warning-fg">
+        Live payroll is blocked. Rule pack: {SYNTHETIC_RULE_PACK.label}. ABA export never marks wages paid.
       </div>
-      <Card className="mb-6"><CardHeader><CardTitle>Readiness by employee</CardTitle></CardHeader><CardContent>
-        {!employees.length ? <EmptyState title="No employees" description="Onboard an employee to see computed readiness." /> : <ul className="space-y-2 text-sm">{employees.map((e) => { const r = readinessFor(state, e); return <li key={e.id}><span className="font-medium">{e.fullName}</span> — {r.payRunEligible ? <span className="text-positive-fg">pay-run eligible (synthetic)</span> : `${r.blockers.length} blocker(s): ${r.blockers.map((b) => b.code).join(", ")}`}</li>; })}</ul>}
-      </CardContent></Card>
-      <Card className="mb-6"><CardHeader><CardTitle>Prepare pay</CardTitle></CardHeader><CardContent className="space-y-3">
-        <PayrollActions schedules={schedules} />
-        {runs.map((r) => (
-          <div key={r.id} className="rounded-lg border border-border p-3 text-sm">
-            <p className="flex flex-wrap gap-2"><span className="font-medium">{r.periodStartsAt.slice(0, 10)} – {r.periodEndsAt.slice(0, 10)}</span><Badge tone={r.synthetic ? "warning" : "positive"}>{r.synthetic ? "SYNTHETIC" : "live"}</Badge><Badge>{r.status}</Badge><span>Gross {aud(r.totals.grossCents)} · Tax {aud(r.totals.taxCents)} · Super {aud(r.totals.superCents)} · Net {aud(r.totals.netCents)}</span></p>
-            <div className="mt-2"><PayrollActions payRunId={r.id} status={r.status} /></div>
-            <p className="mt-1 text-xs text-muted-foreground">Exporting never marks wages paid. External paid/reconciled status is tracked separately and is not set by a download.</p>
-          </div>
+
+      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { href: "/employer/payroll/employees?tab=current", label: "Current employees", value: current },
+          { href: "/employer/payroll/employees?tab=onboarding", label: "Onboarding", value: onboarding },
+          { href: "/employer/payroll/timesheets?status=pending", label: "Pending timesheets", value: pendingTs },
+          { href: "/employer/payroll/pay-runs?view=draft", label: "Open pay runs", value: draftRuns.length },
+        ].map((s) => (
+          <Link
+            key={s.href}
+            href={s.href}
+            className="rounded-lg border border-[#dfe1e6] bg-white p-4 shadow-sm hover:border-[#4c9aff] dark:border-border dark:bg-surface"
+          >
+            <p className="text-[13px] text-[#6b7785]">{s.label}</p>
+            <p className="mt-1 text-[28px] font-semibold text-[#172b4d] tabular-nums dark:text-foreground">{s.value}</p>
+          </Link>
         ))}
-      </CardContent></Card>
-      {slips.length ? <Card><CardHeader><CardTitle>Payslips (synthetic)</CardTitle></CardHeader><CardContent><ul className="space-y-1 text-sm">{slips.map((s) => <li key={s.id}>{employees.find((e) => e.id === s.employeeId)?.fullName ?? s.employeeId} — gross {aud(s.grossCents)}, tax {aud(s.taxCents)}, super {aud(s.superCents)}, net {aud(s.netCents)} {s.synthetic ? "(SYNTHETIC)" : ""}</li>)}</ul></CardContent></Card> : null}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <XeroPanel className="p-5">
+          <h2 className="text-[17px] font-semibold text-[#172b4d] dark:text-foreground">Pay employees</h2>
+          <p className="mt-1 text-[14px] text-[#6b7785]">Open runs from approved timesheets and pay schedules.</p>
+          <ul className="mt-3 space-y-2">
+            {draftRuns.slice(0, 4).map((r) => (
+              <li key={r.id}>
+                <Link href="/employer/payroll/pay-runs" className="flex justify-between gap-2 rounded-md px-2 py-2 text-[14px] hover:bg-[#f4f5f7] dark:hover:bg-neutral-bg">
+                  <span>
+                    {r.periodStartsAt.slice(0, 10)} – {r.periodEndsAt.slice(0, 10)} · {payRunStatusLabel(r.status)}
+                  </span>
+                  <span className="tabular-nums">{aud(r.totals.netCents)}</span>
+                </Link>
+              </li>
+            ))}
+            {!draftRuns.length ? <li className="text-[14px] text-[#6b7785]">No open pay runs.</li> : null}
+          </ul>
+          <Link href="/employer/payroll/pay-runs" className="mt-3 inline-block text-[14px] font-medium text-[#0052cc] hover:underline dark:text-primary">
+            Go to Pay employees
+          </Link>
+        </XeroPanel>
+
+        <XeroPanel className="p-5">
+          <h2 className="text-[17px] font-semibold text-[#172b4d] dark:text-foreground">Jump to</h2>
+          <ul className="mt-3 space-y-2 text-[15px]">
+            <li>
+              <Link className="text-[#0052cc] hover:underline dark:text-primary" href="/employer/payroll/employees">
+                Employees
+              </Link>
+            </li>
+            <li>
+              <Link className="text-[#0052cc] hover:underline dark:text-primary" href="/employer/payroll/leave">
+                Leave
+              </Link>
+            </li>
+            <li>
+              <Link className="text-[#0052cc] hover:underline dark:text-primary" href="/employer/payroll/timesheets">
+                Timesheets
+              </Link>
+            </li>
+            <li>
+              <Link className="text-[#0052cc] hover:underline dark:text-primary" href="/employer/payroll/super">
+                Superannuation
+              </Link>
+            </li>
+            <li>
+              <Link className="text-[#0052cc] hover:underline dark:text-primary" href="/employer/payroll/stp">
+                Single Touch Payroll
+              </Link>
+            </li>
+            <li>
+              <Link className="text-[#0052cc] hover:underline dark:text-primary" href="/employer/payroll/history">
+                Payroll history
+              </Link>
+            </li>
+            <li>
+              <Link className="text-[#0052cc] hover:underline dark:text-primary" href="/employer/payroll/settings">
+                Payroll settings
+              </Link>
+            </li>
+          </ul>
+        </XeroPanel>
+      </div>
     </>
   );
 }

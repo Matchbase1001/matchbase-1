@@ -93,7 +93,14 @@ export async function sendTeamMessage(conversationId: string, body: string, clie
       // (transferred site, offboarded): recheck room access per recipient.
       if (!canAccessRoom(state, c, other)) continue;
       const isManagerSide = (state.members ?? []).some((m) => m.orgId === c.orgId && m.userId === other);
-      notify({ userId: other, kind: "message", title: "New team message", body: text.slice(0, 120), href: isManagerSide ? "/employer/messages/team" : "/candidate/messages" });
+      notify({
+        userId: other,
+        kind: "message",
+        section: isManagerSide ? undefined : "my_job",
+        title: "New team message",
+        body: text.slice(0, 120),
+        href: isManagerSide ? "/employer/messages/team" : "/candidate/employee?view=team",
+      });
     }
     commit();
     revalidatePath("/candidate/messages");

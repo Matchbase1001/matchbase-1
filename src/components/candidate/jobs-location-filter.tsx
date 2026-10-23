@@ -24,7 +24,7 @@ export function JobsLocationFilter({ defaultValue = "" }: { defaultValue?: strin
     <div className="relative min-w-48 flex-1 sm:max-w-xs">
       <MapPin className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden />
       <label htmlFor="job-location" className="sr-only">
-        Suburb or postcode
+        Suburb or postcode (optional)
       </label>
       <input
         ref={inputRef}
@@ -32,7 +32,7 @@ export function JobsLocationFilter({ defaultValue = "" }: { defaultValue?: strin
         name="location"
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="Suburb or postcode"
+        placeholder="Suburb or postcode (optional)"
         autoComplete="off"
         aria-autocomplete="list"
         aria-controls="job-location-suggestions"

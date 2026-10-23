@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarDays, FileText, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
 import { CancelClarificationButton, ClarificationRequester, NoteComposer, OverrideDialog, StageControl } from "@/components/applications/review-actions";
-import { ResumeButton } from "@/components/applications/resume-button";
+import { DocumentOpenLink, ResumeButton } from "@/components/applications/resume-button";
 import { ResumePreview } from "@/components/applications/resume-preview";
 import { ScheduleInterviewDialog } from "@/components/interviews/interview-actions";
 import { AvailabilityView } from "@/components/matching/availability-view";
@@ -336,9 +336,12 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
                       </>
                     ) : (
                       <>
-                        <a href={`/employer/candidates/${app.id}/documents/${d.id}`} className="text-primary hover:underline">
-                          {d.fileName}
-                        </a>
+                        <DocumentOpenLink
+                          href={`/employer/candidates/${app.id}/documents/${d.id}`}
+                          fileName={d.fileName}
+                          mimeType={d.mimeType}
+                          className="text-primary hover:underline"
+                        />
                         <span className="text-xs text-muted-foreground">({Math.round(d.sizeBytes / 1024)} KB, private storage)</span>
                       </>
                     )}

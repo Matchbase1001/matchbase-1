@@ -1,16 +1,32 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { candidateNotificationSection, type CandidateNotificationSection } from "@/lib/chat/candidate-notifications";
+import { employerNotificationSection, type EmployerNotificationSection } from "@/lib/chat/employer-notifications";
 import { getSessionUser } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 
-export async function markAllNotificationsRead() {
+export type NotificationSectionFilter = CandidateNotificationSection | EmployerNotificationSection;
+
+function matchesSection(n: { kind: string; href?: string; section?: string }, section: NotificationSectionFilter): boolean {
+  if (section === "hiring" || section === "workplace") return employerNotificationSection(n) === section;
+  return candidateNotificationSection(n) === section;
+}
+
+export async function markAllNotificationsRead(section?: NotificationSectionFilter) {
   const session = await getSessionUser();
   if (!session) throw new Error("Not signed in.");
   const now = new Date().toISOString();
-  for (const n of db().notifications) if (n.userId === session.user.id && !n.readAt) n.readAt = now;
+  for (const n of db().notifications) {
+    if (n.userId !== session.user.id || n.readAt) continue;
+    if (section && !matchesSection(n, section)) continue;
+    n.readAt = now;
+  }
   commit();
-  revalidatePath("/", "layout");
+  revalidatePath("/candidate", "layout");
+  revalidatePath("/candidate/notifications");
+  revalidatePath("/employer", "layout");
+  revalidatePath("/employer/notifications");
 }
 
 export async function markNotificationRead(id: string) {
@@ -20,6 +36,10 @@ export async function markNotificationRead(id: string) {
   if (n && !n.readAt) {
     n.readAt = new Date().toISOString();
     commit();
+    revalidatePath("/candidate", "layout");
+    revalidatePath("/candidate/notifications");
+    revalidatePath("/employer", "layout");
+    revalidatePath("/employer/notifications");
   }
 }
 
@@ -38,6 +58,8 @@ export async function markMessageNotificationsRead(hrefContains: string) {
   if (changed) {
     commit();
     revalidatePath("/candidate", "layout");
+    revalidatePath("/candidate/notifications");
     revalidatePath("/employer", "layout");
+    revalidatePath("/employer/notifications");
   }
 }

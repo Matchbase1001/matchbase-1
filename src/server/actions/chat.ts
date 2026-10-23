@@ -85,6 +85,7 @@ export async function sendChatMessage(conversationId: string, body: string): Pro
       notify({
         userId: candidate.userId,
         kind: "message",
+        section: "job_search",
         title: `${senderName} from ${org.name} messaged you`,
         body: preview,
         href: `/candidate/messages/${conv.id}`,
@@ -129,6 +130,21 @@ export async function markConversationRead(conversationId: string): Promise<Acti
 
     commit();
     revalidatePath("/candidate", "layout");
+    revalidatePath("/employer", "layout");
+    return undefined;
+  });
+}
+
+/** Marks a hiring chat unread for the current employer (resets last-read). */
+export async function markConversationUnread(conversationId: string): Promise<ActionResult> {
+  return run(async () => {
+    const employer = await getEmployerContext();
+    if (!employer || !employer.can("applications:view")) throw new UserFacingError("You can't update this chat.");
+    const conv = listConversations().find((c) => c.id === conversationId);
+    if (!conv || conv.orgId !== employer.org.id) throw new UserFacingError("This chat could not be found.");
+    conv.employerLastReadAt = undefined;
+    commit();
+    revalidatePath("/employer/messages");
     revalidatePath("/employer", "layout");
     return undefined;
   });

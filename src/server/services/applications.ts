@@ -4,7 +4,7 @@ import { checkLimit, getPlan, hasFeature, subscriptionGrantsAccess, type Entitle
 import type { AnswerValue, Application, ApplicationDocument, ApplicationSource, Candidate, ClarificationRequest, Facts, Job, MatchResult } from "@/lib/domain/types";
 import { commit, db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
-import { audit } from "./audit";
+import { audit, notifyOrgMembers } from "./audit";
 import { ClarificationError, moveStage, requestClarifications } from "./clarifications";
 import { upsertMatch } from "./matching";
 
@@ -91,6 +91,18 @@ export function submitApplication(args: {
   moveStage(app, "screening", "system", "Automatically screened");
   if (match.essential === "meets") moveStage(app, "ready_for_review", "system", "Meets essential requirements");
   audit({ orgId: job.orgId, actorId: candidate.userId ?? "system", action: "application.submitted", targetType: "application", targetId: app.id, detail: `${job.title} via ${args.source}` });
+  notifyOrgMembers(
+    job.orgId,
+    {
+      kind: "status_change",
+      section: "hiring",
+      title: `New application: ${candidate.fullName}`,
+      body: `${job.title} · ${match.essential === "meets" ? "Meets essentials" : match.essential === "insufficient_info" ? "Needs more info" : "In screening"}`,
+      href: `/employer/candidates/${app.id}`,
+      actionRequired: match.essential === "meets",
+    },
+    { exceptUserId: candidate.userId },
+  );
   commit();
 
   let clarifications: ClarificationRequest[] = [];

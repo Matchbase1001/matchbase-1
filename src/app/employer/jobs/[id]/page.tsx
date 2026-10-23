@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Avatar, DemoNotice } from "@/components/ui/misc";
-import { CRITERION_TYPE_LABELS, ESSENTIAL_LABELS, SOURCE_CHANNEL_LABELS } from "@/lib/domain/labels";
+import { CRITERION_TYPE_LABELS, SOURCE_CHANNEL_LABELS } from "@/lib/domain/labels";
 import { requirementPressure } from "@/lib/simulator/simulate";
 import { formatDate, formatDateTime, formatNumber, pct } from "@/lib/utils";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
@@ -26,7 +26,6 @@ import { screenApplicants } from "@/lib/matching/screen";
 import { getJobMatches, outcomeCounts } from "@/server/services/matching";
 import { PIPELINE_STAGES } from "@/server/queries/applications";
 import { hiringProgress } from "@/server/queries/hiring-progress";
-import { suitableCandidates } from "@/server/queries/candidate";
 import { userName } from "@/server/queries/employer";
 
 export async function generateMetadata({ params }: PageProps<"/employer/jobs/[id]">): Promise<Metadata> {
@@ -236,7 +235,6 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   const sources = new Map<string, number>();
   for (const a of apps) sources.set(a.source, (sources.get(a.source) ?? 0) + 1);
   const progress = hiringProgress(job);
-  const suitable = ctx.hasFeature("marketplace_discovery") && ctx.can("marketplace:search") ? suitableCandidates(job, ctx.org.id) : [];
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -276,45 +274,6 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
         hired={progress.counts.hired}
         closesIn={progress.closesIn}
       />
-
-      {ctx.hasFeature("marketplace_discovery") && ctx.can("marketplace:search") ? (
-        <Card>
-          <CardHeader className="flex-row items-start justify-between">
-            <div>
-              <CardTitle>Candidates who fit this role</CardTitle>
-              <CardDescription>People who opted into discovery, ranked with the same requirements used for applicants. Related skills count.</CardDescription>
-            </div>
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/employer/talent-pool">
-                Talent pool <ArrowRight />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
-            {suitable.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No discoverable candidates match these requirements yet.</p>
-            ) : (
-              <ul className="divide-y divide-border">
-                {suitable.map(({ preview, fit }) => (
-                  <li key={preview.id} className="flex items-center gap-3 py-2.5">
-                    <div className="min-w-0 flex-1">
-                      <Link href={`/employer/talent-pool/${preview.id}`} className="text-sm font-medium hover:text-primary hover:underline">
-                        {preview.alias}
-                      </Link>
-                      <p className="truncate text-[13px] text-muted-foreground">
-                        {preview.headline} · {preview.city}
-                        {preview.skills.length ? ` · ${preview.skills.slice(0, 3).join(", ")}` : ""}
-                      </p>
-                      {preview.promoted ? <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900" title="Higher scores always remain above.">Promoted within score</span> : null}
-                    </div>
-                    <Badge tone={fit.employerSide.essential === "meets" ? "positive" : "neutral"}>{ESSENTIAL_LABELS[fit.employerSide.essential]}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
 
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <Card>

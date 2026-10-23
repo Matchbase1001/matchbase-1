@@ -833,13 +833,41 @@ export interface Conversation {
   employerLastReadAt?: ISODate;
 }
 
+export type NotificationKind =
+  | "clarification_request"
+  | "clarification_answered"
+  | "status_change"
+  | "interview"
+  | "invitation"
+  | "system"
+  | "match_update"
+  | "message"
+  /** Workplace: shift proposed, changed, or cancelled. */
+  | "shift"
+  /** Workplace: roster published or updated. */
+  | "roster"
+  /** Workplace: timesheet / pay-run updates. */
+  | "payroll"
+  /** Workplace: contract, onboarding, activation. */
+  | "employment";
+
+/**
+ * Inbox section for split notification tabs.
+ * Candidates: job_search | my_job. Employers: hiring | workplace.
+ */
+export type NotificationSection = "job_search" | "my_job" | "hiring" | "workplace";
+
 export interface Notification {
   id: ID;
   userId: ID;
-  kind: "clarification_request" | "clarification_answered" | "status_change" | "interview" | "invitation" | "system" | "match_update" | "message";
+  kind: NotificationKind;
   title: string;
   body: string;
   href?: string;
+  /** Pins the notification to a section tab when set. */
+  section?: NotificationSection;
+  /** Employer should act (approve leave, confirm shift, etc.). Sorted first in the inbox. */
+  actionRequired?: boolean;
   readAt?: ISODate;
   createdAt: ISODate;
 }

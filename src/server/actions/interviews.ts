@@ -64,7 +64,14 @@ export async function scheduleInterview(applicationId: string, input: ScheduleIn
     if (app.stage !== "interview" && app.stage !== "offer") moveStage(app, "interview", ctx.user.id, "Interview proposed");
     const cand = state.candidates.find((c) => c.id === app.candidateId);
     if (cand?.userId)
-      notify({ userId: cand.userId, kind: "interview", title: `Interview proposed: ${job.title}`, body: `${ctx.org.name} — please confirm or ask to reschedule`, href: "/candidate/applications" });
+      notify({
+        userId: cand.userId,
+        kind: "interview",
+        section: "job_search",
+        title: `Interview proposed: ${job.title}`,
+        body: `${ctx.org.name} — please confirm or ask to reschedule`,
+        href: "/candidate/applications",
+      });
     audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "interview.scheduled", targetType: "application", targetId: app.id });
     commit([job.id]);
     refresh(app.id);
@@ -131,9 +138,11 @@ export async function respondToInterview(interviewId: string, response: "confirm
       notify({
         userId,
         kind: "interview",
+        section: "hiring",
         title: response === "confirmed" ? `${candidate.preferredName} confirmed their interview` : `${candidate.preferredName} asked to reschedule`,
         body: note || (job?.title ?? ""),
         href: "/employer/interviews",
+        actionRequired: response === "reschedule_requested",
       });
     }
     audit({ orgId: i.orgId, actorId: user.id, action: `interview.${response}`, targetType: "interview", targetId: i.id, detail: note || undefined });

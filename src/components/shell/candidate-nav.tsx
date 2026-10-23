@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Briefcase, BriefcaseBusiness, CalendarClock, CalendarDays, ChevronsLeft, ChevronsRight, CircleUserRound, ClipboardList, Clock, Eye, House, LayoutDashboard, MessagesSquare, Settings, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { Bell, Briefcase, BriefcaseBusiness, CalendarClock, CalendarDays, ChevronsLeft, ChevronsRight, CircleUserRound, ClipboardList, Clock, Eye, House, LayoutDashboard, MessagesSquare, Settings, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { Tooltip } from "@/components/ui/primitives";
 import { ME_VIEWS } from "@/components/shell/section-subnav";
@@ -23,7 +23,11 @@ import { cn } from "@/lib/utils";
 export type CandidateStage = "seeking" | "getting_started" | "working";
 export type CandidateSection = "jobsearch" | "myjob";
 
-export const sectionForPath = (pathname: string): CandidateSection => (pathname.startsWith("/candidate/employee") ? "myjob" : "jobsearch");
+export const sectionForPath = (pathname: string, search = ""): CandidateSection => {
+  if (pathname.startsWith("/candidate/employee")) return "myjob";
+  if (pathname.startsWith("/candidate/notifications") && new URLSearchParams(search.replace(/^\?/, "")).get("section") === "my_job") return "myjob";
+  return "jobsearch";
+};
 
 interface Dest {
   href: string;
@@ -33,11 +37,18 @@ interface Dest {
   badge?: number;
 }
 
-function jobSearchDestinations(badges: { messages: number; invitations: number }): Dest[] {
+function jobSearchDestinations(badges: { messages: number; invitations: number; jobSearchNotifications?: number }): Dest[] {
   return [
     { href: "/candidate/dashboard", label: "Today", icon: House, prefixes: ["/candidate/dashboard"] },
     { href: "/candidate/jobs", label: "Find work", icon: BriefcaseBusiness, prefixes: ["/candidate/jobs", "/candidate/applications", "/candidate/invitations", "/candidate/auto-apply"], badge: badges.invitations },
     { href: "/candidate/messages", label: "Messages", icon: MessagesSquare, prefixes: ["/candidate/messages"], badge: badges.messages },
+    {
+      href: "/candidate/notifications?section=job_search",
+      label: "Notifications",
+      icon: Bell,
+      prefixes: ["/candidate/notifications"],
+      badge: badges.jobSearchNotifications,
+    },
     { href: "/candidate/profile", label: "Me", icon: CircleUserRound, prefixes: ["/candidate/profile", "/candidate/availability", "/candidate/preferences", "/candidate/privacy", "/candidate/settings"] },
   ];
 }
@@ -52,9 +63,23 @@ const MY_JOB_VIEWS: { view: string; label: string; icon: typeof House }[] = [
   { view: "employment", label: "My Employment", icon: Briefcase },
 ];
 
-function bottomDestinations(badges: { messages: number; invitations: number }): Dest[] {
-  const list = jobSearchDestinations(badges);
+type CandidateBadges = {
+  messages: number;
+  invitations: number;
+  jobSearchNotifications?: number;
+  myJobNotifications?: number;
+};
+
+function bottomDestinations(badges: CandidateBadges): Dest[] {
+  const list = jobSearchDestinations(badges).filter((d) => d.label !== "Notifications");
   list.splice(2, 0, { href: "/candidate/employee", label: "My Job", icon: CalendarClock, prefixes: ["/candidate/employee"] });
+  list.splice(4, 0, {
+    href: "/candidate/notifications",
+    label: "Alerts",
+    icon: Bell,
+    prefixes: ["/candidate/notifications"],
+    badge: (badges.jobSearchNotifications ?? 0) + (badges.myJobNotifications ?? 0) || undefined,
+  });
   return list;
 }
 
@@ -87,11 +112,13 @@ export function CandidateSectionSwitch({ section }: { section: CandidateSection 
   );
 }
 
-function MyJobTabs() {
+function MyJobTabs({ notificationsBadge }: { notificationsBadge?: number }) {
+  const pathname = usePathname();
   const params = useSearchParams();
   const view = params.get("view") ?? "overview";
   const employment = params.get("employment");
   const q = (v: string) => `/candidate/employee?${employment ? `employment=${employment}&` : ""}view=${v}`;
+  const notificationsActive = pathname.startsWith("/candidate/notifications");
   return (
     <>
       {MY_JOB_VIEWS.map((v) => (
@@ -99,6 +126,10 @@ function MyJobTabs() {
           <v.icon className="size-4" aria-hidden /> {v.label}
         </Link>
       ))}
+      <Link href="/candidate/notifications?section=my_job" aria-current={notificationsActive ? "page" : undefined} className={tabClass(notificationsActive)}>
+        <Bell className="size-4" aria-hidden /> Notifications
+        <Badge count={notificationsBadge} />
+      </Link>
     </>
   );
 }
@@ -134,10 +165,11 @@ const ME_ICONS: Record<string, typeof House> = {
  * then the active section's items, then the Me group. Collapsible like the
  * employer's. Below lg the header tab row + mobile bottom bar take over.
  */
-export function CandidateSidebar({ name, subtitle, badges }: { name: string; subtitle: string; badges: { messages: number; invitations: number } }) {
+export function CandidateSidebar({ name, subtitle, badges }: { name: string; subtitle: string; badges: CandidateBadges }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const collapsed = useSyncExternalStore(subscribeSidebar, getSidebarCollapsed, () => false);
-  const section = sectionForPath(pathname);
+  const section = sectionForPath(pathname, searchParams.toString());
   const meActiveHref = ME_VIEWS.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   const itemClass = (active: boolean) =>
@@ -181,7 +213,11 @@ export function CandidateSidebar({ name, subtitle, badges }: { name: string; sub
       <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label={section === "myjob" ? "My Job" : "Job Search"}>
         {section === "myjob" ? (
           <Suspense fallback={<ul className="space-y-0.5">{MY_JOB_VIEWS.map((v) => renderItem(v.view, `/candidate/employee?view=${v.view}`, v.label, v.icon, false))}</ul>}>
-            <CandidateSidebarMyJobItems collapsed={collapsed} renderItem={renderItem} />
+            <CandidateSidebarMyJobItems
+              collapsed={collapsed}
+              renderItem={renderItem}
+              notificationsBadge={badges.myJobNotifications}
+            />
           </Suspense>
         ) : (
           <ul className="space-y-0.5">
@@ -203,19 +239,42 @@ export function CandidateSidebar({ name, subtitle, badges }: { name: string; sub
   );
 }
 
-function CandidateSidebarMyJobItems({ collapsed, renderItem }: { collapsed: boolean; renderItem: (key: string, href: string, label: string, Icon: typeof House, active: boolean, count?: number) => React.ReactNode }) {
+function CandidateSidebarMyJobItems({
+  collapsed,
+  renderItem,
+  notificationsBadge,
+}: {
+  collapsed: boolean;
+  renderItem: (key: string, href: string, label: string, Icon: typeof House, active: boolean, count?: number) => React.ReactNode;
+  notificationsBadge?: number;
+}) {
   void collapsed;
+  const pathname = usePathname();
   const params = useSearchParams();
   const view = params.get("view") ?? "overview";
   const employment = params.get("employment");
   const q = (v: string) => `/candidate/employee?${employment ? `employment=${employment}&` : ""}view=${v}`;
-  return <ul className="space-y-0.5">{MY_JOB_VIEWS.map((v) => renderItem(v.view, q(v.view), v.label, v.icon, view === v.view))}</ul>;
+  const notificationsActive = pathname.startsWith("/candidate/notifications");
+  return (
+    <ul className="space-y-0.5">
+      {MY_JOB_VIEWS.map((v) => renderItem(v.view, q(v.view), v.label, v.icon, view === v.view))}
+      {renderItem(
+        "notifications",
+        "/candidate/notifications?section=my_job",
+        "Notifications",
+        Bell,
+        notificationsActive,
+        notificationsBadge,
+      )}
+    </ul>
+  );
 }
 
-export function CandidateNav({ badges, stage = "seeking" }: { badges: { messages: number; invitations: number }; stage?: CandidateStage }) {
+export function CandidateNav({ badges, stage = "seeking" }: { badges: CandidateBadges; stage?: CandidateStage }) {
   void stage; // lifecycle no longer gates destinations; My Job explains its own unlock state
   const pathname = usePathname();
-  const section = sectionForPath(pathname);
+  const searchParams = useSearchParams();
+  const section = sectionForPath(pathname, searchParams.toString());
   return (
     <div className="-mb-px hidden items-stretch gap-2 md:flex lg:hidden">
       <CandidateSectionSwitch section={section} />
@@ -226,7 +285,7 @@ export function CandidateNav({ badges, stage = "seeking" }: { badges: { messages
               <v.icon className="size-4" aria-hidden /> {v.label}
             </Link>
           ))}>
-            <MyJobTabs />
+            <MyJobTabs notificationsBadge={badges.myJobNotifications} />
           </Suspense>
         ) : (
           jobSearchDestinations(badges).map((n) => {
@@ -249,7 +308,7 @@ export function CandidateNav({ badges, stage = "seeking" }: { badges: { messages
  * Rendered at layout root — NOT inside the header, whose backdrop-filter
  * would otherwise become the containing block and trap the fixed bar.
  */
-export function CandidateBottomBar({ badges, stage = "seeking" }: { badges: { messages: number; invitations: number }; stage?: CandidateStage }) {
+export function CandidateBottomBar({ badges, stage = "seeking" }: { badges: CandidateBadges; stage?: CandidateStage }) {
   void stage;
   const pathname = usePathname();
   const NAV = bottomDestinations(badges);

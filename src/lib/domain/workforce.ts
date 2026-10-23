@@ -20,6 +20,16 @@ export interface Employee {
   sourceInvitationId?: ID;
   fullName: string;
   email: string;
+  /** Xero-style personal details (optional; never stores TFN/bank secrets). */
+  title?: string;
+  middleName?: string;
+  dateOfBirth?: ISODate;
+  gender?: string;
+  mobile?: string;
+  phone?: string;
+  address?: string;
+  inviteToSelfService?: boolean;
+  emergencyContact?: { name?: string; relationship?: string; phone?: string; email?: string };
   workplaceIds: ID[];
   roleTitle: string;
   skills: string[];
@@ -94,7 +104,8 @@ export interface EmploymentInvitation {
   status: EmploymentInvitationStatus;
   sentBy: ID;
   createdAt: ISODate;
-  expiresAt: ISODate;
+  /** When omitted, the invitation does not expire on its own. */
+  expiresAt?: ISODate;
   respondedAt?: ISODate;
   /** Employment created on acceptance (exactly one per invitation). */
   employmentId?: ID;
@@ -283,6 +294,15 @@ export interface PayrollProfile {
   payScheduleId?: string;
   /** Bank identifier masked, e.g. "BSB •••-123" — display only. */
   bankMasked?: string;
+  /** Display-only payroll setup fields (no TFN / full account numbers). */
+  incomeType?: string;
+  employmentBasis?: string;
+  ordinaryEarningsRate?: string;
+  residencyStatus?: "australian" | "foreign";
+  taxScaleType?: string;
+  superFundLabel?: string;
+  bankStatementText?: string;
+  bankAccountName?: string;
   updatedAt: ISODate;
   version: number;
 }
@@ -332,11 +352,20 @@ export interface PayrollReadinessSnapshot {
 
 export type TimesheetStatus = "draft" | "submitted" | "approved" | "returned";
 
+/** How hours entered payroll. Roster-sourced entries are the system of record for scheduled work. */
+export type TimesheetSource = "roster" | "manual";
+
 export interface Timesheet {
   id: ID;
   orgId: ID;
   employeeId: ID;
   shiftId?: ID;
+  /** Confirmed ShiftAssignment that produced this entry (roster → payroll). */
+  assignmentId?: ID;
+  /** roster = auto from confirmed assignment; manual = employee/manager form (exceptions / unrostered). */
+  source?: TimesheetSource;
+  /** Xero-style earnings rate label (Ordinary hours, Saturday, Part Time After 6pm, …). */
+  earningsRate?: string;
   workplaceLabel: string;
   roleTitle: string;
   timezone: string;

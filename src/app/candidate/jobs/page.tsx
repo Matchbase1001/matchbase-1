@@ -78,7 +78,7 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
         </Card>
       ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        <form className="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="search">
+        <form method="get" className="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="search">
           <div className="relative min-w-48 flex-1 sm:max-w-sm">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <label htmlFor="job-q" className="sr-only">
@@ -94,6 +94,10 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
           </div>
           <JobsLocationFilter defaultValue={location} />
           {fit ? <input type="hidden" name="fit" value={fit} /> : null}
+          {/* Needed so Enter submits when both search and location fields are present. */}
+          <button type="submit" className="h-9 shrink-0 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-ring">
+            Search
+          </button>
         </form>
         <UrlSelect
           param="fit"

@@ -48,9 +48,13 @@ export default async function EmployeesPage() {
             const readiness = readinessFor(state, e);
             const tasks = (state.onboardingTasks ?? []).filter((t) => t.employeeId === e.id);
             return (
-              <Card key={e.id}>
+              <Card key={e.id} id={e.id}>
                 <CardHeader><CardTitle className="flex flex-wrap gap-2">{e.fullName} <Badge tone={e.status === "active" ? "positive" : "warning"}>{e.status}</Badge></CardTitle>
-                  <p className="text-sm text-muted-foreground">{e.roleTitle} · starts {e.startDate} · {e.employmentTypes.join(", ")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {e.roleTitle} · starts {e.startDate} · {e.employmentTypes.join(", ")}
+                    {e.sourceInvitationId ? " · via invitation" : null}
+                    {e.sourceOfferId ? " · via offer" : null}
+                  </p>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {readiness.blockers.length ? <div className="rounded-lg border border-warning-fg/30 bg-warning-bg p-3 text-sm text-warning-fg"><p className="font-medium">Payroll readiness blockers (activation ≠ payroll readiness)</p><ul className="list-disc pl-4">{readiness.blockers.map((b) => <li key={b.code}>{b.message} <span className="opacity-80">({b.owner})</span></li>)}</ul></div> : <p className="text-sm text-positive-fg">Payroll-ready for synthetic demonstration.</p>}

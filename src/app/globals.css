@@ -193,3 +193,52 @@
 .animate-skeleton {
   animation: skeleton-pulse 1.6s ease-in-out infinite;
 }
+
+@keyframes welcome-tick-circle {
+  from {
+    stroke-dashoffset: 166;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes welcome-tick-check {
+  0% {
+    stroke-dashoffset: 48;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes welcome-tick-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.welcome-tick {
+  animation: welcome-tick-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.welcome-tick-circle {
+  stroke-dasharray: 166;
+  stroke-dashoffset: 166;
+  animation: welcome-tick-circle 0.55s ease-out 0.1s forwards;
+}
+
+.welcome-tick-check {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: welcome-tick-check 0.35s ease-out 0.45s forwards;
+}

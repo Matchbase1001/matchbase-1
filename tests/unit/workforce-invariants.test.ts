@@ -213,9 +213,28 @@ describe("workforce action invariants", () => {
     expect(confirmed.ok).toBe(true);
     expect(s.shiftAssignments!.find((a) => a.id === assignment.id)!.status).toBe("confirmed");
 
+    // Confirmed roster hours land in payroll as an approved timesheet — no manual re-entry.
+    const fromRoster = s.timesheets!.find((t) => t.assignmentId === assignment.id && t.source === "roster");
+    expect(fromRoster).toBeTruthy();
+    expect(fromRoster!.status).toBe("approved");
+    expect(fromRoster!.employeeId).toBe(empId);
+    expect(fromRoster!.startsAt).toBe(assignment.startsAt);
+    expect(fromRoster!.endsAt).toBe(assignment.endsAt);
+    expect(fromRoster!.unrostered).toBe(false);
+
+    // Manual re-entry of the same hours is blocked while the roster sheet is live.
+    signInAs(candidateUser!.id);
+    const dupe = await createTimesheet({
+      employeeId: empId,
+      startsAt: assignment.startsAt,
+      endsAt: assignment.endsAt,
+    });
+    expect(dupe.ok).toBe(false);
+
     s.employees = s.employees!.filter((e) => e.id !== empId);
     s.shiftDemands = s.shiftDemands!.filter((x) => x.id !== shiftId);
     s.shiftAssignments = s.shiftAssignments!.filter((a) => a.id !== assignment.id);
+    s.timesheets = s.timesheets!.filter((t) => t.id !== fromRoster!.id);
   });
 
   it("pay run reserves instead of consuming; cancel releases; a different approver finalises and only then consumes", async () => {

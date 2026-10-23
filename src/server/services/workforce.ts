@@ -4,15 +4,18 @@ import type { DemoState } from "@/server/demo/state";
 import { db } from "@/server/demo/store";
 import { ensureWorkforce } from "@/server/demo/workforce-backfill";
 import { computeCoverage, internalOption, type InternalOption } from "@/lib/workforce/coverage";
+import { zonedParts } from "@/lib/workforce/intervals";
 import { computeReadiness } from "@/lib/workforce/readiness";
 import { SYNTHETIC_RULE_PACK } from "@/lib/payroll/calc";
-import type { Employee, PayrollReadinessSnapshot, ShiftDemand } from "@/lib/domain/workforce";
+import type { Employee, PayrollReadinessSnapshot, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
 import { audit, notify } from "./audit";
 import { newId } from "@/server/util/ids";
 
 export function wf(state: DemoState = db()) {
   return ensureWorkforce(state);
 }
+
+export { findOpenEmployment, consolidateDuplicateEmployees } from "@/server/demo/employee-dedupe";
 
 export function contentHash(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
@@ -103,6 +106,90 @@ export function seedOnboarding(state: DemoState, employee: { id: string; orgId: 
 
 export function workforceAudit(orgId: string, actorId: string, action: string, targetId: string, detail: string) {
   audit({ orgId, actorId, action, targetType: "workforce", targetId, detail });
+}
+
+/**
+ * Roster → payroll: when a manager confirms an assignment, working hours are
+ * written straight into an approved timesheet. Managers should not re-key or
+ * re-approve the same hours the roster already locked in.
+ * Returns null if the entry is already reserved/consumed by a pay run (left unchanged).
+ */
+export function syncTimesheetFromConfirmedAssignment(
+  state: DemoState,
+  assignment: ShiftAssignment,
+  shift: ShiftDemand,
+  actorId: string,
+): Timesheet | null {
+  const s = wf(state);
+  s.timesheets ??= [];
+  const at = new Date().toISOString();
+  const existing = s.timesheets.find(
+    (t) =>
+      t.orgId === assignment.orgId &&
+      t.status !== "returned" &&
+      (t.assignmentId === assignment.id || (t.source === "roster" && t.shiftId === assignment.shiftId && t.employeeId === assignment.employeeId)),
+  );
+  if (existing?.consumedByPayRunId || existing?.reservedByPayRunId) return null;
+
+  const employee = s.employees?.find((e) => e.id === assignment.employeeId);
+  const wd = zonedParts(assignment.startsAt, shift.timezone).weekday;
+  const earningsRate = wd === 5 ? "Saturday" : wd === 6 ? "Sunday" : "Ordinary hours";
+  const payload = {
+    shiftId: shift.id,
+    assignmentId: assignment.id,
+    source: "roster" as const,
+    earningsRate,
+    workplaceLabel: shift.workplaceLabel,
+    roleTitle: shift.roleTitle,
+    timezone: shift.timezone,
+    startsAt: assignment.startsAt,
+    endsAt: assignment.endsAt,
+    breaks: shift.breaks.map((b) => ({ ...b })),
+    unpaidBreakMinutes: undefined as number | undefined,
+    unrostered: false,
+    status: "approved" as const,
+    approvedBy: actorId,
+    returnReason: undefined as string | undefined,
+    updatedAt: at,
+  };
+
+  if (existing) {
+    Object.assign(existing, payload);
+    existing.revision++;
+    existing.version++;
+    workforceAudit(assignment.orgId, actorId, "timesheet.synced_from_roster", existing.id, `${employee?.fullName ?? assignment.employeeId} ${assignment.startsAt}–${assignment.endsAt}`);
+    return existing;
+  }
+
+  const ts: Timesheet = {
+    id: newId("tsh"),
+    orgId: assignment.orgId,
+    employeeId: assignment.employeeId,
+    ...payload,
+    revision: 1,
+    submittedBy: actorId,
+    version: 1,
+    createdAt: at,
+  };
+  s.timesheets.unshift(ts);
+  workforceAudit(assignment.orgId, actorId, "timesheet.from_roster", ts.id, `${employee?.fullName ?? assignment.employeeId} ${assignment.startsAt}–${assignment.endsAt}`);
+  return ts;
+}
+
+/** Void unconsumed roster timesheets when a shift is cancelled on the roster. */
+export function voidRosterTimesheetsForShift(state: DemoState, orgId: string, shiftId: string, actorId: string, reason: string) {
+  const s = wf(state);
+  const at = new Date().toISOString();
+  for (const t of s.timesheets ?? []) {
+    if (t.orgId !== orgId || t.shiftId !== shiftId || t.source !== "roster") continue;
+    if (t.consumedByPayRunId || t.reservedByPayRunId) continue;
+    if (t.status === "returned") continue;
+    t.status = "returned";
+    t.returnReason = reason;
+    t.updatedAt = at;
+    t.version++;
+    workforceAudit(orgId, actorId, "timesheet.voided_shift_cancelled", t.id, reason);
+  }
 }
 
 export { notify };

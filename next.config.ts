@@ -12,7 +12,8 @@ const nextConfig: NextConfig = {
   // instead of Cache Components. See docs/ARCHITECTURE.md ("Rendering model").
   cacheComponents: false,
   poweredByHeader: false,
-  devIndicators: { position: "bottom-right" },
+  // Leave bottom-right free for the persistent messaging dock.
+  devIndicators: { position: "bottom-left" },
   serverExternalPackages: ["stripe", "sharp", "heic-convert", "heic-decode", "libheif-js"],
   experimental: {
     // Ordinary camera photos are larger than the 1 MB Server Action default.
@@ -29,7 +30,24 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // Document routes need SAMEORIGIN framing so PDF resumes can preview in-app.
+    // Everything else keeps DENY.
+    const frameable = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "SAMEORIGIN" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+    ];
+    return [
+      { source: "/employer/candidates/:id/resume", headers: frameable },
+      { source: "/employer/candidates/:id/documents/:docId", headers: frameable },
+      { source: "/candidate/profile/resume", headers: frameable },
+      // Negative lookahead so DENY doesn't override SAMEORIGIN on file routes above.
+      {
+        source: "/:path((?!employer/candidates/.+/resume$|employer/candidates/.+/documents/.+$|candidate/profile/resume$).*)",
+        headers: securityHeaders,
+      },
+    ];
   },
   // The main site is for job seekers; employer marketing moved to its own site under /employers.
   async redirects() {

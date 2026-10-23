@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { canSeeJob, getEmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { resumeFor } from "@/server/queries/resume";
+import { fileResponse } from "@/server/services/file-response";
 import { readDocument } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
 
@@ -23,13 +24,6 @@ export async function GET(req: Request, { params }: RouteContext<"/employer/cand
 
   state.dataAccessLogs.unshift({ id: newId("dal"), orgId: ctx.org.id, actorId: ctx.user.id, candidateId: app.candidateId, purpose: "application_review", at: new Date().toISOString() });
   commit();
-  const inline = resume.doc.mimeType === "application/pdf" && new URL(req.url).searchParams.get("download") !== "1";
-  return new NextResponse(new Uint8Array(bytes), {
-    headers: {
-      "content-type": resume.doc.mimeType,
-      "content-disposition": `${inline ? "inline" : "attachment"}; filename="${resume.doc.fileName.replace(/[^\w.\- ]+/g, "_")}"`,
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-    },
-  });
+  const download = new URL(req.url).searchParams.get("download") === "1";
+  return fileResponse(bytes, { mimeType: resume.doc.mimeType, fileName: resume.doc.fileName, download });
 }

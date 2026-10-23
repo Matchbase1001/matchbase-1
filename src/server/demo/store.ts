@@ -5,6 +5,7 @@ import { env } from "@/config/env";
 import { ensureAccessModel } from "./access-backfill";
 import { ensureJobEmploymentTypes, needsJobEmploymentTypes } from "./job-backfill";
 import { ensureOrgVerification, needsOrgVerification } from "./org-backfill";
+import { consolidateDuplicateEmployees } from "./employee-dedupe";
 import { ensureWorkforce, needsWorkforce } from "./workforce-backfill";
 import { DEMO_MEMBER_PROFILES, seedDemoState } from "./seed";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
@@ -68,8 +69,11 @@ function writeNow(state: DemoState) {
 }
 
 export function db(): DemoState {
-  if (!holder.state) holder.state = load();
-  else {
+  if (!holder.state) {
+    holder.state = load();
+    // Persist backfill + People-card dedupe applied during load.
+    commit();
+  } else {
     if (!holder.state.permissionSets) ensureAccessModel(holder.state, DEMO_MEMBER_PROFILES);
     if (needsOrgVerification(holder.state.organisations)) ensureOrgVerification(holder.state);
     if (needsJobEmploymentTypes(holder.state.jobs)) {
@@ -80,6 +84,8 @@ export function db(): DemoState {
       ensureWorkforce(holder.state);
       commit();
     }
+    // Heal duplicate People cards left over from older invite/manual-add paths.
+    if (consolidateDuplicateEmployees(holder.state)) commit();
   }
   return holder.state;
 }

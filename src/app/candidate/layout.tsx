@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { env } from "@/config/env";
 import { Logo } from "@/components/brand/logo";
 import { CandidateBottomBar, CandidateNav, CandidateSidebar, type CandidateStage } from "@/components/shell/candidate-nav";
 import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
+import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -18,15 +20,27 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   const user = session.user;
   const state = db();
   const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
-  const notifications = state.notifications
-    .filter((n) => n.userId === user.id)
+  const allNotifications = state.notifications.filter((n) => n.userId === user.id);
+  const notifications = allNotifications
     .slice(0, 20)
     .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
+  const unreadBySection = allNotifications.reduce(
+    (acc, n) => {
+      if (n.readAt) return acc;
+      const section = candidateNotificationSection(n);
+      if (section === "job_search") acc.jobSearch += 1;
+      else acc.myJob += 1;
+      return acc;
+    },
+    { jobSearch: 0, myJob: 0 },
+  );
   const pendingQuestions = candidate ? state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending").length : 0;
   const unreadChats = candidate ? listConversations().filter((c) => c.candidateId === candidate.id && isConversationUnread(c, user.id)).length : 0;
   const badges = {
     messages: pendingQuestions + unreadChats,
     invitations: candidate ? state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length : 0,
+    jobSearchNotifications: unreadBySection.jobSearch,
+    myJobNotifications: unreadBySection.myJob,
   };
   // Lifecycle stage: pipeline labels never grant workplace access — only an
   // accepted formal offer (Getting started) or an activated employment (My Job).
@@ -39,7 +53,9 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   const stageLabel = stage === "working" ? "Employee" : stage === "getting_started" ? "New starter" : "Candidate";
   return (
     <div className="min-h-screen bg-background lg:flex">
-      <CandidateSidebar name={candidate?.fullName ?? user.name} subtitle={stageLabel} badges={badges} />
+      <Suspense fallback={<aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-sidebar-border bg-sidebar lg:block" aria-hidden />}>
+        <CandidateSidebar name={candidate?.fullName ?? user.name} subtitle={stageLabel} badges={badges} />
+      </Suspense>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
@@ -47,12 +63,14 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
             <span className="hidden lg:block" aria-hidden />
             <div className="flex items-center gap-1">
               <ThemeToggle />
-              <NotificationsBell items={notifications} />
+              <NotificationsBell items={notifications} inboxHref="/candidate/notifications" />
               <UserMenu name={candidate?.fullName ?? user.name} email={user.email} subtitle={stageLabel} demo={env.APP_DATA_MODE === "demo" && user.isDemo} currentPersona="candidate" profileHref="/candidate/profile" />
             </div>
           </div>
           <div className="mx-auto max-w-6xl px-2 sm:px-4">
-            <CandidateNav badges={badges} stage={stage} />
+            <Suspense fallback={null}>
+              <CandidateNav badges={badges} stage={stage} />
+            </Suspense>
           </div>
         </header>
         <main id="main" className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 sm:py-8 md:pb-8">

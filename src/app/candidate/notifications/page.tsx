@@ -1,0 +1,52 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { NotificationsInbox } from "@/components/candidate/notifications-inbox";
+import { PageHeader } from "@/components/ui/misc";
+import { candidateNotificationSection, type CandidateNotificationSection } from "@/lib/chat/candidate-notifications";
+import { getSessionUser } from "@/server/auth/session";
+import { db } from "@/server/demo/store";
+
+export const metadata: Metadata = { title: "Notifications" };
+
+export default async function CandidateNotificationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ section?: string }>;
+}) {
+  const session = await getSessionUser();
+  if (!session) redirect("/login");
+  const params = await searchParams;
+  const requested = params.section === "my_job" || params.section === "job_search" ? params.section : undefined;
+
+  const items = db()
+    .notifications.filter((n) => n.userId === session.user.id)
+    .map((n) => {
+      const section = candidateNotificationSection(n);
+      return {
+        id: n.id,
+        kind: n.kind,
+        title: n.title,
+        body: n.body,
+        href: n.href,
+        section,
+        createdAt: n.createdAt,
+        read: !!n.readAt,
+      };
+    });
+
+  const initialSection: CandidateNotificationSection =
+    requested ??
+    (items.some((n) => !n.read && n.section === "my_job") && !items.some((n) => !n.read && n.section === "job_search")
+      ? "my_job"
+      : "job_search");
+
+  return (
+    <>
+      <PageHeader
+        title="Notifications"
+        description="Separate inboxes for Job Search (applications, interviews, offers) and My Job (shifts, roster, pay, team)."
+      />
+      <NotificationsInbox items={items} initialSection={initialSection} />
+    </>
+  );
+}

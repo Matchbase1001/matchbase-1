@@ -623,7 +623,14 @@ export async function withdrawApplication(applicationId: string): Promise<Action
       app.assignedRecruiterId ? [app.assignedRecruiterId] : state.members.filter((m) => m.orgId === app.orgId && (m.role === "owner" || m.role === "recruiter")).map((m) => m.userId),
     );
     for (const userId of recipients)
-      notify({ userId, kind: "status_change", title: `${candidate.fullName} withdrew their application`, body: job?.title ?? "", href: `/employer/candidates/${app.id}` });
+      notify({
+        userId,
+        kind: "status_change",
+        section: "hiring",
+        title: `${candidate.fullName} withdrew their application`,
+        body: job?.title ?? "",
+        href: `/employer/candidates/${app.id}`,
+      });
     audit({ orgId: app.orgId, actorId: user.id, action: "application.withdrawn", targetType: "application", targetId: app.id });
     commit([app.jobId]);
     refresh();

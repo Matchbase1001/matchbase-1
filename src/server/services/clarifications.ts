@@ -147,9 +147,11 @@ export function answerClarification(args: { clarificationId: string; candidateId
     notify({
       userId,
       kind: "clarification_answered",
+      section: "hiring",
       title: `${cand?.fullName ?? "A candidate"} answered a clarification`,
       body: before.essential === after.essential ? `“${clar.question}” — match updated.` : `Essential outcome changed from ${label(before.essential)} to ${label(after.essential)}.`,
       href: `/employer/candidates/${app.id}`,
+      actionRequired: before.essential !== after.essential,
     });
   }
   audit({

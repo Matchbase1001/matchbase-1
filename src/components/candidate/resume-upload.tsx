@@ -6,6 +6,7 @@ import { FileText, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { removeProfileResume, uploadProfileResume } from "@/server/actions/candidate";
 import { formatDate } from "@/lib/utils";
+import { DocumentOpenLink } from "@/components/applications/resume-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/form-controls";
@@ -70,9 +71,12 @@ export function ResumeUpload({ current }: { current: SavedResume | null }) {
             <div className="flex min-w-0 items-start gap-3">
               <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
               <div className="min-w-0">
-                <a href="/candidate/profile/resume" className="block truncate text-sm font-medium text-primary hover:underline">
-                  {current.fileName}
-                </a>
+                <DocumentOpenLink
+                  href="/candidate/profile/resume"
+                  fileName={current.fileName}
+                  mimeType={current.fileName.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+                  className="block truncate text-sm font-medium text-primary hover:underline"
+                />
                 <p className="text-xs text-muted-foreground">
                   {fileSize(current.sizeBytes)} · uploaded {formatDate(current.uploadedAt)}
                 </p>

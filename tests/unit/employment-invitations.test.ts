@@ -103,6 +103,24 @@ describe("employment invitations", () => {
     expect(state().employees!.some((e) => e.sourceInvitationId === id)).toBe(false);
   });
 
+  it("omitting expiry leaves expiresAt unset and stays pending forever until answered", async () => {
+    asMaya();
+    const res = await sendEmploymentInvitation({
+      candidateId: "cand_sam",
+      roleTitle: "No expiry role",
+      message: "",
+      expiresInDays: null,
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok || !res.data) throw new Error(!res.ok ? res.error : "missing data");
+    const invitationId = res.data.invitationId;
+    const inv = state().employmentInvitations!.find((i) => i.id === invitationId)!;
+    expect(inv.expiresAt).toBeUndefined();
+    expect(effectiveInvitationStatus(inv)).toBe("pending");
+    asSam();
+    expect((await respondEmploymentInvitation(inv.id, true)).ok).toBe(true);
+  });
+
   it("a withdrawn invitation cannot be accepted", async () => {
     const id = await sendToSam();
     asMaya();
@@ -143,6 +161,70 @@ describe("employment invitations", () => {
     await respondEmploymentInvitation(id, true);
     asMaya();
     const res = await sendEmploymentInvitation({ candidateId: "cand_sam", roleTitle: "Second", message: "", expiresInDays: 14 });
+    expect(res.ok).toBe(false);
+  });
+
+  it("accept reuses a manual employee matched by email instead of creating a second card", async () => {
+    const id = await sendToSam();
+    const s = state();
+    const cand = s.candidates.find((c) => c.id === "cand_sam")!;
+    // Invite already pending, then employer also Adds manually with the same email.
+    s.employees!.unshift({
+      id: "emp_manual_jonah",
+      orgId: "org_northwind",
+      fullName: cand.fullName,
+      email: cand.email,
+      workplaceIds: [],
+      roleTitle: "Retail Team Member",
+      skills: [],
+      qualifications: [],
+      employmentTypes: ["casual"],
+      startDate: "2026-01-01",
+      status: "onboarding",
+      leave: [],
+      version: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    asSam();
+    const res = await respondEmploymentInvitation(id, true);
+    expect(res.ok).toBe(true);
+    const jonahs = s.employees!.filter(
+      (e) => e.orgId === "org_northwind" && e.email.toLowerCase() === cand.email.toLowerCase() && e.status !== "ended",
+    );
+    expect(jonahs).toHaveLength(1);
+    expect(jonahs[0]!.id).toBe("emp_manual_jonah");
+    expect(jonahs[0]!.candidateId).toBe("cand_sam");
+    expect(jonahs[0]!.sourceInvitationId).toBe(id);
+  });
+
+  it("sending is blocked when a manual employee already shares the candidate email", async () => {
+    const s = state();
+    const cand = s.candidates.find((c) => c.id === "cand_sam")!;
+    s.employees!.unshift({
+      id: "emp_manual_block",
+      orgId: "org_northwind",
+      fullName: cand.fullName,
+      email: cand.email,
+      workplaceIds: [],
+      roleTitle: "Team member",
+      skills: [],
+      qualifications: [],
+      employmentTypes: ["casual"],
+      startDate: "2026-01-01",
+      status: "onboarding",
+      leave: [],
+      version: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    asMaya();
+    const res = await sendEmploymentInvitation({
+      candidateId: "cand_sam",
+      roleTitle: "Retail",
+      message: "",
+      expiresInDays: 14,
+    });
     expect(res.ok).toBe(false);
   });
 });
