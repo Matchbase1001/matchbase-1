@@ -92,6 +92,9 @@ export function emptyJobDetails(currency = "AUD"): JobDetailsInput {
     startDate: "",
     deadline: "",
     reference: "",
+    includeStartDate: false,
+    includeDeadline: false,
+    includePay: false,
   };
 }
 
@@ -119,6 +122,9 @@ export function jobToDetails(job: Job): JobDetailsInput {
     startDate: job.startDate?.slice(0, 10) ?? "",
     deadline: job.deadline?.slice(0, 10) ?? "",
     reference: job.reference ?? "",
+    includeStartDate: !!job.startDate,
+    includeDeadline: !!job.deadline,
+    includePay: !!job.salary,
   };
 }
 

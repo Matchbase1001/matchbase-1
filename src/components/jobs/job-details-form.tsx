@@ -149,27 +149,90 @@ export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetail
         </Select>
       </Field>
       <div className="grid grid-cols-2 gap-3 md:col-span-2 md:grid-cols-4">
-        <p id="pay-hint" className="col-span-2 text-xs text-muted-foreground md:col-span-4">
-          Pay is optional. Leave both pay fields blank to keep pay off the advertisement, or enter one amount for a fixed hourly rate.
-        </p>
-        <Field label={`Pay from (${value.currency})`} htmlFor="smin">
-          <Input id="smin" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMin)} disabled={disabled} onChange={(e) => set("salaryMin", payValue(e.target.value))} />
-        </Field>
-        <Field label={`Pay to (${value.currency})`} htmlFor="smax">
-          <Input id="smax" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMax)} disabled={disabled} onChange={(e) => set("salaryMax", payValue(e.target.value))} />
-        </Field>
         <Field label="Min hours / week" htmlFor="hmin" required>
           <Input id="hmin" type="number" min={0} max={80} value={String(value.hoursMin)} disabled={disabled} onChange={(e) => set("hoursMin", Number(e.target.value))} />
         </Field>
         <Field label="Max hours / week" htmlFor="hmax" required>
           <Input id="hmax" type="number" min={0} max={80} value={String(value.hoursMax)} disabled={disabled} onChange={(e) => set("hoursMax", Number(e.target.value))} />
         </Field>
-        <Field label="Start date" htmlFor="start">
-          <Input id="start" type="date" value={value.startDate ?? ""} disabled={disabled} onChange={(e) => set("startDate", e.target.value)} />
-        </Field>
-        <Field label="Application deadline" htmlFor="deadline">
-          <Input id="deadline" type="date" value={value.deadline ?? ""} disabled={disabled} onChange={(e) => set("deadline", e.target.value)} />
-        </Field>
+      </div>
+
+      <div className="space-y-3 md:col-span-2">
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={!!value.includeStartDate}
+            disabled={disabled}
+            onCheckedChange={(c) => {
+              const on = c === true;
+              onChange({ ...value, includeStartDate: on, startDate: on ? (value.startDate ?? "") : "" });
+            }}
+          />
+          <span>
+            <span className="font-medium">Include start date</span>
+            <span className="block text-xs text-muted-foreground">Optional. Tick if you want candidates to see when the role starts.</span>
+          </span>
+        </label>
+        {value.includeStartDate ? (
+          <Field label="Start date" htmlFor="start" required className="max-w-xs">
+            <Input id="start" type="date" value={value.startDate ?? ""} disabled={disabled} onChange={(e) => set("startDate", e.target.value)} />
+          </Field>
+        ) : null}
+
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={!!value.includeDeadline}
+            disabled={disabled}
+            onCheckedChange={(c) => {
+              const on = c === true;
+              onChange({ ...value, includeDeadline: on, deadline: on ? (value.deadline ?? "") : "" });
+            }}
+          />
+          <span>
+            <span className="font-medium">Include application deadline</span>
+            <span className="block text-xs text-muted-foreground">Optional. Tick if applications close on a specific date.</span>
+          </span>
+        </label>
+        {value.includeDeadline ? (
+          <Field label="Application deadline" htmlFor="deadline" required className="max-w-xs">
+            <Input id="deadline" type="date" value={value.deadline ?? ""} disabled={disabled} onChange={(e) => set("deadline", e.target.value)} />
+          </Field>
+        ) : null}
+
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={!!value.includePay}
+            disabled={disabled}
+            onCheckedChange={(c) => {
+              const on = c === true;
+              onChange({
+                ...value,
+                includePay: on,
+                salaryMin: on ? value.salaryMin : "",
+                salaryMax: on ? value.salaryMax : "",
+              });
+            }}
+          />
+          <span>
+            <span className="font-medium">Include pay</span>
+            <span className="block text-xs text-muted-foreground">Optional. Leave unticked to keep pay off the job listing.</span>
+          </span>
+        </label>
+        {value.includePay ? (
+          <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+            <p id="pay-hint" className="col-span-2 text-xs text-muted-foreground">
+              Enter a range, or one amount for a fixed rate. Pay appears on the advertisement once you save.
+            </p>
+            <Field label={`Pay from (${value.currency})`} htmlFor="smin" required>
+              <Input id="smin" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMin)} disabled={disabled} onChange={(e) => set("salaryMin", payValue(e.target.value))} />
+            </Field>
+            <Field label={`Pay to (${value.currency})`} htmlFor="smax">
+              <Input id="smax" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMax)} disabled={disabled} onChange={(e) => set("salaryMax", payValue(e.target.value))} />
+            </Field>
+          </div>
+        ) : null}
       </div>
       <Field label="Description" htmlFor="description" required className="md:col-span-2" hint="Describe the role, team and what a typical shift looks like.">
         <Textarea id="description" rows={5} value={value.description} disabled={disabled} onChange={(e) => set("description", e.target.value)} />

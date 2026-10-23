@@ -176,7 +176,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">{formatDate(job.createdAt)}</td>
                     <td className="px-3 py-3 text-right">
-                      <JobActions jobId={job.id} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
+                      <JobActions jobId={job.id} jobTitle={job.title} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
                     </td>
                   </tr>
                 ))}

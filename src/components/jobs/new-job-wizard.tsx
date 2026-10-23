@@ -35,8 +35,14 @@ function detailProblems(v: JobDetailsInput): string[] {
   if (!(Number(v.hoursMax) >= 0) || Number.isNaN(Number(v.hoursMax))) p.push("Enter maximum hours per week.");
   else if (Number(v.hoursMax) < Number(v.hoursMin)) p.push("Maximum weekly hours must be at least the minimum.");
   if (v.description.trim().length < 20) p.push("Describe the role in at least 20 characters.");
-  if ([v.salaryMin, v.salaryMax].some((x) => x !== "" && x !== undefined && !(Number(x) >= 0))) p.push("Pay can't be negative.");
-  else if (v.salaryMin !== "" && v.salaryMax !== "" && Number(v.salaryMax) < Number(v.salaryMin)) p.push("Maximum pay must be at least the minimum.");
+  if (v.includeStartDate && !v.startDate) p.push("Choose a start date, or untick Include start date.");
+  if (v.includeDeadline && !v.deadline) p.push("Choose an application deadline, or untick Include application deadline.");
+  if (v.includePay) {
+    const blank = (x: unknown) => x === "" || x === undefined || x === null;
+    if (blank(v.salaryMin) && blank(v.salaryMax)) p.push("Enter the pay to advertise, or untick Include pay.");
+    else if ([v.salaryMin, v.salaryMax].some((x) => !blank(x) && !(Number(x) >= 0))) p.push("Pay can't be negative.");
+    else if (!blank(v.salaryMin) && !blank(v.salaryMax) && Number(v.salaryMax) < Number(v.salaryMin)) p.push("Maximum pay must be at least the minimum.");
+  }
   for (const issue of [v.title, v.description].flatMap(checkCriterionText)) p.push(issue.message);
   return p;
 }

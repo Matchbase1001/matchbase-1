@@ -15,6 +15,11 @@ export const DEMO_BUSINESS_DETAILS: Record<string, { abn?: string; legalName: st
   org_kestrel: { legalName: "Kestrel Logistics Ltd", workplaces: [] },
   org_brightpath: { legalName: "Brightpath Learning Inc.", workplaces: [] },
   org_atlas: { legalName: "Atlas Fieldworks LLC", workplaces: [] },
+  org_hybe: {
+    abn: "51824753556",
+    legalName: "Hybe Collective Pty Ltd",
+    workplaces: [{ id: "wp_hybe_sydney", label: "Sydney HQ" }],
+  },
 };
 
 /**

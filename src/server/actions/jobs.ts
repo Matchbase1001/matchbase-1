@@ -233,6 +233,63 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
   });
 }
 
+/**
+ * Permanently deletes a job and its hiring data (applications, interviews,
+ * clarifications, scenarios, invitations tied to it). Closing is softer —
+ * use this only when the employer confirms they want it gone.
+ */
+export async function deleteJob(jobId: string): Promise<ActionResult> {
+  return run(async () => {
+    const ctx = await requireEmployer("jobs:edit");
+    const state = db();
+    const job = assertJobAccess(
+      ctx,
+      state.jobs.find((j) => j.id === jobId),
+    );
+    const appIds = new Set(state.applications.filter((a) => a.jobId === job.id).map((a) => a.id));
+
+    state.jobs = state.jobs.filter((j) => j.id !== job.id);
+    state.applications = state.applications.filter((a) => a.jobId !== job.id);
+    state.clarifications = state.clarifications.filter((c) => c.jobId !== job.id);
+    state.interviews = state.interviews.filter((i) => i.jobId !== job.id);
+    state.candidateInvitations = state.candidateInvitations.filter((i) => i.jobId !== job.id);
+    state.hiringScenarios = state.hiringScenarios.filter((s) => s.jobId !== job.id);
+    state.matchingRuns = state.matchingRuns.filter((r) => r.jobId !== job.id);
+    state.importJobs = state.importJobs.filter((i) => i.jobId !== job.id);
+    state.shortlists = state.shortlists.flatMap((s) => {
+      const applicationIds = s.applicationIds.filter((id) => !appIds.has(id));
+      if (s.jobId === job.id) return applicationIds.length ? [{ ...s, jobId: undefined, applicationIds }] : [];
+      return [{ ...s, applicationIds }];
+    });
+
+    for (const m of state.members) {
+      if (m.orgId === ctx.org.id && m.assignedJobIds.includes(job.id)) {
+        m.assignedJobIds = m.assignedJobIds.filter((id) => id !== job.id);
+      }
+    }
+    if (state.autoApplyQueue) state.autoApplyQueue = state.autoApplyQueue.filter((q) => q.jobId !== job.id);
+    if (state.employmentInvitations) {
+      state.employmentInvitations = state.employmentInvitations.map((inv) => (inv.jobId === job.id ? { ...inv, jobId: undefined } : inv));
+    }
+    if (state.recruitmentRequests) {
+      state.recruitmentRequests = state.recruitmentRequests.map((r) => (r.jobId === job.id ? { ...r, jobId: undefined } : r));
+    }
+    if (state.offers) {
+      const offerIds = new Set(state.offers.filter((o) => o.jobId === job.id || appIds.has(o.applicationId)).map((o) => o.id));
+      state.offers = state.offers.filter((o) => !offerIds.has(o.id));
+      if (state.contracts) state.contracts = state.contracts.filter((c) => !offerIds.has(c.offerId));
+    }
+
+    invalidateJob(job.id);
+    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.deleted", targetType: "job", targetId: job.id, detail: job.title });
+    commit();
+    revalidatePath("/employer", "layout");
+    revalidatePath("/candidate/jobs");
+    revalidatePath(`/apply/${job.slug}`);
+    return undefined;
+  });
+}
+
 export async function setMarketplaceVisibility(jobId: string, visible: boolean): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("jobs:publish");

@@ -67,6 +67,8 @@ const PERSONAS: Record<string, { userId: string; orgId?: string }> = {
   owner: { userId: DEMO_IDS.maya, orgId: DEMO_IDS.northwind },
   recruiter: { userId: DEMO_IDS.daniel, orgId: DEMO_IDS.northwind },
   hiring_manager: { userId: DEMO_IDS.priya, orgId: DEMO_IDS.northwind },
+  /** Fresh Hybe Collective owner — no seeded jobs or applications. */
+  hybe_owner: { userId: DEMO_IDS.andy, orgId: DEMO_IDS.hybe },
   candidate: { userId: DEMO_IDS.sam },
   platform_admin: { userId: DEMO_IDS.alex },
 };

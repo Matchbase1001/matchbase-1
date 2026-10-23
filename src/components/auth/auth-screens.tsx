@@ -80,6 +80,7 @@ const PERSONAS = {
       blurb: "Screens applicants, sends clarifications, schedules interviews.",
     },
     { id: "hiring_manager", name: "Priya Raman", role: "Employer · Hiring manager", org: "Northwind Collective", icon: UsersRound, blurb: "Sees only assigned vacancies and leaves feedback." },
+    { id: "hybe_owner", name: "Andy Kang", role: "Employer · Owner", org: "Hybe Collective", icon: Briefcase, blurb: "Fresh account: no jobs or applicants yet — for clean employer-side testing." },
     { id: "platform_admin", name: "Alex Morgan", role: "Platform admin", org: "Operations", icon: ShieldCheck, blurb: "Aggregated platform metrics — no candidate PII by default." },
   ],
   seeker: [{ id: "candidate", name: "Jonah Kim", role: "Job seeker", org: "Sydney", icon: UserRound, blurb: "Answers clarifications, manages availability and privacy." }],
@@ -142,7 +143,8 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
                   {" "}
                   Personal passcodes for billing, team and settings: Maya <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_maya.passcode}</code>, Daniel{" "}
                   <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_daniel.passcode}</code>, Priya{" "}
-                  <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_priya.passcode}</code>.
+                  <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_priya.passcode}</code>, Andy{" "}
+                  <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_andy.passcode}</code>.
                 </>
               ) : null}
             </CardDescription>

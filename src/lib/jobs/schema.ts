@@ -122,11 +122,26 @@ const jobDetailsFields = z.object({
     .optional()
     .or(z.literal("").transform(() => undefined)),
   reference: z.string().trim().max(40).optional(),
+  /** UI-only: when false, start date / deadline / pay are omitted from the listing. Not stored on Job. */
+  includeStartDate: z.boolean().optional(),
+  includeDeadline: z.boolean().optional(),
+  includePay: z.boolean().optional(),
 });
 
 export const jobDetailsSchema = jobDetailsFields.superRefine((v, ctx) => {
+  if (v.includePay) {
+    if (v.salaryMin === undefined && v.salaryMax === undefined) {
+      ctx.addIssue({ code: "custom", path: ["salaryMin"], message: "Enter the pay to advertise, or untick Include pay." });
+    }
+  }
   if (v.salaryMin !== undefined && v.salaryMax !== undefined && v.salaryMax < v.salaryMin) {
     ctx.addIssue({ code: "custom", path: ["salaryMax"], message: "Maximum pay must be at least the minimum." });
+  }
+  if (v.includeStartDate && !v.startDate) {
+    ctx.addIssue({ code: "custom", path: ["startDate"], message: "Choose a start date, or untick Include start date." });
+  }
+  if (v.includeDeadline && !v.deadline) {
+    ctx.addIssue({ code: "custom", path: ["deadline"], message: "Choose an application deadline, or untick Include application deadline." });
   }
   if (!/\b\d{4}\b/.test(v.locationLabel)) {
     ctx.addIssue({ code: "custom", path: ["locationLabel"], message: "Enter a suburb or postcode, then pick a match from the list." });

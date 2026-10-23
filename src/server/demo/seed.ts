@@ -49,6 +49,8 @@ export const DEMO_MEMBER_PROFILES: Record<string, DemoMemberProfile> = {
   usr_maya: { passcode: "1234", phone: "+61 400 555 101", legalName: "Maya Lin Chen" },
   usr_daniel: { passcode: "2345", phone: "+61 400 555 102", legalName: "Daniel Okafor" },
   usr_priya: { passcode: "3456", phone: "+61 400 555 103", legalName: "Priya Raman" },
+  // Fresh employer account for clean employer-side testing (no seeded jobs or applicants).
+  usr_andy: { passcode: "4567", phone: "+61 400 555 104", legalName: "Andy Kang" },
 };
 
 export const DEMO_IDS = {
@@ -57,6 +59,8 @@ export const DEMO_IDS = {
   kestrel: "org_kestrel",
   brightpath: "org_brightpath",
   atlas: "org_atlas",
+  /** Empty employer org for clean testing — no jobs, applications or workforce seed. */
+  hybe: "org_hybe",
   maya: "usr_maya",
   daniel: "usr_daniel",
   priya: "usr_priya",
@@ -66,6 +70,7 @@ export const DEMO_IDS = {
   oliver: "usr_oliver",
   lena: "usr_lena",
   marcus: "usr_marcus",
+  andy: "usr_andy",
   samCandidate: "cand_sam",
   flagshipJob: "job_flagship",
   cafeJob: "job_cafe",
@@ -148,6 +153,17 @@ export function seedDemoState(now: Date = new Date()): DemoState {
       isDemo: true,
       settings: orgSettings("AUD", "Australia/Brisbane"),
     },
+    {
+      id: DEMO_IDS.hybe,
+      name: "Hybe Collective",
+      slug: "hybe",
+      industry: "Multi-sector",
+      headquarters: "Sydney, Australia",
+      planId: "business",
+      createdAt: daysAgo(1),
+      isDemo: true,
+      settings: orgSettings("AUD", "Australia/Sydney"),
+    },
   ];
 
   // -------------------------------------------------------------------------
@@ -172,17 +188,18 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     mkUser(DEMO_IDS.oliver, "Oliver Hughes", "oliver@kestrel.demo"),
     mkUser(DEMO_IDS.lena, "Lena Moreau", "lena@brightpath.demo"),
     mkUser(DEMO_IDS.marcus, "Marcus Reyes", "marcus@atlas.demo"),
+    mkUser(DEMO_IDS.andy, "Andy Kang", "andy@hybe.demo"),
   ];
   const credentials = users.map((u) => ({ userId: u.id, passwordHash: pw }));
 
-  const member = (orgId: string, userId: string, role: OrgMember["role"], title: string, assignedJobIds: string[] = []): OrgMember => ({
+  const member = (orgId: string, userId: string, role: OrgMember["role"], title: string, assignedJobIds: string[] = [], joinedDaysAgo = 380): OrgMember => ({
     id: id("mem"),
     orgId,
     userId,
     role,
     title,
     assignedJobIds,
-    joinedAt: daysAgo(380),
+    joinedAt: daysAgo(joinedDaysAgo),
   });
   const members: OrgMember[] = [
     member(DEMO_IDS.northwind, DEMO_IDS.maya, "owner", "Head of Talent"),
@@ -193,6 +210,8 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     member(DEMO_IDS.kestrel, DEMO_IDS.oliver, "owner", "Operations Director"),
     member(DEMO_IDS.brightpath, DEMO_IDS.lena, "owner", "Centre Director"),
     member(DEMO_IDS.atlas, DEMO_IDS.marcus, "owner", "Plant Manager"),
+    // Fresh owner account: Hybe has no jobs or applications in this seed.
+    member(DEMO_IDS.hybe, DEMO_IDS.andy, "owner", "Founder", [], 1),
   ];
 
   // -------------------------------------------------------------------------

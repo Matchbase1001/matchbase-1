@@ -15,18 +15,35 @@ const details = (patch: Partial<JobDetailsInput> = {}): JobDetailsInput => ({
 });
 
 describe("job details pay is optional", () => {
-  it("starts new jobs with blank pay", () => {
+  it("starts new jobs with blank pay and optional toggles off", () => {
     const d = emptyJobDetails();
     expect(d.salaryMin).toBe("");
     expect(d.salaryMax).toBe("");
+    expect(d.includePay).toBe(false);
+    expect(d.includeStartDate).toBe(false);
+    expect(d.includeDeadline).toBe(false);
   });
 
-  it("accepts blank pay and stores no salary", () => {
+  it("accepts blank pay and stores no salary when Include pay is unticked", () => {
     const parsed = jobDetailsSchema.safeParse(details());
     expect(parsed.success).toBe(true);
     expect(parsed.data?.salaryMin).toBeUndefined();
     expect(parsed.data?.salaryMax).toBeUndefined();
     expect(salaryFromDetails(parsed.data!)).toBeUndefined();
+  });
+
+  it("requires pay amounts when Include pay is ticked", () => {
+    const blank = jobDetailsSchema.safeParse(details({ includePay: true }));
+    expect(blank.success).toBe(false);
+    expect(blank.error?.issues.some((i) => i.message.includes("Include pay"))).toBe(true);
+    expect(jobDetailsSchema.safeParse(details({ includePay: true, salaryMin: 30 })).success).toBe(true);
+  });
+
+  it("requires dates only when their Include toggles are ticked", () => {
+    expect(jobDetailsSchema.safeParse(details({ includeStartDate: true })).success).toBe(false);
+    expect(jobDetailsSchema.safeParse(details({ includeStartDate: true, startDate: "2026-11-01" })).success).toBe(true);
+    expect(jobDetailsSchema.safeParse(details({ includeDeadline: true })).success).toBe(false);
+    expect(jobDetailsSchema.safeParse(details({ includeDeadline: true, deadline: "2026-11-15" })).success).toBe(true);
   });
 
   it("rejects a maximum below the minimum only when both are entered", () => {

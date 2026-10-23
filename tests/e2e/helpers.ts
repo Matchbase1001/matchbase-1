@@ -1,9 +1,9 @@
 import { expect, type Browser, type Page } from "@playwright/test";
 
-export type Persona = "Maya Chen" | "Daniel Okafor" | "Priya Raman" | "Jonah Kim" | "Alex Morgan";
+export type Persona = "Maya Chen" | "Daniel Okafor" | "Priya Raman" | "Andy Kang" | "Jonah Kim" | "Alex Morgan";
 
-/** Seeded personal passcodes for the Northwind demo team. */
-export const DEMO_PASSCODES = { "Maya Chen": "1234", "Daniel Okafor": "2345", "Priya Raman": "3456" } as const;
+/** Seeded personal passcodes for demo employer accounts. */
+export const DEMO_PASSCODES = { "Maya Chen": "1234", "Daniel Okafor": "2345", "Priya Raman": "3456", "Andy Kang": "4567" } as const;
 
 /** Signs in through the demo persona picker, in a fresh browser context: Sam on the job seeker site, everyone else on the employer site. */
 export async function signInAs(browser: Browser, persona: Persona): Promise<Page> {

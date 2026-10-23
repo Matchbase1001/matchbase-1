@@ -10,7 +10,15 @@ import { Button } from "@/components/ui/button";
 import { JobDetailsForm } from "./job-details-form";
 
 export function cleanDetails(v: JobDetailsInput): JobDetailsInput {
-  return { ...v, responsibilities: (v.responsibilities ?? []).map((r) => r.trim()).filter(Boolean) };
+  return {
+    ...v,
+    responsibilities: (v.responsibilities ?? []).map((r) => r.trim()).filter(Boolean),
+    // Unticked options must not carry leftover values into save/publish.
+    startDate: v.includeStartDate ? v.startDate : "",
+    deadline: v.includeDeadline ? v.deadline : "",
+    salaryMin: v.includePay ? v.salaryMin : "",
+    salaryMax: v.includePay ? v.salaryMax : "",
+  };
 }
 
 export function JobDetailsEditor({ jobId, initial, canEdit }: { jobId: string; initial: JobDetailsInput; canEdit: boolean }) {

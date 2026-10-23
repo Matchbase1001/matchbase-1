@@ -104,17 +104,22 @@ export function ConfirmDialog({
   confirmLabel = "Confirm",
   destructive,
   onConfirm,
+  open,
+  onOpenChange,
 }: {
-  trigger: React.ReactNode;
+  /** Optional when controlling the dialog with `open` / `onOpenChange` (e.g. from a menu item). */
+  trigger?: React.ReactNode;
   title: string;
   description: React.ReactNode;
   confirmLabel?: string;
   destructive?: boolean;
   onConfirm: () => void | Promise<void>;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   return (
-    <RAlert.Root>
-      <RAlert.Trigger asChild>{trigger}</RAlert.Trigger>
+    <RAlert.Root open={open} onOpenChange={onOpenChange}>
+      {trigger ? <RAlert.Trigger asChild>{trigger}</RAlert.Trigger> : null}
       <RAlert.Portal>
         <RAlert.Overlay className="fixed inset-0 z-50 bg-navy/40 dark:bg-black/60" />
         <RAlert.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-5 shadow-2xl">

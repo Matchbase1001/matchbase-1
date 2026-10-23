@@ -20,10 +20,11 @@ Open `/login` and pick a demo persona. No setup or credentials are needed; demo 
 | Maya Chen     | Owner, Northwind (Business plan) | Employer dashboard                            |
 | Daniel Okafor | Recruiter, Northwind             | Employer dashboard                            |
 | Priya Raman   | Hiring manager, Northwind        | Only the jobs she's assigned to               |
-| Jonah Kim    | Candidate                        | Candidate dashboard                           |
+| Andy Kang     | Owner, Hybe Collective (fresh)   | Employer dashboard — no jobs or applicants yet |
+| Jonah Kim     | Candidate                        | Candidate dashboard                           |
 | Alex Morgan   | Platform administrator           | `/admin` (aggregates only, no candidate data) |
 
-Seeded demo accounts also accept email + password sign-in with the password `matchbase-demo` (e.g. `maya@northwind.demo`). One-click persona sign-in is disabled outside demo mode.
+Seeded demo accounts also accept email + password sign-in with the password `matchbase-demo` (e.g. `maya@northwind.demo`, `andy@hybe.demo`). One-click persona sign-in is disabled outside demo mode. Andy's personal passcode for billing/team/settings is `4567`.
 
 Reset the demo data at any time with `npm run demo:reset`, or from **Settings → Reset demo data** as an organisation owner.
 

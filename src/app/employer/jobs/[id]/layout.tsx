@@ -42,7 +42,7 @@ export default async function JobLayout({ children, params }: LayoutProps<"/empl
         actions={
           <>
             <JobPreviewButton job={job} orgName={ctx.org.name} />
-            <JobActions jobId={job.id} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
+            <JobActions jobId={job.id} jobTitle={job.title} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
           </>
         }
       />

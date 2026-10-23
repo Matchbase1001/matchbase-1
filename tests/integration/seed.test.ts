@@ -8,12 +8,20 @@ describe("demo seed", () => {
   const ms = performance.now() - started;
 
   it("produces the documented volumes", () => {
-    expect(state.organisations).toHaveLength(5);
+    expect(state.organisations).toHaveLength(6);
     expect(state.jobs).toHaveLength(15);
     expect(state.candidates.filter((c) => !c.applicantOnly).length).toBeGreaterThanOrEqual(300);
     expect(state.applications.length).toBeGreaterThan(3400);
     expect(state.applications.filter((a) => a.jobId === DEMO_IDS.flagshipJob).length).toBeGreaterThanOrEqual(2400);
     expect(ms).toBeLessThan(15_000);
+  });
+
+  it("seeds Andy Kang / Hybe Collective as a fresh employer with no jobs or applications", () => {
+    expect(state.organisations.some((o) => o.id === DEMO_IDS.hybe && o.name === "Hybe Collective")).toBe(true);
+    expect(state.users.some((u) => u.id === DEMO_IDS.andy && u.name === "Andy Kang")).toBe(true);
+    expect(state.members.some((m) => m.orgId === DEMO_IDS.hybe && m.userId === DEMO_IDS.andy && m.role === "owner")).toBe(true);
+    expect(state.jobs.filter((j) => j.orgId === DEMO_IDS.hybe)).toHaveLength(0);
+    expect(state.applications.filter((a) => a.orgId === DEMO_IDS.hybe)).toHaveLength(0);
   });
 
   it("never closes applications without a human decision", () => {
