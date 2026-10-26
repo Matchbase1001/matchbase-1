@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DemoNotice, EmptyState, PageHeader } from "@/components/ui/misc";
 import { UrlSelect } from "@/components/ui/url-filters";
-import { canPublishPublicly, VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
+import { canPublishPublicly, FULLY_VERIFY_HREF, VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
 import { SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { ApplicationSource } from "@/lib/domain/types";
 import { formatDateTime, formatNumber, pct, relativeTime } from "@/lib/utils";
@@ -73,7 +73,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
               <p className="text-sm text-muted-foreground">{vLabel.description}</p>
             </div>
             <Button asChild variant="secondary">
-              <Link href="/employer/settings#business">View verification</Link>
+              <Link href={FULLY_VERIFY_HREF}>Fully verify your account</Link>
             </Button>
           </CardContent>
         </Card>

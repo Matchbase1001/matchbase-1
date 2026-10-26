@@ -223,8 +223,8 @@ export function NewJobWizard({
                   <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] dark:border-amber-900/50 dark:bg-amber-950/30" data-testid="publish-blocked">
                     <p className="font-semibold text-[#172b4d] dark:text-foreground">{PUBLISH_BLOCKED_HEADING}</p>
                     <p className="mt-1 text-muted-foreground">{PUBLISH_BLOCKED_MESSAGE}</p>
-                    <a href="/employer/settings#business" className="mt-2 inline-block font-medium text-[#0052cc] hover:underline dark:text-primary">
-                      Continue verification
+                    <a href="/employer/verification" className="mt-2 inline-block font-medium text-[#0052cc] hover:underline dark:text-primary">
+                      Fully verify your account
                     </a>
                   </div>
                 ) : canPublish ? (

@@ -106,6 +106,13 @@ export interface OrganisationVerification {
   identityCheck?: { status: IdentityCheckStatus; providerRef?: string; updatedAt?: ISODate; note?: string };
   /** Layer-three authority to represent the business. Required for business_verified. */
   authorityCheck?: { status: AuthorityCheckStatus; method?: string; providerRef?: string; updatedAt?: ISODate; note?: string };
+  /** Company-domain email OTP passed during Fully verify. */
+  domainEmailVerifiedAt?: ISODate;
+  domainEmail?: string;
+  /** Latest Fully-verify AI assessment summary (employer + admin visible). */
+  aiAssessment?: VerificationAiAssessment;
+  /** Evidence packs submitted via Fully verify your account. */
+  submissions?: VerificationSubmission[];
   /** Summary of the ABR answer at the time of the check. */
   abr?: {
     result: "active" | "inactive" | "not_found" | "unavailable";
@@ -114,6 +121,64 @@ export interface OrganisationVerification {
     abnStatus?: string;
     businessNames?: string[];
   };
+}
+
+export type VerificationMethod = "domain_email" | "business_documents" | "director_identity" | "address_proof" | "manual_review";
+
+export type VerificationDocType =
+  | "asic_extract"
+  | "certificate_of_registration"
+  | "ato_correspondence"
+  | "bank_letter"
+  | "utility_bill"
+  | "commercial_lease"
+  | "liability_insurance"
+  | "industry_licence"
+  | "franchise_agreement"
+  | "government_id";
+
+export type VerificationAiRecommendation = "approve" | "need_more_info" | "reject_for_review";
+
+export interface VerificationAiFieldMatch {
+  field: string;
+  status: "matched" | "partial" | "missing" | "mismatch";
+  detail: string;
+}
+
+export interface VerificationAiAssessment {
+  score: number;
+  recommendation: VerificationAiRecommendation;
+  fields: VerificationAiFieldMatch[];
+  summary: string;
+  checklist?: string[];
+  assessedAt: ISODate;
+}
+
+export interface VerificationEvidenceFile {
+  id: ID;
+  docType: VerificationDocType;
+  fileName: string;
+  storageKey?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  /** Declared / OCR-stub fields for demo AI matching. */
+  declaredName?: string;
+  declaredAbn?: string;
+  declaredAddress?: string;
+}
+
+export interface VerificationSubmission {
+  id: ID;
+  method: VerificationMethod;
+  submittedAt: ISODate;
+  submittedBy: ID;
+  evidence: VerificationEvidenceFile[];
+  /** Domain email used for OTP path. */
+  domainEmail?: string;
+  declarationAccepted?: boolean;
+  officerName?: string;
+  aiAssessment?: VerificationAiAssessment;
+  note?: string;
 }
 
 export interface OrganisationSettings {

@@ -23,9 +23,11 @@ export function canActAsVerifiedOrganisation(org: Pick<Organisation, "verificati
 }
 
 export const PUBLISH_BLOCKED_MESSAGE =
-  "Your job is saved and ready to preview. Complete Matchbase employer verification to publish your job and connect with candidates.";
+  "Your job is saved and ready to preview. Fully verify your account to publish your job and connect with candidates.";
 
-export const PUBLISH_BLOCKED_HEADING = "Verify your employer account to publish";
+export const PUBLISH_BLOCKED_HEADING = "Fully verify your account to publish";
+
+export const FULLY_VERIFY_HREF = "/employer/verification";
 
 /** Labels for staff- and employer-facing screens. Only `business_verified` may be called verified. */
 export const VERIFICATION_LABELS: Record<
@@ -46,7 +48,7 @@ export const VERIFICATION_LABELS: Record<
     label: "Employer account — ABN checked",
     tone: "primary",
     description:
-      "Your ABN is active on the ABR and the name matches. Complete authority verification before publishing or contacting candidates as this organisation.",
+      "Your ABN is active on the ABR and the name matches. Fully verify your account with documents or company email before publishing or contacting candidates.",
   },
   business_verified: {
     label: "Verified organisation",

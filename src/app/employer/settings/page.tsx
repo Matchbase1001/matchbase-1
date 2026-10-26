@@ -10,11 +10,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Avatar, PageHeader } from "@/components/ui/misc";
 import { resolveAccess } from "@/lib/access/member-access";
 import { formatAbn } from "@/lib/abn/format";
-import { VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
+import { FULLY_VERIFY_HREF, VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
 import { formatDate } from "@/lib/utils";
 import type { OrgSettingsInput } from "@/server/actions/settings";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -88,7 +89,14 @@ export default async function SettingsPage() {
                 </>
               ) : null}
             </dl>
-            <p className="mt-4 text-xs text-muted-foreground">To change your ABN or legal name, contact Matchbase Support from an authorised representative.</p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              {verificationStatus(ctx.org) !== "business_verified" ? (
+                <Button asChild size="sm">
+                  <Link href={FULLY_VERIFY_HREF}>Fully verify your account</Link>
+                </Button>
+              ) : null}
+              <p className="text-xs text-muted-foreground">To change your ABN or legal name, contact Matchbase Support from an authorised representative.</p>
+            </div>
           </CardContent>
         </Card>
 

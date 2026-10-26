@@ -81,7 +81,7 @@ const ITEMS: Record<Workspace, NavItem[]> = {
   ],
   workplace: [
     { key: "roster", label: "Schedule", icon: CalendarDays },
-    { key: "employees", label: "People", icon: UsersRound },
+    { key: "employees", label: "My Team", icon: UsersRound },
     { key: "payroll", label: "Payroll", icon: CreditCard, activePrefixes: ["/employer/payroll", "/employer/timesheets"] },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages/team", badgeKey: "teamMessages" },
     {

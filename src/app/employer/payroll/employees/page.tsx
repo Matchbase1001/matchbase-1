@@ -147,7 +147,7 @@ export default async function PayrollEmployeesPage({
         <p className="border-t border-[#dfe1e6] px-4 py-3 text-[13px] text-[#6b7785] dark:border-border dark:text-muted-foreground">
           Showing {rows.length} employee{rows.length === 1 ? "" : "s"}
           {" | "}
-          <span className="italic">* Employees without email addresses can&apos;t be invited. Add email on their profile in People.</span>
+          <span className="italic">* Employees without email addresses can&apos;t be invited. Add email on their profile in My Team.</span>
         </p>
       </XeroPanel>
     </>

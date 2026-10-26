@@ -49,7 +49,7 @@ export default async function BusinessReviewsPage({ searchParams }: PageProps<"/
     <>
       <PageHeader
         title="Business reviews"
-        description="Check employers' business details by hand. Verifying is the only way an organisation becomes a verified business. Every decision is recorded in the audit log."
+        description="Review Fully verify submissions, AI assessments and evidence. Verifying is the only way an organisation becomes a verified business (unless dual-signal auto-verify already passed). Every decision is recorded in the audit log."
       />
       <nav aria-label="Review status" className="mb-6 flex flex-wrap gap-2">
         {(Object.keys(FILTERS) as FilterKey[]).map((k) => (
@@ -141,6 +141,42 @@ export default async function BusinessReviewsPage({ searchParams }: PageProps<"/
                           </span>
                           {v.reason ? <span className="mt-0.5 block">{v.reason}</span> : null}
                         </p>
+                      ) : null}
+                      {v?.domainEmailVerifiedAt ? (
+                        <p className="text-sm">
+                          <span className="font-medium">Company email verified</span>
+                          <span className="block text-muted-foreground">
+                            {v.domainEmail} · {formatDate(v.domainEmailVerifiedAt)}
+                          </span>
+                        </p>
+                      ) : null}
+                      {v?.aiAssessment ? (
+                        <div className="rounded-md border border-border bg-surface px-3 py-2 text-sm" data-testid="admin-ai-assessment">
+                          <p className="font-medium">
+                            AI assessment · {v.aiAssessment.recommendation.replaceAll("_", " ")} · {v.aiAssessment.score}/100
+                          </p>
+                          <p className="text-muted-foreground">{v.aiAssessment.summary}</p>
+                          {v.aiAssessment.fields.slice(0, 6).map((f) => (
+                            <p key={`${f.field}-${f.status}`} className="text-xs text-muted-foreground">
+                              {f.status}: {f.field} — {f.detail}
+                            </p>
+                          ))}
+                        </div>
+                      ) : null}
+                      {v?.submissions?.length ? (
+                        <div className="text-sm">
+                          <p className="font-medium">Evidence ({v.submissions.length} submission{v.submissions.length === 1 ? "" : "s"})</p>
+                          <ul className="mt-1 space-y-1 text-muted-foreground">
+                            {v.submissions.slice(-3).map((s) => (
+                              <li key={s.id}>
+                                {s.method.replaceAll("_", " ")} · {formatDate(s.submittedAt)}
+                                {s.evidence.length
+                                  ? ` · ${s.evidence.map((e) => e.fileName).join(", ")}`
+                                  : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       ) : null}
                     </div>
                   </CardContent>

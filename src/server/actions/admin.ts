@@ -95,7 +95,7 @@ export async function reviewBusiness(orgId: string, input: z.input<typeof review
     const message = OWNER_MESSAGE[to as keyof typeof OWNER_MESSAGE];
     if (message) {
       for (const m of state.members.filter((m) => m.orgId === org.id && m.role === "owner")) {
-        notify({ userId: m.userId, kind: "system", title: message.title, body: message.body, href: "/employer/settings#business" });
+        notify({ userId: m.userId, kind: "system", title: message.title, body: message.body, href: "/employer/verification" });
       }
     }
     commit(paused);
