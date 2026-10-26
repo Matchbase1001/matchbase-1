@@ -41,7 +41,8 @@ export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoS
   state.employmentInvitations ??= [];
 
   consolidateDuplicateEmployees(state);
-  seedDemoSuperBatches(state);
+  // Call after collections exist; function is declared below (hoisted).
+  void seedDemoSuperBatches(state);
 
   const orgId = "org_northwind";
   if (!state.organisations.some((o) => o.id === orgId)) return state;

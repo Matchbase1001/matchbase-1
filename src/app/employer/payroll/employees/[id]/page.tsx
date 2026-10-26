@@ -5,11 +5,7 @@ import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { aud, nextPaymentDate, payFrequencyLabel, safeDateLabel } from "@/lib/payroll/display";
 import { buildWeekGrid, weekMondayDate } from "@/lib/payroll/timesheet-week";
-import {
-  EMPLOYEE_TABS,
-  EmployeeProfileShell,
-  type EmployeeTabId,
-} from "@/components/payroll/employee-profile-shell";
+import { EmployeeProfileShell } from "@/components/payroll/employee-profile-shell";
 import {
   BankTabForm,
   DetailsTabForm,
@@ -22,6 +18,7 @@ import {
   TaxesTabForm,
 } from "@/components/payroll/employee-tab-forms";
 import { XeroPanel } from "@/components/payroll/payroll-chrome";
+import { isEmployeeTabId, type EmployeeTabId } from "@/lib/payroll/employee-tabs";
 
 export const metadata: Metadata = { title: "Employee · Payroll" };
 
@@ -57,7 +54,7 @@ export default async function PayrollEmployeeProfilePage({
 
   const { id } = await params;
   const { tab: tabParam } = await searchParams;
-  const tab = (EMPLOYEE_TABS.some((t) => t.id === tabParam) ? tabParam : "details") as EmployeeTabId;
+  const tab: EmployeeTabId = isEmployeeTabId(tabParam) ? tabParam : "details";
 
   const state = wf(db());
   const employee = (state.employees ?? []).find((e) => e.id === id && e.orgId === ctx.org.id);
