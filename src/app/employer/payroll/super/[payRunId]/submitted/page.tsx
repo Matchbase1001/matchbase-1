@@ -54,6 +54,7 @@ export default async function SuperSubmittedPage({
         submissionDate={submissionDate}
         contributionCount={batch.contributionCount}
         totalCents={batch.amountCents}
+        channel={run.superPayment?.channel === "email" ? "email" : "sms"}
       />
       <p className="mx-auto mt-4 max-w-lg text-center text-[12px] text-[#6b7785]">
         Demo only — no SMS provider is connected. Use the code shown in the toast when you submitted, or tap Send code

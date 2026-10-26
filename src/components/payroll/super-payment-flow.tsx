@@ -30,7 +30,7 @@ export function SuperStatusBadge({ status }: { status: string }) {
   );
 }
 
-/** Sidebar actions on Make payment: Submit for approval / Mark as paid (demo). */
+/** Sidebar actions on Make payment: Submit for approval + SMS/email 2FA (demo). */
 export function SuperSubmitPanel({
   payRunId,
   contributionCount,
@@ -46,6 +46,7 @@ export function SuperSubmitPanel({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [channel, setChannel] = useState<"sms" | "email">("sms");
 
   return (
     <aside className="rounded-lg border border-[#dfe1e6] bg-white p-5 shadow-sm dark:border-border dark:bg-surface">
@@ -78,14 +79,28 @@ export function SuperSubmitPanel({
           </div>
         </div>
       </div>
+      <fieldset className="mt-4">
+        <legend className="text-[13px] font-semibold text-[#172b4d] dark:text-foreground">Authorisation code</legend>
+        <p className="mt-1 text-[12px] text-[#6b7785]">Send a one-time code before Approve and pay.</p>
+        <div className="mt-2 space-y-2">
+          <label className="flex items-center gap-2 rounded-md border border-[#dfe1e6] p-2.5 text-[14px] dark:border-border">
+            <input type="radio" name="authChannel" checked={channel === "sms"} onChange={() => setChannel("sms")} />
+            SMS code
+          </label>
+          <label className="flex items-center gap-2 rounded-md border border-[#dfe1e6] p-2.5 text-[14px] dark:border-border">
+            <input type="radio" name="authChannel" checked={channel === "email"} onChange={() => setChannel("email")} />
+            Email code
+          </label>
+        </div>
+      </fieldset>
       <button
         type="button"
         disabled={!canSubmit || pending || contributionCount === 0}
         onClick={() =>
           start(async () => {
-            const res = await submitSuperForApproval(payRunId, "sms");
+            const res = await submitSuperForApproval(payRunId, channel);
             if (res.ok && res.data) {
-              toast.success(`Demo code sent: ${res.data.demoCode}`);
+              toast.success(`Demo ${channel.toUpperCase()} code: ${res.data.demoCode}`);
               router.push(`/employer/payroll/super/${payRunId}/submitted`);
               router.refresh();
             } else toast.error(res.ok ? "Missing response" : res.error);
@@ -95,7 +110,11 @@ export function SuperSubmitPanel({
       >
         {pending ? "Submitting…" : "Submit for approval"}
       </button>
-      <p className="mt-2 text-center text-[12px] text-[#6b7785]">Demo lodging only — no live fund payment.</p>
+      {!canSubmit ? (
+        <p className="mt-2 text-center text-[12px] text-[#de350b]">You need payroll approve access to submit.</p>
+      ) : (
+        <p className="mt-2 text-center text-[12px] text-[#6b7785]">Demo lodging only — no live fund payment.</p>
+      )}
     </aside>
   );
 }
@@ -106,12 +125,14 @@ export function SuperSubmittedCard({
   submissionDate,
   contributionCount,
   totalCents,
+  channel = "sms",
 }: {
   payRunId: string;
   maskedDestination: string;
   submissionDate: string;
   contributionCount: number;
   totalCents: number;
+  channel?: "sms" | "email";
 }) {
   return (
     <div className="mx-auto max-w-lg rounded-lg border border-[#dfe1e6] bg-white p-8 text-center shadow-sm dark:border-border dark:bg-surface">
@@ -119,12 +140,12 @@ export function SuperSubmittedCard({
         className="mx-auto mb-5 flex h-28 w-40 items-center justify-center rounded-md bg-gradient-to-br from-[#deebff] to-[#e3fcef]"
         aria-hidden
       >
-        <span className="text-4xl">📱</span>
+        <span className="text-4xl">{channel === "email" ? "✉️" : "📱"}</span>
       </div>
       <h2 className="text-[20px] font-semibold text-[#172b4d] dark:text-foreground">Payment request submitted</h2>
       <p className="mt-3 text-[14px] leading-relaxed text-[#6b7785]">
-        We&apos;ve sent an SMS authorisation code to {maskedDestination}. The approver will need to use the code to
-        complete the payment.
+        We&apos;ve sent {channel === "email" ? "an email" : "an SMS"} authorisation code to {maskedDestination}. Enter
+        that code on the next screen to approve and send the payment.
       </p>
       <dl className="mt-6 space-y-2 text-left text-[14px]">
         <div className="flex justify-between gap-4">

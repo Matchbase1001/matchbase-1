@@ -5,14 +5,15 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { env } from "@/config/env";
 import { decideVerification, toCheckView, type AbnDecision, type DecideOutcome } from "@/lib/abn/decide";
+import { abnHeldByVerifiedOrganisation } from "@/lib/abn/legitimacy";
 import type { AbnCheckView, AbnLookup } from "@/lib/abn/types";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
+import { emptyAvailability } from "@/lib/domain/time";
+import type { Candidate, Organisation, OrganisationClaim, User } from "@/lib/domain/types";
 import { lookupAbn } from "@/server/abr/client";
 import { linkIdentity } from "@/server/auth/oauth-accounts";
 import { clearPendingSignup, readPendingSignup } from "@/server/auth/oauth-signup";
 import type { OAuthProvider } from "@/server/auth/oidc";
-import { emptyAvailability } from "@/lib/domain/time";
-import type { Candidate, Organisation, User } from "@/lib/domain/types";
 import { normalizeVerificationCode, readOAuthSignupFields, readSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { consumeSignupCode, issueSignupCode, signupCodeDeliveryAvailable, signupCodeError } from "@/server/auth/signup-code";
@@ -120,12 +121,8 @@ async function checkAbn(v: { abn?: string; organisation?: string; tradingName?: 
   const lookup = await lookupAbn(v.abn ?? "");
   const typed = { organisation: v.organisation ?? "", tradingName: v.tradingName };
   const view = toCheckView(lookup, typed);
-  view.heldElsewhere = abnHeldByAnotherOrg(view.abn);
+  view.heldElsewhere = abnHeldByVerifiedOrganisation(db().organisations, view.abn);
   return { lookup, view };
-}
-
-function abnHeldByAnotherOrg(abn: string) {
-  return db().organisations.some((o) => o.abn === abn);
 }
 
 function readAbnDecision(form: FormData): AbnDecision | undefined {
@@ -349,7 +346,7 @@ async function decideBusiness(
     typed: { organisation: v.organisation ?? "", tradingName: v.tradingName },
     decision: readAbnDecision(form),
     chosenName: String(form.get("abnName") ?? "") || undefined,
-    abnHeldByOtherOrg: checked.view.heldElsewhere ?? false,
+    abnHeldByVerifiedOrg: checked.view.heldElsewhere ?? false,
     now: new Date(),
   });
   if (!outcome.ok) return { ok: false, state: { fieldErrors: { [outcome.field]: outcome.error }, abn: checked.view } };
@@ -396,7 +393,8 @@ function createAccount(v: NewAccount): { user: User; orgId?: string } {
       createdAt: now,
       isDemo: false,
       settings: { defaultCurrency: "AUD", timezone: "Australia/Sydney", clarificationAutopilot: true, clarificationResponseDays: 4, clarificationMaxReminders: 2, pipelineStages: DEFAULT_PIPELINE },
-      abn: business?.abn,
+      // Exclusive ABN is never assigned at signup — only after authority verification.
+      abn: undefined,
       legalName: business?.legalName,
       tradingName: v.tradingName,
       workplaces: v.workplace ? [{ id: newId("wp"), label: v.workplace }] : [],
@@ -417,6 +415,30 @@ function createAccount(v: NewAccount): { user: User; orgId?: string } {
         targetId: org.id,
         detail: `${ver.status} via ${ver.source}; ABR result ${ver.abr?.result ?? "none"}${ver.reason ? `; ${ver.reason}` : ""}`,
       });
+      if (business.createClaim && ver.checkedAbn) {
+        state.organisationClaims ??= [];
+        const claim: OrganisationClaim = {
+          id: newId("oclaim"),
+          workspaceOrgId: org.id,
+          claimantUserId: user.id,
+          checkedAbn: ver.checkedAbn,
+          submittedName: v.organisation!,
+          tradingName: v.tradingName,
+          status: "pending",
+          reason: ver.reason,
+          createdAt: now,
+          updatedAt: now,
+        };
+        state.organisationClaims.push(claim);
+        audit({
+          orgId: org.id,
+          actorId: user.id,
+          action: "organisation.claim_created",
+          targetType: "organisation_claim",
+          targetId: claim.id,
+          detail: `Pending non-exclusive claim for ABN ${ver.checkedAbn}`,
+        });
+      }
     }
     orgId = org.id;
   } else {

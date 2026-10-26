@@ -10,7 +10,7 @@ import { salaryFromDetails } from "@/lib/jobs/details";
 import { locationHasPostcode } from "@/lib/geo/au-localities";
 import { createJob } from "@/server/actions/jobs";
 import { checkCriterionText } from "@/lib/fairness/guard";
-import { PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
+import { PUBLISH_BLOCKED_HEADING, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -218,9 +218,13 @@ export function NewJobWizard({
               </CardHeader>
               <CardContent className="space-y-2">
                 {canPublish && publishBlocked ? (
-                  <p className="text-[13px] text-muted-foreground" data-testid="publish-blocked">
-                    {PUBLISH_BLOCKED_MESSAGE}
-                  </p>
+                  <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-[13px] dark:border-amber-900/50 dark:bg-amber-950/30" data-testid="publish-blocked">
+                    <p className="font-semibold text-[#172b4d] dark:text-foreground">{PUBLISH_BLOCKED_HEADING}</p>
+                    <p className="mt-1 text-muted-foreground">{PUBLISH_BLOCKED_MESSAGE}</p>
+                    <a href="/employer/settings#business" className="mt-2 inline-block font-medium text-[#0052cc] hover:underline dark:text-primary">
+                      Continue verification
+                    </a>
+                  </div>
                 ) : canPublish ? (
                   <Button className="w-full" onClick={() => submit(true)} disabled={pending}>
                     <Rocket /> {pending ? "Posting…" : "Post job"}

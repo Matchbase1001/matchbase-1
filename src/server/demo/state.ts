@@ -16,6 +16,7 @@ import type {
   OrgInvitation,
   OrgMember,
   Organisation,
+  OrganisationClaim,
   PermissionSet,
   SavedFilter,
   Shortlist,
@@ -67,6 +68,8 @@ export interface DemoState {
   /** Absent on data saved before Google and Apple sign-in existed. */
   authIdentities?: AuthIdentity[];
   organisations: Organisation[];
+  /** Pending/resolved organisation representation claims (non-exclusive). */
+  organisationClaims?: OrganisationClaim[];
   members: OrgMember[];
   permissionSets: PermissionSet[];
   orgInvitations: OrgInvitation[];

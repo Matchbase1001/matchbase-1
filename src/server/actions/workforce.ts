@@ -1657,9 +1657,20 @@ export async function submitSuperForApproval(
     const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
     if (!runRec) throw new UserFacingError("Payment batch not found.");
     if (runRec.totals.superCents <= 0) throw new UserFacingError("This batch has no super contributions.");
-    if (runRec.superPayment?.status === "paid" || runRec.status === "finalised") {
+    if (runRec.superPayment?.status === "paid") {
       throw new UserFacingError("This super batch is already paid.");
     }
+    // Finalised wage runs may still have unpaid Automatic Super lodgement.
+    if (runRec.status === "finalised" && !runRec.superPayment) {
+      throw new UserFacingError("This super batch is already paid.");
+    }
+    if (runRec.superPayment?.status === "awaiting_code") {
+      // Allow re-submit (new channel / new code).
+    } else if (runRec.superPayment && runRec.superPayment.status !== "unpaid") {
+      throw new UserFacingError("This super batch cannot be submitted.");
+    }
+    // Mark unpaid if the run is still open (calculated/approved) without an explicit flag.
+    if (!runRec.superPayment) runRec.superPayment = { status: "unpaid" };
     const { maskEmail, maskPhone } = await import("@/lib/payroll/super-batches");
     const code = demoAuthCode();
     const phone = ctx.user.email.includes("@") ? "+61 400 000 000" : "+61 400 000 000";

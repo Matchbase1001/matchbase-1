@@ -82,7 +82,7 @@ export function JobActions({
               <span className="flex items-center gap-2">
                 <CirclePlay /> {status === "draft" ? "Publish" : "Reopen"}
               </span>
-              <span className="text-xs text-muted-foreground">Available once your business details are checked.</span>
+              <span className="text-xs text-muted-foreground">Complete employer verification to publish.</span>
             </DropdownMenuItem>
           ) : status !== "open" && canPublish ? (
             <DropdownMenuItem onSelect={() => set("open")}>

@@ -9,7 +9,8 @@ import { salaryFromDetails } from "@/lib/jobs/details";
 import { jobDetailsSchema, jobDraftSchema, publishProblems, validateRequirements, type JobDetailsInput, type RequirementIssue } from "@/lib/jobs/schema";
 import type { ApplicationQuestion, Job, JobStatus, Requirement } from "@/lib/domain/types";
 import { describeLocations, locationAllowed } from "@/lib/access/member-access";
-import { canPublishPublicly, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
+import { canActAsVerifiedOrganisation, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
+import { jobRiskBlockedMessage, screenJobContent } from "@/lib/jobs/risk-screen";
 import { assertJobAccess, requireEmployer, type EmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
@@ -30,7 +31,19 @@ function assertLocationAllowed(ctx: EmployerContext, city: string) {
 }
 
 function assertCanPublishPublicly(ctx: EmployerContext) {
-  if (!canPublishPublicly(ctx.org)) throw new UserFacingError(PUBLISH_BLOCKED_MESSAGE);
+  if (ctx.org.suspendedAt) throw new UserFacingError("This employer account is suspended. Publishing is unavailable.");
+  if (!canActAsVerifiedOrganisation(ctx.org)) throw new UserFacingError(PUBLISH_BLOCKED_MESSAGE);
+}
+
+function assertJobPassesRiskScreen(job: { title?: string; description?: string; location?: { label?: string } }) {
+  const risk = screenJobContent({
+    title: job.title,
+    description: job.description,
+    locationLabel: job.location?.label,
+  });
+  if (risk.outcome === "block" || risk.outcome === "hold") {
+    throw new UserFacingError(jobRiskBlockedMessage(risk));
+  }
 }
 
 function toJobFields(v: z.output<typeof jobDetailsSchema>) {
@@ -116,6 +129,7 @@ export async function createJob(
     if (publish) {
       if (!ctx.can("jobs:publish")) throw new UserFacingError("You don't have permission to publish jobs.");
       assertCanPublishPublicly(ctx);
+      assertJobPassesRiskScreen(parsed.data);
       const active = state.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length;
       const limit = checkLimit(ctx.plan, "activeJobs", active);
       if (!limit.allowed) throw new UserFacingError(`${limit.reason} Save as a draft or upgrade your plan.`);
@@ -216,6 +230,7 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
       const missing = publishProblems(job);
       if (missing.length) throw new UserFacingError(`Finish the job before publishing: ${missing.join(" ")}`);
       assertCanPublishPublicly(ctx);
+      assertJobPassesRiskScreen(job);
       const active = state.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length;
       const limit = checkLimit(ctx.plan, "activeJobs", active);
       if (!limit.allowed) throw new UserFacingError(`${limit.reason} Close another job or upgrade your plan.`);

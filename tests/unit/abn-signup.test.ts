@@ -69,7 +69,7 @@ function fakeClient() {
 const NOW = new Date("2026-10-14T00:00:00Z");
 
 function decide(abn: string, organisation: string, decision?: AbnDecision, chosenName?: string, extra: { tradingName?: string; held?: boolean } = {}) {
-  return decideVerification({ lookup: REGISTRY[abn], typed: { organisation, tradingName: extra.tradingName }, decision, chosenName, abnHeldByOtherOrg: extra.held ?? false, now: NOW });
+  return decideVerification({ lookup: REGISTRY[abn], typed: { organisation, tradingName: extra.tradingName }, decision, chosenName, abnHeldByVerifiedOrg: extra.held ?? false, now: NOW });
 }
 
 describe("ABN format", () => {
@@ -88,7 +88,7 @@ describe("ABN format", () => {
     const result = await lookupAbn("51 824 753 557", client);
     expect(result).toEqual({ result: "format_invalid", abn: "51824753557" });
     expect(calls).toEqual([]);
-    expect(decideVerification({ lookup: result, typed: { organisation: "Anything" }, decision: "confirm", abnHeldByOtherOrg: false, now: NOW })).toMatchObject({ ok: false, field: "abn" });
+    expect(decideVerification({ lookup: result, typed: { organisation: "Anything" }, decision: "confirm", abnHeldByVerifiedOrg: false, now: NOW })).toMatchObject({ ok: false, field: "abn" });
   });
 });
 
@@ -121,10 +121,19 @@ describe("name matching", () => {
 });
 
 describe("deciding the starting legitimacy", () => {
-  it("confirming a likely match gives abn_validated and keeps the legal name separate", () => {
+  it("confirming a likely match gives abn_validated without exclusive ABN ownership", () => {
     const outcome = decide(ABN.officeworks, "Officeworks", "confirm", "OFFICEWORKS LTD");
-    expect(outcome).toMatchObject({ ok: true, abn: ABN.officeworks, legalName: "OFFICEWORKS LTD" });
-    if (outcome.ok) expect(outcome.verification).toMatchObject({ status: "abn_validated", source: "abr", confirmedName: "OFFICEWORKS LTD", matchKind: "likely" });
+    expect(outcome).toMatchObject({ ok: true, legalName: "OFFICEWORKS LTD", createClaim: true });
+    if (outcome.ok) {
+      expect(outcome.abn).toBeUndefined();
+      expect(outcome.verification).toMatchObject({
+        status: "abn_validated",
+        source: "abr",
+        confirmedName: "OFFICEWORKS LTD",
+        matchKind: "likely",
+        checkedAbn: ABN.officeworks,
+      });
+    }
   });
 
   it("a registered business name different from the legal entity can be confirmed", () => {
@@ -159,19 +168,32 @@ describe("deciding the starting legitimacy", () => {
 
   it("an inactive ABN is restricted", () => {
     const outcome = decide(ABN.cancelled, "Old Shop", "confirm", "OLD SHOP PTY LTD");
-    expect(outcome).toMatchObject({ ok: true, abn: ABN.cancelled, verification: { status: "restricted", reason: expect.stringMatching(/cancelled/) } });
+    expect(outcome).toMatchObject({
+      ok: true,
+      legalName: "OLD SHOP PTY LTD",
+      verification: { status: "restricted", checkedAbn: ABN.cancelled, reason: expect.stringMatching(/cancelled/) },
+    });
+    if (outcome.ok) expect(outcome.abn).toBeUndefined();
   });
 
   it("not found and unavailable can only go to manual review", () => {
     expect(decide(ABN.missing, "Anything", "confirm")).toMatchObject({ ok: false, field: "abn" });
-    expect(decide(ABN.missing, "Anything", "review")).toMatchObject({ ok: true, abn: undefined, verification: { status: "pending_review", checkedAbn: ABN.missing } });
+    const missingReview = decide(ABN.missing, "Anything", "review");
+    expect(missingReview).toMatchObject({ ok: true, verification: { status: "pending_review", checkedAbn: ABN.missing } });
+    if (missingReview.ok) expect(missingReview.abn).toBeUndefined();
     expect(decide(ABN.outage, "Anything", "confirm")).toMatchObject({ ok: false, field: "abnDecision", error: expect.stringMatching(/couldn't check/) });
-    expect(decide(ABN.outage, "Anything", "review")).toMatchObject({ ok: true, abn: undefined, verification: { status: "pending_review", source: "manual" } });
+    const outageReview = decide(ABN.outage, "Anything", "review");
+    expect(outageReview).toMatchObject({ ok: true, verification: { status: "pending_review", source: "manual" } });
+    if (outageReview.ok) expect(outageReview.abn).toBeUndefined();
   });
 
-  it("an ABN already held by another organisation is restricted and not stored", () => {
+  it("an ABN held by a verified organisation creates a pending claim, not exclusive ownership", () => {
     const outcome = decide(ABN.officeworks, "Officeworks", "confirm", "OFFICEWORKS LTD", { held: true });
-    expect(outcome).toMatchObject({ ok: true, verification: { status: "restricted", checkedAbn: ABN.officeworks, reason: expect.stringMatching(/already used/) } });
+    expect(outcome).toMatchObject({
+      ok: true,
+      createClaim: true,
+      verification: { status: "pending_review", checkedAbn: ABN.officeworks, reason: expect.stringMatching(/verified organisation already represents/i) },
+    });
     expect(outcome.ok ? outcome.abn : "error").toBeUndefined();
   });
 
@@ -197,14 +219,14 @@ describe("deciding the starting legitimacy", () => {
 });
 
 describe("publishing rules", () => {
-  it("only abn_validated and business_verified can publish, and only business_verified is called verified", () => {
+  it("only business_verified can publish; ABN confirmation alone is not ownership", () => {
     const allowed = (["unverified", "pending_review", "abn_validated", "business_verified", "restricted"] as VerificationStatus[]).filter((status) =>
       canPublishPublicly({ verification: { status, source: "manual", checkedAt: NOW.toISOString() } }),
     );
-    expect(allowed).toEqual(["abn_validated", "business_verified"]);
+    expect(allowed).toEqual(["business_verified"]);
     expect(canPublishPublicly({})).toBe(false);
     for (const [status, { label }] of Object.entries(VERIFICATION_LABELS)) {
-      if (status !== "business_verified") expect(label.toLowerCase()).not.toContain("verified");
+      if (status !== "business_verified") expect(label.toLowerCase()).not.toMatch(/\bverified organisation\b/);
     }
   });
 });
@@ -285,9 +307,15 @@ describe("employer signup with an ABN", () => {
     const { issued, result, org } = await create({ organisation: "Officeworks", abn: "51 000 000 761", workplace: "Sydney CBD store" }, (s) => ({ abnDecision: "confirm", abnName: s?.abn?.match.matched ?? "" }));
     expect(issued?.abn).toMatchObject({ result: "active", match: { kind: "likely", matched: "OFFICEWORKS LTD" }, record: { legalName: "OFFICEWORKS LTD" } });
     expect(String(result)).toContain("/employer/dashboard?welcome=1");
-    expect(org).toMatchObject({ name: "Officeworks", legalName: "OFFICEWORKS LTD", abn: ABN.officeworks, verification: { status: "abn_validated", source: "abr" } });
+    expect(org).toMatchObject({
+      name: "Officeworks",
+      legalName: "OFFICEWORKS LTD",
+      abn: undefined,
+      verification: { status: "abn_validated", source: "abr", checkedAbn: ABN.officeworks },
+    });
     expect(org?.workplaces?.map((w) => w.label)).toEqual(["Sydney CBD store"]);
     expect(db().auditLogs.some((a) => a.targetId === org?.id && a.action === "organisation.abn_checked")).toBe(true);
+    expect(db().organisationClaims?.some((c) => c.workspaceOrgId === org?.id && c.status === "pending" && c.checkedAbn === ABN.officeworks)).toBe(true);
   });
 
   it("re-checks on submit rather than trusting the browser", async () => {
@@ -319,14 +347,14 @@ describe("employer signup with an ABN", () => {
     expect(org?.abn).toBeUndefined();
   });
 
-  it("one ABN can run several workplaces, but a second account can't claim it", async () => {
+  it("two accounts can claim the same ABN without locking each other out until one is verified", async () => {
     const first = await create({ organisation: "Harbour Group", abn: ABN.shared, workplace: "Bondi" }, () => ({ abnDecision: "confirm", abnName: "HARBOUR GROUP PTY LTD" }));
-    expect(first.org).toMatchObject({ abn: ABN.shared, verification: { status: "abn_validated" } });
+    expect(first.org).toMatchObject({ abn: undefined, verification: { status: "abn_validated", checkedAbn: ABN.shared } });
     const second = await create({ organisation: "Harbour Group", abn: ABN.shared, workplace: "Manly" }, () => ({ abnDecision: "confirm", abnName: "HARBOUR GROUP PTY LTD" }));
-    expect(second.issued?.abn?.heldElsewhere).toBe(true);
-    expect(second.org).toMatchObject({ verification: { status: "restricted", checkedAbn: ABN.shared } });
-    expect(second.org?.abn).toBeUndefined();
-    expect(db().organisations.filter((o) => o.abn === ABN.shared)).toHaveLength(1);
+    expect(second.issued?.abn?.heldElsewhere).toBe(false);
+    expect(second.org).toMatchObject({ abn: undefined, verification: { status: "abn_validated", checkedAbn: ABN.shared } });
+    expect(db().organisations.filter((o) => o.abn === ABN.shared)).toHaveLength(0);
+    expect(db().organisationClaims?.filter((c) => c.checkedAbn === ABN.shared && c.status === "pending").length).toBeGreaterThanOrEqual(2);
 
     const northwind = db().organisations.find((o) => o.id === "org_northwind");
     expect(northwind?.workplaces?.length).toBeGreaterThan(1);

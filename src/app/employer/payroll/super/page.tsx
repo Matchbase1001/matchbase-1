@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertCircle, ChevronRight, X } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
+import { commit, db } from "@/server/demo/store";
+import { seedDemoSuperBatches } from "@/server/demo/workforce-backfill";
 import { wf } from "@/server/services/workforce";
 import { audPlain, superBatchesFromPayRuns } from "@/lib/payroll/super-batches";
 import {
@@ -26,6 +27,7 @@ export default async function PayrollSuperPage({
   const unpaidOnly = view === "unpaid";
 
   const state = wf(db());
+  if (seedDemoSuperBatches(state)) commit();
   const runs = (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id);
   const batches = superBatchesFromPayRuns(runs, (id) =>
     id ? state.users.find((u) => u.id === id)?.name : undefined,
@@ -34,8 +36,6 @@ export default async function PayrollSuperPage({
   const unpaidBatches = batches.filter((b) => b.status === "Unpaid" || b.status === "Awaiting approval");
   const actionUnpaid = batches.filter((b) => b.status === "Unpaid");
   const paidBatches = batches.filter((b) => b.status === "Paid");
-  const unpaidContributionCount = actionUnpaid.reduce((s, b) => s + b.contributionCount, 0);
-  const unpaidAmountCents = actionUnpaid.reduce((s, b) => s + b.amountCents, 0);
   const primaryUnpaidId = actionUnpaid[0]?.id ?? unpaidBatches[0]?.id;
 
   const visible = unpaidOnly
@@ -99,28 +99,33 @@ export default async function PayrollSuperPage({
         </div>
       </XeroPanel>
 
-      {unpaidContributionCount > 0 && primaryUnpaidId ? (
+      {actionUnpaid.length > 0 ? (
         <section className="mb-6">
           <h2 className="mb-3 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">Action required</h2>
-          <Link
-            href={`/employer/payroll/super/${primaryUnpaidId}/pay`}
-            className="flex items-center gap-4 rounded-lg border border-[#dfe1e6] bg-white p-4 shadow-sm transition-colors hover:border-[#4c9aff] dark:border-border dark:bg-surface"
-          >
-            <div className="min-w-0 flex-1">
-              <SuperStatusBadge status="Unpaid" />
-              <p className="mt-2 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">
-                {unpaidContributionCount} unpaid contribution{unpaidContributionCount === 1 ? "" : "s"}
-              </p>
-              <p className="mt-1 text-[22px] font-semibold tabular-nums tracking-tight text-[#172b4d] dark:text-foreground">
-                {audPlain(unpaidAmountCents)}
-              </p>
-              <p className="mt-2 flex items-center gap-1.5 text-[13px] text-[#de350b] dark:text-danger-fg">
-                <AlertCircle className="size-3.5 shrink-0" aria-hidden />
-                {unpaidContributionCount} contribution{unpaidContributionCount === 1 ? "" : "s"} need attention
-              </p>
-            </div>
-            <ChevronRight className="size-5 shrink-0 text-[#6b7785]" aria-hidden />
-          </Link>
+          <div className="space-y-3">
+            {actionUnpaid.map((b) => (
+              <Link
+                key={b.id}
+                href={`/employer/payroll/super/${b.id}`}
+                className="flex items-center gap-4 rounded-lg border border-[#dfe1e6] bg-white p-4 shadow-sm transition-colors hover:border-[#4c9aff] dark:border-border dark:bg-surface"
+              >
+                <div className="min-w-0 flex-1">
+                  <SuperStatusBadge status="Unpaid" />
+                  <p className="mt-2 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">
+                    {b.contributionCount} unpaid contribution{b.contributionCount === 1 ? "" : "s"} · due {b.dueDate}
+                  </p>
+                  <p className="mt-1 text-[22px] font-semibold tabular-nums tracking-tight text-[#172b4d] dark:text-foreground">
+                    {audPlain(b.amountCents)}
+                  </p>
+                  <p className="mt-2 flex items-center gap-1.5 text-[13px] text-[#de350b] dark:text-danger-fg">
+                    <AlertCircle className="size-3.5 shrink-0" aria-hidden />
+                    Submit for approval to send this super payment
+                  </p>
+                </div>
+                <ChevronRight className="size-5 shrink-0 text-[#6b7785]" aria-hidden />
+              </Link>
+            ))}
+          </div>
         </section>
       ) : null}
 

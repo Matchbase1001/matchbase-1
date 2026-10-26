@@ -295,20 +295,22 @@ describe("business details and legitimacy", () => {
     expect(renamed).toEqual([{ name: "Org B Trading" }]);
   });
 
-  it("only checked businesses can open jobs; drafts are always allowed", async () => {
+  it("only authority-verified businesses can open jobs; drafts and ABN-confirmed orgs cannot", async () => {
     await db.exec("update public.organisations set verification_status = 'pending_review' where id = 'org_b'");
     try {
       await as(U.grace, "update public.jobs set status = 'paused' where id = 'job_b1'");
-      await expect(as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1'")).rejects.toThrow(/business details/);
+      await expect(as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1'")).rejects.toThrow(/verification|business details|Publish/i);
       const draft = await as(
         U.grace,
         "insert into public.jobs (id, org_id, slug, title, employment_type, location, arrangement, salary, weekly_hours, status) values ('job_b9', 'org_b', 'b9', 'Pending draft', 'casual', '{}', 'onsite', '{}', '{}', 'draft') returning status",
       );
       expect(draft).toEqual([{ status: "draft" }]);
-      await db.exec("update public.organisations set verification_status = 'restricted' where id = 'org_b'");
-      await expect(as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1'")).rejects.toThrow(/business details/);
-    } finally {
       await db.exec("update public.organisations set verification_status = 'abn_validated' where id = 'org_b'");
+      await expect(as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1'")).rejects.toThrow(/verification|business details|Publish/i);
+      await db.exec("update public.organisations set verification_status = 'restricted' where id = 'org_b'");
+      await expect(as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1'")).rejects.toThrow(/verification|business details|Publish/i);
+    } finally {
+      await db.exec("update public.organisations set verification_status = 'business_verified' where id = 'org_b'");
       await db.exec("delete from public.jobs where id = 'job_b9'");
     }
     const reopened = await as(U.grace, "update public.jobs set status = 'open' where id = 'job_b1' returning status");

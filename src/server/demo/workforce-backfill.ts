@@ -1,6 +1,6 @@
 import { emptyAvailability } from "@/lib/domain/time";
 import { nextWeekdayDate, zonedTimeToUtc } from "@/lib/workforce/intervals";
-import { ensureDemoUnpaidSuperBatch } from "@/lib/payroll/super-batches";
+import { ensureDemoSuperPaymentHistory } from "@/lib/payroll/super-batches";
 import { consolidateDuplicateEmployees } from "./employee-dedupe";
 import type { DemoState } from "./state";
 
@@ -41,7 +41,7 @@ export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoS
   state.employmentInvitations ??= [];
 
   consolidateDuplicateEmployees(state);
-  ensureDemoUnpaidSuperBatch(state.payRuns ?? []);
+  seedDemoSuperBatches(state);
 
   const orgId = "org_northwind";
   if (!state.organisations.some((o) => o.id === orgId)) return state;
@@ -85,4 +85,22 @@ export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoS
 
 export function needsWorkforce(state: DemoState): boolean {
   return !state.employees || !state.shiftDemands;
+}
+
+/** Seeds Automatic Super paid + unpaid batches per org that has employees but no super history. */
+export function seedDemoSuperBatches(state: DemoState): boolean {
+  state.payRuns ??= [];
+  const byOrg = new Map<string, string[]>();
+  for (const e of state.employees ?? []) {
+    if (e.status === "ended" || e.status === "inactive") continue;
+    const list = byOrg.get(e.orgId) ?? [];
+    list.push(e.id);
+    byOrg.set(e.orgId, list);
+  }
+  const orgs = [...byOrg.entries()].map(([orgId, employeeIds]) => ({
+    orgId,
+    employeeIds,
+    payScheduleId: (state.paySchedules ?? []).find((s) => s.orgId === orgId)?.id,
+  }));
+  return ensureDemoSuperPaymentHistory(state.payRuns, orgs);
 }

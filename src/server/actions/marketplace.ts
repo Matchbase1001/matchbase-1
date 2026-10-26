@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { canActAsVerifiedOrganisation, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
 import { requireEmployer, type EmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { isDiscoverableBy } from "@/server/queries/marketplace";
@@ -27,6 +28,8 @@ export async function inviteCandidate(candidateId: string, jobId: string, messag
   return run(async () => {
     const ctx = await requireEmployer("marketplace:invite");
     requireMarketplace(ctx);
+    if (ctx.org.suspendedAt) throw new UserFacingError("This employer account is suspended.");
+    if (!canActAsVerifiedOrganisation(ctx.org)) throw new UserFacingError(PUBLISH_BLOCKED_MESSAGE);
     const state = db();
     const c = discoverableCandidate(ctx, candidateId);
     const job = state.jobs.find((j) => j.id === jobId && j.orgId === ctx.org.id);

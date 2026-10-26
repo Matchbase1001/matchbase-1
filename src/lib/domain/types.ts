@@ -32,7 +32,11 @@ export interface Organisation {
   createdAt: ISODate;
   isDemo: boolean;
   settings: OrganisationSettings;
-  /** Australian Business Number (11 digits, no spaces). Unique across organisations. */
+  /**
+   * Canonical ABN for a *verified* organisation only. Unverified workspaces keep
+   * the checked ABN on `verification.checkedAbn` so pending claims never reserve
+   * or lock a company profile.
+   */
   abn?: string;
   /** Official entity name from the ABR. `name` stays the name the organisation shows. */
   legalName?: string;
@@ -40,6 +44,33 @@ export interface Organisation {
   /** Workplaces or store locations. Kept apart from the legal entity: one ABN can run many. */
   workplaces?: Workplace[];
   verification?: OrganisationVerification;
+  /** Soft suspension: blocks publish and organisation outreach when set. */
+  suspendedAt?: ISODate;
+  suspendedReason?: string;
+}
+
+/**
+ * A non-exclusive request to represent a business. Pending claims never grant
+ * ownership, never set `Organisation.abn`, and never block other claimants.
+ */
+export type OrganisationClaimStatus = "pending" | "approved" | "rejected" | "closed";
+
+export interface OrganisationClaim {
+  id: ID;
+  /** Private employer workspace that submitted the claim. */
+  workspaceOrgId: ID;
+  claimantUserId: ID;
+  checkedAbn: string;
+  submittedName: string;
+  tradingName?: string;
+  status: OrganisationClaimStatus;
+  /** Set when this claim becomes the canonical verified organisation. */
+  verifiedOrgId?: ID;
+  reason?: string;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+  reviewedBy?: ID;
+  reviewedAt?: ISODate;
 }
 
 export interface Workplace {
@@ -48,10 +79,15 @@ export interface Workplace {
 }
 
 /**
- * How far an organisation's legitimacy has been established. Signup can reach
- * `abn_validated` at most; `business_verified` is only ever set by a reviewer.
+ * How far an organisation's legitimacy has been established.
+ * Signup can reach `abn_validated` at most (business exists on ABR).
+ * `business_verified` requires authority verification (staff/provider) and is
+ * the only status that may publish or contact candidates as the organisation.
  */
 export type VerificationStatus = "unverified" | "pending_review" | "abn_validated" | "business_verified" | "restricted";
+
+export type AuthorityCheckStatus = "not_started" | "pending" | "passed" | "failed" | "manual_review";
+export type IdentityCheckStatus = "not_started" | "pending" | "passed" | "failed" | "manual_review";
 
 export interface OrganisationVerification {
   status: VerificationStatus;
@@ -66,6 +102,10 @@ export interface OrganisationVerification {
   matchKind?: "likely" | "possible" | "none";
   /** Platform admin who last reviewed the business by hand. */
   reviewedBy?: ID;
+  /** Layer-two identity check (provider or manual). Never auto-approved on failure. */
+  identityCheck?: { status: IdentityCheckStatus; providerRef?: string; updatedAt?: ISODate; note?: string };
+  /** Layer-three authority to represent the business. Required for business_verified. */
+  authorityCheck?: { status: AuthorityCheckStatus; method?: string; providerRef?: string; updatedAt?: ISODate; note?: string };
   /** Summary of the ABR answer at the time of the check. */
   abr?: {
     result: "active" | "inactive" | "not_found" | "unavailable";

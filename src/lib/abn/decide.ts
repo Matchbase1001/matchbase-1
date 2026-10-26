@@ -10,12 +10,16 @@ export interface DecideInput {
   decision?: AbnDecision;
   /** The official name the person picked as theirs when confirming. */
   chosenName?: string;
-  abnHeldByOtherOrg: boolean;
+  /**
+   * True when a *verified* organisation already holds this ABN.
+   * Does not block account creation; blocks exclusive ownership and publishing.
+   */
+  abnHeldByVerifiedOrg: boolean;
   now: Date;
 }
 
 export type DecideOutcome =
-  | { ok: true; abn?: string; legalName?: string; verification: OrganisationVerification }
+  | { ok: true; /** Never set at signup — ABN is exclusive only after business_verified. */ abn?: undefined; legalName?: string; verification: OrganisationVerification; createClaim: boolean }
   | { ok: false; field: "abn" | "abnDecision"; error: string };
 
 /** The subset of a lookup the signup screen shows. */
@@ -30,7 +34,8 @@ export function toCheckView(lookup: AbnLookup, typed: { organisation: string; tr
   };
 }
 
-export const DUPLICATE_ABN_REASON = "This ABN is already used by another organisation on Matchbase.";
+export const VERIFIED_ABN_HELD_REASON =
+  "A verified organisation already represents this ABN. You can explore Matchbase and request access from that organisation's administrators, or submit authority evidence for review. Your registration does not reserve or take over the company profile.";
 
 function lookupAbn(lookup: AbnLookup) {
   return "record" in lookup ? lookup.record.abn : lookup.abn;
@@ -46,28 +51,51 @@ function abrSummary(lookup: AbnLookup): OrganisationVerification["abr"] {
 }
 
 /**
- * Turns an ABN check plus the person's choice into the organisation's starting
- * legitimacy. It never returns `business_verified`.
+ * Turns an ABN check plus the person's choice into the workspace's starting
+ * legitimacy. It never returns `business_verified` and never assigns exclusive ABN ownership.
  */
 export function decideVerification(input: DecideInput): DecideOutcome {
-  const { lookup, typed, decision, chosenName, abnHeldByOtherOrg, now } = input;
+  const { lookup, typed, decision, chosenName, abnHeldByVerifiedOrg, now } = input;
   if (lookup.result === "format_invalid") {
     return { ok: false, field: "abn", error: "That isn't a valid ABN. Check the digits and try again." };
   }
   const checkedAbn = lookupAbn(lookup);
-  const base = { checkedAt: now.toISOString(), checkedAbn, abr: abrSummary(lookup) };
+  const base = {
+    checkedAt: now.toISOString(),
+    checkedAbn,
+    abr: abrSummary(lookup),
+    identityCheck: { status: "not_started" as const },
+    authorityCheck: { status: "not_started" as const },
+  };
   const fromAbr = lookup.result === "active" || lookup.result === "inactive";
 
-  if (abnHeldByOtherOrg) {
-    return { ok: true, verification: { ...base, status: "restricted", source: fromAbr ? "abr" : "manual", reason: DUPLICATE_ABN_REASON } };
+  // Scenario C: verified org already exists — allow a personal workspace + pending claim, no exclusive rights.
+  if (abnHeldByVerifiedOrg) {
+    return {
+      ok: true,
+      legalName: fromAbr ? lookup.record.legalName : undefined,
+      createClaim: true,
+      verification: {
+        ...base,
+        status: "pending_review",
+        source: fromAbr ? "abr" : "manual",
+        reason: VERIFIED_ABN_HELD_REASON,
+        authorityCheck: { status: "manual_review", method: "existing_verified_org", updatedAt: now.toISOString() },
+      },
+    };
   }
 
   if (lookup.result === "inactive") {
     return {
       ok: true,
-      abn: checkedAbn,
       legalName: lookup.record.legalName,
-      verification: { ...base, status: "restricted", source: "abr", reason: `This ABN is ${lookup.record.abnStatus.toLowerCase()} on the Australian Business Register.` },
+      createClaim: false,
+      verification: {
+        ...base,
+        status: "restricted",
+        source: "abr",
+        reason: `This ABN is ${lookup.record.abnStatus.toLowerCase()} on the Australian Business Register.`,
+      },
     };
   }
 
@@ -79,13 +107,18 @@ export function decideVerification(input: DecideInput): DecideOutcome {
     const active = lookup.result === "active";
     return {
       ok: true,
-      abn: active ? checkedAbn : undefined,
       legalName: active ? lookup.record.legalName : undefined,
+      createClaim: true,
       verification: {
         ...base,
         status: "pending_review",
         source: active ? "abr" : "manual",
-        reason: active ? "Name didn't match or wasn't confirmed; waiting for review." : lookup.result === "not_found" ? "ABN not found on the ABR; waiting for review." : "ABR unavailable at signup; waiting for review.",
+        reason: active
+          ? "Name didn't match or wasn't confirmed; waiting for review."
+          : lookup.result === "not_found"
+            ? "ABN not found on the ABR; waiting for review."
+            : "ABR unavailable at signup; waiting for review.",
+        authorityCheck: { status: "manual_review", updatedAt: now.toISOString() },
       },
     };
   }
@@ -109,10 +142,20 @@ export function decideVerification(input: DecideInput): DecideOutcome {
   if (!chosenName || !names.includes(chosenName)) {
     return { ok: false, field: "abnDecision", error: "Choose which of the registered names is yours." };
   }
+  // Scenario A/B: ABR confirm creates a non-exclusive claim + abn_validated workspace.
+  // Exclusive Organisation.abn is assigned only when authority verification passes.
   return {
     ok: true,
-    abn: checkedAbn,
     legalName: lookup.record.legalName,
-    verification: { ...base, status: "abn_validated", source: "abr", confirmedName: chosenName, matchKind: match.kind },
+    createClaim: true,
+    verification: {
+      ...base,
+      status: "abn_validated",
+      source: "abr",
+      confirmedName: chosenName,
+      matchKind: match.kind,
+      authorityCheck: { status: "pending", method: "awaiting_authority_evidence", updatedAt: now.toISOString() },
+      reason: "ABN confirmed with the ABR. Authority to represent this business is still pending — this does not reserve the company profile.",
+    },
   };
 }

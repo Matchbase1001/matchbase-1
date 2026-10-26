@@ -13,7 +13,7 @@ vi.mock("@/server/auth/session", async (importOriginal) => {
 });
 
 const NOW = new Date("2026-10-14T00:00:00Z");
-const ctx = { reviewerId: "usr_alex", now: NOW, checkedAbnHeldElsewhere: false };
+const ctx = { reviewerId: "usr_alex", now: NOW, checkedAbnHeldByVerifiedOrg: false };
 const pending: Pick<Organisation, "abn" | "verification"> = {
   verification: {
     status: "pending_review",
@@ -41,14 +41,23 @@ describe("review rules", () => {
     expect(reviewOutcome(pending, { decision: "pending", note: "Still waiting for documents." }, ctx)).toMatchObject({ ok: false });
   });
 
-  it("only records the signup ABN when verifying, and never one held by another organisation", () => {
+  it("records the signup ABN when verifying, and never one held by a verified organisation", () => {
     expect(reviewOutcome(pending, { decision: "verify", note: "Checked ASIC extract.", recordAbn: true }, ctx)).toMatchObject({ ok: true, abn: "84000000083" });
-    expect(reviewOutcome(pending, { decision: "restrict", note: "Couldn't confirm the business.", recordAbn: true }, ctx)).toMatchObject({ ok: false });
-    expect(reviewOutcome(pending, { decision: "verify", note: "Checked ASIC extract.", recordAbn: true }, { ...ctx, checkedAbnHeldElsewhere: true })).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/another organisation/),
+    // recordAbn is ignored on restrict — restriction itself still succeeds.
+    expect(reviewOutcome(pending, { decision: "restrict", note: "Couldn't confirm the business.", recordAbn: true }, ctx)).toMatchObject({
+      ok: true,
+      verification: { status: "restricted" },
     });
-    expect(reviewOutcome({ ...pending, abn: "51000000680" }, { decision: "verify", note: "Checked ASIC extract.", recordAbn: true }, ctx)).toMatchObject({ ok: false });
+    expect(reviewOutcome(pending, { decision: "verify", note: "Checked ASIC extract.", recordAbn: true }, { ...ctx, checkedAbnHeldByVerifiedOrg: true })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/verified organisation/),
+    });
+    // Already has a canonical ABN — verify without reassignment.
+    expect(reviewOutcome({ ...pending, abn: "51000000680" }, { decision: "verify", note: "Checked ASIC extract.", recordAbn: true }, ctx)).toMatchObject({
+      ok: true,
+      abn: undefined,
+      verification: { status: "business_verified" },
+    });
   });
 });
 
@@ -79,6 +88,7 @@ describe("reviewBusiness action", () => {
     expect(db().jobs.filter((j) => openBefore.includes(j.id)).every((j) => j.status === "paused")).toBe(true);
     const ownerIds = db().members.filter((m) => m.orgId === org.id && m.role === "owner").map((m) => m.userId);
     expect(db().notifications.some((n) => ownerIds.includes(n.userId) && n.title === "Publishing is paused")).toBe(true);
+    expect(db().jobs.filter((j) => openBefore.includes(j.id)).every((j) => j.marketplaceVisible === false)).toBe(true);
     expect(db().auditLogs[0]).toMatchObject({ action: "organisation.verification_reviewed", actorId: "usr_alex", orgId: org.id });
 
     const verified = await reviewBusiness("org_harbourline", { decision: "verify", note: "Director confirmed by phone and ASIC." });

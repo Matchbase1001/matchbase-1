@@ -73,17 +73,142 @@ export function batchStatus(run: PayRun): SuperBatchStatus {
 
 /**
  * First-time demo heal: if every finalised super batch is legacy-Paid and none
- * have a lodgement record, mark the latest as Unpaid so Action required appears.
+ * are still unpaid / awaiting code, mark the latest as Unpaid so Action required appears.
  */
 export function ensureDemoUnpaidSuperBatch(runs: PayRun[]): boolean {
   if (!runs.some((r) => r.totals.superCents > 0)) return false;
-  if (runs.some((r) => r.superPayment)) return false;
+  if (runs.some((r) => r.superPayment?.status === "unpaid" || r.superPayment?.status === "awaiting_code")) {
+    return false;
+  }
   const latest = [...runs]
-    .filter((r) => r.status === "finalised" && r.totals.superCents > 0)
+    .filter((r) => r.totals.superCents > 0 && r.status !== "cancelled" && r.status !== "reversed")
     .sort((a, b) => b.payDate.localeCompare(a.payDate) || b.updatedAt.localeCompare(a.updatedAt))[0];
   if (!latest) return false;
-  latest.superPayment = { status: "unpaid" };
+  // Prefer a finalised run so wage history stays intact while super lodgement is open.
+  const target =
+    [...runs]
+      .filter((r) => r.status === "finalised" && r.totals.superCents > 0 && r.superPayment?.status !== "paid")
+      .sort((a, b) => b.payDate.localeCompare(a.payDate))[0] ?? latest;
+  if (target.superPayment?.status === "paid") return false;
+  target.superPayment = { status: "unpaid" };
+  if (target.status === "calculated" || target.status === "approved" || target.status === "draft") {
+    // Keep as unpaid via batchStatus; no status change required.
+  }
   return true;
+}
+
+type DemoSuperSeedOrg = {
+  orgId: string;
+  employeeIds: string[];
+  payScheduleId?: string;
+};
+
+/**
+ * Seeds paid + unpaid Automatic Super batches when an org has employees but no
+ * super pay-run history (so Superannuation tab is never empty in demo).
+ * Idempotent via fixed pay-run ids per org.
+ */
+export function ensureDemoSuperPaymentHistory(
+  runs: PayRun[],
+  orgs: DemoSuperSeedOrg[],
+  nowIso = new Date().toISOString(),
+): boolean {
+  let changed = false;
+  for (const org of orgs) {
+    if (!org.employeeIds.length) continue;
+    const orgRuns = runs.filter((r) => r.orgId === org.orgId && r.totals.superCents > 0);
+    if (orgRuns.length > 0) continue;
+
+    const unpaidId = `pr_super_unpaid_${org.orgId}`;
+    const paidId = `pr_super_paid_${org.orgId}`;
+    if (runs.some((r) => r.id === unpaidId || r.id === paidId)) continue;
+
+    const employees = org.employeeIds.slice(0, 4);
+    const lineFor = (employeeId: string, superCents: number) => ({
+      employeeId,
+      lines: [{ code: "SGC", label: "Super guarantee", kind: "super" as const, amountCents: superCents }],
+      grossCents: Math.round(superCents / 0.115),
+      taxCents: 0,
+      superCents,
+      netCents: Math.round(superCents / 0.115),
+    });
+
+    const paidLines = employees.map((id, i) => lineFor(id, 12_500 + i * 1_750));
+    const unpaidLines = employees.map((id, i) => lineFor(id, 15_200 + i * 2_100));
+    const sum = (lines: typeof paidLines) =>
+      lines.reduce(
+        (a, l) => ({
+          grossCents: a.grossCents + l.grossCents,
+          taxCents: a.taxCents + l.taxCents,
+          superCents: a.superCents + l.superCents,
+          netCents: a.netCents + l.netCents,
+        }),
+        { grossCents: 0, taxCents: 0, superCents: 0, netCents: 0 },
+      );
+
+    const paidAt = new Date(nowIso);
+    paidAt.setDate(paidAt.getDate() - 21);
+    const unpaidAt = new Date(nowIso);
+    unpaidAt.setDate(unpaidAt.getDate() - 7);
+
+    const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+    const period = (end: Date) => {
+      const start = new Date(end);
+      start.setDate(start.getDate() - 6);
+      return {
+        periodStartsAt: `${isoDay(start)}T00:00:00.000Z`,
+        periodEndsAt: `${isoDay(end)}T23:59:59.999Z`,
+        payDate: isoDay(end),
+      };
+    };
+
+    const paidPeriod = period(paidAt);
+    const unpaidPeriod = period(unpaidAt);
+    const paidTotals = sum(paidLines);
+    const unpaidTotals = sum(unpaidLines);
+
+    runs.push({
+      id: paidId,
+      orgId: org.orgId,
+      payScheduleId: org.payScheduleId,
+      ...paidPeriod,
+      status: "finalised",
+      synthetic: true,
+      rulePackId: "demo-super-seed",
+      inputSnapshot: [],
+      linesByEmployee: paidLines,
+      totals: paidTotals,
+      superPayment: {
+        status: "paid",
+        submittedAt: paidAt.toISOString(),
+        paidAt: paidAt.toISOString(),
+        channel: "sms",
+      },
+      version: 1,
+      createdAt: paidAt.toISOString(),
+      updatedAt: paidAt.toISOString(),
+    });
+
+    runs.push({
+      id: unpaidId,
+      orgId: org.orgId,
+      payScheduleId: org.payScheduleId,
+      ...unpaidPeriod,
+      status: "finalised",
+      synthetic: true,
+      rulePackId: "demo-super-seed",
+      inputSnapshot: [],
+      linesByEmployee: unpaidLines,
+      totals: unpaidTotals,
+      superPayment: { status: "unpaid" },
+      version: 1,
+      createdAt: unpaidAt.toISOString(),
+      updatedAt: unpaidAt.toISOString(),
+    });
+
+    changed = true;
+  }
+  return ensureDemoUnpaidSuperBatch(runs) || changed;
 }
 
 /** One payment batch per pay run that has super amounts. */
