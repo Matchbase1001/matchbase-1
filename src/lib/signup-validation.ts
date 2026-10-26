@@ -100,3 +100,29 @@ export function readSignupFields(form: FormData) {
     terms: form.get("terms"),
   });
 }
+
+/** Employer "Verify ABN" only — no email, password, or terms required yet. */
+export const abnVerifySchema = z
+  .object({
+    organisation: z.string().trim().max(80).optional(),
+    abn: z.string().trim().max(20).optional(),
+    tradingName: z.string().trim().max(80, "Keep the trading name under 80 characters").optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.organisation || v.organisation.length < 2) ctx.addIssue({ code: "custom", path: ["organisation"], message: "Enter your organisation name" });
+    const message = abnFormatError(typeof v.abn === "string" ? v.abn : "");
+    if (message) ctx.addIssue({ code: "custom", path: ["abn"], message });
+  })
+  .transform((v) => ({
+    organisation: v.organisation!.trim(),
+    abn: normaliseAbn(v.abn ?? ""),
+    tradingName: v.tradingName || undefined,
+  }));
+
+export function readAbnVerifyFields(form: FormData) {
+  return abnVerifySchema.safeParse({
+    organisation: form.get("organisation") || undefined,
+    abn: form.get("abn") ?? undefined,
+    tradingName: form.get("tradingName") || undefined,
+  });
+}

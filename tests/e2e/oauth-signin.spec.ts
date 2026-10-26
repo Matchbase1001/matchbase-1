@@ -81,12 +81,12 @@ test("Apple on the employer site without a shared email or name: extra questions
   const code = (await page.locator("[role=status] .font-mono").textContent())!.trim();
   await page.locator("#verificationCode").fill(code);
 
-  await page.locator("#organisation").fill("Avery's Orchard");
-  await page.locator("#abn").fill("84 000 000 083");
-  await page.getByRole("button", { name: "Check ABN" }).click();
+  await page.locator("#organisation").fill("Officeworks");
+  await page.locator("#abn").fill("51 000 000 761");
+  await page.getByRole("button", { name: "Verify ABN" }).click();
   const panel = page.getByTestId("abn-result");
-  await expect(panel.getByRole("heading", { name: "We couldn't check your ABN just now" })).toBeVisible();
-  await panel.getByRole("radio", { name: "Continue and ask for a manual review" }).check();
+  await expect(panel.getByRole("heading", { name: "Is this your organisation?" })).toBeVisible();
+  await panel.getByRole("radio", { name: /Yes, we're OFFICEWORKS LTD/ }).check();
   await expect(page.locator("#verificationCode")).toHaveValue(code);
   await page.getByRole("checkbox", { name: /I agree/ }).check();
   await create.click();

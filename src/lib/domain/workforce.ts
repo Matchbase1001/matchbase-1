@@ -42,6 +42,15 @@ export interface Employee {
   employmentTypes: EmploymentType[];
   startDate: ISODate;
   endDate?: ISODate;
+  /** STP-style termination reason when employment ended. */
+  terminationReason?:
+    | "voluntary_cessation"
+    | "ill_health"
+    | "deceased"
+    | "redundancy"
+    | "dismissal"
+    | "contract_cessation"
+    | "transfer";
   /** Reviewed employment-terms hourly rate (cents). Payroll never falls back to a shared invented rate when this is set. */
   hourlyRateCents?: number;
   status: EmployeeStatus;

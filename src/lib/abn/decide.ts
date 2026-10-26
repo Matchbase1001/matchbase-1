@@ -24,12 +24,16 @@ export type DecideOutcome =
 
 /** The subset of a lookup the signup screen shows. */
 export function toCheckView(lookup: AbnLookup, typed: { organisation: string; tradingName?: string }): AbnCheckView {
-  const record = "record" in lookup ? lookup.record : undefined;
+  const rawRecord = "record" in lookup ? lookup.record : undefined;
+  const match = lookup.result === "active" && rawRecord ? matchNames(typed, rawRecord) : { kind: "none" as const };
+  // Below the name-match threshold: don't send ABR entity details to the browser.
+  const record = lookup.result === "active" && match.kind !== "none" ? rawRecord : lookup.result === "inactive" ? rawRecord : undefined;
   return {
     abn: lookupAbn(lookup),
     result: lookup.result,
     record,
-    match: lookup.result === "active" ? matchNames(typed, lookup.record) : { kind: "none" },
+    match,
+    unavailableReason: lookup.result === "unavailable" ? lookup.reason : undefined,
     checkedFor: { abn: lookupAbn(lookup), organisation: typed.organisation, tradingName: typed.tradingName ?? "" },
   };
 }

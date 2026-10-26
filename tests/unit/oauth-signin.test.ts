@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign as cryptoSign, type JsonWebKey } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readOAuthSignupFields } from "@/lib/signup-validation";
-import { createAbrClient, setAbrClientForTests } from "@/server/abr/client";
+import { setAbrClientForTests } from "@/server/abr/client";
 import { completeCandidateOAuthSignup, completeEmployerOAuthSignup } from "@/server/actions/auth";
 import { setMyPasscode } from "@/server/actions/passcode";
 import { OAUTH_SIGNUP_COOKIE, SESSION_COOKIE } from "@/server/auth/cookie-name";
@@ -220,7 +220,7 @@ async function expectRedirect(promise: Promise<unknown>) {
 }
 
 describe("finishing a Google/Apple signup", () => {
-  beforeAll(() => setAbrClientForTests(createAbrClient(undefined)));
+  beforeAll(() => setAbrClientForTests(null));
   beforeEach(() => jar.clear());
 
   it("needs the pending sign-in", async () => {
@@ -250,7 +250,17 @@ describe("finishing a Google/Apple signup", () => {
   it("takes the account type from the site, not the submitted form", async () => {
     jar.set(OAUTH_SIGNUP_COOKIE, seal({ provider: "google", subject: "g-seeker-site", email: "jo.seeker@example.com", name: "Jo Seeker" }, 600));
     await expectRedirect(
-      completeCandidateOAuthSignup(undefined, completeForm({ accountType: "employer", name: "Jo Seeker", organisation: "Sneaky Pty Ltd", abn: "53 000 000 851", abnDecision: "review" })),
+      completeCandidateOAuthSignup(
+        undefined,
+        completeForm({
+          accountType: "employer",
+          name: "Jo Seeker",
+          organisation: "Test Org",
+          abn: "53 000 000 851",
+          abnDecision: "confirm",
+          abnName: "TEST ORG PTY LTD",
+        }),
+      ),
     );
     const state = db();
     const user = state.users.find((u) => u.email === "jo.seeker@example.com")!;
@@ -302,13 +312,16 @@ describe("finishing a Google/Apple signup", () => {
 
     const checked = await completeEmployerOAuthSignup(undefined, completeForm({ ...base, intent: "abn", terms: "" }));
     expect(checked?.abn?.checkedFor.abn).toBe("53000000851");
+    expect(checked?.abn?.match.kind).not.toBe("none");
     expect(db().users.some((u) => u.email === "owner.oauth@example.com")).toBe(false);
 
-    await expectRedirect(completeEmployerOAuthSignup(undefined, completeForm({ ...base, intent: "create", abnDecision: "review" })));
+    await expectRedirect(
+      completeEmployerOAuthSignup(undefined, completeForm({ ...base, intent: "create", abnDecision: "confirm", abnName: "OLIVE GOODS" })),
+    );
     const state = db();
     const user = state.users.find((u) => u.email === "owner.oauth@example.com")!;
     const org = state.organisations.find((o) => o.id === state.members.find((m) => m.userId === user.id)?.orgId)!;
-    expect(org).toMatchObject({ name: "Olive Goods", verification: { status: "pending_review", checkedAbn: "53000000851" } });
+    expect(org).toMatchObject({ name: "Olive Goods", verification: { status: "abn_validated", checkedAbn: "53000000851" } });
     expect(state.credentials.some((c) => c.userId === user.id)).toBe(false);
 
     expect(await setMyPasscode({ passcode: "4826", confirm: "4826" })).toEqual({ ok: true, data: undefined });

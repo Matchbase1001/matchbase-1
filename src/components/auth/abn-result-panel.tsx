@@ -14,15 +14,29 @@ export interface AbnChoice {
   name: string;
 }
 
-/** Whether the person has answered enough for the server to decide. The server checks again either way. */
+/**
+ * Create-account gate: only a confirmed active ABR name match unlocks signup.
+ * Manual review / inactive / held-elsewhere do not count.
+ */
+export function abnMatchConfirmed(view: AbnCheckView, choice: AbnChoice) {
+  return (
+    !view.heldElsewhere &&
+    choice.decision === "confirm" &&
+    view.result === "active" &&
+    view.match.kind !== "none" &&
+    !!choice.name
+  );
+}
+
+/** @deprecated Prefer abnMatchConfirmed for create gating. */
 export function abnChoiceComplete(view: AbnCheckView, choice: AbnChoice) {
-  if (view.heldElsewhere || view.result === "inactive") return true;
-  if (choice.decision === "review") return true;
-  return choice.decision === "confirm" && view.result === "active" && view.match.kind !== "none" && !!choice.name;
+  return abnMatchConfirmed(view, choice);
 }
 
 export function initialAbnChoice(view: AbnCheckView): AbnChoice {
-  if (view.result === "active" && view.match.kind === "likely" && view.match.matched && !view.heldElsewhere) return { decision: "confirm", name: view.match.matched };
+  if (view.result === "active" && view.match.kind === "likely" && view.match.matched && !view.heldElsewhere) {
+    return { decision: "confirm", name: view.match.matched };
+  }
   return { decision: "", name: "" };
 }
 
@@ -43,57 +57,75 @@ export function AbnResultPanel({
 }) {
   const record = view.record;
   const names = record ? officialNames(record) : [];
-  const reviewOption = (label: string) => (
-    <ChoiceRadio checked={choice.decision === "review"} onChange={() => onChoice({ decision: "review", name: "" })} label={label} />
-  );
 
   let title: string;
   let body: React.ReactNode;
   let options: React.ReactNode = null;
+  let retry = false;
 
   if (view.heldElsewhere) {
-    title = "This ABN is already on Matchbase";
+    title = "This ABN is already verified on Matchbase";
     body =
-      "Another organisation on Matchbase uses this ABN. If you work there, ask its account owner to add you to their team instead. If you continue, your account can save drafts but can't publish jobs until we've reviewed it.";
+      "A verified organisation already uses this ABN. Ask that organisation's owner to add you, or edit the ABN and try again with your own business details.";
+    retry = true;
   } else if (view.result === "inactive") {
     title = "This ABN isn't active";
-    body = `The Australian Business Register lists this ABN as ${record?.abnStatus.toLowerCase() ?? "not active"}. You can still create your account and save drafts, but you can't publish jobs until we've reviewed your business.`;
+    body = `The Australian Business Register lists this ABN as ${record?.abnStatus.toLowerCase() ?? "not active"}. Check the number and verify again with an active ABN.`;
+    retry = true;
   } else if (view.result === "not_found") {
     title = "We couldn't find this ABN";
-    body = "The Australian Business Register has no record of this number. Check it and try again, or continue and we'll review your business by hand.";
-    options = reviewOption("Continue and ask for a manual review");
+    body = "The Australian Business Register has no record of this number. Check the digits and verify again.";
+    retry = true;
   } else if (view.result === "unavailable") {
+    const notConfigured = view.unavailableReason === "not_configured";
+    const showDevHint = notConfigured && process.env.NODE_ENV === "development";
     title = "We couldn't check your ABN just now";
-    body = "The Australian Business Register didn't answer. Try again, or continue and we'll review your business by hand. Until then you can save drafts but can't publish jobs.";
-    options = (
+    body = showDevHint ? (
       <>
-        <Button type="submit" name="intent" value="abn" variant="secondary" size="sm" className="w-full sm:w-auto" disabled={busy}>
-          {busy ? "Checking…" : "Try again"}
-        </Button>
-        {reviewOption("Continue and ask for a manual review")}
+        Live ABR lookup is off — set <code className="rounded bg-surface px-1 font-mono text-[12px]">ABR_GUID</code> in{" "}
+        <code className="rounded bg-surface px-1 font-mono text-[12px]">.env.local</code> (free from{" "}
+        <a
+          href="https://abr.business.gov.au/Tools/WebServices"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-primary underline-offset-2 hover:underline"
+        >
+          abr.business.gov.au/Tools/WebServices
+        </a>
+        ) and restart, then verify again.
       </>
+    ) : view.unavailableReason === "timeout" ? (
+      "The Australian Business Register timed out. Wait a moment and verify again."
+    ) : (
+      "The Australian Business Register didn't answer. Verify again in a moment."
     );
+    retry = true;
   } else if (view.match.kind === "none") {
-    title = "This name doesn't match the ABN";
-    body = "The ABN is active, but it's registered to a different name from the one you entered. Check your organisation name and ABN, or continue and we'll review it by hand.";
-    options = reviewOption("Continue and ask for a manual review");
+    title = "Organisation name doesn't match this ABN";
+    body =
+      "That organisation name isn't close enough to the name on the Australian Business Register for this ABN (needs about 80% similarity). Edit the name or ABN and verify again — we only show the registered business when the names match.";
+    retry = true;
   } else {
     title = "Is this your organisation?";
     body =
       view.match.kind === "likely"
-        ? "This looks like a match. Choose the registered name that's yours."
-        : "This might be a match, but the names aren't the same. Only confirm if one of these is your organisation.";
+        ? "This looks like a match. Confirm the registered name that's yours to continue."
+        : "This might be a match, but the names aren't identical. Only confirm if one of these is your organisation.";
     options = (
       <>
         {names.map((n) => (
-          <ChoiceRadio key={n} checked={choice.decision === "confirm" && choice.name === n} onChange={() => onChoice({ decision: "confirm", name: n })} label={`Yes, we're ${n}`} />
+          <ChoiceRadio
+            key={n}
+            checked={choice.decision === "confirm" && choice.name === n}
+            onChange={() => onChoice({ decision: "confirm", name: n })}
+            label={`Yes, we're ${n}`}
+          />
         ))}
-        {reviewOption("None of these. Ask for a manual review")}
       </>
     );
   }
 
-  const confirming = choice.decision === "confirm" && !!choice.name;
+  const confirming = abnMatchConfirmed(view, choice);
   return (
     <section aria-labelledby="abn-result-title" className="space-y-3 rounded-lg border border-border bg-surface-subtle p-3 sm:p-4" data-testid="abn-result">
       <div className="flex flex-wrap items-center gap-2">
@@ -103,9 +135,11 @@ export function AbnResultPanel({
         {view.result === "active" && !view.heldElsewhere && view.match.kind !== "none" ? (
           <Badge tone={view.match.kind === "likely" ? "primary" : "warning"}>{view.match.kind === "likely" ? "Likely match" : "Possible match"}</Badge>
         ) : null}
+        {confirming ? <Badge tone="positive">ABN verified</Badge> : null}
       </div>
       <p className="text-sm text-muted-foreground">{body}</p>
-      {record ? (
+      {/* Only reveal ABR entity details when the typed name is ≥80% similar. */}
+      {record && view.match.kind !== "none" ? (
         <dl className="grid gap-x-4 gap-y-1 rounded-md border border-border bg-surface px-3 py-2 text-sm sm:grid-cols-[auto_1fr]">
           <dt className="text-muted-foreground">ABN</dt>
           <dd className="font-mono">{formatAbn(record.abn)}</dd>
@@ -144,9 +178,16 @@ export function AbnResultPanel({
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {error}
         </p>
       ) : null}
-      <Button type="button" variant="ghost" size="sm" className="w-full sm:w-auto" onClick={onEdit}>
-        Go back and edit
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {retry ? (
+          <Button type="submit" name="intent" value="abn" variant="secondary" size="sm" className="w-full sm:w-auto" disabled={busy}>
+            {busy ? "Verifying…" : "Verify ABN again"}
+          </Button>
+        ) : null}
+        <Button type="button" variant="ghost" size="sm" className="w-full sm:w-auto" onClick={onEdit}>
+          Go back and edit
+        </Button>
+      </div>
     </section>
   );
 }

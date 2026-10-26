@@ -109,14 +109,22 @@ describe("name matching", () => {
     expect(compareNames("Bean Street Café", "BEAN STREET CAFE")).toBe("likely");
   });
 
-  it("labels near misses as possible, never likely", () => {
+  it("labels near misses (≥80% similar) as possible, never likely", () => {
     expect(compareNames("Officework", "OFFICEWORKS LTD")).toBe("possible");
-    expect(compareNames("Harbour Group Services", "HARBOUR GROUP PTY LTD")).toBe("possible");
+    // Typos still clear enough to show: Pepzi/Pepsi, Mas/Max.
+    expect(compareNames("Coke zero and Pepzi Mas", "Coke zero and Pepsi Max")).toBe("possible");
   });
 
-  it("an unrelated name is no match", () => {
+  it("rejects names under 80% similarity so unrelated or weakly related names never appear", () => {
     expect(compareNames("Bob's Bakery", "OFFICEWORKS LTD")).toBe("none");
     expect(compareNames("Ltd", "OFFICEWORKS LTD")).toBe("none");
+    expect(compareNames("I love sprite", "Coke zero and Pepsi Max")).toBe("none");
+    // Extra words drop similarity below the threshold.
+    expect(compareNames("Harbour Group Services", "HARBOUR GROUP PTY LTD")).toBe("none");
+    // "Kpop" vs "Korea" is only ~75% — must use the registered business name or type Korea.
+    expect(compareNames("Down Under Kpop", "DOWN UNDER KOREA PTY LTD")).toBe("none");
+    expect(compareNames("Down Under Korea", "DOWN UNDER KOREA PTY LTD")).toBe("likely");
+    expect(compareNames("Down Under Kpop", "DOWN UNDER KPOP")).toBe("likely");
   });
 });
 
@@ -160,6 +168,12 @@ describe("deciding the starting legitimacy", () => {
 
   it("a possible match needs an explicit choice", () => {
     expect(toCheckView(REGISTRY[ABN.officeworks], { organisation: "Officework" }).match.kind).toBe("possible");
+    expect(toCheckView(REGISTRY[ABN.officeworks], { organisation: "Officework" }).record?.legalName).toBe("OFFICEWORKS LTD");
+    // Under 80%: no ABR entity details in the view (don't leak the legal name).
+    const mismatch = toCheckView(REGISTRY[ABN.officeworks], { organisation: "I am tired" });
+    expect(mismatch.match.kind).toBe("none");
+    expect(mismatch.record).toBeUndefined();
+    expect(mismatch.result).toBe("active");
     expect(decide(ABN.officeworks, "Officework")).toMatchObject({ ok: false, field: "abnDecision" });
     expect(decide(ABN.officeworks, "Officework", "confirm")).toMatchObject({ ok: false, field: "abnDecision" });
     expect(decide(ABN.officeworks, "Officework", "confirm", "SOMEONE ELSE")).toMatchObject({ ok: false, field: "abnDecision" });
@@ -338,13 +352,13 @@ describe("employer signup with an ABN", () => {
     expect(String(done)).toContain("redirect:");
   });
 
-  it("an unavailable registry leads to manual review, never a validated ABN", async () => {
+  it("an unavailable registry cannot create an account — confirm match is required", async () => {
     const blocked = await create({ organisation: "Outage Co", abn: ABN.outage }, () => ({ abnDecision: "confirm" }));
     expect((blocked.result as FormState)?.fieldErrors?.abnDecision).toMatch(/couldn't check/);
-    const { issued, org } = await create({ organisation: "Outage Co", abn: ABN.outage }, () => ({ abnDecision: "review" }));
-    expect(issued?.abn?.result).toBe("unavailable");
-    expect(org?.verification).toMatchObject({ status: "pending_review" });
-    expect(org?.abn).toBeUndefined();
+    const review = await create({ organisation: "Outage Co", abn: ABN.outage }, () => ({ abnDecision: "review" }));
+    expect(review.issued?.abn?.result).toBe("unavailable");
+    expect((review.result as FormState)?.fieldErrors?.abnDecision).toMatch(/Verify your ABN and confirm/);
+    expect(review.org).toBeUndefined();
   });
 
   it("two accounts can claim the same ABN without locking each other out until one is verified", async () => {
@@ -361,9 +375,22 @@ describe("employer signup with an ABN", () => {
     expect(northwind?.verification).toMatchObject({ status: "business_verified", source: "manual" });
   });
 
-  it("an inactive ABN creates a restricted account", async () => {
-    const { issued, org } = await create({ organisation: "Old Shop", abn: ABN.cancelled });
+  it("an inactive ABN cannot create an account until the ABN matches an active record", async () => {
+    const { issued, result, org } = await create({ organisation: "Old Shop", abn: ABN.cancelled });
     expect(issued?.abn?.result).toBe("inactive");
-    expect(org?.verification).toMatchObject({ status: "restricted" });
+    expect((result as FormState)?.fieldErrors?.abnDecision).toMatch(/Verify your ABN and confirm/);
+    expect(org).toBeUndefined();
+  });
+
+  it("Verify ABN works before email is filled", async () => {
+    const f = new FormData();
+    f.set("accountType", "employer");
+    f.set("intent", "abn");
+    f.set("organisation", "Officeworks");
+    f.set("abn", "51 000 000 761");
+    const result = await signup(undefined, f);
+    expect(result?.fieldErrors).toBeUndefined();
+    expect(result?.abn).toMatchObject({ result: "active", match: { kind: "likely", matched: "OFFICEWORKS LTD" } });
+    expect(result?.verification).toBeUndefined();
   });
 });

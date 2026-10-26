@@ -970,7 +970,221 @@ export async function activateEmployee(employeeId: string, allowPayrollBlockers 
     });
     commit();
     revalidatePath("/employer/employees");
+    revalidatePath("/employer/payroll/employees");
+    revalidatePath(`/employer/payroll/employees/${employee.id}`);
     revalidatePath("/candidate/employee");
+  });
+}
+
+/**
+ * Payroll “Move to Current”: completes demo onboarding prerequisites (review tasks,
+ * synthetic signed agreement, status-only payroll setup), then activates.
+ * Does not invent live TFN/bank data — remaining synthetic blockers are audited.
+ */
+export async function moveEmployeeToCurrent(employeeId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("onboarding:review");
+    const state = wf();
+    state.contracts ??= [];
+    state.onboardingTasks ??= [];
+    state.payrollProfiles ??= [];
+    state.payrollHandoffs ??= [];
+    const employee = findEmployee(ctx.org.id, employeeId);
+    if (!employee) throw new UserFacingError("Employee not found.");
+    if (employee.status === "active") throw new UserFacingError("This employee is already on Current.");
+    if (employee.status === "ended" || employee.status === "inactive") {
+      throw new UserFacingError("Past employees can't be moved to Current from here.");
+    }
+    if (!employee.startDate) {
+      employee.startDate = now().slice(0, 10);
+    }
+
+    // 1) Ensure + review onboarding checklist
+    let tasks = state.onboardingTasks.filter((t) => t.employeeId === employee.id);
+    if (!tasks.length) {
+      seedOnboarding(state, employee, "seeded for move-to-current");
+      tasks = state.onboardingTasks.filter((t) => t.employeeId === employee.id);
+    }
+    for (const t of tasks) {
+      if (t.status !== "reviewed") {
+        t.status = "reviewed";
+        t.updatedAt = now();
+      }
+    }
+
+    // 2) Synthetic signed agreement when none exists (demo only)
+    const hasSigned = state.contracts.some(
+      (c) =>
+        c.status === "signed" &&
+        (c.employeeId === employee.id || (employee.sourceOfferId && c.offerId === employee.sourceOfferId)),
+    );
+    if (!hasSigned) {
+      const content = [
+        "SYNTHETIC EMPLOYMENT AGREEMENT (demo — not legal advice)",
+        `Employer: ${ctx.org.legalName ?? ctx.org.name}`,
+        `Employee: ${employee.fullName}`,
+        `Role: ${employee.roleTitle}`,
+        `Start: ${employee.startDate}`,
+      ].join("\n");
+      const hash = contentHash(content);
+      const at = now();
+      state.contracts.unshift({
+        id: newId("ctr"),
+        orgId: ctx.org.id,
+        offerId: employee.sourceOfferId ?? `manual_${employee.id}`,
+        offerRevision: 1,
+        employeeId: employee.id,
+        templateId: "synthetic_demo_v1",
+        templateVersion: 1,
+        templateStatus: "drafted",
+        legalEntity: ctx.org.legalName ?? ctx.org.name,
+        content,
+        contentHash: hash,
+        status: "signed",
+        signatures: [
+          { signerName: employee.fullName, signerRole: "employee", consent: true, signedAt: at, contentHash: hash, synthetic: true },
+          { signerName: ctx.user.name, signerRole: "employer", consent: true, signedAt: at, contentHash: hash, synthetic: true },
+        ],
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+
+    // 3) Status-only payroll profile (no TFN/account numbers)
+    let profile = state.payrollProfiles.find((p) => p.employeeId === employee.id && p.orgId === ctx.org.id);
+    if (!profile) {
+      seedOnboarding(state, employee, "profile for move-to-current");
+      profile = state.payrollProfiles.find((p) => p.employeeId === employee.id && p.orgId === ctx.org.id);
+    }
+    if (profile) {
+      profile.taxDeclarationStatus = profile.taxDeclarationStatus === "missing" ? "provided_synthetic" : profile.taxDeclarationStatus;
+      profile.bankStatus = profile.bankStatus === "missing" ? "provided_synthetic" : profile.bankStatus;
+      profile.superStatus = profile.superStatus === "missing" ? "provided_synthetic" : profile.superStatus;
+      profile.classification = profile.classification ?? "Synthetic demo classification";
+      profile.payScheduleId = profile.payScheduleId ?? state.paySchedules!.find((s) => s.orgId === ctx.org.id)?.id;
+      profile.bankMasked = profile.bankMasked ?? "BSB •••-000 (synthetic)";
+      profile.version++;
+      profile.updatedAt = now();
+    }
+
+    // 4) Accept handoff for current fingerprint so soft handoff blocker clears
+    const readiness = readinessFor(state, employee);
+    const existingHandoff = state.payrollHandoffs.find((h) => h.employeeId === employee.id && h.fingerprint === readiness.fingerprint);
+    if (!existingHandoff) {
+      state.payrollHandoffs.unshift({
+        id: newId("hnd"),
+        orgId: ctx.org.id,
+        employeeId: employee.id,
+        fingerprint: readiness.fingerprint,
+        acceptedBy: ctx.user.id,
+        acceptedAt: now(),
+      });
+    }
+
+    employee.status = "active";
+    employee.version++;
+    employee.updatedAt = now();
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      "employee.moved_to_current",
+      employee.id,
+      "demo prerequisites completed (tasks reviewed, synthetic agreement, status-only payroll); remaining synthetic blockers audited",
+    );
+    notifyEmployee(employee, {
+      kind: "employment",
+      title: "You're activated on the roster",
+      body: `${ctx.org.name} moved you to current employees for ${employee.roleTitle}.`,
+      href: "/candidate/employee?view=overview",
+    });
+    commit();
+    revalidatePath("/employer/employees");
+    revalidatePath("/employer/payroll/employees");
+    revalidatePath(`/employer/payroll/employees/${employee.id}`);
+    revalidatePath("/candidate/employee");
+  });
+}
+
+const TERMINATION_REASONS = [
+  "voluntary_cessation",
+  "ill_health",
+  "deceased",
+  "redundancy",
+  "dismissal",
+  "contract_cessation",
+  "transfer",
+] as const;
+
+/** Ends employment — employee moves to Past; kept for historical payslips/records. */
+export async function endEmployeeEmployment(input: {
+  employeeId: string;
+  terminationDate: string;
+  reason: (typeof TERMINATION_REASONS)[number];
+}): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer();
+    if (!ctx.can("employees:view") && !ctx.can("payroll:manage_data") && !ctx.can("onboarding:review")) {
+      throw new AuthorizationError("Your access doesn't include ending employment.");
+    }
+    const parsed = z
+      .object({
+        employeeId: z.string().min(1),
+        terminationDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Select a termination date."),
+        reason: z.enum(TERMINATION_REASONS),
+      })
+      .safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the termination details.");
+    const state = wf();
+    const employee = findEmployee(ctx.org.id, parsed.data.employeeId);
+    if (!employee) throw new UserFacingError("Employee not found.");
+    if (employee.status === "ended") throw new UserFacingError("Employment has already ended.");
+    employee.endDate = parsed.data.terminationDate;
+    employee.terminationReason = parsed.data.reason;
+    employee.status = "ended";
+    employee.version++;
+    employee.updatedAt = now();
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      "employee.employment_ended",
+      employee.id,
+      `${parsed.data.terminationDate} · ${parsed.data.reason}`,
+    );
+    notifyEmployee(employee, {
+      kind: "employment",
+      title: "Employment ended",
+      body: `Your employment with ${ctx.org.name} ended on ${parsed.data.terminationDate}.`,
+      href: "/candidate/employee?view=overview",
+    });
+    commit();
+    revalidatePath("/employer/employees");
+    revalidatePath("/employer/payroll/employees");
+    revalidatePath(`/employer/payroll/employees/${employee.id}`);
+  });
+}
+
+/** Permanently removes an employee People card from the org (demo). Prefer End employment to keep history. */
+export async function deleteEmployeeRecord(employeeId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer();
+    if (!ctx.can("employees:view") && !ctx.can("payroll:manage_data")) {
+      throw new AuthorizationError("Your access doesn't include deleting employees.");
+    }
+    const state = wf();
+    const idx = (state.employees ?? []).findIndex((e) => e.id === employeeId && e.orgId === ctx.org.id);
+    if (idx < 0) throw new UserFacingError("Employee not found.");
+    const [removed] = state.employees!.splice(idx, 1);
+    if (!removed) throw new UserFacingError("Employee not found.");
+    // Detach related demo records so the store stays consistent.
+    state.onboardingTasks = (state.onboardingTasks ?? []).filter((t) => t.employeeId !== employeeId);
+    state.payrollProfiles = (state.payrollProfiles ?? []).filter((p) => p.employeeId !== employeeId);
+    state.payrollHandoffs = (state.payrollHandoffs ?? []).filter((h) => h.employeeId !== employeeId);
+    state.timesheets = (state.timesheets ?? []).filter((t) => t.employeeId !== employeeId);
+    state.payslips = (state.payslips ?? []).filter((p) => p.employeeId !== employeeId);
+    workforceAudit(ctx.org.id, ctx.user.id, "employee.deleted", employeeId, removed.fullName);
+    commit();
+    revalidatePath("/employer/employees");
+    revalidatePath("/employer/payroll/employees");
   });
 }
 

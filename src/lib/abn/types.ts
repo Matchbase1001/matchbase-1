@@ -27,6 +27,8 @@ export interface AbnCheckView {
   match: NameMatch;
   /** Another Matchbase organisation already holds this ABN. */
   heldElsewhere?: boolean;
+  /** Present when result is unavailable — never exposes the ABR GUID. */
+  unavailableReason?: "not_configured" | "timeout" | "error";
   /** The typed values this result was produced for, so the form can tell when it's out of date. */
   checkedFor: { abn: string; organisation: string; tradingName: string };
 }

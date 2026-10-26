@@ -193,9 +193,7 @@ export function OAuthSignupForm({
       </Field>
       {emailField}
       {codeBlock}
-      {employer ? (
-        <BusinessFields biz={biz} fe={fe} dismiss={dismiss} pending={pending} checkPrompt="We check your ABN with the Australian Business Register before creating your account." />
-      ) : null}
+      {employer ? <BusinessFields biz={biz} fe={fe} dismiss={dismiss} pending={pending} /> : null}
       <div>
         <label className="flex items-start gap-2 text-sm">
           <input
@@ -232,7 +230,7 @@ export function OAuthSignupForm({
       </Button>
       {!ready ? (
         <p className="text-center text-xs text-muted-foreground">
-          {needsCode && !codeSent ? "Send a code to your email to continue." : "Check your ABN above to continue."}
+          {needsCode && !codeSent ? "Send a code to your email to continue." : "Verify your ABN and confirm the matching name to continue."}
         </p>
       ) : !employer ? (
         <p className="text-center text-xs text-muted-foreground">Your profile stays private until you choose to make it discoverable.</p>

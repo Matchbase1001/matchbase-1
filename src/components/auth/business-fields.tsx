@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
-import { AbnResultPanel, abnChoiceComplete, initialAbnChoice, type AbnChoice } from "@/components/auth/abn-result-panel";
+import { AbnResultPanel, abnMatchConfirmed, initialAbnChoice, type AbnChoice } from "@/components/auth/abn-result-panel";
 import { normaliseAbn } from "@/lib/abn/format";
 import type { AbnCheckView } from "@/lib/abn/types";
 
@@ -31,6 +31,8 @@ export function useBusinessFields(serverView: AbnCheckView | undefined) {
     view.checkedFor.organisation === organisation.trim() &&
     view.checkedFor.tradingName === typedTradingName;
 
+  const freshView = fresh ? view : null;
+
   return {
     organisation,
     setOrganisation,
@@ -45,8 +47,9 @@ export function useBusinessFields(serverView: AbnCheckView | undefined) {
     choice,
     setChoice,
     setEditing,
-    freshView: fresh ? view : null,
-    ready: fresh && !!view && abnChoiceComplete(view, choice),
+    freshView,
+    /** Confirmed ABR name match for the current org + ABN (create / continue gate). */
+    ready: !!freshView && abnMatchConfirmed(freshView, choice),
   };
 }
 
@@ -57,16 +60,11 @@ export function BusinessFields({
   fe,
   dismiss,
   pending,
-  checkPrompt,
-  showResult = true,
 }: {
   biz: BusinessFieldsState;
   fe: Record<string, string>;
   dismiss: (field: string) => void;
   pending: boolean;
-  /** Shown with a "Check ABN" button when there's no up-to-date check; null hides it. */
-  checkPrompt: string | null;
-  showResult?: boolean;
 }) {
   return (
     <>
@@ -83,7 +81,7 @@ export function BusinessFields({
           aria-invalid={!!fe.organisation}
         />
       </Field>
-      <Field label="Australian Business Number (ABN)" htmlFor="abn" error={fe.abn} hint="11 digits. We check it with the Australian Business Register." required>
+      <Field label="Australian Business Number (ABN)" htmlFor="abn" error={fe.abn} hint="11 digits. Verify it against the Australian Business Register." required>
         <Input
           id="abn"
           name="abn"
@@ -134,7 +132,7 @@ export function BusinessFields({
           aria-invalid={!!fe.workplace}
         />
       </Field>
-      {showResult && biz.freshView ? (
+      {biz.freshView ? (
         <>
           <input type="hidden" name="abnDecision" value={biz.choice.decision} />
           <input type="hidden" name="abnName" value={biz.choice.decision === "confirm" ? biz.choice.name : ""} />
@@ -153,14 +151,14 @@ export function BusinessFields({
             busy={pending}
           />
         </>
-      ) : checkPrompt ? (
+      ) : (
         <div className="space-y-2 rounded-lg border border-dashed border-border p-3">
-          <p className="text-sm text-muted-foreground">{checkPrompt}</p>
-          <Button type="submit" name="intent" value="abn" variant="secondary" size="sm" className="w-full sm:w-auto" disabled={pending}>
-            Check ABN
+          <p className="text-sm text-muted-foreground">Enter your organisation name and ABN, then verify them against the Australian Business Register.</p>
+          <Button type="submit" name="intent" value="abn" variant="secondary" className="w-full sm:w-auto" disabled={pending}>
+            {pending ? "Verifying…" : "Verify ABN"}
           </Button>
         </div>
-      ) : null}
+      )}
     </>
   );
 }

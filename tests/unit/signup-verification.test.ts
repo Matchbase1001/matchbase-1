@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { readSignupFields, toFieldErrors } from "@/lib/signup-validation";
-import { createAbrClient, setAbrClientForTests } from "@/server/abr/client";
+import { setAbrClientForTests } from "@/server/abr/client";
 import { candidateSignup, employerSignup as signup } from "@/server/actions/auth";
 import { verifyPassword } from "@/server/auth/password";
 import { __resetSignupCodesForTests, consumeSignupCode, formatSignupCode, issueSignupCode } from "@/server/auth/signup-code";
@@ -30,7 +30,8 @@ function signupForm(overrides: Record<string, string> = {}) {
     confirmPassword: "correct-horse",
     organisation: "Test Org",
     abn: "53 000 000 851",
-    abnDecision: "review",
+    abnDecision: "confirm",
+    abnName: "TEST ORG PTY LTD",
     terms: "on",
     ...overrides,
   };
@@ -120,7 +121,25 @@ describe("signup verification codes", () => {
 describe("signup action", () => {
   const email = "signup-action-test@example.com";
 
-  beforeAll(() => setAbrClientForTests(createAbrClient(undefined)));
+  beforeAll(() =>
+    setAbrClientForTests({
+      async lookup(abn) {
+        if (abn === "53000000851") {
+          return {
+            result: "active",
+            record: {
+              abn,
+              legalName: "TEST ORG PTY LTD",
+              entityType: "Australian Private Company",
+              abnStatus: "Active",
+              businessNames: [],
+            },
+          };
+        }
+        return { result: "not_found", abn };
+      },
+    }),
+  );
   afterAll(() => setAbrClientForTests(null));
 
   function form(overrides: Record<string, string> = {}) {

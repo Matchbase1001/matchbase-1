@@ -6,8 +6,11 @@ import { toast } from "sonner";
 import {
   addEmployeePayrollFile,
   addEmployeePayrollNote,
+  deleteEmployeeRecord,
+  endEmployeeEmployment,
   updateEmployeeRecord,
 } from "@/server/actions/workforce";
+import { X } from "lucide-react";
 import { Field, FormSection, inputClass, selectClass } from "@/components/payroll/employee-form-styles";
 import { AddressAutocomplete } from "@/components/payroll/address-autocomplete";
 import { LeaveNewRequestButton } from "@/components/payroll/leave-new-request";
@@ -29,10 +32,23 @@ type Emp = {
   address?: string;
   roleTitle: string;
   startDate: string;
+  endDate?: string;
+  status?: string;
+  terminationReason?: string;
   openingBalancesStartDate?: string;
   inviteToSelfService?: boolean;
   emergencyContact?: { name?: string; relationship?: string; phone?: string; email?: string };
 };
+
+const TERMINATION_REASON_OPTIONS = [
+  { value: "voluntary_cessation", label: "Voluntary cessation" },
+  { value: "ill_health", label: "Ill health" },
+  { value: "deceased", label: "Deceased" },
+  { value: "redundancy", label: "Redundancy" },
+  { value: "dismissal", label: "Dismissal" },
+  { value: "contract_cessation", label: "Contract cessation" },
+  { value: "transfer", label: "Transfer" },
+] as const;
 
 type Profile = {
   classification?: string;
@@ -51,15 +67,26 @@ type Profile = {
   superFundLabel?: string;
 };
 
-function SaveBar({ pending, onCancel }: { pending: boolean; onCancel: () => void }) {
+function SaveBar({
+  pending,
+  onCancel,
+  left,
+}: {
+  pending: boolean;
+  onCancel: () => void;
+  left?: React.ReactNode;
+}) {
   return (
-    <div className="mt-4 flex justify-end gap-2">
-      <button type="button" onClick={onCancel} className="h-9 rounded-md border border-[#dfe1e6] bg-[#f4f5f7] px-3 text-[14px] font-medium text-[#42526e] dark:border-border dark:bg-neutral-bg">
-        Cancel
-      </button>
-      <button type="submit" disabled={pending} className="h-9 rounded-md bg-[#36b37e] px-4 text-[14px] font-medium text-white hover:brightness-95 disabled:opacity-60">
-        {pending ? "Saving…" : "Save"}
-      </button>
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#ebecf0] pt-4 dark:border-border">
+      <div>{left}</div>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="h-9 rounded-md border border-[#dfe1e6] bg-[#f4f5f7] px-3 text-[14px] font-medium text-[#42526e] dark:border-border dark:bg-neutral-bg">
+          Cancel
+        </button>
+        <button type="submit" disabled={pending} className="h-9 rounded-md bg-[#0052cc] px-4 text-[14px] font-medium text-white hover:brightness-95 disabled:opacity-60 dark:bg-primary">
+          {pending ? "Saving…" : "Save"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -67,6 +94,7 @@ function SaveBar({ pending, onCancel }: { pending: boolean; onCancel: () => void
 export function DetailsTabForm({ employee }: { employee: Emp }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const { firstName, lastName } = splitName(employee.fullName);
   return (
     <form
@@ -160,8 +188,117 @@ export function DetailsTabForm({ employee }: { employee: Emp }) {
           <input id="emergencyEmail" name="emergencyEmail" defaultValue={employee.emergencyContact?.email ?? ""} className={inputClass} />
         </Field>
       </FormSection>
-      <SaveBar pending={pending} onCancel={() => router.refresh()} />
+      <SaveBar
+        pending={pending}
+        onCancel={() => router.refresh()}
+        left={
+          confirmDelete ? (
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="text-[#de350b]">Delete {employee.fullName}? This removes their People card.</span>
+              <button
+                type="button"
+                disabled={pending}
+                className="rounded-md bg-[#de350b] px-2.5 py-1.5 font-medium text-white disabled:opacity-60"
+                onClick={() =>
+                  start(async () => {
+                    const res = await deleteEmployeeRecord(employee.id);
+                    if (res.ok) {
+                      toast.success("Employee deleted.");
+                      router.push("/employer/payroll/employees");
+                      router.refresh();
+                    } else toast.error(res.error);
+                  })
+                }
+              >
+                Confirm delete
+              </button>
+              <button type="button" className="rounded-md border border-[#dfe1e6] px-2.5 py-1.5 dark:border-border" onClick={() => setConfirmDelete(false)}>
+                Keep
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="text-[14px] font-medium text-[#de350b] hover:underline" onClick={() => setConfirmDelete(true)}>
+              Delete
+            </button>
+          )
+        }
+      />
     </form>
+  );
+}
+
+function EndEmploymentModal({
+  employeeId,
+  employeeName,
+  onClose,
+}: {
+  employeeId: string;
+  employeeName: string;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [date, setDate] = useState("");
+  const [reason, setReason] = useState("");
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal aria-labelledby="end-employment-title">
+      <div className="w-full max-w-md rounded-lg bg-white shadow-xl dark:bg-surface">
+        <div className="flex items-center justify-between border-b border-[#dfe1e6] px-5 py-4 dark:border-border">
+          <h2 id="end-employment-title" className="text-[17px] font-semibold text-[#172b4d] dark:text-foreground">
+            Set employment termination date
+          </h2>
+          <button type="button" onClick={onClose} className="rounded p-1 text-[#6b7785] hover:bg-[#f4f5f7]" aria-label="Close">
+            <X className="size-5" />
+          </button>
+        </div>
+        <div className="space-y-4 px-5 py-4">
+          <p className="text-[14px] text-[#6b7785]">
+            {employeeName} will not appear in pay runs dated after the termination date. You can still access their past records.
+          </p>
+          <Field label="Termination date" htmlFor="terminationDate">
+            <input id="terminationDate" type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} required />
+          </Field>
+          <Field label="Reason for termination" htmlFor="terminationReason" hint="Termination details will be reported in the next pay run or finalisation">
+            <select id="terminationReason" className={selectClass} value={reason} onChange={(e) => setReason(e.target.value)} required>
+              <option value="">Select reason</option>
+              {TERMINATION_REASON_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="flex justify-end gap-2 border-t border-[#dfe1e6] px-5 py-4 dark:border-border">
+          <button type="button" onClick={onClose} className="h-9 rounded-md border border-[#0052cc] px-3 text-[14px] font-medium text-[#0052cc] dark:border-primary dark:text-primary">
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={pending || !date || !reason}
+            className="h-9 rounded-md bg-[#de350b] px-3.5 text-[14px] font-medium text-white hover:brightness-95 disabled:opacity-50"
+            onClick={() =>
+              start(async () => {
+                const res = await endEmployeeEmployment({
+                  employeeId,
+                  terminationDate: date,
+                  reason: reason as (typeof TERMINATION_REASON_OPTIONS)[number]["value"],
+                });
+                if (res.ok) {
+                  toast.success("Employment ended.");
+                  onClose();
+                  router.push("/employer/payroll/employees?tab=past");
+                  router.refresh();
+                } else toast.error(res.error);
+              })
+            }
+          >
+            {pending ? "Ending…" : "End employment"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -176,94 +313,119 @@ export function EmploymentTabForm({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [endOpen, setEndOpen] = useState(false);
+  const alreadyEnded = employee.status === "ended";
+
   return (
-    <form
-      className="rounded-lg border border-[#dfe1e6] bg-white px-6 dark:border-border dark:bg-surface"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        start(async () => {
-          const res = await updateEmployeeRecord({
-            employeeId: employee.id,
-            employmentBasis: String(fd.get("employmentBasis") || ""),
-            incomeType: String(fd.get("incomeType") || ""),
-            startDate: String(fd.get("startDate") || ""),
-            classification: String(fd.get("classification") || ""),
-            payScheduleId: String(fd.get("payScheduleId") || ""),
-            ordinaryEarningsRate: String(fd.get("ordinaryEarningsRate") || ""),
-            jobTitle: String(fd.get("jobTitle") || ""),
-            superFundLabel: String(fd.get("superFundLabel") || ""),
-            superStatus: fd.get("superFundLabel") ? "provided_synthetic" : undefined,
+    <>
+      <form
+        className="rounded-lg border border-[#dfe1e6] bg-white px-6 dark:border-border dark:bg-surface"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          start(async () => {
+            const res = await updateEmployeeRecord({
+              employeeId: employee.id,
+              employmentBasis: String(fd.get("employmentBasis") || ""),
+              incomeType: String(fd.get("incomeType") || ""),
+              startDate: String(fd.get("startDate") || ""),
+              classification: String(fd.get("classification") || ""),
+              payScheduleId: String(fd.get("payScheduleId") || ""),
+              ordinaryEarningsRate: String(fd.get("ordinaryEarningsRate") || ""),
+              jobTitle: String(fd.get("jobTitle") || ""),
+              superFundLabel: String(fd.get("superFundLabel") || ""),
+              superStatus: fd.get("superFundLabel") ? "provided_synthetic" : undefined,
+            });
+            if (res.ok) {
+              toast.success("Employment saved.");
+              router.refresh();
+            } else toast.error(res.error);
           });
-          if (res.ok) {
-            toast.success("Employment saved.");
-            router.refresh();
-          } else toast.error(res.error);
-        });
-      }}
-    >
-      <h2 className="border-b border-[#dfe1e6] py-4 text-[16px] font-semibold dark:border-border">Employment information</h2>
-      <FormSection title="Select employment type">
-        <label className="flex gap-3 rounded-md border border-[#dfe1e6] p-3 dark:border-border">
-          <input type="radio" name="kind" defaultChecked className="mt-1" readOnly />
-          <span>
-            <span className="font-semibold">Employee</span>
-            <span className="mt-0.5 block text-[13px] text-[#6b7785]">An employee works in your business and is part of your business.</span>
-          </span>
-        </label>
-      </FormSection>
-      <FormSection title="Select income type">
-        <Field label="Income type" htmlFor="incomeType">
-          <select id="incomeType" name="incomeType" className={selectClass} defaultValue={profile?.incomeType ?? "Salary and wages"}>
-            <option>Salary and wages</option>
-            <option>Working holiday maker</option>
-            <option>Closely held payees</option>
-          </select>
-        </Field>
-        <Field label="Employment basis" htmlFor="employmentBasis">
-          <select id="employmentBasis" name="employmentBasis" className={selectClass} defaultValue={profile?.employmentBasis ?? "Casual"}>
-            <option>Full-time</option>
-            <option>Part-time</option>
-            <option>Casual</option>
-          </select>
-        </Field>
-        <Field label="Job title" htmlFor="jobTitle" optional>
-          <input id="jobTitle" name="jobTitle" defaultValue={employee.roleTitle} className={inputClass} />
-        </Field>
-      </FormSection>
-      <FormSection title="Date and classification">
-        <Field label="Start date" htmlFor="startDate">
-          <input id="startDate" name="startDate" type="date" defaultValue={employee.startDate.slice(0, 10)} className={inputClass} />
-        </Field>
-        <Field label="Classification" htmlFor="classification" optional>
-          <input id="classification" name="classification" placeholder="Enter award classification" defaultValue={profile?.classification ?? ""} className={inputClass} />
-        </Field>
-      </FormSection>
-      <FormSection title="Payroll settings">
-        <Field label="Pay frequency" htmlFor="payScheduleId">
-          <select id="payScheduleId" name="payScheduleId" className={selectClass} defaultValue={profile?.payScheduleId ?? schedules[0]?.id ?? ""}>
-            {schedules.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Ordinary earnings rate" htmlFor="ordinaryEarningsRate">
-          <select id="ordinaryEarningsRate" name="ordinaryEarningsRate" className={selectClass} defaultValue={profile?.ordinaryEarningsRate ?? "Ordinary hours"}>
-            <option>Ordinary hours</option>
-            <option>Part Time</option>
-            <option>Casual</option>
-          </select>
-        </Field>
-      </FormSection>
-      <FormSection title="Superannuation memberships">
-        <Field label="Super fund (label only)" htmlFor="superFundLabel" optional hint="Demo stores fund name only — never member numbers.">
-          <input id="superFundLabel" name="superFundLabel" defaultValue={profile?.superFundLabel ?? ""} placeholder="e.g. HOSTPLUS Superannuation Fund" className={inputClass} />
-        </Field>
-      </FormSection>
-      <SaveBar pending={pending} onCancel={() => router.refresh()} />
-    </form>
+        }}
+      >
+        <h2 className="border-b border-[#dfe1e6] py-4 text-[16px] font-semibold dark:border-border">Employment information</h2>
+        {alreadyEnded ? (
+          <p className="mt-4 rounded-md border border-[#dfe1e6] bg-[#f4f5f7] px-3 py-2 text-[14px] text-[#6b7785] dark:border-border dark:bg-surface-subtle">
+            Employment ended {employee.endDate ? safeDateLabel(employee.endDate) : ""}
+            {employee.terminationReason
+              ? ` · ${TERMINATION_REASON_OPTIONS.find((o) => o.value === employee.terminationReason)?.label ?? employee.terminationReason}`
+              : ""}
+            . Past records remain available.
+          </p>
+        ) : null}
+        <FormSection title="Select employment type">
+          <label className="flex gap-3 rounded-md border border-[#dfe1e6] p-3 dark:border-border">
+            <input type="radio" name="kind" defaultChecked className="mt-1" readOnly />
+            <span>
+              <span className="font-semibold">Employee</span>
+              <span className="mt-0.5 block text-[13px] text-[#6b7785]">An employee works in your business and is part of your business.</span>
+            </span>
+          </label>
+        </FormSection>
+        <FormSection title="Select income type">
+          <Field label="Income type" htmlFor="incomeType">
+            <select id="incomeType" name="incomeType" className={selectClass} defaultValue={profile?.incomeType ?? "Salary and wages"}>
+              <option>Salary and wages</option>
+              <option>Working holiday maker</option>
+              <option>Closely held payees</option>
+            </select>
+          </Field>
+          <Field label="Employment basis" htmlFor="employmentBasis">
+            <select id="employmentBasis" name="employmentBasis" className={selectClass} defaultValue={profile?.employmentBasis ?? "Casual"}>
+              <option>Full-time</option>
+              <option>Part-time</option>
+              <option>Casual</option>
+            </select>
+          </Field>
+          <Field label="Job title" htmlFor="jobTitle" optional>
+            <input id="jobTitle" name="jobTitle" defaultValue={employee.roleTitle} className={inputClass} />
+          </Field>
+        </FormSection>
+        <FormSection title="Date and classification">
+          <Field label="Start date" htmlFor="startDate">
+            <input id="startDate" name="startDate" type="date" defaultValue={employee.startDate.slice(0, 10)} className={inputClass} />
+          </Field>
+          <Field label="Classification" htmlFor="classification" optional>
+            <input id="classification" name="classification" placeholder="Enter award classification" defaultValue={profile?.classification ?? ""} className={inputClass} />
+          </Field>
+        </FormSection>
+        <FormSection title="Payroll settings">
+          <Field label="Pay frequency" htmlFor="payScheduleId">
+            <select id="payScheduleId" name="payScheduleId" className={selectClass} defaultValue={profile?.payScheduleId ?? schedules[0]?.id ?? ""}>
+              {schedules.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Ordinary earnings rate" htmlFor="ordinaryEarningsRate">
+            <select id="ordinaryEarningsRate" name="ordinaryEarningsRate" className={selectClass} defaultValue={profile?.ordinaryEarningsRate ?? "Ordinary hours"}>
+              <option>Ordinary hours</option>
+              <option>Part Time</option>
+              <option>Casual</option>
+            </select>
+          </Field>
+        </FormSection>
+        <FormSection title="Superannuation memberships">
+          <Field label="Super fund (label only)" htmlFor="superFundLabel" optional hint="Demo stores fund name only — never member numbers.">
+            <input id="superFundLabel" name="superFundLabel" defaultValue={profile?.superFundLabel ?? ""} placeholder="e.g. HOSTPLUS Superannuation Fund" className={inputClass} />
+          </Field>
+        </FormSection>
+        <SaveBar
+          pending={pending}
+          onCancel={() => router.refresh()}
+          left={
+            alreadyEnded ? null : (
+              <button type="button" className="text-[14px] font-medium text-[#de350b] hover:underline" onClick={() => setEndOpen(true)}>
+                End employment
+              </button>
+            )
+          }
+        />
+      </form>
+      {endOpen ? <EndEmploymentModal employeeId={employee.id} employeeName={employee.fullName} onClose={() => setEndOpen(false)} /> : null}
+    </>
   );
 }
 

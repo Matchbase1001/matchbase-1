@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { candidateSignup, employerSignup } from "@/server/actions/auth";
+import { abnFormatError } from "@/lib/abn/format";
 import { normalizeVerificationCode, readSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
@@ -36,7 +37,9 @@ export function SignupForm({ accountType: type }: { accountType: "employer" | "c
   const issuedCode = onVerifyStep ? (state?.verification?.demoCode ?? (demoDelivery?.email === normalizedEmail ? demoDelivery.code : undefined)) : undefined;
 
   const employer = type === "employer";
-  const abnReady = !employer || (onVerifyStep && biz.ready);
+  const abnReady = !employer || biz.ready;
+  const canContinue = abnReady;
+  const canCreate = onVerifyStep && abnReady;
 
   const fe = { ...(state?.fieldErrors ?? {}) };
   for (const field of dismissedFields) delete fe[field];
@@ -56,14 +59,33 @@ export function SignupForm({ accountType: type }: { accountType: "employer" | "c
     event.preventDefault();
     const form = event.currentTarget;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    const intent = submitter instanceof HTMLButtonElement && submitter.value === "create" ? "create" : submitter instanceof HTMLButtonElement && submitter.value === "abn" ? "abn" : "code";
+    const intent =
+      submitter instanceof HTMLButtonElement && submitter.value === "create"
+        ? "create"
+        : submitter instanceof HTMLButtonElement && submitter.value === "abn"
+          ? "abn"
+          : "code";
     const data = new FormData(form, submitter instanceof HTMLElement ? submitter : undefined);
-    const parsed = readSignupFields(data);
-    const next = parsed.success ? {} : toFieldErrors(parsed.error);
-    if (intent === "create") {
-      const codeError = verificationCodeFormatError(normalizeVerificationCode(String(data.get("verificationCode") ?? "")));
-      if (codeError) next.verificationCode = codeError;
+
+    let next: Record<string, string> = {};
+    if (intent === "abn") {
+      if (employer) {
+        if (biz.organisation.trim().length < 2) next.organisation = "Enter your organisation name";
+        const abnError = abnFormatError(biz.abn);
+        if (abnError) next.abn = abnError;
+      }
+    } else {
+      const parsed = readSignupFields(data);
+      next = parsed.success ? {} : toFieldErrors(parsed.error);
+      if (intent === "create") {
+        const codeError = verificationCodeFormatError(normalizeVerificationCode(String(data.get("verificationCode") ?? "")));
+        if (codeError) next.verificationCode = codeError;
+      }
+      if (employer && !biz.ready) {
+        next.abnDecision = "Verify your ABN and confirm the matching organisation name first.";
+      }
     }
+
     if (Object.keys(next).length > 0) {
       setClientFieldErrors(next);
       setDismissedFields([]);
@@ -97,16 +119,7 @@ export function SignupForm({ accountType: type }: { accountType: "employer" | "c
           aria-invalid={!!fe.name}
         />
       </Field>
-      {employer ? (
-        <BusinessFields
-          biz={biz}
-          fe={fe}
-          dismiss={dismiss}
-          pending={pending}
-          showResult={onVerifyStep}
-          checkPrompt={onVerifyStep ? "Check your ABN again after changing your business details." : null}
-        />
-      ) : null}
+      {employer ? <BusinessFields biz={biz} fe={fe} dismiss={dismiss} pending={pending} /> : null}
       <Field label={type === "employer" ? "Work email" : "Email"} htmlFor="email" error={fe.email} required>
         <Input
           id="email"
@@ -155,7 +168,8 @@ export function SignupForm({ accountType: type }: { accountType: "employer" | "c
           {issuedCode ? (
             <div role="status" aria-live="polite">
               <DemoNotice className="w-full flex-wrap py-2 leading-relaxed">
-                Demo delivery. Email is not configured, so this code was not emailed. Verification code <span className="font-mono text-sm font-semibold tracking-[0.18em]">{issuedCode}</span>
+                Demo delivery. Email is not configured, so this code was not emailed. Verification code{" "}
+                <span className="font-mono text-sm font-semibold tracking-[0.18em]">{issuedCode}</span>
               </DemoNotice>
             </div>
           ) : (
@@ -211,21 +225,45 @@ export function SignupForm({ accountType: type }: { accountType: "employer" | "c
           </p>
         ) : null}
       </div>
-      <SignupButtons onVerifyStep={onVerifyStep} accountLabel={employer ? "Create employer account" : "Create free profile"} pending={pending} canCreate={abnReady} />
+      <SignupButtons
+        onVerifyStep={onVerifyStep}
+        accountLabel={employer ? "Create employer account" : "Create free profile"}
+        pending={pending}
+        canContinue={canContinue}
+        canCreate={canCreate}
+        needAbn={employer && !biz.ready}
+      />
       {type === "candidate" ? <p className="text-center text-xs text-muted-foreground">Your profile stays private until you choose to make it discoverable.</p> : null}
     </form>
   );
 }
 
-function SignupButtons({ onVerifyStep, accountLabel, pending, canCreate }: { onVerifyStep: boolean; accountLabel: string; pending: boolean; canCreate: boolean }) {
+function SignupButtons({
+  onVerifyStep,
+  accountLabel,
+  pending,
+  canContinue,
+  canCreate,
+  needAbn,
+}: {
+  onVerifyStep: boolean;
+  accountLabel: string;
+  pending: boolean;
+  canContinue: boolean;
+  canCreate: boolean;
+  needAbn: boolean;
+}) {
   const status = useFormStatus();
   const busy = pending || status.pending;
   const intent = String(status.data?.get("intent") ?? "");
   if (!onVerifyStep) {
     return (
-      <Button type="submit" name="intent" value="code" className="w-full" disabled={busy}>
-        {busy ? "Sending code…" : "Continue"}
-      </Button>
+      <div className="space-y-2">
+        <Button type="submit" name="intent" value="code" className="w-full" disabled={busy || !canContinue}>
+          {busy && intent !== "abn" ? "Sending code…" : "Continue"}
+        </Button>
+        {needAbn ? <p className="text-center text-xs text-muted-foreground">Verify your ABN and confirm the matching name before continuing.</p> : null}
+      </div>
     );
   }
   return (
@@ -236,6 +274,7 @@ function SignupButtons({ onVerifyStep, accountLabel, pending, canCreate }: { onV
       <Button type="submit" name="intent" value="code" variant="secondary" className="w-full" disabled={busy}>
         {busy && intent === "code" ? "Sending code…" : "Send a new code"}
       </Button>
+      {needAbn ? <p className="text-center text-xs text-muted-foreground">Verify your ABN and confirm the matching name before creating your account.</p> : null}
     </div>
   );
 }

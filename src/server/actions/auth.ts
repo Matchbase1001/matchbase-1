@@ -14,7 +14,14 @@ import { lookupAbn } from "@/server/abr/client";
 import { linkIdentity } from "@/server/auth/oauth-accounts";
 import { clearPendingSignup, readPendingSignup } from "@/server/auth/oauth-signup";
 import type { OAuthProvider } from "@/server/auth/oidc";
-import { normalizeVerificationCode, readOAuthSignupFields, readSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
+import {
+  normalizeVerificationCode,
+  readAbnVerifyFields,
+  readOAuthSignupFields,
+  readSignupFields,
+  toFieldErrors,
+  verificationCodeFormatError,
+} from "@/lib/signup-validation";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { consumeSignupCode, issueSignupCode, signupCodeDeliveryAvailable, signupCodeError } from "@/server/auth/signup-code";
 import { endSession, getEmployerContext, getSessionUser, homeFor, startSession } from "@/server/auth/session";
@@ -144,16 +151,30 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
   form.set("accountType", accountType);
   const rawIntent = form.get("intent");
   const intent = rawIntent === "create" ? "create" : rawIntent === "abn" ? "abn" : "code";
-  const parsed = readSignupFields(form);
   const emailHint = String(form.get("email") ?? "")
     .trim()
     .toLowerCase();
   const keepVerification = intent !== "code" || _prev?.verification?.email === emailHint;
+  const prevVerification = keepVerification && _prev?.verification?.email === emailHint ? _prev.verification : emailHint && keepVerification ? { email: emailHint } : undefined;
 
+  // Verify ABN can run before email/password — only org + ABN are required.
+  if (intent === "abn") {
+    if (accountType !== "employer") return prevVerification ? { verification: prevVerification } : {};
+    const abnParsed = readAbnVerifyFields(form);
+    if (!abnParsed.success) {
+      return { fieldErrors: toFieldErrors(abnParsed.error), ...(prevVerification ? { verification: prevVerification } : {}), ...(_prev?.abn ? { abn: _prev.abn } : {}) };
+    }
+    const checked = await checkAbn(abnParsed.data);
+    if ("error" in checked) return { error: checked.error, ...(prevVerification ? { verification: prevVerification } : {}) };
+    return { abn: checked.view, ...(prevVerification ? { verification: prevVerification } : {}) };
+  }
+
+  const parsed = readSignupFields(form);
   if (!parsed.success) {
     return {
       fieldErrors: toFieldErrors(parsed.error),
       ...(keepVerification && emailHint ? { verification: { email: emailHint } } : {}),
+      ...(_prev?.abn ? { abn: _prev.abn } : {}),
     };
   }
 
@@ -162,13 +183,6 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
   // confirmPassword matched and is dropped here. It is never hashed or stored.
   const state = db();
   const emailTaken = state.users.some((u) => u.email.toLowerCase() === v.email);
-
-  if (intent === "abn") {
-    if (!employer) return { verification: { email: v.email } };
-    const checked = await checkAbn(v);
-    if ("error" in checked) return { error: checked.error, verification: { email: v.email } };
-    return { verification: { email: v.email }, abn: checked.view };
-  }
 
   if (intent === "code") {
     const delivery = signupCodeDeliveryAvailable();
@@ -350,6 +364,18 @@ async function decideBusiness(
     now: new Date(),
   });
   if (!outcome.ok) return { ok: false, state: { fieldErrors: { [outcome.field]: outcome.error }, abn: checked.view } };
+  // Employer create requires a confirmed ABR name match — not manual review, inactive, or held-elsewhere shortcuts.
+  if (outcome.verification.status !== "abn_validated") {
+    return {
+      ok: false,
+      state: {
+        fieldErrors: {
+          abnDecision: "Verify your ABN and confirm the matching organisation name before creating your account.",
+        },
+        abn: checked.view,
+      },
+    };
+  }
   return { ok: true, business: outcome };
 }
 

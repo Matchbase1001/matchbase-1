@@ -51,7 +51,22 @@ function editDistance(a: string, b: string): number {
 
 export type MatchKind = "likely" | "possible" | "none";
 
-/** Compares two names. Same words in any order (e.g. "CITIZEN, JANE" and "Jane Citizen") count as the same name. */
+/** Minimum Levenshtein similarity (0–1) for a name to surface as a match. */
+export const NAME_MATCH_THRESHOLD = 0.8;
+
+/** 1 − editDistance / maxLength on the given strings. Exact equals return 1. */
+export function nameSimilarity(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const maxLen = Math.max(a.length, b.length);
+  return 1 - editDistance(a, b) / maxLen;
+}
+
+/**
+ * Compares two names. Same words in any order (e.g. "CITIZEN, JANE" and "Jane Citizen")
+ * count as the same name. Near-matches need ≥80% similarity after normalisation —
+ * e.g. "Coke zero and Pepzi Mas" vs "Coke zero and Pepsi Max" passes, "I love sprite" does not.
+ */
 export function compareNames(typed: string, official: string): MatchKind {
   const a = normaliseName(typed);
   const b = normaliseName(official);
@@ -63,9 +78,8 @@ export function compareNames(typed: string, official: string): MatchKind {
   const compactA = a.replace(/ /g, "");
   const compactB = b.replace(/ /g, "");
   if (compactA === compactB) return "likely";
-  const shared = [...ta].filter((t) => tb.has(t)).length;
-  const jaccard = shared / new Set([...ta, ...tb]).size;
-  if (jaccard >= 0.6 || (Math.min(compactA.length, compactB.length) >= 5 && editDistance(compactA, compactB) <= 2)) return "possible";
+  const score = Math.max(nameSimilarity(a, b), nameSimilarity(compactA, compactB));
+  if (score >= NAME_MATCH_THRESHOLD) return "possible";
   return "none";
 }
 

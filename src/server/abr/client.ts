@@ -2,6 +2,7 @@ import "server-only";
 import { env } from "@/config/env";
 import { abnChecksumValid, normaliseAbn } from "@/lib/abn/format";
 import type { AbnLookup } from "@/lib/abn/types";
+import { DEMO_ABR_REGISTRY } from "@/server/abr/demo-registry";
 
 /** Looks up a checksum-valid ABN. Implementations never throw: failures become "unavailable". */
 export interface AbrClient {
@@ -10,6 +11,18 @@ export interface AbrClient {
 
 const ENDPOINT = "https://abr.business.gov.au/json/AbnDetails.aspx";
 const TIMEOUT_MS = 5000;
+
+function createDemoAbrClient(): AbrClient {
+  return {
+    async lookup(abn) {
+      return DEMO_ABR_REGISTRY[abn] ?? { result: "not_found", abn };
+    },
+  };
+}
+
+function useDemoAbrFallback() {
+  return !env.ABR_GUID && (env.APP_DATA_MODE === "demo" || env.NODE_ENV === "development" || env.NODE_ENV === "test");
+}
 
 interface AbrJson {
   Abn?: string;
@@ -49,7 +62,12 @@ export function parseAbrResponse(abn: string, body: string): AbnLookup {
 export function createAbrClient(guid: string | undefined, fetchImpl: typeof fetch = fetch): AbrClient {
   return {
     async lookup(abn) {
-      if (!guid) return { result: "unavailable", abn, reason: "not_configured" };
+      if (!guid) {
+        console.warn(
+          "[abr] ABR_GUID is not set — live ABN lookup is disabled. Register a free GUID at https://abr.business.gov.au/Tools/WebServices and add ABR_GUID to .env.local.",
+        );
+        return { result: "unavailable", abn, reason: "not_configured" };
+      }
       const url = `${ENDPOINT}?abn=${encodeURIComponent(abn)}&guid=${encodeURIComponent(guid)}&callback=c`;
       try {
         const res = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
@@ -69,8 +87,19 @@ export function setAbrClientForTests(client: AbrClient | null) {
   override = client;
 }
 
+let demoFallbackWarned = false;
+
 export function getAbrClient(): AbrClient {
-  return override ?? createAbrClient(env.ABR_GUID);
+  if (override) return override;
+  if (env.ABR_GUID) return createAbrClient(env.ABR_GUID);
+  if (useDemoAbrFallback()) {
+    if (!demoFallbackWarned) {
+      demoFallbackWarned = true;
+      console.warn("[abr] ABR_GUID is not set — using the demo ABR registry for local signup.");
+    }
+    return createDemoAbrClient();
+  }
+  return createAbrClient(undefined);
 }
 
 /** Checks the format locally first, so an invalid ABN never reaches the registry. */

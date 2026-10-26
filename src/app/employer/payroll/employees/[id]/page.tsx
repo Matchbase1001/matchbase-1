@@ -17,6 +17,7 @@ import {
   PayTemplateTab,
   TaxesTabForm,
 } from "@/components/payroll/employee-tab-forms";
+import { MoveToCurrentButton } from "@/components/payroll/move-to-current-button";
 import { XeroPanel } from "@/components/payroll/payroll-chrome";
 import { isEmployeeTabId, type EmployeeTabId } from "@/lib/payroll/employee-tabs";
 
@@ -87,6 +88,9 @@ export default async function PayrollEmployeeProfilePage({
     address: employee.address,
     roleTitle: employee.roleTitle,
     startDate: employee.startDate || new Date().toISOString().slice(0, 10),
+    endDate: employee.endDate,
+    status: employee.status,
+    terminationReason: employee.terminationReason,
     openingBalancesStartDate: employee.openingBalancesStartDate,
     inviteToSelfService: employee.inviteToSelfService,
     emergencyContact: employee.emergencyContact,
@@ -125,6 +129,11 @@ export default async function PayrollEmployeeProfilePage({
       peers={peers}
       tab={tab}
     >
+      {employee.status === "onboarding" || employee.status === "pending" ? (
+        <div className="mb-5">
+          <MoveToCurrentButton employeeId={employee.id} employeeName={employee.fullName} />
+        </div>
+      ) : null}
       {tab === "details" ? <DetailsTabForm employee={empProp} /> : null}
       {tab === "employment" ? (
         <EmploymentTabForm

@@ -18,6 +18,7 @@ import {
   XeroPanel,
   XeroSearch,
 } from "@/components/payroll/payroll-chrome";
+import { MoveToCurrentButton } from "@/components/payroll/move-to-current-button";
 import { NewEmployeeMenu } from "@/components/payroll/new-employee-menu";
 
 export const metadata: Metadata = { title: "Employees · Payroll" };
@@ -128,7 +129,13 @@ export default async function PayrollEmployeesPage({
                       <td className="px-3 py-3 text-[#6b7785]" />
                       <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{payFrequencyLabel(schedule)}</td>
                       <td className="px-3 py-3 text-[#172b4d] tabular-nums dark:text-foreground">{fmtPayDate(nextPaymentDate(schedule, runs))}</td>
-                      <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{action || ""}</td>
+                      <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">
+                        {tab === "onboarding" && (e.status === "onboarding" || e.status === "pending") ? (
+                          <MoveToCurrentButton employeeId={e.id} employeeName={e.fullName} variant="compact" />
+                        ) : (
+                          action || ""
+                        )}
+                      </td>
                     </tr>
                   );
                 })}
