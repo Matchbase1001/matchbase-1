@@ -39,7 +39,7 @@ export function AddEmployeeForm() {
           });
           if (res.ok && res.data) {
             toast.success("Employee saved.");
-            router.push(`/employer/payroll/employees/${res.data.employeeId}?tab=employment`);
+            router.push(`/employer/payroll/employees/${res.data.employeeId}?tab=details`);
             router.refresh();
           } else toast.error(res.ok ? "Missing employee id" : res.error);
         });

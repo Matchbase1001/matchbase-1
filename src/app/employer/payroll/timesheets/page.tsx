@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MoreVertical } from "lucide-react";
+import { ChevronDown, Info, MoreVertical } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
-import { TimesheetEmployerActions, TimesheetForm } from "@/components/workforce/actions";
+import { TimesheetEmployerActions } from "@/components/workforce/actions";
+import { CreateTimesheetButton } from "@/components/payroll/create-timesheet-dialog";
 import {
   formatHours,
   periodLabel,
@@ -17,7 +18,6 @@ import {
   XeroFilterPill,
   XeroPageHeader,
   XeroPanel,
-  XeroPrimaryButton,
   XeroStatusPill,
 } from "@/components/payroll/payroll-chrome";
 
@@ -33,6 +33,14 @@ const FILTERS: { id: TimesheetFilter; label: string }[] = [
   { id: "processed", label: "Processed" },
 ];
 
+function formatRangeLabel(fromIso: string, toIso: string): string {
+  const a = new Date(`${fromIso.slice(0, 10)}T12:00:00`);
+  const b = new Date(`${toIso.slice(0, 10)}T12:00:00`);
+  const left = a.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+  const right = b.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  return `${left} – ${right}`;
+}
+
 export default async function PayrollTimesheetsPage({
   searchParams,
 }: {
@@ -42,7 +50,8 @@ export default async function PayrollTimesheetsPage({
   const { status: statusParam } = await searchParams;
   const filter: TimesheetFilter = FILTERS.some((f) => f.id === statusParam) ? (statusParam as TimesheetFilter) : "all";
   const state = wf(db());
-  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
+  const tz = ctx.org.settings.timezone || "Australia/Sydney";
+  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status !== "ended");
   const rows = (state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id);
   const counts = FILTERS.reduce(
     (acc, f) => {
@@ -54,32 +63,49 @@ export default async function PayrollTimesheetsPage({
   const visible = filter === "all" ? rows : filter === "missing" ? [] : rows.filter((t) => timesheetFilter(t) === filter);
   visible.sort((a, b) => b.startsAt.localeCompare(a.startsAt));
 
+  const sortedStarts = [...rows].map((t) => t.startsAt).sort();
+  const sortedEnds = [...rows].map((t) => t.endsAt).sort();
+  const rangeStart = sortedStarts[0] ?? new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const rangeEnd = sortedEnds[sortedEnds.length - 1] ?? new Date().toISOString();
+
   return (
     <>
       <XeroPageHeader
         title="Timesheets"
-        actions={<XeroPrimaryButton href="#create">Create timesheet</XeroPrimaryButton>}
+        actions={<CreateTimesheetButton employees={employees.map((e) => ({ id: e.id, name: e.fullName }))} timeZone={tz} />}
       />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#dfe1e6] bg-[#f4f5f7] px-4 py-2.5 text-[13px] text-[#42526e] dark:border-border dark:bg-surface-subtle dark:text-muted-foreground">
+        <p>You&apos;re viewing the Timesheets experience for payroll hours.</p>
+      </div>
 
       <XeroPanel className="mb-4">
         <div className="grid grid-cols-2 divide-x divide-[#dfe1e6] sm:grid-cols-4 dark:divide-border">
           <div className="px-5 py-4">
-            <p className="text-[13px] text-[#6b7785]">Period</p>
-            <button type="button" className="mt-1 text-left text-[15px] font-medium text-[#172b4d] dark:text-foreground">
-              All open sheets ▾
-            </button>
+            <p className="text-[13px] text-[#6b7785]">Date range</p>
+            <p className="mt-1 inline-flex items-center gap-1.5 text-[15px] font-medium text-[#172b4d] dark:text-foreground">
+              {formatRangeLabel(rangeStart, rangeEnd)}
+              <ChevronDown className="size-4 text-[#6b7785]" aria-hidden />
+              <Info className="size-3.5 text-[#6b7785]" aria-hidden />
+            </p>
           </div>
           <div className="px-5 py-4">
             <p className="text-[13px] text-[#6b7785]">Pending Approval</p>
-            <p className="mt-1 text-[28px] leading-none font-semibold text-[#172b4d] tabular-nums dark:text-foreground">{counts.pending}</p>
+            <p className="mt-1 text-[28px] leading-none font-semibold text-[#172b4d] tabular-nums dark:text-foreground">
+              {counts.pending}
+            </p>
           </div>
           <div className="px-5 py-4">
             <p className="text-[13px] text-[#6b7785]">Draft</p>
-            <p className="mt-1 text-[28px] leading-none font-semibold text-[#172b4d] tabular-nums dark:text-foreground">{counts.draft}</p>
+            <p className="mt-1 text-[28px] leading-none font-semibold text-[#172b4d] tabular-nums dark:text-foreground">
+              {counts.draft}
+            </p>
           </div>
           <div className="px-5 py-4">
             <p className="text-[13px] text-[#6b7785]">Declined</p>
-            <p className="mt-1 text-[28px] leading-none font-semibold text-[#172b4d] tabular-nums dark:text-foreground">{counts.declined}</p>
+            <p className="mt-1 text-[28px] leading-none font-semibold text-[#172b4d] tabular-nums dark:text-foreground">
+              {counts.declined}
+            </p>
           </div>
         </div>
       </XeroPanel>
@@ -95,12 +121,14 @@ export default async function PayrollTimesheetsPage({
       <XeroPanel>
         {!visible.length ? (
           <p className="px-4 py-10 text-center text-[15px] text-[#6b7785]">
-            {filter === "missing" ? "Missing timesheets aren’t tracked yet." : "No timesheets in this view."}
+            {filter === "missing"
+              ? "Missing timesheets aren’t tracked yet."
+              : "No timesheets in this view. Use Create timesheet to add one."}
           </p>
         ) : (
           <ul className="divide-y divide-[#ebecf0] dark:divide-border">
             {visible.map((t) => {
-              const emp = employees.find((e) => e.id === t.employeeId);
+              const emp = employees.find((e) => e.id === t.employeeId) ?? (state.employees ?? []).find((e) => e.id === t.employeeId);
               const bucket = timesheetFilter(t);
               const statusLabel =
                 bucket === "processed"
@@ -112,13 +140,19 @@ export default async function PayrollTimesheetsPage({
                       : t.status === "approved"
                         ? "Approved"
                         : "Draft";
-              const week = weekMondayDate(t.startsAt, t.timezone || ctx.org.settings.timezone || "Australia/Sydney");
+              const week = weekMondayDate(t.startsAt, t.timezone || tz);
               const href = `/employer/payroll/timesheets/${t.employeeId}?week=${week}`;
               return (
-                <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-[#fafbfc] dark:hover:bg-surface-subtle">
+                <li
+                  key={t.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-[#fafbfc] dark:hover:bg-surface-subtle"
+                >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link href={href} className="text-[15px] font-semibold text-[#172b4d] hover:text-[#0052cc] dark:text-foreground dark:hover:text-primary">
+                      <Link
+                        href={href}
+                        className="text-[15px] font-semibold text-[#172b4d] hover:text-[#0052cc] dark:text-foreground dark:hover:text-primary"
+                      >
                         {emp?.fullName ?? t.employeeId}
                       </Link>
                       <XeroStatusPill>{statusLabel}</XeroStatusPill>
@@ -146,25 +180,6 @@ export default async function PayrollTimesheetsPage({
           </ul>
         )}
       </XeroPanel>
-
-      <section id="create" className="mt-8 scroll-mt-24">
-        <XeroPanel className="p-5">
-          <h2 className="text-[17px] font-semibold text-[#172b4d] dark:text-foreground">Create timesheet</h2>
-          <p className="mt-1 mb-4 text-[14px] text-[#6b7785]">
-            Roster confirmations already insert approved hours. Use this for unrostered exceptions only.
-          </p>
-          {!employees.length ? (
-            <p className="text-[14px] text-[#6b7785]">Add employees first.</p>
-          ) : (
-            employees.map((e) => (
-              <div key={e.id} className="mb-4 border-t border-[#ebecf0] pt-3 first:border-0 first:pt-0 dark:border-border">
-                <p className="mb-1 text-[14px] font-medium text-[#172b4d] dark:text-foreground">{e.fullName}</p>
-                <TimesheetForm employeeId={e.id} />
-              </div>
-            ))
-          )}
-        </XeroPanel>
-      </section>
     </>
   );
 }

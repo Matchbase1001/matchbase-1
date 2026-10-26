@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireEmployer } from "@/server/auth/session";
+import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
-import { aud, nextPaymentDate, payFrequencyLabel } from "@/lib/payroll/display";
+import { aud, nextPaymentDate, payFrequencyLabel, safeDateLabel } from "@/lib/payroll/display";
 import { buildWeekGrid, weekMondayDate } from "@/lib/payroll/timesheet-week";
 import {
   EMPLOYEE_TABS,
@@ -15,14 +14,34 @@ import {
   BankTabForm,
   DetailsTabForm,
   EmploymentTabForm,
+  FilesTabPanel,
+  LeaveTabPanel,
+  NotesTabPanel,
+  OpeningBalancesTab,
   PayTemplateTab,
   TaxesTabForm,
 } from "@/components/payroll/employee-tab-forms";
-import { LeaveEmployerActions } from "@/components/workforce/actions";
-import { Badge } from "@/components/ui/badge";
 import { XeroPanel } from "@/components/payroll/payroll-chrome";
 
 export const metadata: Metadata = { title: "Employee · Payroll" };
+
+function safeWeekHours(employeeId: string, timezone: string) {
+  try {
+    const state = wf(db());
+    const tz = timezone || "Australia/Sydney";
+    const entries = (state.timesheets ?? []).filter((t) => t.employeeId === employeeId && t.status !== "returned");
+    const seedIso = entries.find((t) => !Number.isNaN(new Date(t.startsAt).getTime()))?.startsAt ?? new Date().toISOString();
+    const monday = weekMondayDate(seedIso, tz);
+    const grid = buildWeekGrid(entries, monday, tz);
+    return {
+      ordinary: grid.rows.find((r) => r.rate === "Ordinary hours" || r.rate === "Part Time")?.total ?? 0,
+      saturday: grid.rows.find((r) => r.rate === "Saturday" || r.rate.includes("Saturday"))?.total ?? 0,
+      sunday: grid.rows.find((r) => r.rate === "Sunday" || r.rate.includes("Sunday"))?.total ?? 0,
+    };
+  } catch {
+    return { ordinary: 0, saturday: 0, sunday: 0 };
+  }
+}
 
 export default async function PayrollEmployeeProfilePage({
   params,
@@ -31,7 +50,11 @@ export default async function PayrollEmployeeProfilePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string }>;
 }) {
-  const ctx = await requireEmployer("payroll:view");
+  const ctx = await requireEmployer();
+  if (!ctx.can("payroll:view") && !ctx.can("employees:view")) {
+    throw new AuthorizationError("Your access doesn't include viewing employees.");
+  }
+
   const { id } = await params;
   const { tab: tabParam } = await searchParams;
   const tab = (EMPLOYEE_TABS.some((t) => t.id === tabParam) ? tabParam : "details") as EmployeeTabId;
@@ -40,6 +63,7 @@ export default async function PayrollEmployeeProfilePage({
   const employee = (state.employees ?? []).find((e) => e.id === id && e.orgId === ctx.org.id);
   if (!employee) notFound();
 
+  const leave = employee.leave ?? [];
   const profile = (state.payrollProfiles ?? []).find((p) => p.employeeId === employee.id);
   const schedules = (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
   const schedule = schedules.find((s) => s.id === profile?.payScheduleId) ?? schedules[0];
@@ -50,13 +74,8 @@ export default async function PayrollEmployeeProfilePage({
     .map((e) => ({ id: e.id, name: e.fullName }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const tz = ctx.org.settings.timezone || "Australia/Sydney";
-  const entries = (state.timesheets ?? []).filter((t) => t.employeeId === employee.id && t.status !== "returned");
-  const monday = entries[0] ? weekMondayDate(entries[0].startsAt, entries[0].timezone || tz) : weekMondayDate(new Date().toISOString(), tz);
-  const grid = buildWeekGrid(entries, monday, tz);
-  const sat = grid.rows.find((r) => r.rate === "Saturday")?.total ?? 0;
-  const sun = grid.rows.find((r) => r.rate === "Sunday")?.total ?? 0;
-  const ordinary = grid.rows.find((r) => r.rate === "Ordinary hours")?.total ?? 0;
+  const tz = ctx.org.settings?.timezone || "Australia/Sydney";
+  const hours = safeWeekHours(employee.id, tz);
 
   const empProp = {
     id: employee.id,
@@ -70,7 +89,8 @@ export default async function PayrollEmployeeProfilePage({
     phone: employee.phone,
     address: employee.address,
     roleTitle: employee.roleTitle,
-    startDate: employee.startDate,
+    startDate: employee.startDate || new Date().toISOString().slice(0, 10),
+    openingBalancesStartDate: employee.openingBalancesStartDate,
     inviteToSelfService: employee.inviteToSelfService,
     emergencyContact: employee.emergencyContact,
   };
@@ -94,15 +114,17 @@ export default async function PayrollEmployeeProfilePage({
       }
     : undefined;
 
+  const nextPayRaw = nextPaymentDate(schedule, runs);
+  const nextPayDay =
+    !nextPayRaw || nextPayRaw === "—" || nextPayRaw.startsWith("Next ")
+      ? nextPayRaw
+      : safeDateLabel(nextPayRaw, nextPayRaw);
+
   return (
     <EmployeeProfileShell
       employeeId={employee.id}
       employeeName={employee.fullName}
-      nextPayDay={(() => {
-        const raw = nextPaymentDate(schedule, runs);
-        if (!raw || raw === "—" || raw.startsWith("Next ")) return raw;
-        return new Date(`${raw}T12:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
-      })()}
+      nextPayDay={nextPayDay}
       peers={peers}
       tab={tab}
     >
@@ -116,55 +138,18 @@ export default async function PayrollEmployeeProfilePage({
       ) : null}
       {tab === "taxes" ? <TaxesTabForm employeeId={employee.id} profile={profileProp} /> : null}
       {tab === "leave" ? (
-        <div className="space-y-4">
-          <XeroPanel className="p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-[16px] font-semibold">Leave Balances</h2>
-              <button type="button" className="rounded-md border border-[#dfe1e6] px-3 py-1.5 text-[14px] font-medium dark:border-border">
-                Assign Leave Type
-              </button>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <p className="text-[13px] text-[#6b7785]">Annual Leave</p>
-                <p className="text-[15px] font-medium text-[#0052cc] dark:text-primary">0 Hours</p>
-              </div>
-              <div>
-                <p className="text-[13px] text-[#6b7785]">Personal (Sick/Carer&apos;s) Leave</p>
-                <p className="text-[15px] font-medium text-[#0052cc] dark:text-primary">0 Hours</p>
-              </div>
-            </div>
-            <p className="mt-2 text-[12px] text-[#6b7785]">Balances are not invented — leave requests below are live records only.</p>
-          </XeroPanel>
-          <XeroPanel>
-            <div className="flex items-center justify-between border-b border-[#dfe1e6] px-4 py-3 dark:border-border">
-              <h2 className="text-[16px] font-semibold">Leave</h2>
-              <Link href="/employer/payroll/leave" className="rounded-md border border-[#0052cc] px-3 py-1.5 text-[14px] font-medium text-[#0052cc] dark:border-primary dark:text-primary">
-                New Request
-              </Link>
-            </div>
-            {!employee.leave.length ? (
-              <div className="px-4 py-10 text-center text-[14px] text-[#6b7785]">
-                <p className="font-medium text-[#172b4d] dark:text-foreground">No current leave to display</p>
-                <p className="mt-1">Add leave for one or more employees.</p>
-              </div>
-            ) : (
-              <ul className="divide-y divide-[#ebecf0] text-[14px] dark:divide-border">
-                {employee.leave.map((l) => (
-                  <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                    <span>
-                      {l.kind} · {new Date(l.startsAt).toLocaleDateString("en-AU")} – {new Date(l.endsAt).toLocaleDateString("en-AU")}
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <Badge tone={l.status === "approved" ? "positive" : l.status === "declined" ? "danger" : "warning"}>{l.status}</Badge>
-                      {l.status === "pending" && ctx.can("roster:edit") ? <LeaveEmployerActions leaveId={l.id} /> : null}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </XeroPanel>
-        </div>
+        <LeaveTabPanel
+          employeeId={employee.id}
+          employeeName={employee.fullName}
+          leave={leave.map((l) => ({
+            id: l.id,
+            kind: l.kind,
+            status: l.status,
+            startsAt: l.startsAt,
+            endsAt: l.endsAt,
+          }))}
+          canApprove={ctx.can("roster:edit")}
+        />
       ) : null}
       {tab === "bank" ? <BankTabForm employeeId={employee.id} profile={profileProp} employeeName={employee.fullName} /> : null}
       {tab === "payslips" ? (
@@ -194,7 +179,7 @@ export default async function PayrollEmployeeProfilePage({
                       <td className="px-4 py-2.5">
                         {run ? `${run.periodStartsAt.slice(0, 10)} – ${run.periodEndsAt.slice(0, 10)}` : s.payRunId}
                       </td>
-                      <td className="px-3 py-2.5">{run?.payDate.slice(0, 10) ?? s.createdAt.slice(0, 10)}</td>
+                      <td className="px-3 py-2.5">{safeDateLabel(run?.payDate ?? s.createdAt)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{aud(s.netCents)}</td>
                     </tr>
                   );
@@ -206,48 +191,28 @@ export default async function PayrollEmployeeProfilePage({
       ) : null}
       {tab === "pay-template" ? (
         <PayTemplateTab
-          ordinaryRate={profile?.ordinaryEarningsRate ?? "Ordinary hours"}
-          ordinaryHours={ordinary}
-          saturdayHours={sat}
-          sundayHours={sun}
+          employeeId={employee.id}
+          ordinaryRate={profile?.ordinaryEarningsRate ?? "Part Time"}
+          superFundLabel={profile?.superFundLabel}
+          ordinaryHours={hours.ordinary}
+          saturdayHours={hours.saturday}
+          sundayHours={hours.sunday}
         />
       ) : null}
       {tab === "opening-balances" ? (
-        <XeroPanel className="p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-[16px] font-semibold">Opening Balances</h2>
-            <span className="text-[13px] text-[#0052cc] dark:text-primary">Learn more</span>
-          </div>
-          <p className="mb-4 text-[14px] text-[#6b7785]">
-            Use opening balances when migrating from another payroll system. Demo stores status only — enter YTD via pay runs when ready.
-          </p>
-          <label className="mb-1 block text-[13px] font-semibold">
-            {employee.fullName.split(" ")[0]}&apos;s opening balances start date
-          </label>
-          <input type="date" defaultValue={employee.startDate.slice(0, 10)} className="h-10 w-full max-w-xs rounded-md border border-[#dfe1e6] px-3 text-[14px] dark:border-border" />
-          <p className="mt-1 text-[12px] text-[#6b7785]">This should be the last payment date in the previous payroll system.</p>
-          <ul className="mt-6 space-y-3 text-[14px]">
-            {["Earnings", "Paid Leave", "Deductions", "Tax", "Reimbursements", "Superannuation"].map((s) => (
-              <li key={s} className="border-t border-[#ebecf0] pt-3 dark:border-border">
-                <button type="button" className="font-medium text-[#0052cc] dark:text-primary">
-                  + {s}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </XeroPanel>
+        <OpeningBalancesTab
+          employeeId={employee.id}
+          firstName={employee.fullName.split(" ")[0] ?? employee.fullName}
+          startDate={employee.openingBalancesStartDate || employee.startDate || new Date().toISOString().slice(0, 10)}
+        />
       ) : null}
-      {tab === "files" ? (
-        <XeroPanel className="p-8 text-center text-[14px] text-[#6b7785]">No files uploaded for this employee.</XeroPanel>
-      ) : null}
-      {tab === "notes" ? (
-        <XeroPanel className="p-8 text-center text-[14px] text-[#6b7785]">No notes yet.</XeroPanel>
-      ) : null}
+      {tab === "files" ? <FilesTabPanel employeeId={employee.id} files={employee.payrollFiles ?? []} /> : null}
+      {tab === "notes" ? <NotesTabPanel employeeId={employee.id} notes={employee.payrollNotes ?? []} /> : null}
 
       <details className="mt-6 rounded-lg border border-[#dfe1e6] bg-white dark:border-border dark:bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-[14px] font-medium">History</summary>
         <p className="border-t border-[#ebecf0] px-4 py-3 text-[13px] text-[#6b7785] dark:border-border">
-          Created {employee.createdAt.slice(0, 10)} · Updated {employee.updatedAt.slice(0, 10)} · Status {employee.status}
+          Created {safeDateLabel(employee.createdAt)} · Updated {safeDateLabel(employee.updatedAt)} · Status {employee.status}
           {profile ? ` · Tax ${profile.taxDeclarationStatus} · Bank ${profile.bankStatus} · Super ${profile.superStatus}` : ""}
         </p>
       </details>

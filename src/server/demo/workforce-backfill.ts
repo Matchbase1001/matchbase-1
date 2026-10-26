@@ -1,5 +1,6 @@
 import { emptyAvailability } from "@/lib/domain/time";
 import { nextWeekdayDate, zonedTimeToUtc } from "@/lib/workforce/intervals";
+import { ensureDemoUnpaidSuperBatch } from "@/lib/payroll/super-batches";
 import { consolidateDuplicateEmployees } from "./employee-dedupe";
 import type { DemoState } from "./state";
 
@@ -40,6 +41,7 @@ export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoS
   state.employmentInvitations ??= [];
 
   consolidateDuplicateEmployees(state);
+  ensureDemoUnpaidSuperBatch(state.payRuns ?? []);
 
   const orgId = "org_northwind";
   if (!state.organisations.some((o) => o.id === orgId)) return state;

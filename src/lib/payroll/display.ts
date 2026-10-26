@@ -15,6 +15,14 @@ export function payFrequencyLabel(schedule: PaySchedule | undefined): string {
   return schedule.label.includes(" - ") || schedule.label.includes("(") ? schedule.label : `${freq} — ${schedule.label}`;
 }
 
+/** Safe calendar label for ISO/date strings; never throws on Invalid Date. */
+export function safeDateLabel(value: string | undefined | null, fallback = "—"): string {
+  if (!value) return fallback;
+  const d = new Date(value.length <= 10 ? `${value}T12:00:00` : value);
+  if (Number.isNaN(d.getTime())) return fallback;
+  return d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+}
+
 /** Demo next payday: next occurrence of schedule.payDay from today (or after last finalised pay date). */
 export function nextPaymentDate(schedule: PaySchedule | undefined, runs: PayRun[]): string {
   if (!schedule) return "—";
@@ -22,10 +30,12 @@ export function nextPaymentDate(schedule: PaySchedule | undefined, runs: PayRun[
     .filter((r) => r.payScheduleId === schedule.id && (r.status === "finalised" || r.status === "approved"))
     .sort((a, b) => b.payDate.localeCompare(a.payDate))[0];
   if (last) {
-    const d = new Date(last.payDate);
+    const d = new Date(last.payDate.length <= 10 ? `${last.payDate}T12:00:00` : last.payDate);
+    if (Number.isNaN(d.getTime())) return `Next ${schedule.payDay}`;
     if (schedule.frequency === "weekly") d.setDate(d.getDate() + 7);
     else if (schedule.frequency === "fortnightly") d.setDate(d.getDate() + 14);
     else d.setMonth(d.getMonth() + 1);
+    if (Number.isNaN(d.getTime())) return `Next ${schedule.payDay}`;
     return d.toISOString().slice(0, 10);
   }
   return `Next ${schedule.payDay}`;

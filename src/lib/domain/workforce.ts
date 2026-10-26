@@ -30,6 +30,11 @@ export interface Employee {
   address?: string;
   inviteToSelfService?: boolean;
   emergencyContact?: { name?: string; relationship?: string; phone?: string; email?: string };
+  /** Payroll admin notes on this People card (demo; not candidate-visible). */
+  payrollNotes?: { id: ID; body: string; authorName: string; createdAt: ISODate }[];
+  /** Display-only file labels (demo; no binary storage). */
+  payrollFiles?: { id: ID; name: string; uploadedAt: ISODate }[];
+  openingBalancesStartDate?: ISODate;
   workplaceIds: ID[];
   roleTitle: string;
   skills: string[];
@@ -401,6 +406,21 @@ export interface PayLine {
 
 export type PayRunStatus = "draft" | "calculated" | "approved" | "finalised" | "reversed" | "cancelled" | "needs_recalculation";
 
+/** Demo Automatic Super lodging state (separate from wage finalisation). */
+export type SuperPaymentStatus = "unpaid" | "awaiting_code" | "paid";
+
+export interface SuperPaymentState {
+  status: SuperPaymentStatus;
+  channel?: "sms" | "email";
+  /** Demo-only authorisation code. Never a live OTP provider. */
+  demoCode?: string;
+  codeSentAt?: ISODate;
+  submittedAt?: ISODate;
+  paidAt?: ISODate;
+  maskedDestination?: string;
+  rejectedAt?: ISODate;
+}
+
 export interface PayRun {
   id: ID;
   orgId: ID;
@@ -418,6 +438,8 @@ export interface PayRun {
   totals: { grossCents: number; taxCents: number; superCents: number; netCents: number };
   approvedBy?: ID;
   createdBy?: ID;
+  /** Automatic Superannuation payment / authorisation progress for this run's super cents. */
+  superPayment?: SuperPaymentState;
   version: number;
   createdAt: ISODate;
   updatedAt: ISODate;

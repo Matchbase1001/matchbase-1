@@ -4,34 +4,16 @@ import { AlertCircle, ChevronRight, X } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
-import {
-  audPlain,
-  superBatchesFromPayRuns,
-  type SuperBatchStatus,
-} from "@/lib/payroll/super-batches";
+import { audPlain, superBatchesFromPayRuns } from "@/lib/payroll/super-batches";
 import {
   XeroPageHeader,
   XeroPanel,
   XeroPrimaryButton,
 } from "@/components/payroll/payroll-chrome";
+import { SuperStatusBadge } from "@/components/payroll/super-payment-flow";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Automatic superannuation · Payroll" };
-
-function StatusBadge({ status }: { status: SuperBatchStatus }) {
-  if (status === "Unpaid") {
-    return (
-      <span className="inline-flex rounded px-1.5 py-0.5 text-[11px] font-semibold tracking-wide text-[#974f0c] bg-[#fff0b3] dark:bg-warning-bg dark:text-warning-fg">
-        Unpaid
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex rounded border border-[#dfe1e6] bg-white px-1.5 py-0.5 text-[11px] font-medium text-[#42526e] dark:border-border dark:bg-surface dark:text-muted-foreground">
-      {status}
-    </span>
-  );
-}
 
 export default async function PayrollSuperPage({
   searchParams,
@@ -49,22 +31,30 @@ export default async function PayrollSuperPage({
     id ? state.users.find((u) => u.id === id)?.name : undefined,
   );
 
-  const unpaidBatches = batches.filter((b) => b.status === "Unpaid");
+  const unpaidBatches = batches.filter((b) => b.status === "Unpaid" || b.status === "Awaiting approval");
+  const actionUnpaid = batches.filter((b) => b.status === "Unpaid");
   const paidBatches = batches.filter((b) => b.status === "Paid");
-  const unpaidContributionCount = unpaidBatches.reduce((s, b) => s + b.contributionCount, 0);
-  const unpaidAmountCents = unpaidBatches.reduce((s, b) => s + b.amountCents, 0);
+  const unpaidContributionCount = actionUnpaid.reduce((s, b) => s + b.contributionCount, 0);
+  const unpaidAmountCents = actionUnpaid.reduce((s, b) => s + b.amountCents, 0);
+  const primaryUnpaidId = actionUnpaid[0]?.id ?? unpaidBatches[0]?.id;
 
   const visible = unpaidOnly
     ? unpaidBatches
     : paidOnly
       ? paidBatches
-      : batches.filter((b) => b.status === "Paid" || b.status === "Unpaid");
+      : batches.filter((b) => b.status === "Paid" || b.status === "Unpaid" || b.status === "Awaiting approval");
 
   return (
     <>
       <XeroPageHeader
         title="Automatic superannuation"
-        actions={<XeroPrimaryButton href="/employer/payroll/pay-runs">Add super payment</XeroPrimaryButton>}
+        actions={
+          <XeroPrimaryButton
+            href={primaryUnpaidId ? `/employer/payroll/super/${primaryUnpaidId}/pay` : "/employer/payroll/pay-runs"}
+          >
+            Add super payment
+          </XeroPrimaryButton>
+        }
       />
 
       <XeroPanel className="relative mb-6 p-0">
@@ -109,18 +99,15 @@ export default async function PayrollSuperPage({
         </div>
       </XeroPanel>
 
-      {unpaidContributionCount > 0 ? (
+      {unpaidContributionCount > 0 && primaryUnpaidId ? (
         <section className="mb-6">
           <h2 className="mb-3 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">Action required</h2>
           <Link
-            href="/employer/payroll/super?view=unpaid"
-            className={cn(
-              "flex items-center gap-4 rounded-lg border border-[#dfe1e6] bg-white p-4 shadow-sm transition-colors hover:border-[#4c9aff] dark:border-border dark:bg-surface",
-              unpaidOnly && "border-[#4c9aff] ring-1 ring-[#4c9aff]/30",
-            )}
+            href={`/employer/payroll/super/${primaryUnpaidId}/pay`}
+            className="flex items-center gap-4 rounded-lg border border-[#dfe1e6] bg-white p-4 shadow-sm transition-colors hover:border-[#4c9aff] dark:border-border dark:bg-surface"
           >
             <div className="min-w-0 flex-1">
-              <StatusBadge status="Unpaid" />
+              <SuperStatusBadge status="Unpaid" />
               <p className="mt-2 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">
                 {unpaidContributionCount} unpaid contribution{unpaidContributionCount === 1 ? "" : "s"}
               </p>
@@ -203,7 +190,7 @@ export default async function PayrollSuperPage({
                       </Link>
                     </td>
                     <td className="px-3 py-3.5">
-                      <StatusBadge status={b.status} />
+                      <SuperStatusBadge status={b.status} />
                     </td>
                     <td className="px-3 py-3.5 text-right tabular-nums text-[#172b4d] dark:text-foreground">
                       {audPlain(b.amountCents)}

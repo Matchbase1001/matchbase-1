@@ -6,10 +6,21 @@ const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 /** Monday 00:00 local (as date string YYYY-MM-DD) for the week containing `iso`. */
 export function weekMondayDate(iso: string, timeZone: string): string {
-  const p = zonedParts(iso, timeZone);
-  const d = new Date(`${p.date}T12:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() - p.weekday);
-  return d.toISOString().slice(0, 10);
+  const instant = new Date(iso);
+  if (Number.isNaN(instant.getTime())) {
+    return new Date().toISOString().slice(0, 10);
+  }
+  try {
+    const p = zonedParts(iso, timeZone);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p.date)) {
+      return instant.toISOString().slice(0, 10);
+    }
+    const d = new Date(`${p.date}T12:00:00.000Z`);
+    d.setUTCDate(d.getUTCDate() - p.weekday);
+    return d.toISOString().slice(0, 10);
+  } catch {
+    return instant.toISOString().slice(0, 10);
+  }
 }
 
 export function weekDates(monday: string): string[] {

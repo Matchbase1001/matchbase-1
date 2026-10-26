@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { assertJobAccess, getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
+import { assertJobAccess, AuthorizationError, getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
@@ -585,18 +585,25 @@ const manualEmployeeSchema = z.object({
 /** Xero-style “Add manually” — creates an onboarding employee + payroll profile (no TFN/bank secrets). */
 export async function createManualEmployee(input: z.infer<typeof manualEmployeeSchema>): Promise<ActionResult<{ employeeId: string }>> {
   return run(async () => {
-    const ctx = await requireEmployer("employees:view");
+    const ctx = await requireEmployer();
+    if (!ctx.can("employees:view") && !ctx.can("payroll:view") && !ctx.can("payroll:manage_data")) {
+      throw new AuthorizationError("Your access doesn't include adding employees.");
+    }
     const parsed = manualEmployeeSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the employee details.");
     const v = parsed.data;
     const state = wf();
+    state.employees ??= [];
+    state.payrollProfiles ??= [];
+    state.onboardingTasks ??= [];
     const emailMatch = findOpenEmployment(state, ctx.org.id, { email: v.email });
     if (emailMatch) {
       throw new UserFacingError(
         `${emailMatch.fullName} is already on your team with this email (${emailMatch.status}). Open their profile instead of adding again.`,
       );
     }
-    const linkedCandidate = state.candidates.find((c) => c.email.trim().toLowerCase() === v.email.trim().toLowerCase());
+    const emailNorm = v.email.trim().toLowerCase();
+    const linkedCandidate = state.candidates.find((c) => (c.email ?? "").trim().toLowerCase() === emailNorm);
     const fullName = [v.firstName, v.middleName, v.lastName].filter(Boolean).join(" ");
     const employee: Employee = {
       id: newId("emp"),
@@ -604,7 +611,7 @@ export async function createManualEmployee(input: z.infer<typeof manualEmployeeS
       userId: linkedCandidate?.userId,
       candidateId: linkedCandidate?.id,
       fullName,
-      email: v.email,
+      email: v.email.trim(),
       title: v.title || undefined,
       middleName: v.middleName || undefined,
       dateOfBirth: v.dateOfBirth || undefined,
@@ -631,13 +638,60 @@ export async function createManualEmployee(input: z.infer<typeof manualEmployeeS
       createdAt: now(),
       updatedAt: now(),
     };
-    state.employees!.unshift(employee);
+    state.employees.unshift(employee);
     seedOnboarding(state, employee, "created via Add manually");
     workforceAudit(ctx.org.id, ctx.user.id, "employee.created_manual", employee.id, fullName);
     commit();
     revalidatePath("/employer/payroll/employees");
+    revalidatePath(`/employer/payroll/employees/${employee.id}`);
     revalidatePath("/employer/employees");
     return { employeeId: employee.id };
+  });
+}
+
+/** Employer schedules leave for an employee (Payroll → Leave → New Request). */
+export async function scheduleLeaveForEmployee(input: {
+  employeeId: string;
+  kind: "annual" | "sick" | "carers" | "unpaid" | "other";
+  startsAt: string;
+  endsAt: string;
+  note?: string;
+}): Promise<ActionResult<{ leaveId: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer();
+    if (!ctx.can("roster:edit") && !ctx.can("payroll:view") && !ctx.can("employees:view")) {
+      throw new AuthorizationError("Your access doesn't include scheduling leave.");
+    }
+    const parsed = leaveSchema.safeParse({
+      kind: input.kind,
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      note: input.note,
+      reportedAbsence: input.kind === "sick" || input.kind === "carers",
+    });
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the leave details.");
+    const state = wf();
+    const employee = (state.employees ?? []).find((e) => e.id === input.employeeId && e.orgId === ctx.org.id);
+    if (!employee) throw new UserFacingError("Employee not found in this organisation.");
+    if (employee.status === "ended") throw new UserFacingError("This employment has ended; new leave cannot be recorded against it.");
+    const id = newId("leave");
+    employee.leave.push({
+      id,
+      employeeId: employee.id,
+      kind: parsed.data.kind,
+      startsAt: parsed.data.startsAt,
+      endsAt: parsed.data.endsAt,
+      status: "pending",
+      note: parsed.data.note,
+      reportedAbsence: parsed.data.reportedAbsence,
+    });
+    employee.version++;
+    employee.updatedAt = now();
+    workforceAudit(ctx.org.id, ctx.user.id, "leave.scheduled", id, `${employee.fullName} ${parsed.data.kind}`);
+    commit();
+    revalidatePath("/employer/payroll/leave");
+    revalidatePath("/employer/employees");
+    return { leaveId: id };
   });
 }
 
@@ -676,12 +730,16 @@ const employeeUpdateSchema = z.object({
   bankAccountName: z.string().trim().max(80).optional(),
   superStatus: z.enum(["missing", "provided_synthetic", "verified"]).optional(),
   superFundLabel: z.string().trim().max(160).optional(),
+  openingBalancesStartDate: z.string().optional(),
 });
 
 /** Updates Xero-style employee personal + payroll display fields. Rejects any field that looks like a TFN/account number payload. */
 export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateSchema>): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
-    const ctx = await requireEmployer("employees:view");
+    const ctx = await requireEmployer();
+    if (!ctx.can("employees:view") && !ctx.can("payroll:view") && !ctx.can("payroll:manage_data")) {
+      throw new AuthorizationError("Your access doesn't include editing employees.");
+    }
     const parsed = employeeUpdateSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the details.");
     const v = parsed.data;
@@ -710,6 +768,9 @@ export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateS
     if (v.email !== undefined) employee.email = v.email;
     if (v.inviteToSelfService !== undefined) employee.inviteToSelfService = v.inviteToSelfService;
     if (v.startDate) employee.startDate = v.startDate;
+    if (v.openingBalancesStartDate !== undefined) {
+      employee.openingBalancesStartDate = v.openingBalancesStartDate || undefined;
+    }
     if (v.employmentBasis) {
       const basis = v.employmentBasis.toLowerCase();
       if (basis.includes("full")) employee.employmentTypes = ["full_time"];
@@ -761,6 +822,61 @@ export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateS
     revalidatePath("/employer/payroll/employees");
     revalidatePath(`/employer/payroll/employees/${employee.id}`);
     revalidatePath("/employer/employees");
+  });
+}
+
+async function requireEmployeeEditor() {
+  const ctx = await requireEmployer();
+  if (!ctx.can("employees:view") && !ctx.can("payroll:view") && !ctx.can("payroll:manage_data")) {
+    throw new AuthorizationError("Your access doesn't include editing employees.");
+  }
+  return ctx;
+}
+
+/** Appends a payroll-admin note on the employee People card. */
+export async function addEmployeePayrollNote(employeeId: string, body: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployeeEditor();
+    const text = body.trim();
+    if (!text) throw new UserFacingError("Enter a note.");
+    if (text.length > 2000) throw new UserFacingError("Note is too long.");
+    const employee = findEmployee(ctx.org.id, employeeId);
+    if (!employee) throw new UserFacingError("Employee not found.");
+    employee.payrollNotes = [
+      ...(employee.payrollNotes ?? []),
+      {
+        id: newId("enote"),
+        body: text,
+        authorName: ctx.user.name,
+        createdAt: now(),
+      },
+    ];
+    employee.updatedAt = now();
+    employee.version++;
+    workforceAudit(ctx.org.id, ctx.user.id, "employee.note_added", employee.id, text.slice(0, 80));
+    commit();
+    revalidatePath(`/employer/payroll/employees/${employee.id}`);
+  });
+}
+
+/** Registers a display-only file label (demo — no binary upload). */
+export async function addEmployeePayrollFile(employeeId: string, fileName: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployeeEditor();
+    const name = fileName.trim();
+    if (!name) throw new UserFacingError("Enter a file name.");
+    if (name.length > 160) throw new UserFacingError("File name is too long.");
+    const employee = findEmployee(ctx.org.id, employeeId);
+    if (!employee) throw new UserFacingError("Employee not found.");
+    employee.payrollFiles = [
+      ...(employee.payrollFiles ?? []),
+      { id: newId("efile"), name, uploadedAt: now() },
+    ];
+    employee.updatedAt = now();
+    employee.version++;
+    workforceAudit(ctx.org.id, ctx.user.id, "employee.file_added", employee.id, name);
+    commit();
+    revalidatePath(`/employer/payroll/employees/${employee.id}`);
   });
 }
 
@@ -1518,5 +1634,120 @@ export async function exportAba(payRunId: string): Promise<ActionResult<{ conten
     throw new UserFacingError("Blocked: live ABA export is not enabled until bank specification acceptance is evidenced.");
     // Unreachable in demo; real generation is generateAba() with bank-issued config.
     void generateAba;
+  });
+}
+
+// ---------------------------------------------------------------- automatic superannuation (demo authorisation)
+
+function demoAuthCode() {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+/**
+ * Submit unpaid super for a pay run for approval — sends a demo SMS/email
+ * authorisation code (no live provider). Does not move money.
+ */
+export async function submitSuperForApproval(
+  payRunId: string,
+  channel: "sms" | "email" = "sms",
+): Promise<ActionResult<{ maskedDestination: string; demoCode: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("payroll:approve");
+    const state = wf();
+    const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
+    if (!runRec) throw new UserFacingError("Payment batch not found.");
+    if (runRec.totals.superCents <= 0) throw new UserFacingError("This batch has no super contributions.");
+    if (runRec.superPayment?.status === "paid" || runRec.status === "finalised") {
+      throw new UserFacingError("This super batch is already paid.");
+    }
+    const { maskEmail, maskPhone } = await import("@/lib/payroll/super-batches");
+    const code = demoAuthCode();
+    const phone = ctx.user.email.includes("@") ? "+61 400 000 000" : "+61 400 000 000";
+    // Prefer a demo mobile derived from the authoriser profile when present.
+    const maskedDestination = channel === "email" ? maskEmail(ctx.user.email) : maskPhone(phone);
+    runRec.superPayment = {
+      status: "awaiting_code",
+      channel,
+      demoCode: code,
+      codeSentAt: now(),
+      submittedAt: now(),
+      maskedDestination,
+    };
+    runRec.updatedAt = now();
+    runRec.version++;
+    workforceAudit(ctx.org.id, ctx.user.id, "super.submitted_for_approval", payRunId, `${channel} · ${runRec.totals.superCents}c`);
+    commit();
+    revalidatePath("/employer/payroll/super");
+    revalidatePath(`/employer/payroll/super/${payRunId}`);
+    return { maskedDestination, demoCode: code };
+  });
+}
+
+/** Resend the demo authorisation code for a batch awaiting approval. */
+export async function resendSuperAuthCode(payRunId: string): Promise<ActionResult<{ demoCode: string; maskedDestination: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("payroll:approve");
+    const state = wf();
+    const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
+    if (!runRec?.superPayment || runRec.superPayment.status !== "awaiting_code") {
+      throw new UserFacingError("No pending authorisation for this batch.");
+    }
+    const code = demoAuthCode();
+    runRec.superPayment.demoCode = code;
+    runRec.superPayment.codeSentAt = now();
+    runRec.updatedAt = now();
+    runRec.version++;
+    workforceAudit(ctx.org.id, ctx.user.id, "super.auth_code_resent", payRunId, runRec.superPayment.channel ?? "sms");
+    commit();
+    return {
+      demoCode: code,
+      maskedDestination: runRec.superPayment.maskedDestination ?? "***",
+    };
+  });
+}
+
+/** Approve and pay super after entering the authorisation code (demo lodging only). */
+export async function approveSuperPayment(payRunId: string, code: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("payroll:approve");
+    const state = wf();
+    const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
+    if (!runRec?.superPayment || runRec.superPayment.status !== "awaiting_code") {
+      throw new UserFacingError("Submit this batch for approval before entering a code.");
+    }
+    const expected = runRec.superPayment.demoCode?.trim();
+    if (!expected || code.trim() !== expected) throw new UserFacingError("That authorisation code is incorrect. Try again or send a new code.");
+    runRec.superPayment = {
+      ...runRec.superPayment,
+      status: "paid",
+      paidAt: now(),
+      demoCode: undefined,
+    };
+    runRec.approvedBy ??= ctx.user.id;
+    runRec.updatedAt = now();
+    runRec.version++;
+    workforceAudit(ctx.org.id, ctx.user.id, "super.approved_and_paid", payRunId, `synthetic lodging · ${runRec.totals.superCents}c`);
+    commit();
+    revalidatePath("/employer/payroll/super");
+    revalidatePath(`/employer/payroll/super/${payRunId}`);
+  });
+}
+
+/** Reject a pending super authorisation and return the batch to unpaid. */
+export async function rejectSuperPayment(payRunId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("payroll:approve");
+    const state = wf();
+    const runRec = state.payRuns!.find((p) => p.id === payRunId && p.orgId === ctx.org.id);
+    if (!runRec?.superPayment || runRec.superPayment.status !== "awaiting_code") {
+      throw new UserFacingError("Nothing to reject for this batch.");
+    }
+    runRec.superPayment = { status: "unpaid", rejectedAt: now() };
+    runRec.updatedAt = now();
+    runRec.version++;
+    workforceAudit(ctx.org.id, ctx.user.id, "super.payment_rejected", payRunId, "");
+    commit();
+    revalidatePath("/employer/payroll/super");
+    revalidatePath(`/employer/payroll/super/${payRunId}`);
   });
 }

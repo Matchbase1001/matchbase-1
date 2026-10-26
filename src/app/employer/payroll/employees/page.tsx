@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUp } from "lucide-react";
-import { requireEmployer } from "@/server/auth/session";
+import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { readinessFor, wf } from "@/server/services/workforce";
 import {
@@ -40,7 +40,10 @@ export default async function PayrollEmployeesPage({
 }: {
   searchParams: Promise<{ tab?: string; q?: string }>;
 }) {
-  const ctx = await requireEmployer("payroll:view");
+  const ctx = await requireEmployer();
+  if (!ctx.can("payroll:view") && !ctx.can("employees:view")) {
+    throw new AuthorizationError("Your access doesn't include viewing employees.");
+  }
   const { tab: tabParam, q } = await searchParams;
   const tab: EmployeePayrollTab = TABS.some((t) => t.id === tabParam) ? (tabParam as EmployeePayrollTab) : "current";
   const state = wf(db());

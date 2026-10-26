@@ -11,26 +11,11 @@ import {
   fmtSuperDate,
   superBatchesFromPayRuns,
   superContributionsForRun,
-  type SuperBatchStatus,
 } from "@/lib/payroll/super-batches";
-import { PayrollMenuDropdown } from "@/components/payroll/payroll-chrome";
+import { PayrollMenuDropdown, XeroPrimaryButton } from "@/components/payroll/payroll-chrome";
+import { SuperStatusBadge } from "@/components/payroll/super-payment-flow";
 
 export const metadata: Metadata = { title: "Payment batch details · Payroll" };
-
-function StatusBadge({ status }: { status: SuperBatchStatus }) {
-  if (status === "Unpaid") {
-    return (
-      <span className="inline-flex rounded px-1.5 py-0.5 text-[11px] font-semibold tracking-wide text-[#974f0c] bg-[#fff0b3] dark:bg-warning-bg dark:text-warning-fg">
-        Unpaid
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex rounded border border-[#dfe1e6] bg-white px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-[#42526e] dark:border-border dark:bg-surface dark:text-muted-foreground">
-      {status}
-    </span>
-  );
-}
 
 export default async function SuperBatchDetailPage({
   params,
@@ -52,7 +37,14 @@ export default async function SuperBatchDetailPage({
 
   const contributions = superContributionsForRun(run, employees, profiles);
   const status = batchStatus(run);
-  const paidLabel = status === "Paid" ? "Payment paid" : status === "Unpaid" ? "Payment unpaid" : "Payment draft";
+  const paidLabel =
+    status === "Paid"
+      ? "Payment paid"
+      : status === "Awaiting approval"
+        ? "Awaiting authorisation"
+        : status === "Unpaid"
+          ? "Payment unpaid"
+          : "Payment draft";
 
   return (
     <>
@@ -66,9 +58,17 @@ export default async function SuperBatchDetailPage({
         >
           Automatic superannuation
         </Link>
-        <h1 className="text-[22px] leading-tight font-semibold text-[#172b4d] dark:text-foreground">
-          Payment batch details
-        </h1>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h1 className="text-[22px] leading-tight font-semibold text-[#172b4d] dark:text-foreground">
+            Payment batch details
+          </h1>
+          {status === "Unpaid" ? (
+            <XeroPrimaryButton href={`/employer/payroll/super/${payRunId}/pay`}>Submit for approval</XeroPrimaryButton>
+          ) : null}
+          {status === "Awaiting approval" ? (
+            <XeroPrimaryButton href={`/employer/payroll/super/${payRunId}/approve`}>Continue to approve</XeroPrimaryButton>
+          ) : null}
+        </div>
       </div>
 
       <div className="overflow-hidden rounded-lg border border-[#dfe1e6] bg-white shadow-sm dark:border-border dark:bg-surface">
@@ -78,12 +78,16 @@ export default async function SuperBatchDetailPage({
             <p className="text-[28px] font-semibold tracking-tight tabular-nums text-[#172b4d] dark:text-foreground">
               {audPlain(batch.amountCents)}
             </p>
-            <StatusBadge status={status} />
+            <SuperStatusBadge status={status} />
           </div>
-          <dl className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <dl className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div>
               <dt className="text-[12px] text-[#6b7785]">Submission date</dt>
               <dd className="mt-1 text-[14px] text-[#172b4d] dark:text-foreground">{batch.submissionDate}</dd>
+            </div>
+            <div>
+              <dt className="text-[12px] text-[#6b7785]">Due</dt>
+              <dd className="mt-1 text-[14px] text-[#172b4d] dark:text-foreground">{batch.dueDate}</dd>
             </div>
             <div>
               <dt className="text-[12px] text-[#6b7785]">Approved date</dt>
@@ -100,24 +104,18 @@ export default async function SuperBatchDetailPage({
                   <Info className="size-3.5 text-[#6b7785]" aria-hidden />
                 </span>
               </dt>
-              <dd className="mt-1 text-[14px] text-[#172b4d] dark:text-foreground">
-                {batch.paidDate ?? "—"}
-              </dd>
+              <dd className="mt-1 text-[14px] text-[#172b4d] dark:text-foreground">{batch.paidDate ?? "—"}</dd>
             </div>
           </dl>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-[13px]">
+          <table className="w-full min-w-[960px] text-left text-[13px]">
             <thead>
               <tr className="border-b border-[#dfe1e6] bg-[#fafbfc] text-[#6b7785] dark:border-border dark:bg-surface-subtle">
                 <th className="px-4 py-3 font-medium">Period</th>
-                <th className="px-3 py-3 font-medium">
-                  Payment date
-                  <span className="ml-1 text-[11px]" aria-hidden>
-                    ↓
-                  </span>
-                </th>
+                <th className="px-3 py-3 font-medium">Payment date</th>
+                <th className="px-3 py-3 font-medium">Due</th>
                 <th className="px-3 py-3 font-medium">Employee</th>
                 <th className="px-3 py-3 font-medium">Type</th>
                 <th className="px-3 py-3 font-medium">Fund</th>
@@ -127,25 +125,15 @@ export default async function SuperBatchDetailPage({
             </thead>
             <tbody>
               {contributions.map((c) => (
-                <tr
-                  key={c.employeeId}
-                  className="border-b border-[#ebecf0] last:border-0 dark:border-border"
-                >
-                  <td className="px-4 py-3 whitespace-nowrap text-[#172b4d] dark:text-foreground">
-                    {c.periodLabel}
-                  </td>
-                  <td className="px-3 py-3 whitespace-nowrap text-[#172b4d] dark:text-foreground">
-                    {c.paymentDate}
-                  </td>
-                  <td className="px-3 py-3 font-medium text-[#172b4d] dark:text-foreground">
-                    {c.employeeName}
-                  </td>
+                <tr key={c.employeeId} className="border-b border-[#ebecf0] last:border-0 dark:border-border">
+                  <td className="px-4 py-3 whitespace-nowrap text-[#172b4d] dark:text-foreground">{c.periodLabel}</td>
+                  <td className="px-3 py-3 whitespace-nowrap text-[#172b4d] dark:text-foreground">{c.paymentDate}</td>
+                  <td className="px-3 py-3 whitespace-nowrap text-[#172b4d] dark:text-foreground">{c.dueDate}</td>
+                  <td className="px-3 py-3 font-medium text-[#172b4d] dark:text-foreground">{c.employeeName}</td>
                   <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{c.type}</td>
-                  <td className="max-w-[220px] truncate px-3 py-3 text-[#172b4d] dark:text-foreground">
-                    {c.fund}
-                  </td>
+                  <td className="max-w-[220px] truncate px-3 py-3 text-[#172b4d] dark:text-foreground">{c.fund}</td>
                   <td className="px-3 py-3">
-                    <StatusBadge status={c.status} />
+                    <SuperStatusBadge status={c.status} />
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums text-[#172b4d] dark:text-foreground">
                     {audPlain(c.amountCents)}

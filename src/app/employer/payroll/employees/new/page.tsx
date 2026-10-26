@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AddEmployeeForm } from "@/components/payroll/add-employee-form";
 import { PayrollMenuDropdown, XeroPanel } from "@/components/payroll/payroll-chrome";
-import { requireEmployer } from "@/server/auth/session";
+import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 
 export const metadata: Metadata = { title: "New employee · Payroll" };
 
@@ -11,7 +11,10 @@ export default async function NewEmployeePage({
 }: {
   searchParams: Promise<{ mode?: string }>;
 }) {
-  await requireEmployer("employees:view");
+  const ctx = await requireEmployer();
+  if (!ctx.can("employees:view") && !ctx.can("payroll:view") && !ctx.can("payroll:manage_data")) {
+    throw new AuthorizationError("Your access doesn't include adding employees.");
+  }
   const { mode } = await searchParams;
   const kind = mode === "invite" || mode === "bulk" ? mode : "manual";
 
