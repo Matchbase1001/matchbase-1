@@ -101,9 +101,6 @@ export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetail
           ))}
         </div>
       </fieldset>
-      <Field label="Number of positions" htmlFor="positions" required>
-        <Input id="positions" type="number" min={1} max={500} value={String(value.positions)} disabled={disabled} onChange={(e) => set("positions", Number(e.target.value))} />
-      </Field>
       <Field label="City" htmlFor="location" required>
         <Select id="location" value={String(presetIndex)} disabled={disabled} onChange={(e) => applyLocation(Number(e.target.value), detail)}>
           {LOCATION_PRESETS.map((p, i) => (
@@ -148,15 +145,6 @@ export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetail
           ))}
         </Select>
       </Field>
-      <div className="grid grid-cols-2 gap-3 md:col-span-2 md:grid-cols-4">
-        <Field label="Min hours / week" htmlFor="hmin" required>
-          <Input id="hmin" type="number" min={0} max={80} value={String(value.hoursMin)} disabled={disabled} onChange={(e) => set("hoursMin", Number(e.target.value))} />
-        </Field>
-        <Field label="Max hours / week" htmlFor="hmax" required>
-          <Input id="hmax" type="number" min={0} max={80} value={String(value.hoursMax)} disabled={disabled} onChange={(e) => set("hoursMax", Number(e.target.value))} />
-        </Field>
-      </div>
-
       <div className="space-y-3 md:col-span-2">
         <label className="flex items-start gap-2 text-sm">
           <Checkbox
@@ -230,6 +218,37 @@ export function JobDetailsForm({ value, onChange, disabled }: { value: JobDetail
             </Field>
             <Field label={`Pay to (${value.currency})`} htmlFor="smax">
               <Input id="smax" type="number" min={0} aria-describedby="pay-hint" value={payText(value.salaryMax)} disabled={disabled} onChange={(e) => set("salaryMax", payValue(e.target.value))} />
+            </Field>
+          </div>
+        ) : null}
+
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox
+            className="mt-0.5"
+            checked={!!value.includeHours}
+            disabled={disabled}
+            onCheckedChange={(c) => {
+              const on = c === true;
+              onChange({
+                ...value,
+                includeHours: on,
+                hoursMin: on ? value.hoursMin : "",
+                hoursMax: on ? value.hoursMax : "",
+              });
+            }}
+          />
+          <span>
+            <span className="font-medium">Include hours per week</span>
+            <span className="block text-xs text-muted-foreground">Optional. Tick to show min and max hours on the listing.</span>
+          </span>
+        </label>
+        {value.includeHours ? (
+          <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+            <Field label="Min hours / week" htmlFor="hmin" required>
+              <Input id="hmin" type="number" min={0} max={80} value={payText(value.hoursMin)} disabled={disabled} onChange={(e) => set("hoursMin", payValue(e.target.value))} />
+            </Field>
+            <Field label="Max hours / week" htmlFor="hmax" required>
+              <Input id="hmax" type="number" min={0} max={80} value={payText(value.hoursMax)} disabled={disabled} onChange={(e) => set("hoursMax", payValue(e.target.value))} />
             </Field>
           </div>
         ) : null}

@@ -11,7 +11,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   CreditCard,
-  Gauge,
   LayoutDashboard,
   Lock,
   MessagesSquare,
@@ -66,7 +65,7 @@ interface NavItem {
 }
 const ITEMS: Record<Workspace, NavItem[]> = {
   hiring: [
-    { key: "hiring-overview", label: "Overview", icon: Gauge, href: "/employer/hiring" },
+    { key: "dashboard", label: "Today", icon: LayoutDashboard, href: "/employer/dashboard" },
     { key: "jobs", label: "Jobs", icon: BriefcaseBusiness },
     { key: "candidates", label: "Talent", icon: UsersRound, activePrefixes: ["/employer/talent-pool"] },
     { key: "interviews", label: "Interviews", icon: CalendarDays },
@@ -81,7 +80,6 @@ const ITEMS: Record<Workspace, NavItem[]> = {
     },
   ],
   workplace: [
-    { key: "dashboard", label: "Today", icon: LayoutDashboard },
     { key: "roster", label: "Schedule", icon: CalendarDays },
     { key: "employees", label: "People", icon: UsersRound },
     { key: "payroll", label: "Payroll", icon: CreditCard, activePrefixes: ["/employer/payroll", "/employer/timesheets"] },
@@ -99,15 +97,15 @@ const ITEMS: Record<Workspace, NavItem[]> = {
 const SHARED: NavItem[] = [
   { key: "analytics", label: "Analytics", icon: ChartColumn },
 ];
-const WORKSPACE_HOME: Record<Workspace, string> = { hiring: "/employer/hiring", workplace: "/employer/dashboard" };
+const WORKSPACE_HOME: Record<Workspace, string> = { hiring: "/employer/dashboard", workplace: "/employer/roster" };
 
 export function workspaceForPath(pathname: string, search = ""): Workspace | null {
   if (pathname.startsWith("/employer/messages/team")) return "workplace";
   if (pathname.startsWith("/employer/notifications")) {
     return new URLSearchParams(search.replace(/^\?/, "")).get("section") === "workplace" ? "workplace" : "hiring";
   }
-  if (/^\/(employer)\/(hiring|jobs|candidates|talent-pool|interviews|requests|messages)(\/|$)/.test(pathname)) return "hiring";
-  if (/^\/(employer)\/(dashboard|roster|employees|timesheets|payroll)(\/|$)/.test(pathname)) return "workplace";
+  if (/^\/(employer)\/(hiring|dashboard|jobs|candidates|talent-pool|interviews|requests|messages)(\/|$)/.test(pathname)) return "hiring";
+  if (/^\/(employer)\/(roster|employees|timesheets|payroll)(\/|$)/.test(pathname)) return "workplace";
   return null;
 }
 

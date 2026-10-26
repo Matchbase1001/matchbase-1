@@ -373,7 +373,7 @@ export async function issueOffer(applicationId: string, payRateCents: number, st
     const offer: Offer = {
       id: newId("ofr"), orgId: ctx.org.id, applicationId, jobId: job.id, revision, status: "issued", roleTitle: job.title,
       workplaceLabel: job.location.label, employmentTypes: job.employmentTypes, startDate: startDate || job.startDate?.slice(0, 10) || now().slice(0, 10),
-      hoursPerWeek: job.weeklyHours.max, payRateCents: payRateCents || undefined, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      hoursPerWeek: job.weeklyHours?.max ?? 0, payRateCents: payRateCents || undefined, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       issuedBy: ctx.user.id, createdAt: now(), updatedAt: now(),
     };
     state.offers!.unshift(offer);

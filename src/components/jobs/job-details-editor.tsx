@@ -12,12 +12,15 @@ import { JobDetailsForm } from "./job-details-form";
 export function cleanDetails(v: JobDetailsInput): JobDetailsInput {
   return {
     ...v,
+    positions: v.positions ?? 1,
     responsibilities: (v.responsibilities ?? []).map((r) => r.trim()).filter(Boolean),
     // Unticked options must not carry leftover values into save/publish.
     startDate: v.includeStartDate ? v.startDate : "",
     deadline: v.includeDeadline ? v.deadline : "",
     salaryMin: v.includePay ? v.salaryMin : "",
     salaryMax: v.includePay ? v.salaryMax : "",
+    hoursMin: v.includeHours ? v.hoursMin : "",
+    hoursMax: v.includeHours ? v.hoursMax : "",
   };
 }
 

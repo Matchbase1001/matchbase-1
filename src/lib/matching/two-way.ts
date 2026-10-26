@@ -56,7 +56,7 @@ export function evaluateCandidateSide(job: Job, candidate: Pick<Candidate, "pref
       explanation: `Pay is in ${pay.currency}; your expectation is in ${p.salary.currency}.`,
     });
   } else {
-    const hours = (job.weeklyHours.min + job.weeklyHours.max) / 2 || 38;
+    const hours = (job.weeklyHours ? (job.weeklyHours.min + job.weeklyHours.max) / 2 : 0) || 38;
     const want = toAnnual(p.salary.amount, p.salary.period, hours);
     const max = toAnnual(pay.max, pay.period, hours);
     const status: PreferenceStatus = max >= want ? "aligned" : max >= want * 0.92 ? "partial" : "misaligned";
@@ -73,12 +73,15 @@ export function evaluateCandidateSide(job: Job, candidate: Pick<Candidate, "pref
   }
 
   // Hours
-  if (!p.weeklyHours) {
+  if (!job.weeklyHours) {
+    dims.push({ key: "hours", label: "Weekly hours", status: "unknown", explanation: "This job doesn't list weekly hours." });
+  } else if (!p.weeklyHours) {
     dims.push({ key: "hours", label: "Weekly hours", status: "unknown", explanation: "You haven't set preferred hours." });
   } else {
-    const overlap = Math.min(p.weeklyHours.max, job.weeklyHours.max) - Math.max(p.weeklyHours.min, job.weeklyHours.min);
-    const status: PreferenceStatus = job.weeklyHours.min >= p.weeklyHours.min && job.weeklyHours.max <= p.weeklyHours.max ? "aligned" : overlap >= 0 ? "partial" : "misaligned";
-    const jobRange = `${job.weeklyHours.min}–${job.weeklyHours.max} hrs/wk`;
+    const jh = job.weeklyHours;
+    const overlap = Math.min(p.weeklyHours.max, jh.max) - Math.max(p.weeklyHours.min, jh.min);
+    const status: PreferenceStatus = jh.min >= p.weeklyHours.min && jh.max <= p.weeklyHours.max ? "aligned" : overlap >= 0 ? "partial" : "misaligned";
+    const jobRange = `${jh.min}–${jh.max} hrs/wk`;
     const yours = `${p.weeklyHours.min}–${p.weeklyHours.max}`;
     dims.push({
       key: "hours",
@@ -87,9 +90,9 @@ export function evaluateCandidateSide(job: Job, candidate: Pick<Candidate, "pref
       explanation:
         status === "aligned"
           ? `${jobRange} fits your preferred ${yours} hours.`
-          : job.weeklyHours.max < p.weeklyHours.min
+          : jh.max < p.weeklyHours.min
             ? `${jobRange} is below your preferred ${yours} hours.`
-            : job.weeklyHours.min > p.weeklyHours.max
+            : jh.min > p.weeklyHours.max
               ? `${jobRange} is above your preferred ${yours} hours.`
               : `${jobRange} partly overlaps your preferred ${yours} hours.`,
     });

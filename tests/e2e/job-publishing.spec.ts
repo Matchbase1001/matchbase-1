@@ -122,7 +122,7 @@ test("a job with pay shows it, and clearing pay removes it from the advertisemen
   // Editing another field keeps the pay.
   await maya.goto(`${jobUrl}?tab=details`);
   await expect(maya.locator("#smin")).toHaveValue("28");
-  await maya.locator("#positions").fill("2");
+  await maya.locator("#department").fill("Front of house");
   await maya.getByRole("button", { name: /Save details/ }).click();
   await expect(maya.getByText("Job details saved")).toBeVisible();
   await visitor.reload();

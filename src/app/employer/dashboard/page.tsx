@@ -17,7 +17,7 @@ import { candidateName, dashboardData, summariseJob, userName } from "@/server/q
 import { employerTodayTasks } from "@/server/services/today";
 import { db } from "@/server/demo/store";
 
-export const metadata: Metadata = { title: "Dashboard" };
+export const metadata: Metadata = { title: "Today" };
 
 const PERIODS = [
   { value: "7", label: "Last 7 days" },

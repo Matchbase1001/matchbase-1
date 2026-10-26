@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { readinessFor, wf } from "@/server/services/workforce";
-import { EmployeeEmployerActions, ExtraHoursEmployerActions, IssueOfferForm, LeaveEmployerActions, OfferEmployerActions } from "@/components/workforce/actions";
+import { EmployeeEmployerActions, ExtraHoursEmployerActions, LeaveEmployerActions, OfferEmployerActions } from "@/components/workforce/actions";
 
 export const metadata: Metadata = { title: "People" };
 
@@ -14,11 +14,6 @@ export default async function EmployeesPage() {
   const state = wf(db());
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
   const offers = (state.offers ?? []).filter((o) => o.orgId === ctx.org.id);
-  const applications = state.applications.filter((a) => a.orgId === ctx.org.id).slice(0, 50).map((a) => {
-    const cand = state.candidates.find((c) => c.id === a.candidateId);
-    const job = state.jobs.find((j) => j.id === a.jobId);
-    return { id: a.id, label: `${cand?.fullName ?? a.candidateId} — ${job?.title ?? a.jobId}` };
-  });
   const pendingLeave = employees.flatMap((e) => e.leave.filter((l) => l.status === "pending").map((l) => ({ e, l })));
   const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending");
   return (
@@ -36,7 +31,6 @@ export default async function EmployeesPage() {
           })}
         </CardContent></Card>
       ) : null}
-      {ctx.can("offers:issue") ? <Card className="mb-6"><CardHeader><CardTitle>Issue an offer</CardTitle></CardHeader><CardContent><IssueOfferForm applications={applications} /></CardContent></Card> : null}
       {offers.length ? (
         <Card className="mb-6"><CardHeader><CardTitle>Offers</CardTitle></CardHeader><CardContent><ul className="space-y-2 text-sm">
           {offers.map((o) => <li key={o.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{o.roleTitle}</span><Badge>{o.status} · rev {o.revision}</Badge><span className="text-muted-foreground">expires {o.expiresAt.slice(0, 10)}</span><OfferEmployerActions offerId={o.id} status={o.status} /></li>)}

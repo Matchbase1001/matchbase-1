@@ -15,13 +15,22 @@ const details = (patch: Partial<JobDetailsInput> = {}): JobDetailsInput => ({
 });
 
 describe("job details pay is optional", () => {
-  it("starts new jobs with blank pay and optional toggles off", () => {
+  it("starts new jobs with blank pay/hours and optional toggles off", () => {
     const d = emptyJobDetails();
     expect(d.salaryMin).toBe("");
     expect(d.salaryMax).toBe("");
+    expect(d.hoursMin).toBe("");
+    expect(d.hoursMax).toBe("");
     expect(d.includePay).toBe(false);
+    expect(d.includeHours).toBe(false);
     expect(d.includeStartDate).toBe(false);
     expect(d.includeDeadline).toBe(false);
+  });
+
+  it("requires hours only when Include hours is ticked", () => {
+    expect(jobDetailsSchema.safeParse(details({ includeHours: true })).success).toBe(false);
+    expect(jobDetailsSchema.safeParse(details({ includeHours: true, hoursMin: 10, hoursMax: 20 })).success).toBe(true);
+    expect(jobDetailsSchema.safeParse(details({ includeHours: true, hoursMin: 20, hoursMax: 10 })).success).toBe(false);
   });
 
   it("accepts blank pay and stores no salary when Include pay is unticked", () => {

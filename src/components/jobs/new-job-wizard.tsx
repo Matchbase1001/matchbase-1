@@ -27,13 +27,9 @@ function detailProblems(v: JobDetailsInput): string[] {
   if (v.title.trim().length < 3) p.push("Enter a job title.");
   if (!v.industry?.trim()) p.push("Choose an industry.");
   if (!v.employmentTypes?.length) p.push("Select at least one employment type.");
-  if (Number(v.positions) < 1) p.push("Positions must be at least 1.");
   if (!v.city?.trim()) p.push("Choose a city.");
   if (!locationHasPostcode(v.locationLabel)) p.push("Enter a suburb or postcode, then pick a match from the list.");
   if (!v.arrangement) p.push("Choose a work arrangement.");
-  if (!(Number(v.hoursMin) >= 0) || Number.isNaN(Number(v.hoursMin))) p.push("Enter minimum hours per week.");
-  if (!(Number(v.hoursMax) >= 0) || Number.isNaN(Number(v.hoursMax))) p.push("Enter maximum hours per week.");
-  else if (Number(v.hoursMax) < Number(v.hoursMin)) p.push("Maximum weekly hours must be at least the minimum.");
   if (v.description.trim().length < 20) p.push("Describe the role in at least 20 characters.");
   if (v.includeStartDate && !v.startDate) p.push("Choose a start date, or untick Include start date.");
   if (v.includeDeadline && !v.deadline) p.push("Choose an application deadline, or untick Include application deadline.");
@@ -42,6 +38,12 @@ function detailProblems(v: JobDetailsInput): string[] {
     if (blank(v.salaryMin) && blank(v.salaryMax)) p.push("Enter the pay to advertise, or untick Include pay.");
     else if ([v.salaryMin, v.salaryMax].some((x) => !blank(x) && !(Number(x) >= 0))) p.push("Pay can't be negative.");
     else if (!blank(v.salaryMin) && !blank(v.salaryMax) && Number(v.salaryMax) < Number(v.salaryMin)) p.push("Maximum pay must be at least the minimum.");
+  }
+  if (v.includeHours) {
+    const blank = (x: unknown) => x === "" || x === undefined || x === null;
+    if (blank(v.hoursMin) || blank(v.hoursMax)) p.push("Enter min and max hours per week, or untick Include hours.");
+    else if (!(Number(v.hoursMin) >= 0) || !(Number(v.hoursMax) >= 0)) p.push("Hours can't be negative.");
+    else if (Number(v.hoursMax) < Number(v.hoursMin)) p.push("Maximum weekly hours must be at least the minimum.");
   }
   for (const issue of [v.title, v.description].flatMap(checkCriterionText)) p.push(issue.message);
   return p;
@@ -276,13 +278,16 @@ function previewJob(d: JobDetailsInput, requirements: Requirement[]): Job {
     department: d.department ?? "",
     industry: d.industry,
     employmentTypes: d.employmentTypes?.length ? d.employmentTypes : [],
-    positions: Number(d.positions),
+    positions: Number(d.positions) || 1,
     description: d.description,
     responsibilities: cleanDetails(d).responsibilities ?? [],
     location: { lat: Number(d.lat), lng: Number(d.lng), label: d.locationLabel, city: d.city ?? "", country: d.country },
     arrangement: d.arrangement,
     salary: salaryFromDetails(d),
-    weeklyHours: { min: Number(d.hoursMin), max: Number(d.hoursMax) },
+    weeklyHours:
+      d.includeHours && d.hoursMin !== "" && d.hoursMax !== "" && d.hoursMin != null && d.hoursMax != null
+        ? { min: Number(d.hoursMin), max: Number(d.hoursMax) }
+        : undefined,
     startDate: d.startDate || undefined,
     deadline: d.deadline || undefined,
     status: "open",

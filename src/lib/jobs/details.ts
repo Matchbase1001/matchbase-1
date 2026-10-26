@@ -86,8 +86,8 @@ export function emptyJobDetails(currency = "AUD"): JobDetailsInput {
     salaryMax: "",
     currency: p.currency,
     period: "hour",
-    hoursMin: 15,
-    hoursMax: 30,
+    hoursMin: "",
+    hoursMax: "",
     contractDuration: "",
     startDate: "",
     deadline: "",
@@ -95,6 +95,7 @@ export function emptyJobDetails(currency = "AUD"): JobDetailsInput {
     includeStartDate: false,
     includeDeadline: false,
     includePay: false,
+    includeHours: false,
   };
 }
 
@@ -116,8 +117,8 @@ export function jobToDetails(job: Job): JobDetailsInput {
     salaryMin: job.salary?.min ?? "",
     salaryMax: job.salary?.max ?? "",
     ...jobPayBasis(job),
-    hoursMin: job.weeklyHours.min,
-    hoursMax: job.weeklyHours.max,
+    hoursMin: job.weeklyHours?.min ?? "",
+    hoursMax: job.weeklyHours?.max ?? "",
     contractDuration: job.contractDuration ?? "",
     startDate: job.startDate?.slice(0, 10) ?? "",
     deadline: job.deadline?.slice(0, 10) ?? "",
@@ -125,6 +126,7 @@ export function jobToDetails(job: Job): JobDetailsInput {
     includeStartDate: !!job.startDate,
     includeDeadline: !!job.deadline,
     includePay: !!job.salary,
+    includeHours: !!job.weeklyHours,
   };
 }
 

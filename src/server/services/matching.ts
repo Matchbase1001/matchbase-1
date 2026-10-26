@@ -21,7 +21,8 @@ const g = globalThis as unknown as { __matchbaseMatchCache?: Map<string, CacheEn
 const cache: Map<string, CacheEntry> = (g.__matchbaseMatchCache ??= new Map());
 
 export function evaluateOptions(job: Job): EvaluateOptions {
-  return { jobCountry: job.location.country, hoursPerWeek: (job.weeklyHours.min + job.weeklyHours.max) / 2 || 38 };
+  const hours = job.weeklyHours ? (job.weeklyHours.min + job.weeklyHours.max) / 2 : 0;
+  return { jobCountry: job.location.country, hoursPerWeek: hours || 38 };
 }
 
 export function matchApplication(job: Job, app: Application): MatchResult {

@@ -385,7 +385,8 @@ export interface Job {
   arrangement: WorkArrangement;
   /** Advertised pay. Absent when the employer chose not to list pay. */
   salary?: { min: number; max: number; currency: string; period: PayPeriod };
-  weeklyHours: { min: number; max: number };
+  /** Advertised weekly hours. Absent when the employer chose not to list hours. */
+  weeklyHours?: { min: number; max: number };
   contractDuration?: string;
   startDate?: ISODate;
   deadline?: ISODate;

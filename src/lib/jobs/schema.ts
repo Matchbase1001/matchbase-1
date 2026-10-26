@@ -91,13 +91,16 @@ function dedupe(issues: RequirementIssue[]) {
 
 /** Blank pay inputs arrive as "" and mean "not listed". */
 const optionalPay = z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number("Enter pay as a number").min(0, "Pay can't be negative").max(10_000_000).optional());
+/** Blank hours inputs arrive as "" and mean "not listed". */
+const optionalHours = z.preprocess((v) => (v === "" || v === null ? undefined : v), z.coerce.number("Enter hours as a number").min(0).max(80).optional());
 
 const jobDetailsFields = z.object({
   title: z.string().trim().min(3, "Enter a job title").max(120),
   department: z.string().trim().max(80).default(""),
   industry: z.string().trim().min(2, "Choose an industry").max(80),
   employmentTypes: z.array(z.enum(["full_time", "part_time", "casual", "contract", "temporary", "internship", "other"])).min(1, "Select at least one employment type"),
-  positions: z.coerce.number().int().min(1).max(500),
+  /** Always stored; no longer collected in the create UI (defaults to 1). */
+  positions: z.coerce.number().int().min(1).max(500).default(1),
   description: z.string().trim().min(20, "Describe the role in at least 20 characters").max(8000),
   responsibilities: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
   locationLabel: z.string().trim().min(2, "Enter a location").max(120),
@@ -110,8 +113,8 @@ const jobDetailsFields = z.object({
   salaryMax: optionalPay,
   currency: z.string().length(3),
   period: z.enum(["hour", "week", "month", "year"]),
-  hoursMin: z.coerce.number().min(0).max(80),
-  hoursMax: z.coerce.number().min(0).max(80),
+  hoursMin: optionalHours,
+  hoursMax: optionalHours,
   contractDuration: z.string().trim().max(80).optional(),
   startDate: z.iso
     .date()
@@ -122,10 +125,11 @@ const jobDetailsFields = z.object({
     .optional()
     .or(z.literal("").transform(() => undefined)),
   reference: z.string().trim().max(40).optional(),
-  /** UI-only: when false, start date / deadline / pay are omitted from the listing. Not stored on Job. */
+  /** UI-only: when false, start date / deadline / pay / hours are omitted from the listing. Not stored on Job. */
   includeStartDate: z.boolean().optional(),
   includeDeadline: z.boolean().optional(),
   includePay: z.boolean().optional(),
+  includeHours: z.boolean().optional(),
 });
 
 export const jobDetailsSchema = jobDetailsFields.superRefine((v, ctx) => {
@@ -136,6 +140,13 @@ export const jobDetailsSchema = jobDetailsFields.superRefine((v, ctx) => {
   }
   if (v.salaryMin !== undefined && v.salaryMax !== undefined && v.salaryMax < v.salaryMin) {
     ctx.addIssue({ code: "custom", path: ["salaryMax"], message: "Maximum pay must be at least the minimum." });
+  }
+  if (v.includeHours) {
+    if (v.hoursMin === undefined || v.hoursMax === undefined) {
+      ctx.addIssue({ code: "custom", path: ["hoursMin"], message: "Enter min and max hours per week, or untick Include hours." });
+    } else if (v.hoursMax < v.hoursMin) {
+      ctx.addIssue({ code: "custom", path: ["hoursMax"], message: "Maximum weekly hours must be at least the minimum." });
+    }
   }
   if (v.includeStartDate && !v.startDate) {
     ctx.addIssue({ code: "custom", path: ["startDate"], message: "Choose a start date, or untick Include start date." });

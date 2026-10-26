@@ -946,7 +946,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
   for (const app of applications) {
     if (app.candidateId === sam.id) continue;
     const job = jobById.get(app.jobId)!;
-    const opts = { now, jobCountry: job.location.country, hoursPerWeek: (job.weeklyHours.min + job.weeklyHours.max) / 2 };
+    const opts = { now, jobCountry: job.location.country, hoursPerWeek: job.weeklyHours ? (job.weeklyHours.min + job.weeklyHours.max) / 2 : 38 };
     let result = evaluateApplication({ applicationId: app.id, jobId: job.id, requirementsVersion: 1, requirements: job.requirements, facts: app.facts }, opts);
     const recruiter = rng.pick(recruitersByOrg[job.orgId]);
     const history: StageChange[] = [

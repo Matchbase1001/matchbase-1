@@ -25,9 +25,11 @@ export function JobPublicSummary({ job, orgName }: { job: Job; orgName: string }
               <Wallet className="size-4" aria-hidden /> {formatSalaryRange(job.salary)}
             </li>
           ) : null}
-          <li className="flex items-center gap-1.5">
-            <Clock className="size-4" aria-hidden /> {job.weeklyHours.min}–{job.weeklyHours.max} hrs/week
-          </li>
+          {job.weeklyHours ? (
+            <li className="flex items-center gap-1.5">
+              <Clock className="size-4" aria-hidden /> {job.weeklyHours.min}–{job.weeklyHours.max} hrs/week
+            </li>
+          ) : null}
           {job.deadline ? (
             <li className="flex items-center gap-1.5">
               <CalendarClock className="size-4" aria-hidden /> Apply by {formatDate(job.deadline)}

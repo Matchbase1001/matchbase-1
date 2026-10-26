@@ -48,19 +48,22 @@ function assertJobPassesRiskScreen(job: { title?: string; description?: string; 
 
 function toJobFields(v: z.output<typeof jobDetailsSchema>) {
   if (v.salaryMin !== undefined && v.salaryMax !== undefined && v.salaryMax < v.salaryMin) throw new UserFacingError("Maximum pay must be at least the minimum.");
-  if (v.hoursMax < v.hoursMin) throw new UserFacingError("Maximum weekly hours must be at least the minimum.");
+  if (v.includeHours && v.hoursMin !== undefined && v.hoursMax !== undefined && v.hoursMax < v.hoursMin) {
+    throw new UserFacingError("Maximum weekly hours must be at least the minimum.");
+  }
   return {
     title: v.title,
     department: v.department,
     industry: v.industry,
     employmentTypes: v.employmentTypes,
-    positions: v.positions,
+    positions: v.positions ?? 1,
     description: v.description,
     responsibilities: v.responsibilities,
     location: { lat: v.lat, lng: v.lng, label: v.locationLabel, city: v.city, country: v.country },
     arrangement: v.arrangement,
     salary: salaryFromDetails(v),
-    weeklyHours: { min: v.hoursMin, max: v.hoursMax },
+    weeklyHours:
+      v.includeHours && v.hoursMin !== undefined && v.hoursMax !== undefined ? { min: v.hoursMin, max: v.hoursMax } : undefined,
     contractDuration: v.contractDuration || undefined,
     startDate: v.startDate,
     deadline: v.deadline,
