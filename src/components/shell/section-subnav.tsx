@@ -15,13 +15,13 @@ export const ME_VIEWS = [
 ];
 
 /** Contextual secondary navigation inside a primary destination (e.g. Talent → Applicants | Talent pool, Schedule → Roster | Timesheets). */
-export function SectionSubnav({ items, label }: { items: { href: string; label: string; badge?: number }[]; label: string }) {
+export function SectionSubnav({ items, label, className }: { items: { href: string; label: string; badge?: number }[]; label: string; className?: string }) {
   const pathname = usePathname();
   // Longest matching href wins, so /candidate/profile/preview highlights
   // "Preview profile" only — not its parent "Profile" too.
   const activeHref = items.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
-    <nav aria-label={label} className="mb-5 flex gap-1 overflow-x-auto border-b border-border">
+    <nav aria-label={label} className={cn("mb-5 flex gap-1 overflow-x-auto border-b border-border", className)}>
       {items.map((i) => {
         const active = i.href === activeHref;
         return (

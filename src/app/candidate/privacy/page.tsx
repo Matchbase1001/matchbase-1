@@ -38,7 +38,7 @@ export default async function PrivacyPage() {
 
   return (
     <>
-      <SectionSubnav label="Me" items={ME_VIEWS} />
+      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
       <PageHeader title="Privacy" description="You control who can find you and what they see." />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

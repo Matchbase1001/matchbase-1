@@ -13,7 +13,7 @@ export default async function PreferencesPage() {
   const currency = LOCATION_PRESETS.find((x) => x.city === c.location.city)?.currency ?? "AUD";
   return (
     <>
-      <SectionSubnav label="Me" items={ME_VIEWS} />
+      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
       <PageHeader title="Preferences" description="Tell employers what works for you. Jobs are matched to your preferences as well as theirs." />
       <PreferencesEditor
         key={c.profileUpdatedAt}

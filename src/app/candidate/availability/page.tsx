@@ -19,7 +19,7 @@ export default async function AvailabilityPage() {
   return (
     <>
       <PageHeader title="Availability" description="When you can work. Keep it fresh — employers see how recently this was updated." />
-      <SectionSubnav label="Me" items={ME_VIEWS} />
+      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <FreshnessBadge status={avFresh.status} label={avFresh.label} />
       </div>

@@ -13,7 +13,7 @@ export default async function CandidateSettingsPage() {
   const { candidate, user } = await requireCandidate();
   return (
     <>
-      <SectionSubnav label="Me" items={ME_VIEWS} />
+      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
       <PageHeader title="Settings" description="Notifications and account details." />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <Card>

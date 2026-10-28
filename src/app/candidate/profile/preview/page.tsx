@@ -24,7 +24,7 @@ export default async function PreviewProfilePage() {
   return (
     <>
       <PageHeader title="Preview profile" description="This is how employers see you. Nothing here is editable — change anything from Profile, then come back and check it." />
-      <SectionSubnav label="Me" items={ME_VIEWS} />
+      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
 
       <div className="space-y-8">
         <section aria-labelledby="pv-marketplace">
