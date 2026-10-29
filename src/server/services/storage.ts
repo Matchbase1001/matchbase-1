@@ -252,7 +252,7 @@ export function qualificationDocId(storageKey: string): string | null {
 }
 
 const DOC_KEY = /^[\w-]+\/[\w-]+\.(pdf|docx)$/;
-const FILE_KEY = /^[\w-]+\/[\w-]+\.(pdf|docx|jpg|png|webp)$/;
+const FILE_KEY = /^[\w-]+\/[\w-]+\.(pdf|docx|txt|csv|jpg|png|webp)$/;
 
 /** Returns file bytes for an access-checked download, or null if the object isn't stored locally (e.g. seeded demo documents). */
 export function readDocument(storageKey: string): Buffer | null {
@@ -276,6 +276,71 @@ export function copyStoredDocument(fromKey: string, scope: { orgId: string }): {
     mimeType: ext === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf",
     sizeBytes: bytes.length,
   };
+}
+
+function safeUploadName(name: string, fallback: string): string {
+  return name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || fallback;
+}
+
+/**
+ * A photo or ordinary file for a chat message. Images go through the same
+ * checks as profile photos. Other files are PDF, Word, or plain text.
+ */
+export async function storeChatUpload(
+  file: File,
+  folderId: string,
+): Promise<{ storageKey: string; mimeType: string; sizeBytes: number; fileName: string; kind: "image" | "file" }> {
+  if (!/^[\w-]+$/.test(folderId)) throw new UploadError("That upload could not be stored.");
+  const imageLike = file.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|heic|heif|bmp|tiff?|avif)$/i.test(file.name);
+  if (imageLike) {
+    const stored = await storeProfilePhoto(file, { ownerId: folderId });
+    const ext = stored.mimeType === "image/png" ? "png" : stored.mimeType === "image/webp" ? "webp" : "jpg";
+    return { ...stored, fileName: safeUploadName(file.name, `photo.${ext}`), kind: "image" };
+  }
+  if (file.size === 0) throw new UploadError("The uploaded file is empty.");
+  if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("Files must be 5 MB or smaller.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let ext: "pdf" | "docx" | "txt" | "csv";
+  let mimeType: string;
+  if (bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+    ext = "pdf";
+    mimeType = "application/pdf";
+  } else if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    bytes[2] === 0x03 &&
+    bytes[3] === 0x04 &&
+    (file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || /\.docx$/i.test(file.name))
+  ) {
+    ext = "docx";
+    mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  } else if ((file.type === "text/plain" || file.type === "text/csv" || /\.(txt|csv)$/i.test(file.name)) && !bytes.slice(0, 8192).includes(0)) {
+    ext = /\.csv$/i.test(file.name) || file.type === "text/csv" ? "csv" : "txt";
+    mimeType = ext === "csv" ? "text/csv" : "text/plain";
+  } else {
+    throw new UploadError("Upload a photo, PDF, Word document, or text file.");
+  }
+  const storageKey = `${folderId}/${newId("file")}.${ext}`;
+  if (!FILE_KEY.test(storageKey)) throw new UploadError("That upload could not be stored.");
+  const full = path.join(root(), storageKey);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, bytes);
+  return { storageKey, mimeType, sizeBytes: bytes.byteLength, fileName: safeUploadName(file.name, `file.${ext}`), kind: "file" };
+}
+
+/** Copies a chat attachment into another conversation folder. */
+export function copyChatFile(fromKey: string, folderId: string): { storageKey: string } | null {
+  if (!FILE_KEY.test(fromKey) || !/^[\w-]+$/.test(folderId)) return null;
+  const bytes = readDocument(fromKey);
+  if (!bytes) return null;
+  const ext = fromKey.slice(fromKey.lastIndexOf(".") + 1);
+  const storageKey = `${folderId}/${newId("file")}.${ext}`;
+  if (!FILE_KEY.test(storageKey)) return null;
+  const full = path.join(root(), storageKey);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, bytes);
+  return { storageKey };
 }
 
 /** Deletes a locally stored upload. Ignores keys that are not in private storage. */

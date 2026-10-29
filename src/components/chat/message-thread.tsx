@@ -1,0 +1,419 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { Forward, Image as ImageIcon, MoreHorizontal, Paperclip, Pencil, Pin, Reply, Smile, SmilePlus, X } from "lucide-react";
+import { toast } from "sonner";
+import { COMPOSER_EMOJIS, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, REACTION_EMOJIS, chatFileSelectionError, deliveryPhrase, type ReactionEmoji, type ThreadMessage } from "@/lib/chat/message";
+import { PROFILE_PHOTO_ACCEPT } from "@/lib/profile-photo";
+import { Button } from "@/components/ui/button";
+import { Avatar } from "@/components/ui/misc";
+import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
+import { cn } from "@/lib/utils";
+
+type Act = { ok: true } | { ok: false; error: string };
+type SendInput = { body: string; replyToId?: string; files: File[]; clientId: string };
+
+const FILE_ACCEPT = ".pdf,.docx,.txt,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/csv";
+
+function dayLabel(iso: string) {
+  const d = new Date(iso);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return "Today";
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+}
+
+export function MessageThread({
+  messages,
+  forwardTargets,
+  fill,
+  onSend,
+  onEdit,
+  onUnsend,
+  onPin,
+  onReact,
+  onForward,
+}: {
+  messages: ThreadMessage[];
+  forwardTargets: { id: string; label: string }[];
+  /** Fill a fixed-height pane and scroll inside it. */
+  fill?: boolean;
+  onSend: (input: SendInput) => Promise<Act>;
+  onEdit: (messageId: string, body: string) => Promise<Act>;
+  onUnsend: (messageId: string) => Promise<Act>;
+  onPin: (messageId: string) => Promise<Act>;
+  onReact: (messageId: string, emoji: ReactionEmoji) => Promise<Act>;
+  onForward: (messageId: string, targetId: string) => Promise<Act>;
+}) {
+  const uid = useId();
+  const [text, setText] = useState("");
+  const [cursor, setCursor] = useState(0);
+  const [files, setFiles] = useState<File[]>([]);
+  const [reply, setReply] = useState<{ id: string; senderName: string; body: string } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [unsendId, setUnsendId] = useState<string | null>(null);
+  const [forwardingId, setForwardingId] = useState<string | null>(null);
+  const [outgoing, setOutgoing] = useState<ThreadMessage[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState<number | null>(null);
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const endRef = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const shown = [...messages, ...outgoing];
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [shown.length]);
+
+  const fail = (res: Act) => {
+    if (!res.ok) toast.error(res.error);
+    return res.ok;
+  };
+
+  const addFiles = (list: FileList | null, kind: "image" | "file") => {
+    if (!list?.length) return;
+    const next = [...files];
+    for (const file of list) {
+      if (next.length >= MAX_CHAT_FILES) {
+        toast.error("You can attach up to 4 files.");
+        break;
+      }
+      const problem = chatFileSelectionError(file, kind);
+      if (problem) {
+        toast.error(problem);
+        continue;
+      }
+      next.push(file);
+    }
+    setFiles(next);
+  };
+
+  const insertEmoji = (emoji: string) => {
+    setText((current) => {
+      const at = Math.min(cursor, current.length);
+      const next = `${current.slice(0, at)}${emoji}${current.slice(at)}`;
+      setCursor(at + emoji.length);
+      return next.slice(0, MAX_MESSAGE_CHARS);
+    });
+  };
+
+  const send = async () => {
+    const body = text.trim();
+    if ((!body && files.length === 0) || busy) return;
+    const clientId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const pending: ThreadMessage = {
+      id: `local-${clientId}`,
+      body,
+      at: new Date().toISOString(),
+      side: "right",
+      own: true,
+      senderName: "You",
+      reactions: [],
+      attachments: files.map((file, index) => ({
+        id: `${clientId}-${index}`,
+        fileName: file.name,
+        kind: file.type.startsWith("image/") ? "image" : "file",
+        href: URL.createObjectURL(file),
+      })),
+      replyTo: reply ? { senderName: reply.senderName, body: reply.body } : undefined,
+      delivery: "sending",
+    };
+    setOutgoing((items) => [...items, pending]);
+    setText("");
+    setCursor(0);
+    const sentFiles = files;
+    const sentReply = reply?.id;
+    setFiles([]);
+    setReply(null);
+    setBusy(true);
+    const res = await onSend({ body, replyToId: sentReply, files: sentFiles, clientId });
+    setBusy(false);
+    if (!fail(res)) {
+      setOutgoing((items) => items.filter((item) => item.id !== pending.id));
+      setText(body);
+      setFiles(sentFiles);
+      return;
+    }
+    for (const file of pending.attachments) URL.revokeObjectURL(file.href);
+    setOutgoing((items) => items.filter((item) => item.id !== pending.id));
+  };
+
+  const pinned = messages.filter((m) => m.pinned);
+
+  return (
+    <div className={cn("flex flex-col gap-3", fill && "min-h-0 flex-1")}>
+      <ol className={cn("flex flex-col gap-3 px-1", fill ? "min-h-0 flex-1 overflow-y-auto" : "min-h-72")} aria-label="Messages">
+        {pinned.length ? (
+          <li className="rounded-lg border border-border bg-surface-subtle px-3 py-2 text-xs">
+            <p className="flex items-center gap-1.5 font-medium"><Pin className="size-3.5" aria-hidden /> Pinned</p>
+            {pinned.map((item) => (
+              <p key={item.id} className="truncate text-muted-foreground">{item.body.trim() || item.attachments[0]?.fileName || "Attachment"}</p>
+            ))}
+          </li>
+        ) : null}
+        {shown.length === 0 ? <li className="rounded-lg bg-surface-subtle px-4 py-8 text-center text-sm text-muted-foreground">No messages yet. Say hello.</li> : null}
+        {shown.map((m, index) => {
+          const prev = shown[index - 1];
+          const showDay = !m.id.startsWith("local-") && (!prev || dayLabel(prev.at) !== dayLabel(m.at));
+          const right = m.side === "right";
+          return (
+            <li key={m.id} className="space-y-2">
+              {showDay ? (
+                <p className="flex items-center gap-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  <span className="h-px flex-1 bg-border" />
+                  {dayLabel(m.at)}
+                  <span className="h-px flex-1 bg-border" />
+                </p>
+              ) : null}
+              <div className={cn("group relative flex max-w-full items-end gap-1", right ? "ml-auto flex-row-reverse" : "mr-auto")}>
+                <Avatar name={m.senderName} src={m.avatarUrl} tone={right ? "primary" : "neutral"} className="mb-5 size-8 ring-1 ring-border" />
+                <div className={cn("min-w-0 max-w-[85%]", right && "flex flex-col items-end")}>
+                  <p className={cn("mb-1 flex items-baseline gap-2 text-xs", right && "flex-row-reverse")}>
+                    <span className="font-medium text-foreground">{m.own ? "You" : m.senderName}</span>
+                    {m.badge ? <span className="rounded bg-primary px-1 text-[9px] font-bold tracking-wide text-primary-foreground">{m.badge}</span> : null}
+                  </p>
+                  {m.unsent ? (
+                    <p className="text-sm text-muted-foreground italic">{m.own ? "You unsent a message" : `${m.senderName} unsent a message`}</p>
+                  ) : editingId === m.id ? (
+                    <form
+                      className="space-y-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void (async () => {
+                          setBusy(true);
+                          const ok = fail(await onEdit(m.id, editDraft));
+                          setBusy(false);
+                          if (ok) setEditingId(null);
+                        })();
+                      }}
+                    >
+                      <label className="sr-only" htmlFor={`${uid}-edit`}>Edit message</label>
+                      <textarea id={`${uid}-edit`} value={editDraft} maxLength={MAX_MESSAGE_CHARS} onChange={(e) => setEditDraft(e.target.value)} className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm" rows={2} />
+                      <div className="flex justify-end gap-2">
+                        <Button type="button" variant="secondary" size="sm" onClick={() => setEditingId(null)}>Cancel</Button>
+                        <Button type="submit" size="sm" disabled={busy || !editDraft.trim()}>Save</Button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div
+                      className={cn(
+                        "relative w-fit max-w-full py-2 text-sm",
+                        right ? "rounded-2xl rounded-tr-md bg-primary pl-3.5 text-primary-foreground" : "rounded-2xl rounded-tl-md bg-surface-subtle pr-3.5",
+                        m.delivery === "sending"
+                          ? right ? "pr-3.5" : "pl-3.5"
+                          : right
+                            ? "pr-3.5 group-hover:pl-[6.75rem] group-focus-within:pl-[6.75rem]"
+                            : "pl-3.5 group-hover:pr-[6.75rem] group-focus-within:pr-[6.75rem]",
+                        m.delivery !== "sending" && revealed === m.id && (right ? "pl-[6.75rem]" : "pr-[6.75rem]"),
+                      )}
+                      onClick={() => setRevealed((current) => (current === m.id ? null : m.id))}
+                    >
+                      {m.forwarded ? <p className={cn("mb-1 text-[11px] font-medium", right ? "text-primary-foreground/80" : "text-muted-foreground")}>Forwarded</p> : null}
+                      {m.replyTo ? (
+                        <p className={cn("mb-1 border-l-2 pl-2 text-xs", right ? "border-primary-foreground/50 text-primary-foreground/80" : "border-border-strong text-muted-foreground")}>
+                          <span className="font-medium">{m.replyTo.senderName}</span> {m.replyTo.body}
+                        </p>
+                      ) : null}
+                      {m.attachments.map((file) =>
+                        file.kind === "image" ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img key={file.id} src={file.href} alt={file.fileName} className="mb-1 max-h-48 rounded-lg object-cover" />
+                        ) : (
+                          <a key={file.id} href={file.href} className={cn("mb-1 block text-xs font-medium underline", right ? "text-primary-foreground" : "text-primary")}>{file.fileName}</a>
+                        ),
+                      )}
+                      {m.body ? <p className="whitespace-pre-line">{m.body}</p> : null}
+                      {m.delivery === "sending" ? null : (
+                        <div
+                          className={cn("pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100", revealed === m.id && "pointer-events-auto opacity-100", right ? "left-1" : "right-1")}
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button type="button" variant="ghost" size="icon-sm" className={right ? "text-primary-foreground hover:bg-white/15" : undefined} aria-label="Message options"><MoreHorizontal /></Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align={right ? "end" : "start"}>
+                              {m.own ? (
+                                <DropdownMenuItem onSelect={() => { setEditingId(m.id); setEditDraft(m.body); }}>
+                                  <Pencil /> Edit
+                                </DropdownMenuItem>
+                              ) : null}
+                              {m.own ? (
+                                <DropdownMenuItem onSelect={() => setUnsendId(m.id)}>Unsend</DropdownMenuItem>
+                              ) : null}
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  if (!forwardTargets.length) {
+                                    toast.message("No other chats to forward to.");
+                                    return;
+                                  }
+                                  setForwardingId(m.id);
+                                }}
+                              >
+                                <Forward /> Forward
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => void onPin(m.id).then(fail)}>
+                                <Pin /> {m.pinned ? "Unpin" : "Pin"}
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                          <Button type="button" variant="ghost" size="icon-sm" className={right ? "text-primary-foreground hover:bg-white/15" : undefined} aria-label={`Reply to ${m.own ? "yourself" : m.senderName}`} onClick={() => setReply({ id: m.id, senderName: m.own ? "yourself" : m.senderName, body: m.body.trim() || m.attachments[0]?.fileName || "Attachment" })}>
+                            <Reply />
+                          </Button>
+                          <Popover>
+                            <PopoverTrigger asChild>
+                              <Button type="button" variant="ghost" size="icon-sm" className={right ? "text-primary-foreground hover:bg-white/15" : undefined} aria-label="React"><Smile /></Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="flex w-auto gap-1 p-1" align={right ? "end" : "start"}>
+                              {REACTION_EMOJIS.map((emoji) => (
+                                <button key={emoji} type="button" className="rounded-md px-2 py-1 text-xl hover:bg-neutral-bg" aria-label={emoji === "👍" ? "Thumbs up" : "Heart"} onClick={() => void onReact(m.id, emoji).then(fail)}>
+                                  {emoji}
+                                </button>
+                              ))}
+                            </PopoverContent>
+                          </Popover>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {m.reactions.length ? (
+                    <div className={cn("mt-1 flex gap-1", right && "justify-end")}>
+                      {m.reactions.map((reaction) => (
+                        <button key={reaction.emoji} type="button" disabled={busy} onClick={() => void onReact(m.id, reaction.emoji).then(fail)} className={cn("rounded-full border px-1.5 py-0.5 text-xs", reaction.mine ? "border-primary bg-primary-soft" : "border-border bg-surface")}>
+                          {reaction.emoji} {reaction.count}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {m.own && m.delivery ? (
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {now ? deliveryPhrase(m.delivery, m.at, now) : m.delivery === "sending" ? "Sending…" : m.delivery === "read" ? "Read" : "Sent"}
+                      {m.editedAt && m.delivery !== "sending" ? " · Edited" : ""}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+        <li ref={endRef} aria-hidden />
+      </ol>
+
+      {forwardingId ? (
+        <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <p className="text-sm font-medium">Forward to</p>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancel forward" onClick={() => setForwardingId(null)}><X /></Button>
+          </div>
+          <ul className="space-y-1">
+            {forwardTargets.map((target) => (
+              <li key={target.id}>
+                <button
+                  type="button"
+                  className="w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-surface"
+                  onClick={() => {
+                    const messageId = forwardingId;
+                    setForwardingId(null);
+                    void (async () => {
+                      setBusy(true);
+                      const ok = fail(await onForward(messageId, target.id));
+                      setBusy(false);
+                      if (ok) toast.success(`Forwarded to ${target.label}`);
+                    })();
+                  }}
+                >
+                  {target.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <form
+        className="rounded-xl border border-border bg-surface-subtle"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        {reply ? (
+          <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2 text-xs">
+            <p className="min-w-0 truncate text-muted-foreground">Replying to <span className="font-medium text-foreground">{reply.senderName}</span> · {reply.body}</p>
+            <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label="Cancel reply" onClick={() => setReply(null)}><X className="size-3.5" /></button>
+          </div>
+        ) : null}
+        {files.length ? (
+          <ul className="flex flex-wrap gap-1.5 px-3 pt-2">
+            {files.map((file, index) => (
+              <li key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-xs">
+                <span className="max-w-40 truncate">{file.name}</span>
+                <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><X className="size-3" /></button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <label htmlFor={`${uid}-body`} className="sr-only">Message</label>
+        <textarea
+          id={`${uid}-body`}
+          rows={2}
+          maxLength={MAX_MESSAGE_CHARS}
+          value={text}
+          placeholder="Write a message"
+          className="min-h-14 w-full resize-none bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
+          onChange={(e) => { setText(e.target.value); setCursor(e.target.selectionStart ?? e.target.value.length); }}
+          onSelect={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
+          <input id={`${uid}-photo`} type="file" accept={PROFILE_PHOTO_ACCEPT} multiple className="sr-only" onChange={(e) => { addFiles(e.target.files, "image"); e.target.value = ""; }} />
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Add a photo" onClick={() => document.getElementById(`${uid}-photo`)?.click()}><ImageIcon /></Button>
+          <input id={`${uid}-file`} type="file" accept={FILE_ACCEPT} multiple className="sr-only" onChange={(e) => { addFiles(e.target.files, "file"); e.target.value = ""; }} />
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Add a file" onClick={() => document.getElementById(`${uid}-file`)?.click()}><Paperclip /></Button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Add an emoji"><SmilePlus /></Button>
+            </PopoverTrigger>
+            <PopoverContent className="flex w-auto gap-1 p-1" align="start">
+              {COMPOSER_EMOJIS.map((item) => (
+                <button key={item.label} type="button" className="rounded-md px-2 py-1 text-xl hover:bg-neutral-bg" aria-label={item.label} onClick={() => insertEmoji(item.emoji)}>
+                  {item.emoji}
+                </button>
+              ))}
+            </PopoverContent>
+          </Popover>
+          <Button type="submit" size="sm" className="ml-auto" disabled={busy || (!text.trim() && files.length === 0)}>
+            {busy ? "Sending…" : "Send"}
+          </Button>
+        </div>
+      </form>
+
+      <ConfirmDialog
+        open={!!unsendId}
+        onOpenChange={(open) => { if (!open) setUnsendId(null); }}
+        title="Unsend this message?"
+        description="It will be removed for everyone in this chat."
+        confirmLabel="Unsend"
+        destructive
+        onConfirm={() => {
+          const id = unsendId;
+          setUnsendId(null);
+          if (id) void onUnsend(id).then(fail);
+        }}
+      />
+    </div>
+  );
+}

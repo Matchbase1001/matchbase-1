@@ -1,3 +1,4 @@
+import { buildThreadMessage, everyoneElseReadAt } from "@/lib/chat/message";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { canUseTeamChat, teamPeople, unreadTeamCount, visibleTeamConversations } from "@/server/services/team-chat";
@@ -12,7 +13,18 @@ export function TeamSection({ userId, orgId: onlyOrgId }: { userId: string; orgI
     id: c.id, orgId: c.orgId, kind: c.kind,
     title: c.kind === "workplace" ? (c.title ?? "Workplace") : nameOf(c.memberUserIds.find((m) => m !== userId) ?? userId),
     unread: unreadTeamCount(c, userId),
-    messages: c.messages.slice(-50).map((m) => ({ id: m.id, senderUserId: m.senderUserId, senderName: nameOf(m.senderUserId), body: m.body, at: m.at, mine: m.senderUserId === userId })),
+    messages: c.messages.slice(-50).map((m) =>
+      buildThreadMessage({
+        message: m,
+        all: c.messages,
+        viewerId: userId,
+        side: m.senderUserId === userId ? "right" : "left",
+        senderName: nameOf(m.senderUserId),
+        nameOf,
+        conversationId: c.id,
+        peerReadAt: everyoneElseReadAt(c.memberUserIds, c.lastReadBy, userId),
+      }),
+    ),
   }));
   const orgIds = new Set<string>();
   for (const e of state.employees ?? []) if (e.userId === userId && e.status === "active") orgIds.add(e.orgId);

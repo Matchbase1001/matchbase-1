@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ChatRoom } from "@/components/chat/chat-room";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { relativeTime } from "@/lib/utils";
+import { buildThreadMessage } from "@/lib/chat/message";
 import { markConversationRead } from "@/server/actions/chat";
 import { requireCandidate } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -44,17 +44,23 @@ export default async function CandidateChatPage({ params }: PageProps<"/candidat
         <CardContent>
           <ChatRoom
             conversationId={conversation.id}
+            forwardTargets={listConversations()
+              .filter((c) => c.candidateId === candidate.id && c.id !== conversation.id)
+              .map((c) => ({ id: c.id, label: state.organisations.find((o) => o.id === c.orgId)?.name ?? "Chat" }))}
             messages={conversation.messages.map((m) => {
               const mine = m.senderUserId === user.id;
-              return {
-                id: m.id,
-                body: m.body,
-                at: relativeTime(m.at),
-                side: mine ? ("right" as const) : ("left" as const),
-                own: mine,
-                senderName: mine ? candidate.fullName : `${userName(m.senderUserId)} · ${orgName}`,
+              const nameOf = (id: string) => (id === user.id ? candidate.fullName : `${userName(id)} · ${orgName}`);
+              return buildThreadMessage({
+                message: m,
+                all: conversation.messages,
+                viewerId: user.id,
+                side: mine ? "right" : "left",
+                senderName: nameOf(m.senderUserId),
+                nameOf,
                 avatarUrl: mine && candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined,
-              };
+                conversationId: conversation.id,
+                peerReadAt: conversation.employerLastReadAt,
+              });
             })}
           />
         </CardContent>

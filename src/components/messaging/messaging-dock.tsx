@@ -12,16 +12,15 @@ import {
   Minimize2,
   MoreHorizontal,
   PenSquare,
-  Send,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { markConversationRead, markConversationUnread, sendChatMessage, toggleConversationStarred } from "@/server/actions/chat";
-import { markTeamRead, sendTeamMessage } from "@/server/actions/team-chat";
+import { MessageThread } from "@/components/chat/message-thread";
+import { editChatMessage, forwardChatMessage, markConversationRead, markConversationUnread, sendChatMessage, toggleChatReaction, toggleConversationStarred, togglePinChatMessage, unsendChatMessage } from "@/server/actions/chat";
+import { editTeamMessage, forwardTeamMessage, markTeamRead, sendTeamComposer, togglePinTeamMessage, toggleTeamReaction, unsendTeamMessage } from "@/server/actions/team-chat";
 import type { DockConversation, DockSide } from "@/lib/chat/messaging-dock";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
-import { Textarea } from "@/components/ui/form-controls";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,20 +32,6 @@ import { cn } from "@/lib/utils";
 
 const SIDE_KEY = "mf-messaging-side";
 const OPEN_KEY = "mf-messaging-open-tabs";
-
-function clock(iso: string) {
-  return new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
-}
-
-function dayLabel(iso: string) {
-  const d = new Date(iso);
-  const today = new Date();
-  if (d.toDateString() === today.toDateString()) return "Today";
-  const y = new Date(today);
-  y.setDate(today.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return d.toLocaleDateString("en-AU", { day: "numeric", month: "short" });
-}
 
 type Props = {
   selfName: string;
@@ -63,7 +48,6 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [chatExpanded, setChatExpanded] = useState(false);
   const [openIds, setOpenIds] = useState<string[]>([]);
-  const [draft, setDraft] = useState("");
   const [archived, setArchived] = useState<Set<string>>(new Set());
   const [muted, setMuted] = useState<Set<string>>(new Set());
   const [labels, setLabels] = useState<Record<string, "other" | "jobs" | undefined>>({});
@@ -112,7 +96,6 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
     setActiveId(c.id);
     setChatExpanded(false);
     setListOpen(false);
-    setDraft("");
     start(async () => {
       if (c.side === "hiring") await markConversationRead(c.id);
       else await markTeamRead(c.id);
@@ -132,33 +115,6 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
     if (active) setOpenIds((ids) => (ids.includes(active.id) ? ids : [...ids, active.id].slice(-4)));
     setActiveId(null);
     setChatExpanded(false);
-  };
-
-  const send = () => {
-    if (!active || !draft.trim()) return;
-    const body = draft;
-    const id = active.id;
-    const sideNow = active.side;
-    setDraft("");
-    start(async () => {
-      if (sideNow === "hiring") {
-        const res = await sendChatMessage(id, body);
-        if (!res.ok) {
-          toast.error(res.error);
-          setDraft(body);
-          return;
-        }
-      } else {
-        const clientId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const res = await sendTeamMessage(id, body, clientId);
-        if (!res.ok) {
-          toast.error(res.error);
-          setDraft(body);
-          return;
-        }
-      }
-      router.refresh();
-    });
   };
 
   const runMenu = (c: DockConversation, action: string) => {
@@ -292,77 +248,63 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
             <p className="text-[12px] text-muted-foreground">{active.subtitle}</p>
           </div>
 
-          <ol className="flex-1 space-y-3 overflow-y-auto px-3 py-3" aria-label="Messages">
-            {active.messages.length === 0 ? (
-              <li className="py-6 text-center text-sm text-muted-foreground">No messages yet. Say hello.</li>
-            ) : (
-              active.messages.map((m, i) => {
-                const prev = active.messages[i - 1];
-                const showDay = !prev || dayLabel(prev.at) !== dayLabel(m.at);
-                return (
-                  <li key={m.id} className="space-y-2">
-                    {showDay ? (
-                      <p className="flex items-center gap-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                        <span className="h-px flex-1 bg-border" />
-                        {dayLabel(m.at)}
-                        <span className="h-px flex-1 bg-border" />
-                      </p>
-                    ) : null}
-                    <div className="flex items-start gap-2">
-                      <span className="relative shrink-0">
-                        <Avatar
-                          name={m.senderName}
-                          src={m.avatarUrl}
-                          tone={m.mine ? "primary" : "neutral"}
-                          className="size-8 ring-1 ring-border"
-                        />
-                        {m.mine && active.side === "hiring" ? (
-                          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-primary px-1 text-[8px] font-bold tracking-wide text-primary-foreground">
-                            HIRE
-                          </span>
-                        ) : null}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="mb-0.5 flex flex-wrap items-baseline gap-2 text-[12px]">
-                          <span className="font-semibold">{m.mine ? selfName : m.senderName}</span>
-                          <span className="text-muted-foreground">{clock(m.at)}</span>
-                        </p>
-                        <p className="whitespace-pre-line text-sm leading-snug">{m.body}</p>
-                      </div>
-                    </div>
-                  </li>
-                );
-              })
-            )}
-          </ol>
-
-          <form
-            className="border-t border-border p-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              send();
-            }}
-          >
-            <Textarea
-              rows={2}
-              maxLength={2000}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Write a message…"
-              className="min-h-14 resize-none border-0 bg-surface-subtle shadow-none focus-visible:ring-0"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  if (draft.trim()) send();
+          <div className="flex min-h-0 flex-1 flex-col px-2 py-2">
+            <MessageThread
+              fill
+              messages={active.messages}
+              forwardTargets={(active.side === "hiring" ? hiring : workplace)
+                .filter((c) => c.id !== active.id)
+                .map((c) => ({ id: c.id, label: c.title }))}
+              onSend={async ({ body, replyToId, files, clientId }) => {
+                if (active.side === "hiring") {
+                  const form = new FormData();
+                  form.set("conversationId", active.id);
+                  form.set("body", body);
+                  if (replyToId) form.set("replyToId", replyToId);
+                  for (const file of files) form.append("file", file);
+                  const res = await sendChatMessage(form);
+                  if (!res.ok) return { ok: false, error: res.error };
+                  router.refresh();
+                  return { ok: true };
                 }
+                const form = new FormData();
+                form.set("conversationId", active.id);
+                form.set("body", body);
+                form.set("clientId", clientId);
+                if (replyToId) form.set("replyToId", replyToId);
+                for (const file of files) form.append("file", file);
+                const res = await sendTeamComposer(form);
+                if (!res.ok) return { ok: false, error: res.error };
+                router.refresh();
+                return { ok: true };
+              }}
+              onEdit={async (messageId, body) => {
+                const res = active.side === "hiring" ? await editChatMessage(active.id, messageId, body) : await editTeamMessage(active.id, messageId, body);
+                if (res.ok) router.refresh();
+                return res.ok ? { ok: true } : { ok: false, error: res.error };
+              }}
+              onUnsend={async (messageId) => {
+                const res = active.side === "hiring" ? await unsendChatMessage(active.id, messageId) : await unsendTeamMessage(active.id, messageId);
+                if (res.ok) router.refresh();
+                return res.ok ? { ok: true } : { ok: false, error: res.error };
+              }}
+              onPin={async (messageId) => {
+                const res = active.side === "hiring" ? await togglePinChatMessage(active.id, messageId) : await togglePinTeamMessage(active.id, messageId);
+                if (res.ok) router.refresh();
+                return res.ok ? { ok: true } : { ok: false, error: res.error };
+              }}
+              onReact={async (messageId, emoji) => {
+                const res = active.side === "hiring" ? await toggleChatReaction(active.id, messageId, emoji) : await toggleTeamReaction(active.id, messageId, emoji);
+                if (res.ok) router.refresh();
+                return res.ok ? { ok: true } : { ok: false, error: res.error };
+              }}
+              onForward={async (messageId, targetId) => {
+                const res = active.side === "hiring" ? await forwardChatMessage(active.id, messageId, targetId) : await forwardTeamMessage(active.id, messageId, targetId);
+                if (res.ok) router.refresh();
+                return res.ok ? { ok: true } : { ok: false, error: res.error };
               }}
             />
-            <div className="mt-1 flex items-center justify-end gap-2 px-1">
-              <Button type="submit" size="sm" disabled={pending || !draft.trim()}>
-                <Send /> Send
-              </Button>
-            </div>
-          </form>
+          </div>
         </div>
       ) : null}
 

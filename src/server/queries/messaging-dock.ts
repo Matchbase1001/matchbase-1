@@ -1,4 +1,5 @@
 import "server-only";
+import { buildThreadMessage, everyoneElseReadAt, messagePreview } from "@/lib/chat/message";
 import type { DockConversation } from "@/lib/chat/messaging-dock";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { canSeeJob, type EmployerContext } from "@/server/auth/session";
@@ -7,7 +8,7 @@ import { listConversations } from "@/server/services/chat";
 import { unreadTeamCount, visibleTeamConversations } from "@/server/services/team-chat";
 import { candidateName, userName } from "@/server/queries/employer";
 
-export type { DockConversation, DockMessage, DockSide } from "@/lib/chat/messaging-dock";
+export type { DockConversation, DockSide } from "@/lib/chat/messaging-dock";
 
 /** Conversations for the floating messaging dock on the employer shell. */
 export function messagingDockFor(ctx: EmployerContext): {
@@ -41,19 +42,23 @@ export function messagingDockFor(ctx: EmployerContext): {
         unread: isConversationUnreadForEmployer(c, orgMemberIds),
         starred: !!c.employerStarred,
         href: `/employer/candidates/${app.id}/chat`,
-        preview: last?.body ?? "No messages yet",
+        preview: messagePreview(last),
         updatedAt: c.updatedAt,
         messages: c.messages.slice(-40).map((m) => {
-          const mine = m.senderUserId === ctx.user.id;
           const fromOrg = orgMemberIds.has(m.senderUserId);
-          return {
-            id: m.id,
-            body: m.body,
-            at: m.at,
-            mine,
-            senderName: fromOrg ? (mine ? selfName : userName(m.senderUserId)) : name,
+          const nameOf = (id: string) => (orgMemberIds.has(id) ? (id === ctx.user.id ? selfName : userName(id)) : name);
+          return buildThreadMessage({
+            message: m,
+            all: c.messages,
+            viewerId: ctx.user.id,
+            side: fromOrg ? "right" : "left",
+            senderName: nameOf(m.senderUserId),
+            nameOf,
             avatarUrl: fromOrg ? undefined : avatarUrl,
-          };
+            badge: fromOrg ? "HIRE" : undefined,
+            conversationId: c.id,
+            peerReadAt: c.candidateLastReadAt,
+          });
         }),
       });
     }
@@ -74,15 +79,20 @@ export function messagingDockFor(ctx: EmployerContext): {
       unread: unreadTeamCount(c, ctx.user.id) > 0,
       starred: false,
       href: "/employer/messages/team",
-      preview: last?.body ?? "No messages yet",
+      preview: messagePreview(last),
       updatedAt: c.updatedAt,
-      messages: c.messages.slice(-40).map((m) => ({
-        id: m.id,
-        body: m.body,
-        at: m.at,
-        mine: m.senderUserId === ctx.user.id,
-        senderName: m.senderUserId === ctx.user.id ? selfName : nameOf(m.senderUserId),
-      })),
+      messages: c.messages.slice(-40).map((m) =>
+        buildThreadMessage({
+          message: m,
+          all: c.messages,
+          viewerId: ctx.user.id,
+          side: m.senderUserId === ctx.user.id ? "right" : "left",
+          senderName: m.senderUserId === ctx.user.id ? selfName : nameOf(m.senderUserId),
+          nameOf,
+          conversationId: c.id,
+          peerReadAt: everyoneElseReadAt(c.memberUserIds, c.lastReadBy, ctx.user.id),
+        }),
+      ),
     });
   }
   workplace.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));

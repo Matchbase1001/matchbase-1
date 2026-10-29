@@ -3,11 +3,10 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { MessageThread } from "@/components/chat/message-thread";
 import { Avatar } from "@/components/ui/misc";
-import { Input } from "@/components/ui/form-controls";
-import { cn } from "@/lib/utils";
-import { markTeamRead, openTeamDirect, openTeamWorkplace, sendTeamMessage } from "@/server/actions/team-chat";
+import type { ThreadMessage } from "@/lib/chat/message";
+import { editTeamMessage, forwardTeamMessage, markTeamRead, openTeamDirect, openTeamWorkplace, sendTeamComposer, togglePinTeamMessage, toggleTeamReaction, unsendTeamMessage } from "@/server/actions/team-chat";
 
 export interface TeamConvoProp {
   id: string;
@@ -15,7 +14,7 @@ export interface TeamConvoProp {
   kind: "direct" | "workplace";
   title: string;
   unread: number;
-  messages: { id: string; senderUserId: string; senderName: string; body: string; at: string; mine: boolean }[];
+  messages: ThreadMessage[];
 }
 export interface TeamPersonProp { orgId: string; orgName: string; userId: string; name: string; role: string }
 export interface TeamWorkplaceProp { orgId: string; orgName: string; workplaceId: string; label: string }
@@ -25,8 +24,11 @@ export function TeamChatPanel({ conversations, people, workplaces, defaultOpen }
   const router = useRouter();
   const [pending, start] = useTransition();
   const [openId, setOpenId] = useState(defaultOpen ?? conversations[0]?.id ?? "");
-  const [draft, setDraft] = useState("");
   const open = conversations.find((c) => c.id === openId);
+  const finish = async (res: { ok: true; data?: unknown } | { ok: false; error: string }) => {
+    if (res.ok) router.refresh();
+    return res.ok ? ({ ok: true } as const) : ({ ok: false, error: res.error } as const);
+  };
 
   const openConvo = (id: string) => { setOpenId(id); start(async () => { await markTeamRead(id); router.refresh(); }); };
   const startDirect = (p: TeamPersonProp) => start(async () => {
@@ -37,19 +39,6 @@ export function TeamChatPanel({ conversations, people, workplaces, defaultOpen }
     const res = await openTeamWorkplace(w.orgId, w.workplaceId, w.label);
     if (res.ok && res.data) { setOpenId(res.data.conversationId); router.refresh(); } else toast.error(res.ok ? "Could not open room." : res.error);
   });
-  const send = () => {
-    if (!open || !draft.trim()) return;
-    const body = draft;
-    // Idempotency key per send attempt — generated in the event handler, not during render.
-    // eslint-disable-next-line react-hooks/purity
-    const clientId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    setDraft("");
-    start(async () => {
-      const res = await sendTeamMessage(open.id, body, clientId);
-      if (res.ok) router.refresh(); else { toast.error(res.error); setDraft(body); }
-    });
-  };
-
   if (!conversations.length && !people.length && !workplaces.length) {
     return <p className="text-sm text-muted-foreground">Team chat appears when you have an active employment. Hiring chats stay separate and are not workplace access.</p>;
   }
@@ -81,32 +70,31 @@ export function TeamChatPanel({ conversations, people, workplaces, defaultOpen }
           </div>
         ) : null}
       </div>
-      <div className="flex min-h-64 flex-col rounded-lg border border-border">
+      <div className="flex min-h-[32rem] flex-col rounded-lg border border-border">
         {open ? (
           <>
             <p className="border-b border-border px-3 py-2 text-sm font-medium">{open.title}</p>
-            <ul className="flex-1 space-y-2 overflow-y-auto px-3 py-3">
-              {open.messages.map((m) => (
-                <li key={m.id} className={cn("flex max-w-[85%] items-start gap-2", m.mine ? "ml-auto flex-row-reverse" : "mr-auto")}>
-                  <Avatar name={m.senderName} tone={m.mine ? "primary" : "neutral"} className="mt-0.5 size-8 ring-1 ring-border" />
-                  <div className={cn("min-w-0", m.mine && "flex flex-col items-end")}>
-                    <p className={cn("mb-1 flex items-baseline gap-2 text-[11px]", m.mine && "flex-row-reverse")}>
-                      <span className="font-medium text-foreground">{m.mine ? "You" : m.senderName}</span>
-                      <span className="text-muted-foreground">{new Date(m.at).toLocaleString("en-AU")}</span>
-                    </p>
-                    <div className={cn("px-3 py-2 text-sm", m.mine ? "rounded-2xl rounded-tr-md bg-primary text-primary-foreground" : "rounded-2xl rounded-tl-md bg-surface-subtle")}>
-                      <p className="whitespace-pre-line">{m.body}</p>
-                    </div>
-                  </div>
-                </li>
-              ))}
-              {!open.messages.length ? <li className="text-sm text-muted-foreground">No messages yet. A message here never approves a roster or leave change.</li> : null}
-            </ul>
-            <form className="flex gap-2 border-t border-border p-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
-              <label className="sr-only" htmlFor="team-draft">Message</label>
-              <Input id="team-draft" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Write a team message…" />
-              <Button type="submit" disabled={pending || !draft.trim()}>Send</Button>
-            </form>
+            <div className="flex min-h-0 flex-1 flex-col p-3">
+              <MessageThread
+                fill
+                messages={open.messages}
+                forwardTargets={conversations.filter((c) => c.id !== open.id).map((c) => ({ id: c.id, label: c.title }))}
+                onSend={async ({ body, replyToId, files, clientId }) => {
+                  const form = new FormData();
+                  form.set("conversationId", open.id);
+                  form.set("body", body);
+                  form.set("clientId", clientId);
+                  if (replyToId) form.set("replyToId", replyToId);
+                  for (const file of files) form.append("file", file);
+                  return finish(await sendTeamComposer(form));
+                }}
+                onEdit={async (messageId, body) => finish(await editTeamMessage(open.id, messageId, body))}
+                onUnsend={async (messageId) => finish(await unsendTeamMessage(open.id, messageId))}
+                onPin={async (messageId) => finish(await togglePinTeamMessage(open.id, messageId))}
+                onReact={async (messageId, emoji) => finish(await toggleTeamReaction(open.id, messageId, emoji))}
+                onForward={async (messageId, targetId) => finish(await forwardTeamMessage(open.id, messageId, targetId))}
+              />
+            </div>
           </>
         ) : <p className="p-3 text-sm text-muted-foreground">Choose a person or workplace to start.</p>}
       </div>

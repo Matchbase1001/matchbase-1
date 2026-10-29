@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
 import { isConversationUnread } from "@/lib/chat/inbox";
+import { messagePreview } from "@/lib/chat/message";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
 import { redirect } from "next/navigation";
@@ -55,7 +56,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
       title: orgName,
       subtitle: jobTitle,
       href: `/candidate/messages/${c.id}`,
-      preview: last ? last.body : "No messages yet",
+      preview: messagePreview(last),
       updatedLabel: relativeTime(c.updatedAt),
       unread,
       starred: !!c.candidateStarred,

@@ -98,6 +98,7 @@ export function UserMenu({
   currentPersona,
   profileHref,
   accountHref,
+  avatarSrc,
 }: {
   name: string;
   email: string;
@@ -106,12 +107,14 @@ export function UserMenu({
   currentPersona?: string;
   profileHref?: string;
   accountHref?: string;
+  /** Profile photo for the account chip. Initials show when this is absent. */
+  avatarSrc?: string;
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button type="button" className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-neutral-bg focus-visible:outline-2 focus-visible:outline-ring">
-          <Avatar name={name} tone="primary" />
+          <Avatar name={name} tone="primary" src={avatarSrc} />
           <span className="hidden text-left sm:block">
             <span className="block text-[13px] leading-tight font-medium">{name}</span>
             {subtitle ? <span className="block text-[11px] leading-tight text-muted-foreground">{subtitle}</span> : null}

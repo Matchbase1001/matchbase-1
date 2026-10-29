@@ -1,13 +1,6 @@
-export type DockSide = "hiring" | "workplace";
+import type { ThreadMessage } from "@/lib/chat/message";
 
-export interface DockMessage {
-  id: string;
-  body: string;
-  at: string;
-  mine: boolean;
-  senderName: string;
-  avatarUrl?: string;
-}
+export type DockSide = "hiring" | "workplace";
 
 export interface DockConversation {
   id: string;
@@ -20,5 +13,5 @@ export interface DockConversation {
   href: string;
   preview: string;
   updatedAt: string;
-  messages: DockMessage[];
+  messages: ThreadMessage[];
 }

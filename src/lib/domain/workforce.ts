@@ -505,7 +505,20 @@ export interface TeamConversation {
   workplaceId?: ID;
   title?: string;
   memberUserIds: ID[];
-  messages: { id: ID; senderUserId: ID; body: string; at: ISODate; clientId?: string }[];
+  messages: {
+    id: ID;
+    senderUserId: ID;
+    body: string;
+    at: ISODate;
+    clientId?: string;
+    editedAt?: ISODate;
+    unsentAt?: ISODate;
+    pinned?: boolean;
+    forwarded?: boolean;
+    replyToId?: ID;
+    reactions?: { userId: ID; emoji: "👍" | "❤️" }[];
+    attachments?: { id: ID; fileName: string; mimeType: string; sizeBytes: number; storageKey: string; kind: "image" | "file" }[];
+  }[];
   lastReadBy: Record<string, ISODate>;
   createdAt: ISODate;
   updatedAt: ISODate;

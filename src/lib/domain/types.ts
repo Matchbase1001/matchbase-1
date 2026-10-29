@@ -919,6 +919,14 @@ export interface ChatMessage {
   senderUserId: ID;
   body: string;
   at: ISODate;
+  editedAt?: ISODate;
+  /** Set when the sender unsends. The body and attachments are cleared. */
+  unsentAt?: ISODate;
+  pinned?: boolean;
+  forwarded?: boolean;
+  replyToId?: ID;
+  reactions?: { userId: ID; emoji: "👍" | "❤️" }[];
+  attachments?: { id: ID; fileName: string; mimeType: string; sizeBytes: number; storageKey: string; kind: "image" | "file" }[];
 }
 
 /** One room per employer organisation and candidate. */

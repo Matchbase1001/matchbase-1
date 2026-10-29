@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { applyEdit, applyPin, applyReaction, applyUnsend, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, messagePreview, type ChatAttachment, type MutableMessage } from "@/lib/chat/message";
 import { getSessionUser } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
+import { copyChatFile, deleteStoredDocument, storeChatUpload, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { wf } from "@/server/services/workforce";
@@ -115,5 +117,157 @@ export async function markTeamRead(conversationId: string): Promise<ActionResult
     const c = mine(state, conversationId, user.id);
     c.lastReadBy[user.id] = now();
     commit();
+  });
+}
+
+function asMutable(message: TeamConversation["messages"][number]): MutableMessage {
+  return message;
+}
+
+async function postTeamMessage(conversationId: string, body: string, clientId: string, replyToId: string | undefined, files: File[]): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const user = await me();
+    const state = wf();
+    const c = mine(state, conversationId, user.id);
+    const text = body.trim();
+    if (!text && files.length === 0) throw new UserFacingError("Write a message first.");
+    if (text.length > MAX_MESSAGE_CHARS) throw new UserFacingError("Messages can be up to 2,000 characters.");
+    if (files.length > MAX_CHAT_FILES) throw new UserFacingError("You can attach up to 4 files.");
+    if (clientId && c.messages.some((m) => m.clientId === clientId && m.senderUserId === user.id)) return;
+    if (replyToId && !c.messages.some((m) => m.id === replyToId)) throw new UserFacingError("That message is no longer in this chat.");
+
+    const stored: ChatAttachment[] = [];
+    try {
+      for (const file of files) {
+        const saved = await storeChatUpload(file, c.id);
+        stored.push({ id: newId("att"), ...saved });
+      }
+    } catch (err) {
+      for (const item of stored) deleteStoredDocument(item.storageKey);
+      if (err instanceof UploadError) throw new UserFacingError(err.message);
+      throw err;
+    }
+
+    c.messages.push({
+      id: newId("msg"),
+      senderUserId: user.id,
+      body: text,
+      at: now(),
+      clientId: clientId || undefined,
+      replyToId,
+      attachments: stored.length ? stored : undefined,
+    });
+    c.updatedAt = now();
+    c.lastReadBy[user.id] = now();
+    const previewSource = text || messagePreview({ body: "", attachments: stored });
+    for (const other of c.memberUserIds) {
+      if (other === user.id) continue;
+      if (!canAccessRoom(state, c, other)) continue;
+      const isManagerSide = (state.members ?? []).some((m) => m.orgId === c.orgId && m.userId === other);
+      notify({
+        userId: other,
+        kind: "message",
+        section: isManagerSide ? undefined : "my_job",
+        title: "New team message",
+        body: previewSource.slice(0, 120),
+        href: isManagerSide ? "/employer/messages/team" : "/candidate/employee?view=team",
+      });
+    }
+    commit();
+    revalidatePath("/candidate/messages");
+    revalidatePath("/employer/messages");
+  });
+}
+
+export async function sendTeamComposer(formData: FormData): Promise<ActionResult> {
+  const files = formData.getAll("file").filter((file): file is File => file instanceof File && file.size > 0);
+  const reply = String(formData.get("replyToId") ?? "");
+  return postTeamMessage(String(formData.get("conversationId") ?? ""), String(formData.get("body") ?? ""), String(formData.get("clientId") ?? ""), reply || undefined, files);
+}
+
+function changeTeamMessage(conversationId: string, messageId: string, change: (message: MutableMessage, userId: string, nowIso: string) => void): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const user = await me();
+    const state = wf();
+    const c = mine(state, conversationId, user.id);
+    const message = c.messages.find((m) => m.id === messageId);
+    if (!message) throw new UserFacingError("That message is no longer in this chat.");
+    const at = now();
+    try {
+      change(asMutable(message), user.id, at);
+    } catch (err) {
+      throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be updated.");
+    }
+    c.updatedAt = at;
+    commit();
+    revalidatePath("/candidate/messages");
+    revalidatePath("/employer/messages");
+  });
+}
+
+export async function editTeamMessage(conversationId: string, messageId: string, body: string): Promise<ActionResult> {
+  return changeTeamMessage(conversationId, messageId, (message, userId, at) => applyEdit(message, userId, body, at));
+}
+
+export async function unsendTeamMessage(conversationId: string, messageId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const user = await me();
+    const state = wf();
+    const c = mine(state, conversationId, user.id);
+    const message = c.messages.find((m) => m.id === messageId);
+    if (!message) throw new UserFacingError("That message is no longer in this chat.");
+    const at = now();
+    let removed: ChatAttachment[] = [];
+    try {
+      removed = applyUnsend(asMutable(message), user.id, at);
+    } catch (err) {
+      throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be unsent.");
+    }
+    for (const item of removed) deleteStoredDocument(item.storageKey);
+    c.updatedAt = at;
+    commit();
+    revalidatePath("/candidate/messages");
+    revalidatePath("/employer/messages");
+  });
+}
+
+export async function togglePinTeamMessage(conversationId: string, messageId: string): Promise<ActionResult> {
+  return changeTeamMessage(conversationId, messageId, (message) => {
+    applyPin(message);
+  });
+}
+
+export async function toggleTeamReaction(conversationId: string, messageId: string, emoji: string): Promise<ActionResult> {
+  return changeTeamMessage(conversationId, messageId, (message, userId) => applyReaction(message, userId, emoji));
+}
+
+export async function forwardTeamMessage(conversationId: string, messageId: string, targetConversationId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const user = await me();
+    const state = wf();
+    const sourceRoom = mine(state, conversationId, user.id);
+    const source = sourceRoom.messages.find((m) => m.id === messageId);
+    if (!source || source.unsentAt) throw new UserFacingError("That message can't be forwarded.");
+    const target = mine(state, targetConversationId, user.id);
+    if (target.id === sourceRoom.id) throw new UserFacingError("Choose a different chat.");
+    const copies: ChatAttachment[] = [];
+    for (const item of source.attachments ?? []) {
+      const copied = copyChatFile(item.storageKey, target.id);
+      if (copied) copies.push({ ...item, id: newId("att"), storageKey: copied.storageKey });
+    }
+    const at = now();
+    target.messages.push({
+      id: newId("msg"),
+      senderUserId: user.id,
+      body: source.body,
+      at,
+      forwarded: true,
+      attachments: copies.length ? copies : undefined,
+    });
+    target.updatedAt = at;
+    target.lastReadBy[user.id] = at;
+    commit();
+    revalidatePath("/candidate/messages");
+    revalidatePath("/employer/messages");
   });
 }

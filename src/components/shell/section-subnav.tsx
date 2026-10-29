@@ -4,10 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-/** The candidate's Me section: profile editing, its employer-facing preview, and account tools. */
+/** The candidate's Me section: profile editing and account tools. */
 export const ME_VIEWS = [
   { href: "/candidate/profile", label: "Profile" },
-  { href: "/candidate/profile/preview", label: "Preview profile" },
   { href: "/candidate/availability", label: "Availability" },
   { href: "/candidate/preferences", label: "Preferences" },
   { href: "/candidate/privacy", label: "Privacy" },
@@ -17,8 +16,7 @@ export const ME_VIEWS = [
 /** Contextual secondary navigation inside a primary destination (e.g. Talent → Applicants | Talent pool, Schedule → Roster | Timesheets). */
 export function SectionSubnav({ items, label, className }: { items: { href: string; label: string; badge?: number }[]; label: string; className?: string }) {
   const pathname = usePathname();
-  // Longest matching href wins, so /candidate/profile/preview highlights
-  // "Preview profile" only — not its parent "Profile" too.
+  // Longest matching href wins, so a nested page highlights only its own item.
   const activeHref = items.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav aria-label={label} className={cn("mb-5 flex gap-1 overflow-x-auto border-b border-border", className)}>

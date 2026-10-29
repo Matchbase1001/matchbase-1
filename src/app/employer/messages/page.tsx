@@ -3,6 +3,7 @@ import Link from "next/link";
 import { MessagesInbox, type InboxChat } from "@/components/candidate/messages-inbox";
 import { PageHeader } from "@/components/ui/misc";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
+import { messagePreview } from "@/lib/chat/message";
 import { relativeTime } from "@/lib/utils";
 import { requireEmployer, canSeeJob } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -42,7 +43,7 @@ export default async function EmployerMessagesPage() {
       avatarUrl: cand?.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(cand.photo.uploadedAt)}` : undefined,
       subtitle: jobTitle,
       href: `/employer/candidates/${app.id}/chat`,
-      preview: last ? last.body : "No messages yet",
+      preview: messagePreview(last),
       updatedLabel: relativeTime(c.updatedAt),
       unread,
       starred: !!c.employerStarred,

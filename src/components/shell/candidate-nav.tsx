@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Bell, Briefcase, BriefcaseBusiness, CalendarClock, CalendarDays, ChevronsLeft, ChevronsRight, CircleUserRound, ClipboardList, Clock, Eye, House, LayoutDashboard, MessagesSquare, Settings, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { Bell, Briefcase, BriefcaseBusiness, CalendarClock, CalendarDays, ChevronsLeft, ChevronsRight, CircleUserRound, ClipboardList, Clock, House, LayoutDashboard, MessagesSquare, Settings, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { Tooltip } from "@/components/ui/primitives";
 import { ME_VIEWS } from "@/components/shell/section-subnav";
@@ -152,7 +152,6 @@ function setSidebarCollapsed(v: boolean) {
 
 const ME_ICONS: Record<string, typeof House> = {
   "/candidate/profile": CircleUserRound,
-  "/candidate/profile/preview": Eye,
   "/candidate/availability": CalendarClock,
   "/candidate/preferences": SlidersHorizontal,
   "/candidate/privacy": ShieldCheck,

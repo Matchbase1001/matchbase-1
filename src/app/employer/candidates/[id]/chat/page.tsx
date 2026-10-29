@@ -4,11 +4,11 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ChatRoom } from "@/components/chat/chat-room";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { relativeTime } from "@/lib/utils";
+import { buildThreadMessage } from "@/lib/chat/message";
 import { markConversationRead } from "@/server/actions/chat";
-import { assertJobAccess, requireEmployer } from "@/server/auth/session";
+import { assertJobAccess, canSeeJob, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
-import { conversationBetween } from "@/server/services/chat";
+import { conversationBetween, listConversations } from "@/server/services/chat";
 import { userName } from "@/server/queries/employer";
 
 export const metadata: Metadata = { title: "Chat" };
@@ -49,21 +49,33 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
         <CardContent>
           <ChatRoom
             conversationId={conversation.id}
+            forwardTargets={listConversations()
+              .filter((c) => c.orgId === ctx.org.id && c.id !== conversation.id)
+              .filter((c) => {
+                const other = state.applications
+                  .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
+                  .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+                return !!other && canSeeJob(ctx, state.jobs.find((j) => j.id === other.jobId));
+              })
+              .map((c) => ({ id: c.id, label: state.candidates.find((person) => person.id === c.candidateId)?.fullName ?? "Chat" }))}
             messages={conversation.messages.map((m) => {
               // Sides are party-based: anyone on the employer team sits on the
               // right, the candidate on the left — regardless of which team
               // member is viewing, and even when a candidate record has no
               // linked user id.
               const fromCandidate = !orgMemberIds.has(m.senderUserId);
-              return {
-                id: m.id,
-                body: m.body,
-                at: relativeTime(m.at),
-                side: fromCandidate ? ("left" as const) : ("right" as const),
-                own: m.senderUserId === ctx.user.id,
-                senderName: fromCandidate ? candidate.fullName : `${userName(m.senderUserId)} · ${orgName}`,
+              const nameOf = (senderId: string) => (orgMemberIds.has(senderId) ? `${userName(senderId)} · ${orgName}` : candidate.fullName);
+              return buildThreadMessage({
+                message: m,
+                all: conversation.messages,
+                viewerId: ctx.user.id,
+                side: fromCandidate ? "left" : "right",
+                senderName: nameOf(m.senderUserId),
+                nameOf,
                 avatarUrl: fromCandidate && candidate.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined,
-              };
+                conversationId: conversation.id,
+                peerReadAt: conversation.candidateLastReadAt,
+              });
             })}
           />
         </CardContent>
