@@ -40,8 +40,9 @@ export default async function TeamPage() {
   return (
     <>
       <PageHeader
-        title="Team"
-        description={`${members.length} member${members.length === 1 ? "" : "s"}${seatLimit ? ` of ${seatLimit} seats on the ${ctx.plan.name} plan` : ""}. Each person's permission set and locations are enforced on the server for every action.`}
+        eyebrow="Organisation"
+        title="Who runs hiring"
+        description={`${members.length} member${members.length === 1 ? "" : "s"}${seatLimit ? ` of ${seatLimit} seats on the ${ctx.plan.name} plan` : ""}. Permission sets and locations are enforced on every action.`}
         actions={
           <>
             <LockNowButton />

@@ -46,7 +46,11 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
   return (
     <>
       <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
-      <PageHeader title="Jobs" description={`Open roles from employers on ${brand.name}, sorted by two-way fit with your profile.`} />
+      <PageHeader
+        eyebrow="Job search"
+        title="Roles that fit both ways"
+        description={`Open roles on ${brand.name}, ranked by their requirements and your preferences.`}
+      />
       {recs.length ? (
         <Card className="mb-6">
           <CardHeader>

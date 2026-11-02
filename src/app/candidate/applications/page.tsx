@@ -23,7 +23,11 @@ export default async function CandidateApplicationsPage() {
   return (
     <>
       <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
-      <PageHeader title="Applications" description="Where each application is up to. Employers make every decision — nothing is rejected automatically." />
+      <PageHeader
+        eyebrow="Job search"
+        title="Track every application"
+        description="Where each one sits. Employers make every decision — nothing is rejected automatically."
+      />
       {apps.length === 0 ? (
         <EmptyState
           title="No applications yet"

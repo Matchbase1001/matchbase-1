@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowRight, Briefcase } from "lucide-react";
 import { MessagesInbox, type InboxChat } from "@/components/candidate/messages-inbox";
 import { PageHeader } from "@/components/ui/misc";
+import { Button } from "@/components/ui/button";
+import { SidebarHero, SurfaceSection } from "@/components/shell/app-page";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { messagePreview } from "@/lib/chat/message";
 import { relativeTime } from "@/lib/utils";
@@ -52,17 +55,48 @@ export default async function EmployerMessagesPage() {
     };
   });
 
+  const unreadCount = inbox.filter((c) => c.unread).length;
+
   return (
     <>
-      <PageHeader title="Messages" description="Hiring chats with candidates — unread, starred, and read. Chats with your team live under Workplace → Messages." />
-      <p className="mb-4 text-sm text-muted-foreground">
-        Looking for your team? <Link href="/employer/messages/team" className="font-medium text-primary hover:underline">Team messages</Link> live in the Workplace workspace.
-      </p>
-      <MessagesInbox
-        chats={inbox}
-        heading="Chats by candidate"
-        emptyMessage="No chats yet. Open a candidate application and start a conversation from Message."
+      <PageHeader
+        eyebrow="Hiring"
+        title="Candidate conversations"
+        description="Unread, starred, and read hiring chats — one thread per application. Team chat lives under Workplace → Messages."
       />
+
+      <SidebarHero>
+        <div className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Briefcase className="size-5 text-sidebar-muted" aria-hidden />
+              <span className="text-sm font-medium text-sidebar-muted">Hiring inbox</span>
+            </div>
+            <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
+              {unreadCount} unread
+            </p>
+            <p className="mt-1 max-w-xl text-sm text-sidebar-muted">
+              {inbox.length
+                ? `${inbox.length} candidate chat${inbox.length === 1 ? "" : "s"} · need the floor? Team messages are next door.`
+                : "No candidate chats yet — open an application and hit Message."}
+            </p>
+          </div>
+          <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
+            <Link href="/employer/messages/team">
+              Team messages
+              <ArrowRight />
+            </Link>
+          </Button>
+        </div>
+      </SidebarHero>
+
+      <SurfaceSection description="Star threads you care about; unread floats to the top.">
+        <MessagesInbox
+          chats={inbox}
+          heading="Chats by candidate"
+          emptyMessage="No chats yet. Open a candidate application and start a conversation from Message."
+        />
+      </SurfaceSection>
     </>
   );
 }

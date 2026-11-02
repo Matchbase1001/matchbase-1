@@ -8,8 +8,9 @@ import { Input, Field } from "@/components/ui/form-controls";
 import {
   acceptPayrollHandoff, activateEmployee, applyRosterDraft, approveCoverPlan, approvePayRun, assignInternal, cancelPayRun, confirmAssignment, convertRequestToJob, createRecruitmentRequest,
   createShift, createSyntheticPayRun, createTimesheet, decideExtraHours, decideLeave, decideRecruitmentRequest, decideTimesheet, getCoverPlan, previewRosterDraft, requestExtraHours, requestLeave, withdrawExtraHours,
-  issueContract, issueOffer, markSyntheticPayrollSetup, recalculatePayRun, respondAssignment, respondOffer, setOnboardingTask, setShiftStatus, signContract, startOnboarding,
+  issueContract, issueOffer, markSyntheticPayrollSetup, recalculatePayRun, respondAssignment, respondOffer, setOnboardingTask, setShiftStatus, signContract, startOnboarding, updateShift,
 } from "@/server/actions/workforce";
+import { zonedParts } from "@/lib/workforce/intervals";
 
 type Res = { ok: boolean; error?: string };
 
@@ -70,6 +71,105 @@ export function ShiftActions({ shiftId, status, revision }: { shiftId: string; s
       <ActButton label="Request external cover" variant="secondary" action={() => createRecruitmentRequest(shiftId, "")} />
       <span className="sr-only">revision {revision}</span>
     </span>
+  );
+}
+
+export function EditShiftForm({
+  shift,
+  workplaces,
+}: {
+  shift: {
+    id: string;
+    revision: number;
+    workplaceId: string;
+    workplaceLabel: string;
+    roleTitle: string;
+    startsAt: string;
+    endsAt: string;
+    requiredHeadcount: number;
+    timezone: string;
+    status: string;
+  };
+  workplaces: { id: string; label: string }[];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, start] = useTransition();
+  const startZ = zonedParts(shift.startsAt, shift.timezone);
+  const endZ = zonedParts(shift.endsAt, shift.timezone);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const [date, setDate] = useState(startZ.date);
+  const [from, setFrom] = useState(`${pad(Math.floor(startZ.minutes / 60))}:${pad(startZ.minutes % 60)}`);
+  const [to, setTo] = useState(`${pad(Math.floor(endZ.minutes / 60))}:${pad(endZ.minutes % 60)}`);
+  const [role, setRole] = useState(shift.roleTitle);
+  const [headcount, setHeadcount] = useState(shift.requiredHeadcount);
+  const [wp, setWp] = useState(shift.workplaceId);
+  if (shift.status === "cancelled") return null;
+  if (!open) {
+    return (
+      <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        Edit shift
+      </Button>
+    );
+  }
+  return (
+    <form
+      className="mt-2 grid gap-2 rounded-lg border border-border bg-surface-subtle p-3 sm:grid-cols-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const res = await updateShift({
+            shiftId: shift.id,
+            expectedRevision: shift.revision,
+            workplaceId: wp,
+            workplaceLabel: workplaces.find((w) => w.id === wp)?.label ?? shift.workplaceLabel,
+            roleTitle: role,
+            date,
+            startMinutes: toMin(from),
+            endMinutes: toMin(to),
+            requiredHeadcount: headcount,
+          });
+          if (res.ok) {
+            toast.success("Shift updated");
+            setOpen(false);
+            router.refresh();
+          } else toast.error(res.error);
+        });
+      }}
+    >
+      <Field label="Workplace" htmlFor={`edit-wp-${shift.id}`}>
+        <select id={`edit-wp-${shift.id}`} className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm" value={wp} onChange={(e) => setWp(e.target.value)}>
+          {workplaces.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Role" htmlFor={`edit-role-${shift.id}`}>
+        <Input id={`edit-role-${shift.id}`} value={role} onChange={(e) => setRole(e.target.value)} />
+      </Field>
+      <Field label="People needed" htmlFor={`edit-hc-${shift.id}`}>
+        <Input id={`edit-hc-${shift.id}`} type="number" min={1} value={headcount} onChange={(e) => setHeadcount(Number(e.target.value))} />
+      </Field>
+      <Field label="Date" htmlFor={`edit-date-${shift.id}`}>
+        <Input id={`edit-date-${shift.id}`} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      </Field>
+      <Field label="Start" htmlFor={`edit-from-${shift.id}`}>
+        <Input id={`edit-from-${shift.id}`} type="time" value={from} onChange={(e) => setFrom(e.target.value)} />
+      </Field>
+      <Field label="End" htmlFor={`edit-to-${shift.id}`}>
+        <Input id={`edit-to-${shift.id}`} type="time" value={to} onChange={(e) => setTo(e.target.value)} />
+      </Field>
+      <div className="flex flex-wrap gap-2 sm:col-span-3">
+        <Button type="submit" size="sm" disabled={pending}>
+          {pending ? "Saving…" : "Save changes"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 

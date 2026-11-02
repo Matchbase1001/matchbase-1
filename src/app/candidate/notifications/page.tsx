@@ -43,8 +43,9 @@ export default async function CandidateNotificationsPage({
   return (
     <>
       <PageHeader
-        title="Notifications"
-        description="Separate inboxes for Job Search (applications, interviews, offers) and My Job (shifts, roster, pay, team)."
+        eyebrow="Inbox"
+        title="Stay on top of it"
+        description="Separate feeds for Job Search (applications, interviews, offers) and My Job (shifts, roster, pay, team)."
       />
       <NotificationsInbox items={items} initialSection={initialSection} />
     </>

@@ -20,8 +20,10 @@ export function builtInKeyForRole(role: OrgRole): BuiltInSetKey | undefined {
 }
 
 /** Legacy role kept in sync with a member's set, for notifications and the SQL policies. */
-export function roleForSet(set: Pick<PermissionSet, "permissions" | "assignedJobsOnly">): Exclude<OrgRole, "owner"> {
+export function roleForSet(set: Pick<PermissionSet, "permissions" | "assignedJobsOnly" | "builtIn">): Exclude<OrgRole, "owner"> {
   if (isFullAccess(set.permissions)) return "admin";
+  // Workplace managers share hiring_manager legacy role for SQL/notifications; permissions come from the set.
+  if (set.builtIn === "workplace_manager") return "hiring_manager";
   return set.assignedJobsOnly ? "hiring_manager" : "recruiter";
 }
 

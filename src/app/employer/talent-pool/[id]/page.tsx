@@ -43,10 +43,11 @@ export default async function TalentPreviewPage({ params }: PageProps<"/employer
   return (
     <>
       <PageHeader
+        eyebrow="Hiring"
         breadcrumbs={[{ label: "Talent pool", href: "/employer/talent-pool" }, { label: p.alias }]}
         title={p.alias}
         badge={<Badge tone="intelligence">Marketplace preview</Badge>}
-        description="Shared by the candidate for discovery. Name, contact details and exact location are only shared if they apply."
+        description="Shared for discovery. Name, contact, and exact location stay private until they apply."
         actions={
           <>
             <PoolMenu candidateId={c.id} pools={pools.map((tp) => ({ id: tp.id, name: tp.name, has: tp.candidateIds.includes(c.id) }))} />

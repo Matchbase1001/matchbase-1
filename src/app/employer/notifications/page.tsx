@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { EmployerNotificationsInbox } from "@/components/employer/notifications-inbox";
 import { PageHeader } from "@/components/ui/misc";
+import { MetricTile, MetricTileGrid } from "@/components/shell/app-page";
 import {
   employerNotificationSection,
   isEmployerInboxNotification,
@@ -34,18 +35,40 @@ export default async function EmployerNotificationsPage({
       read: !!n.readAt,
     }));
 
+  const unreadHiring = items.filter((n) => !n.read && n.section === "hiring").length;
+  const unreadWorkplace = items.filter((n) => !n.read && n.section === "workplace").length;
+
   const initialSection: EmployerNotificationSection =
     requested ??
-    (items.some((n) => !n.read && n.section === "workplace") && !items.some((n) => !n.read && n.section === "hiring")
-      ? "workplace"
-      : "hiring");
+    (unreadWorkplace > 0 && unreadHiring === 0 ? "workplace" : "hiring");
+
+  const eyebrow = requested === "hiring" ? "Hiring" : requested === "workplace" ? "Workplace" : "Inbox";
 
   return (
     <>
       <PageHeader
-        title="Notifications"
-        description="Separate inboxes for Hiring (applications, interviews, offers) and Workplace (roster, leave, pay, onboarding). Messages stay in Messages."
+        eyebrow={eyebrow}
+        title="What needs you next"
+        description="Hiring covers applications, interviews, and offers. Workplace covers roster, leave, pay, and onboarding. Chats stay in Messages."
       />
+
+      <MetricTileGrid className="xl:grid-cols-2">
+        <MetricTile
+          href="/employer/notifications?section=hiring"
+          label="Unread hiring"
+          value={unreadHiring}
+          sub="Applications & offers"
+          alert={unreadHiring > 0}
+        />
+        <MetricTile
+          href="/employer/notifications?section=workplace"
+          label="Unread workplace"
+          value={unreadWorkplace}
+          sub="Roster, leave & pay"
+          alert={unreadWorkplace > 0}
+        />
+      </MetricTileGrid>
+
       <EmployerNotificationsInbox items={items} initialSection={initialSection} />
     </>
   );

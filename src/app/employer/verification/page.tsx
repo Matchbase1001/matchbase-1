@@ -19,8 +19,9 @@ export default async function EmployerVerificationPage() {
   return (
     <>
       <PageHeader
-        title="Fully verify your account"
-        description="Prove you can represent this business on Matchbase. ABN check is step one — documents, company email, or a reviewer finish Fully verify."
+        eyebrow="Organisation"
+        title="Prove you're the business"
+        description="ABN is step one. Documents, company email, or a reviewer finish Fully verify so you can publish publicly."
         actions={
           <Link href="/employer/settings#business" className="text-sm font-medium text-primary hover:underline">
             Business details

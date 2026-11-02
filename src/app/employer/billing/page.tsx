@@ -77,7 +77,12 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
 
   return (
     <>
-      <PageHeader title="Billing" description="Plans are billed to the employer. Candidates never pay to create a profile or apply." actions={<LockNowButton />} />
+      <PageHeader
+        eyebrow="Organisation"
+        title="Plans & billing"
+        description="Employers pay for the plan. Candidates never pay to create a profile or apply."
+        actions={<LockNowButton />}
+      />
 
       {sp.checkout === "success" ? (
         <DemoNotice className="mb-6">Stripe checkout finished. Your plan updates once Stripe confirms the subscription — refresh in a moment if it hasn&apos;t changed yet.</DemoNotice>

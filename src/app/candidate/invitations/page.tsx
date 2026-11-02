@@ -30,7 +30,11 @@ export default async function InvitationsPage() {
   return (
     <>
       <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
-      <PageHeader title="Invitations" description="Invitations to apply for a job — and, separately, invitations to join a company. Joining starts only if you accept." />
+      <PageHeader
+        eyebrow="Job search"
+        title="You're invited"
+        description="Apply to a role — or join a company. Joining starts only if you accept."
+      />
       {companyInvitations.length ? (
         <section className="mb-6 space-y-2" aria-labelledby="co-inv-h">
           <h2 id="co-inv-h" className="text-base font-semibold">Invitations to join a company</h2>

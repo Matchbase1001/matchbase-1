@@ -1,0 +1,113 @@
+/**
+ * Payroll provider seam. Runtime uses the demo synthetic adapter until a real
+ * provider is connected. UI must never label amounts as "paid" without a
+ * confirmed payment record from the active provider.
+ */
+
+export type PayrollProviderConnectionStatus = "not_connected" | "demo" | "connected";
+
+export type PayrollMoneyPhase =
+  | "estimated"
+  | "approved_timesheets"
+  | "pay_run_prepared"
+  | "payslip_finalised"
+  | "paid";
+
+export interface PayrollProviderInfo {
+  id: string;
+  label: string;
+  region: "AU";
+  status: PayrollProviderConnectionStatus;
+  /** Honest capability flags for the UI. */
+  supportsStp: boolean;
+  supportsLiveAbaPayment: boolean;
+  supportsPaymentConfirmation: boolean;
+}
+
+export interface PayrollProvider {
+  info: PayrollProviderInfo;
+  /** Label for a money amount at a given lifecycle phase. */
+  moneyLabel(phase: PayrollMoneyPhase): string;
+  /** Whether the UI may show "Paid". */
+  canMarkPaid(hasPaymentConfirmation: boolean): boolean;
+}
+
+export const DemoSyntheticProvider: PayrollProvider = {
+  info: {
+    id: "demo_synthetic_au",
+    label: "Matchbase demo (AU synthetic)",
+    region: "AU",
+    status: "demo",
+    supportsStp: false,
+    supportsLiveAbaPayment: false,
+    supportsPaymentConfirmation: false,
+  },
+  moneyLabel(phase) {
+    switch (phase) {
+      case "estimated":
+        return "Estimated (synthetic)";
+      case "approved_timesheets":
+        return "Approved hours";
+      case "pay_run_prepared":
+        return "Prepared (not paid)";
+      case "payslip_finalised":
+        return "Payslip issued (not paid)";
+      case "paid":
+        return "Paid";
+    }
+  },
+  canMarkPaid(hasPaymentConfirmation) {
+    return hasPaymentConfirmation === true;
+  },
+};
+
+/** Placeholder for a future live AU provider (e.g. Xero). Not wired. */
+export const UnconnectedLiveProvider: PayrollProvider = {
+  info: {
+    id: "live_au_unconnected",
+    label: "Connect a payroll provider",
+    region: "AU",
+    status: "not_connected",
+    supportsStp: true,
+    supportsLiveAbaPayment: true,
+    supportsPaymentConfirmation: true,
+  },
+  moneyLabel(phase) {
+    return DemoSyntheticProvider.moneyLabel(phase);
+  },
+  canMarkPaid(hasPaymentConfirmation) {
+    return hasPaymentConfirmation === true;
+  },
+};
+
+/** Active runtime provider for this demo deployment. */
+export function getActivePayrollProvider(): PayrollProvider {
+  return DemoSyntheticProvider;
+}
+
+export function payrollConnectionSummary(provider: PayrollProvider = getActivePayrollProvider()): {
+  status: PayrollProviderConnectionStatus;
+  headline: string;
+  detail: string;
+} {
+  const { info } = provider;
+  if (info.status === "demo") {
+    return {
+      status: "demo",
+      headline: "Demo payroll provider",
+      detail: "Synthetic AU rates and status-only tax/bank/super. STP lodging and live bank payment are blocked until a real provider is connected. Payslips are never labelled paid without a payment confirmation.",
+    };
+  }
+  if (info.status === "connected") {
+    return {
+      status: "connected",
+      headline: `${info.label} connected`,
+      detail: "Live payroll actions use the connected provider.",
+    };
+  }
+  return {
+    status: "not_connected",
+    headline: "No live payroll provider",
+    detail: "Connect an AU payroll provider to enable STP and payment confirmation. Demo calculations remain available.",
+  };
+}

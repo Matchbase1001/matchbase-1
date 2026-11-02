@@ -23,11 +23,11 @@ export function Avatar({ name, className, tone = "neutral", src }: { name: strin
 
 export function EmptyState({ icon, title, description, action, className }: { icon?: React.ReactNode; title: string; description?: React.ReactNode; action?: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border-strong bg-surface px-6 py-12 text-center", className)}>
-      {icon ? <div className="flex size-10 items-center justify-center rounded-full bg-neutral-bg text-muted-foreground [&_svg]:size-5">{icon}</div> : null}
+    <div className={cn("flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border-strong bg-surface/80 px-6 py-14 text-center backdrop-blur-sm", className)}>
+      {icon ? <div className="flex size-11 items-center justify-center rounded-xl bg-primary-soft text-primary [&_svg]:size-5">{icon}</div> : null}
       <div>
-        <p className="text-[15px] font-semibold">{title}</p>
-        {description ? <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{description}</p> : null}
+        <p className="text-base font-semibold text-navy">{title}</p>
+        {description ? <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-muted-foreground">{description}</p> : null}
       </div>
       {action}
     </div>
@@ -45,15 +45,18 @@ export function PageHeader({
   actions,
   breadcrumbs,
   badge,
+  eyebrow,
 }: {
   title: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
   breadcrumbs?: Crumb[];
   badge?: React.ReactNode;
+  /** Optional section label above the title (Payroll-style primary eyebrow). */
+  eyebrow?: React.ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3">
+    <header className="relative mb-8 flex flex-col gap-4">
       {breadcrumbs?.length ? (
         <nav aria-label="Breadcrumb">
           <ol className="flex flex-wrap items-center gap-1 text-[13px] text-muted-foreground">
@@ -74,26 +77,27 @@ export function PageHeader({
           </ol>
         </nav>
       ) : null}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight text-navy sm:text-[28px]">{title}</h1>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 max-w-2xl">
+          {eyebrow ? <p className="text-sm font-medium tracking-wide text-primary">{eyebrow}</p> : null}
+          <div className={cn("flex flex-wrap items-center gap-2", eyebrow && "mt-1")}>
+            <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">{title}</h1>
             {badge}
           </div>
-          {description ? <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p> : null}
+          {description ? <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{description}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-    </div>
+    </header>
   );
 }
 
 export function SectionHeading({ title, description, action }: { title: string; description?: string; action?: React.ReactNode }) {
   return (
-    <div className="mb-3 flex items-end justify-between gap-3">
+    <div className="mb-4 flex items-end justify-between gap-3">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-        {description ? <p className="text-[13px] text-muted-foreground">{description}</p> : null}
+        <h2 className="text-lg font-semibold tracking-tight text-navy">{title}</h2>
+        {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {action}
     </div>

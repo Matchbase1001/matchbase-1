@@ -25,8 +25,9 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
     return (
       <>
         <PageHeader
+          eyebrow="Hiring"
           title="Finish your draft"
-          description="Pick up where you left off. Save again at any step, or publish when it's ready."
+          description="Pick up where you left off. Save at any step, or publish when it's ready."
           breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: "Drafts", href: "/employer/jobs?status=draft" }, { label: draft.title }]}
         />
         <NewJobWizard
@@ -66,8 +67,9 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
   return (
     <>
       <PageHeader
-        title="Create a job"
-        description="Define the role, then what matters for it. Matching starts as soon as applications arrive."
+        eyebrow="Hiring"
+        title="Shape the role"
+        description="Define the job, then what matters for it. Matching starts as soon as applications arrive."
         breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: "New job" }]}
       />
       {jobs.length && !source ? (

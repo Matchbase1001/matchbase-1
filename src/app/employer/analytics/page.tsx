@@ -42,8 +42,9 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/employ
   return (
     <>
       <PageHeader
-        title="Analytics"
-        description="Volume, quality and speed across your hiring. Figures describe your own data; they aren't benchmarks or predictions."
+        eyebrow="Hiring"
+        title="What's moving"
+        description="Volume, quality, and speed across your pipeline. Your data only — not benchmarks or predictions."
         actions={
           <>
             <UrlSelect param="job" label="Filter by job" value={jobId ?? ""} options={[{ value: "", label: "All jobs" }, ...d.jobs.map((j) => ({ value: j.id, label: j.title }))]} className="w-56" />

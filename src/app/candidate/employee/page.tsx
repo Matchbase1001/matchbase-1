@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowRight, CalendarClock, ClipboardList } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { MetricTile, MetricTileGrid, SidebarHero, SurfaceSection } from "@/components/shell/app-page";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -28,7 +31,19 @@ const VIEWS = [
 ] as const;
 type WorkView = (typeof VIEWS)[number]["id"];
 
-export default async function CandidateEmployeePage({ searchParams }: { searchParams: Promise<{ employment?: string; view?: string }> }) {
+export default async function CandidateEmployeePage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    employment?: string;
+    view?: string;
+    shiftId?: string;
+    assignmentId?: string;
+    timesheetId?: string;
+    conversationId?: string;
+    highlight?: string;
+  }>;
+}) {
   // Work portal access comes from an EMPLOYMENT record. An applicant/candidate
   // record is not required (imported employees, direct hires); application
   // identity stays separate and only unlocks the offer/contract sections.
@@ -44,7 +59,8 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
   // Employee context is explicit: with multiple employers the person chooses;
   // we never silently act on the first record found.
   const employments = employmentsFor(state, user.id, candidate?.id);
-  const { employment: requested, view: viewParam } = await searchParams;
+  const sp = await searchParams;
+  const { employment: requested, view: viewParam, shiftId, assignmentId, timesheetId, conversationId, highlight } = sp;
   const LEGACY: Record<string, WorkView> = { pay: "employment", documents: "employment" };
   const view: WorkView = VIEWS.some((v) => v.id === viewParam) ? (viewParam as WorkView) : (LEGACY[viewParam ?? ""] ?? "overview");
   const employee = resolveEmployment(state, user.id, candidate?.id, requested);
@@ -59,10 +75,21 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
   const orgName = employee ? state.organisations.find((o) => o.id === employee.orgId)?.name ?? "Employer" : "";
   const empQuery = employee ? `employment=${employee.id}&` : "";
   const gettingStarted = !!employee && employee.status !== "active";
+  const pendingTimesheets = ownTimesheets.filter((t) => t.status === "submitted" || t.status === "returned").length;
+  const pendingLeave = employee ? employee.leave.filter((l) => l.status === "pending").length : 0;
+  const overviewTasks = employee ? employeeTodayTasks(state, employee) : [];
 
   return (
     <>
-      <PageHeader title="My Job" description={employee ? `${employee.roleTitle} · ${orgName} · ${employee.status}` : "Your workplace opens when you accept a company invitation."} />
+      <PageHeader
+        eyebrow="My Job"
+        title={employee ? (gettingStarted ? "Get ready for day one" : `You're on at ${orgName}`) : "Your workplace"}
+        description={
+          employee
+            ? `${employee.roleTitle} · ${employee.status.replaceAll("_", " ")}`
+            : "Your workplace opens when you accept a company invitation."
+        }
+      />
       {!offers.length && !employee ? (
         <div className="space-y-3">
           <EmptyState title="My Job unlocks when you accept an invitation" description="When an employer invites you to join their company and you accept, your workplace — schedule, timesheets, team messages and employment details — appears here. Applying for jobs never creates employment on its own." />
@@ -79,9 +106,19 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
       ) : null}
 
       {employee || offers.length ? (
-        <nav aria-label="My Job views" className="mb-5 flex gap-1 overflow-x-auto border-b border-border md:hidden">
+        <nav aria-label="My Job views" className="relative mb-6 flex gap-1 overflow-x-auto rounded-xl border border-border/70 bg-surface/60 px-1.5 pt-1.5 backdrop-blur-sm md:hidden">
           {VIEWS.map((v) => (
-            <Link key={v.id} href={`/candidate/employee?${empQuery}view=${v.id}`} aria-current={view === v.id ? "page" : undefined} className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap", view === v.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+            <Link
+              key={v.id}
+              href={`/candidate/employee?${empQuery}view=${v.id}`}
+              aria-current={view === v.id ? "page" : undefined}
+              className={cn(
+                "-mb-px shrink-0 rounded-lg border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors",
+                view === v.id
+                  ? "border-primary bg-primary-soft/60 text-foreground"
+                  : "border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
+              )}
+            >
               {v.id === "overview" && gettingStarted ? "Getting started" : v.label}
             </Link>
           ))}
@@ -98,17 +135,76 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
           ))}
           {employee ? (
             <>
-              <Card className="mb-4"><CardHeader><CardTitle>{gettingStarted ? "Getting started" : "Today"}</CardTitle></CardHeader><CardContent>
-                {nextShift ? <p className="mb-2 text-sm"><span className="font-medium">Next shift:</span> {new Date(nextShift.startsAt).toLocaleString("en-AU")} – {new Date(nextShift.endsAt).toLocaleString("en-AU")} · {demandById.get(nextShift.shiftId)?.workplaceLabel ?? "Workplace"} · {nextShift.status}</p> : <p className="mb-2 text-sm text-muted-foreground">No upcoming shift rostered yet.</p>}
-                {(() => { const t = employeeTodayTasks(state, employee); return t.length ? <ul className="space-y-2 text-sm">{t.map((x) => <li key={x.id}><span className="font-medium">{x.title}</span> — {x.detail}</li>)}</ul> : <p className="text-sm text-muted-foreground">Nothing needs your action right now.</p>; })()}
-                <p className="mt-3 flex flex-wrap gap-3 text-sm">
+              <SidebarHero>
+                <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.2fr_auto] lg:items-center">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {gettingStarted ? <ClipboardList className="size-5 text-sidebar-muted" aria-hidden /> : <CalendarClock className="size-5 text-sidebar-muted" aria-hidden />}
+                      <span className="text-sm font-medium text-sidebar-muted">{gettingStarted ? "Getting started" : "Next shift"}</span>
+                      <Badge tone="outline" className="border-white/20 bg-white/10 text-sidebar-foreground">
+                        {employee.status.replaceAll("_", " ")}
+                      </Badge>
+                    </div>
+                    <p className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
+                      {gettingStarted
+                        ? "Finish setup before your first shift"
+                        : nextShift
+                          ? new Date(nextShift.startsAt).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
+                          : "No shift rostered yet"}
+                    </p>
+                    <p className="mt-2 text-sm text-sidebar-muted">
+                      {gettingStarted
+                        ? `${tasks.filter((t) => t.status === "not_started" || t.status === "needs_changes").length} onboarding task${tasks.filter((t) => t.status === "not_started" || t.status === "needs_changes").length === 1 ? "" : "s"} still open · ${orgName}`
+                        : nextShift
+                          ? `${new Date(nextShift.endsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })} · ${demandById.get(nextShift.shiftId)?.workplaceLabel ?? "Workplace"} · ${nextShift.status}`
+                          : "When your manager confirms a shift, it lands here."}
+                    </p>
+                    <div className="mt-6 flex flex-wrap gap-2">
+                      <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
+                        <Link href={`/candidate/employee?${empQuery}view=${gettingStarted ? "employment" : "schedule"}`}>
+                          {gettingStarted ? "Open onboarding" : "My Schedule"}
+                          <ArrowRight />
+                        </Link>
+                      </Button>
+                      <Button asChild variant="ghost" className="text-sidebar-foreground hover:bg-white/10 hover:text-sidebar-foreground">
+                        <Link href={`/candidate/employee?${empQuery}view=timesheets`}>Timesheets</Link>
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </SidebarHero>
+
+              <MetricTileGrid>
+                <MetricTile href={`/candidate/employee?${empQuery}view=schedule`} label="Upcoming shifts" value={upcoming.length} sub="On your roster" />
+                <MetricTile href={`/candidate/employee?${empQuery}view=timesheets`} label="Pending timesheets" value={pendingTimesheets} sub="Awaiting approval" alert={pendingTimesheets > 0} />
+                <MetricTile href={`/candidate/employee?${empQuery}view=requests`} label="Leave requests" value={pendingLeave} sub="Waiting on manager" alert={pendingLeave > 0} />
+                <MetricTile href={`/candidate/employee?${empQuery}view=employment`} label="Payslips" value={slips.length} sub="Synthetic estimates" />
+              </MetricTileGrid>
+
+              <SurfaceSection
+                className="mb-4"
+                title={gettingStarted ? "Getting started" : "Today"}
+                description="What needs you — proposals, onboarding and your next confirmed shift."
+              >
+                {overviewTasks.length ? (
+                  <ul className="space-y-2 text-sm">
+                    {overviewTasks.map((x) => (
+                      <li key={x.id}>
+                        <span className="font-medium">{x.title}</span> — {x.detail}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Nothing needs your action right now.</p>
+                )}
+                <p className="mt-4 flex flex-wrap gap-3 text-sm">
                   <Link href={`/candidate/employee?${empQuery}view=schedule`} className="font-medium text-primary hover:underline">My Schedule</Link>
                   <Link href={`/candidate/employee?${empQuery}view=timesheets`} className="font-medium text-primary hover:underline">My Timesheets</Link>
                   <Link href="/candidate/messages?view=team" className="font-medium text-primary hover:underline">Team messages</Link>
                   <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">Requests</Link>
                   <Link href={`/candidate/employee?${empQuery}view=employment`} className="font-medium text-primary hover:underline">My Employment</Link>
                 </p>
-              </CardContent></Card>
+              </SurfaceSection>
             </>
           ) : null}
         </>
@@ -117,7 +213,7 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
       {view === "schedule" && employee ? (
         <Card className="mb-4"><CardHeader><CardTitle>My Schedule</CardTitle></CardHeader><CardContent>
           <p className="mb-2 text-xs text-muted-foreground">These are rostered shifts your employer has assigned or proposed — different from your general availability. Cancelled or changed shifts are marked.</p>
-          {assignments.length ? <ul className="space-y-1.5 text-sm">{[...assignments].sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((a) => { const d = demandById.get(a.shiftId); const brk = d ? d.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0) : 0; return <li key={a.id} className="flex flex-wrap items-center gap-2"><span className={d?.status === "cancelled" ? "line-through" : undefined}>{new Date(a.startsAt).toLocaleString("en-AU")} – {new Date(a.endsAt).toLocaleString("en-AU")} · {d?.roleTitle ?? employee.roleTitle} · {d?.workplaceLabel ?? ""}{brk ? ` · ${brk}m unpaid break` : ""} · <span className="font-medium">{a.status}</span>{d?.status === "cancelled" ? " · shift cancelled by employer" : ""}</span>{a.status === "proposed" ? <AssignmentRespondButtons assignmentId={a.id} /> : null}{a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>}
+          {assignments.length ? <ul className="space-y-1.5 text-sm">{[...assignments].sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((a) => { const d = demandById.get(a.shiftId); const brk = d ? d.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0) : 0; const focused = (assignmentId && a.id === assignmentId) || (shiftId && a.shiftId === shiftId); return <li key={a.id} id={`assignment-${a.id}`} className={cn("flex flex-wrap items-center gap-2 rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}><span className={d?.status === "cancelled" ? "line-through" : undefined}>{new Date(a.startsAt).toLocaleString("en-AU")} – {new Date(a.endsAt).toLocaleString("en-AU")} · {d?.roleTitle ?? employee.roleTitle} · {d?.workplaceLabel ?? ""}{brk ? ` · ${brk}m unpaid break` : ""} · <span className="font-medium">{a.status}</span>{d?.status === "cancelled" ? " · shift cancelled by employer" : ""}</span>{a.status === "proposed" ? <AssignmentRespondButtons assignmentId={a.id} /> : null}{a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>}
         </CardContent></Card>
       ) : null}
 
@@ -125,7 +221,7 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
         <>
           <Card className="mb-4"><CardHeader><CardTitle>My Timesheets</CardTitle></CardHeader><CardContent>
             <p className="mb-2 text-xs text-muted-foreground">Hours from confirmed roster shifts appear here automatically for pay. Manual submissions are only for unrostered or exceptional work and need manager approval.</p>
-            {ownTimesheets.length ? <ul className="space-y-1.5 text-sm">{ownTimesheets.map((t) => { const mins = Math.max(0, Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60000) - (t.unpaidBreakMinutes ?? t.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0))); return <li key={t.id}>{new Date(t.startsAt).toLocaleDateString("en-AU")} · {t.roleTitle} · {t.workplaceLabel} · {(mins / 60).toFixed(2)} hrs · <span className="font-medium">{t.status}</span>{t.source === "roster" ? " · from roster" : ""}{t.status === "approved" ? " (ready for pay)" : " (awaiting approval)"}{t.returnReason ? ` · returned: ${t.returnReason}` : ""}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No timesheets yet — confirmed shifts will show up here.</p>}
+            {ownTimesheets.length ? <ul className="space-y-1.5 text-sm">{ownTimesheets.map((t) => { const mins = Math.max(0, Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60000) - (t.unpaidBreakMinutes ?? t.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0))); const focused = timesheetId === t.id; return <li key={t.id} id={`timesheet-${t.id}`} className={cn("rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}>{new Date(t.startsAt).toLocaleDateString("en-AU")} · {t.roleTitle} · {t.workplaceLabel} · {(mins / 60).toFixed(2)} hrs · <span className="font-medium">{t.status}</span>{t.source === "roster" ? " · from roster" : ""}{t.status === "approved" ? " (ready for pay — not paid until your employer confirms payment)" : " (awaiting approval)"}{t.returnReason ? ` · returned: ${t.returnReason}` : ""}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No timesheets yet — confirmed shifts will show up here.</p>}
           </CardContent></Card>
           <Card className="mb-4"><CardHeader><CardTitle>Exception timesheet</CardTitle><p className="text-sm text-muted-foreground">Only if you worked hours that were not on the roster. You cannot re-enter hours already sent from a confirmed shift.</p></CardHeader><CardContent><TimesheetForm employeeId={employee.id} /></CardContent></Card>
         </>
@@ -134,7 +230,7 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
       {view === "team" && employee ? (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">Workplace conversations with {orgName} only — separate from hiring messages. Team chat opens once your employment is activated by your employer.</p>
-          <TeamSection userId={user.id} orgId={employee.orgId} />
+          <TeamSection userId={user.id} orgId={employee.orgId} conversationId={conversationId} />
         </div>
       ) : null}
 
@@ -167,7 +263,7 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
         <>
           <Card className="mb-4"><CardHeader><CardTitle>Leave & absences</CardTitle></CardHeader><CardContent className="space-y-3">
             <LeaveForm employmentId={employee.id} />
-            {employee.leave.length ? <ul className="space-y-1 text-sm">{employee.leave.map((l) => <li key={l.id}>{l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")} · <span className="font-medium">{l.status}</span>{l.reportedAbsence ? " (reported absence)" : ""}</li>)}</ul> : null}
+            {employee.leave.length ? <ul className="space-y-1 text-sm">{employee.leave.map((l) => <li key={l.id} id={`leave-${l.id}`} className={cn("rounded-md px-1 py-0.5", highlight === l.id && "bg-primary-soft ring-1 ring-primary")}>{l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")} · <span className="font-medium">{l.status}</span>{l.reportedAbsence ? " (reported absence)" : ""}</li>)}</ul> : null}
           </CardContent></Card>
           <Card className="mb-4"><CardHeader><CardTitle>Extra hours</CardTitle></CardHeader><CardContent className="space-y-3">
             <p className="text-sm text-muted-foreground">Open shifts at your employer that still need people. Requesting never assigns you — your manager decides, then confirms on the roster. Your other employers&rsquo; shifts are never shown here.</p>
@@ -176,7 +272,7 @@ export default async function CandidateEmployeePage({ searchParams }: { searchPa
               const open = gapQueue(state, employee.orgId).filter((g) => new Date(g.startsAt) > new Date());
               return <>
                 {open.length ? <ul className="space-y-1.5 text-sm">{open.map((g) => { const mine = myRequests.find((r) => r.shiftId === g.shiftId && r.status === "pending"); return <li key={g.key} className="flex flex-wrap items-center gap-2"><span>{g.roleTitle} · {new Date(g.startsAt).toLocaleString("en-AU")} – {new Date(g.endsAt).toLocaleString("en-AU")} · needs {g.missing} more</span>{mine ? <ExtraHoursButtons requestId={mine.id} status={mine.status} /> : <ExtraHoursButtons shiftId={g.shiftId} />}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No open shifts right now.</p>}
-                {myRequests.length ? <ul className="space-y-1 text-sm">{myRequests.map((r) => <li key={r.id}>Request · <span className="font-medium">{r.status}</span> · {new Date(r.createdAt).toLocaleDateString("en-AU")}</li>)}</ul> : null}
+                {myRequests.length ? <ul className="space-y-1 text-sm">{myRequests.map((r) => <li key={r.id} id={`xhr-${r.id}`} className={cn("rounded-md px-1 py-0.5", highlight === r.id && "bg-primary-soft ring-1 ring-primary")}>Request · <span className="font-medium">{r.status}</span> · {new Date(r.createdAt).toLocaleDateString("en-AU")}</li>)}</ul> : null}
               </>;
             })()}
           </CardContent></Card>

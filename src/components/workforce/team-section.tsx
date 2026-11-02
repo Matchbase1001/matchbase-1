@@ -5,9 +5,22 @@ import { canUseTeamChat, teamPeople, unreadTeamCount, visibleTeamConversations }
 import { TeamChatPanel, type TeamConvoProp, type TeamPersonProp, type TeamWorkplaceProp } from "./team-chat-panel";
 
 /** Server-built Team tab content for Messages (used from both employer and employee sides). */
-export function TeamSection({ userId, orgId: onlyOrgId }: { userId: string; orgId?: string }) {
+export function TeamSection({
+  userId,
+  orgId: onlyOrgId,
+  conversationId,
+  employeeId,
+}: {
+  userId: string;
+  orgId?: string;
+  conversationId?: string;
+  /** Open or highlight a DM with this employee's userId when possible. */
+  employeeId?: string;
+}) {
   const state = wf(db());
   const convos = visibleTeamConversations(state, userId).filter((c) => !onlyOrgId || c.orgId === onlyOrgId);
+  const targetEmployee = employeeId ? (state.employees ?? []).find((e) => e.id === employeeId) : undefined;
+  const preferPeerUserId = targetEmployee?.userId;
   const nameOf = (id: string) => state.users.find((u) => u.id === id)?.name ?? (state.employees ?? []).find((e) => e.userId === id)?.fullName ?? "Teammate";
   const conversations: TeamConvoProp[] = convos.map((c) => ({
     id: c.id, orgId: c.orgId, kind: c.kind,
@@ -41,5 +54,20 @@ export function TeamSection({ userId, orgId: onlyOrgId }: { userId: string; orgI
     const org = state.organisations.find((o) => o.id === orgId);
     for (const w of org?.workplaces ?? []) if (wpIds.has(w.id) || (state.members ?? []).some((m) => m.orgId === orgId && m.userId === userId)) workplaces.push({ orgId, orgName, workplaceId: w.id, label: w.label });
   }
-  return <TeamChatPanel conversations={conversations} people={people} workplaces={workplaces} />;
+  let defaultOpen = conversationId;
+  if (!defaultOpen && preferPeerUserId) {
+    const existing = conversations.find(
+      (c) => c.kind === "direct" && convos.find((raw) => raw.id === c.id)?.memberUserIds.includes(preferPeerUserId),
+    );
+    defaultOpen = existing?.id;
+  }
+  return (
+    <TeamChatPanel
+      conversations={conversations}
+      people={people}
+      workplaces={workplaces}
+      defaultOpen={defaultOpen}
+      preferOpenUserId={preferPeerUserId}
+    />
+  );
 }

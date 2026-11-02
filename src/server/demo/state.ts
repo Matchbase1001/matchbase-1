@@ -121,4 +121,6 @@ export interface DemoState {
   autoApplyQueue?: import("@/lib/domain/workforce").AutoApplyQueueItem[];
   /** Employer invitations to join a company (acceptance creates the employment). */
   employmentInvitations?: import("@/lib/domain/workforce").EmploymentInvitation[];
+  /** Bumps when My Team demo staff layout needs a one-time reset (moves still persist after). */
+  teamDemoRevision?: number;
 }

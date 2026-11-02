@@ -30,7 +30,11 @@ export default async function AccountPage({ searchParams }: PageProps<"/employer
 
   return (
     <>
-      <PageHeader title="My account" description={`Your access and personal passcode for ${ctx.org.name}.`} />
+      <PageHeader
+        eyebrow="Account"
+        title="Your access"
+        description={`Passcode, permissions, and sign-in for ${ctx.org.name}.`}
+      />
       <div className="grid max-w-5xl gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>

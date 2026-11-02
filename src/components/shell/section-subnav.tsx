@@ -19,7 +19,7 @@ export function SectionSubnav({ items, label, className }: { items: { href: stri
   // Longest matching href wins, so a nested page highlights only its own item.
   const activeHref = items.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
-    <nav aria-label={label} className={cn("mb-5 flex gap-1 overflow-x-auto border-b border-border", className)}>
+    <nav aria-label={label} className={cn("relative mb-6 flex gap-1 overflow-x-auto rounded-xl border border-border/70 bg-surface/60 px-1.5 pt-1.5 backdrop-blur-sm", className)}>
       {items.map((i) => {
         const active = i.href === activeHref;
         return (
@@ -27,10 +27,15 @@ export function SectionSubnav({ items, label, className }: { items: { href: stri
             key={i.href}
             href={i.href}
             aria-current={active ? "page" : undefined}
-            className={cn("-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap", active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+            className={cn(
+              "-mb-px flex shrink-0 items-center gap-1.5 rounded-lg border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors",
+              active
+                ? "border-primary bg-primary-soft/60 text-foreground"
+                : "border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
+            )}
           >
             {i.label}
-            {i.badge ? <span className="rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg tabular-nums">{i.badge}<span className="sr-only"> waiting</span></span> : null}
+            {i.badge ? <span className="rounded-md bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg tabular-nums">{i.badge}<span className="sr-only"> waiting</span></span> : null}
           </Link>
         );
       })}

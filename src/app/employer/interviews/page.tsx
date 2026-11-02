@@ -5,6 +5,7 @@ import { FeedbackDialog, InterviewStatusActions } from "@/components/interviews/
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
+import { MetricTile, MetricTileGrid } from "@/components/shell/app-page";
 import type { Interview, InterviewStatus } from "@/lib/domain/types";
 import { formatDateTime, isPast, relativeTime } from "@/lib/utils";
 import { requireEmployer, visibleJobs } from "@/server/auth/session";
@@ -120,18 +121,27 @@ export default async function InterviewsPage() {
   return (
     <>
       <PageHeader
-        title="Interviews"
-        description="Schedule interviews from a candidate's review page. Candidates confirm in the app. Calendar sync isn't connected, so download .ics files to add interviews to your calendar."
+        eyebrow="Hiring"
+        title="Get face time that counts"
+        description="Schedule from a candidate's review page. Candidates confirm in-app. Calendar sync isn't connected — download .ics to add interviews yourself."
       />
       {all.length === 0 ? (
         <EmptyState icon={<CalendarDays />} title="No interviews yet" description="Open a shortlisted candidate and choose Schedule interview." />
       ) : (
-        <div className="space-y-6">
-          {section("Needs attention", "Candidates asked for a different time.", attention)}
-          {section("Upcoming", "Proposed and confirmed interviews.", upcoming)}
-          {section("Awaiting outcome", "These have happened. Add feedback and mark them completed.", awaitingOutcome)}
-          {section("Past", "Most recent 20.", past)}
-        </div>
+        <>
+          <MetricTileGrid>
+            <MetricTile label="Upcoming" value={upcoming.length} sub="Proposed or confirmed" />
+            <MetricTile label="Needs attention" value={attention.length} sub="Reschedule requested" alert={attention.length > 0} />
+            <MetricTile label="Awaiting outcome" value={awaitingOutcome.length} sub="Add feedback" alert={awaitingOutcome.length > 0} />
+            <MetricTile label="Past" value={past.length} sub="Most recent" />
+          </MetricTileGrid>
+          <div className="space-y-6">
+            {section("Needs attention", "Candidates asked for a different time.", attention)}
+            {section("Upcoming", "Proposed and confirmed interviews.", upcoming)}
+            {section("Awaiting outcome", "These have happened. Add feedback and mark them completed.", awaitingOutcome)}
+            {section("Past", "Most recent 20.", past)}
+          </div>
+        </>
       )}
     </>
   );

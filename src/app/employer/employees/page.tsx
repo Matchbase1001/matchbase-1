@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { ArrowRight, MessageSquare, Users } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { MetricTile, MetricTileGrid, SidebarHero, SurfaceSection } from "@/components/shell/app-page";
+import { MyTeamTable } from "@/components/workforce/my-team-table";
+import { employeeInTeamTab } from "@/lib/workforce/team-list";
+import { employerTeamHref, employerTeamMessagesHref } from "@/lib/workforce/workplace-hrefs";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
-import { readinessFor, wf } from "@/server/services/workforce";
-import { EmployeeEmployerActions, ExtraHoursEmployerActions, LeaveEmployerActions, OfferEmployerActions } from "@/components/workforce/actions";
+import { wf } from "@/server/services/workforce";
 
 export const metadata: Metadata = { title: "My Team" };
 
@@ -13,51 +18,69 @@ export default async function EmployeesPage() {
   const ctx = await requireEmployer("employees:view");
   const state = wf(db());
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
-  const offers = (state.offers ?? []).filter((o) => o.orgId === ctx.org.id);
-  const pendingLeave = employees.flatMap((e) => e.leave.filter((l) => l.status === "pending").map((l) => ({ e, l })));
-  const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending");
+  const counts = {
+    users: employees.filter((e) => employeeInTeamTab(e, "users")).length,
+    admins: employees.filter((e) => employeeInTeamTab(e, "admins")).length,
+    archived: employees.filter((e) => employeeInTeamTab(e, "archived")).length,
+  };
+  const activeHeadcount = counts.users + counts.admins;
+
   return (
     <>
-      <PageHeader title="My Team" description="Your employees and their onboarding. Employees are distinct from employer team members and candidates. 'Hired' in the pipeline never activates someone — activation is explicit below. Managers see onboarding status, not payroll secrets." />
-      {pendingLeave.length || pendingExtra.length ? (
-        <Card className="mb-6"><CardHeader><CardTitle>Leave, absences & extra-hours requests</CardTitle><p className="text-sm text-muted-foreground">Approving leave records it against coverage (gaps recompute) — it does not by itself create paid entitlement, which depends on employment type and verified rules. Medical notes stay here, never on the roster.</p></CardHeader><CardContent className="space-y-2 text-sm">
-          {pendingLeave.map(({ e, l }) => (
-            <p key={l.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{e.fullName}</span><Badge tone="warning">{l.reportedAbsence ? "absence reported" : "leave requested"}</Badge><span>{l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")}</span>{l.note ? <span className="text-muted-foreground">“{l.note}”</span> : null}{ctx.can("roster:edit") ? <LeaveEmployerActions leaveId={l.id} /> : null}</p>
-          ))}
-          {pendingExtra.map((r) => {
-            const emp = employees.find((e) => e.id === r.employeeId);
-            const shift = (state.shiftDemands ?? []).find((d) => d.id === r.shiftId);
-            return <p key={r.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{emp?.fullName ?? r.employeeId}</span><Badge tone="warning">extra hours</Badge><span>{shift ? `${shift.roleTitle} · ${new Date(shift.startsAt).toLocaleString("en-AU")}` : r.shiftId}</span>{ctx.can("roster:edit") ? <ExtraHoursEmployerActions requestId={r.id} /> : null}</p>;
-          })}
-        </CardContent></Card>
-      ) : null}
-      {offers.length ? (
-        <Card className="mb-6"><CardHeader><CardTitle>Offers</CardTitle></CardHeader><CardContent><ul className="space-y-2 text-sm">
-          {offers.map((o) => <li key={o.id} className="flex flex-wrap items-center gap-2"><span className="font-medium">{o.roleTitle}</span><Badge>{o.status} · rev {o.revision}</Badge><span className="text-muted-foreground">expires {o.expiresAt.slice(0, 10)}</span><OfferEmployerActions offerId={o.id} status={o.status} /></li>)}
-        </ul></CardContent></Card>
-      ) : null}
-      {!employees.length ? <EmptyState title="No employees yet" description="Accept an offer, then start onboarding to create the employee record (only once per offer)." /> : (
-        <div className="space-y-4">
-          {employees.map((e) => {
-            const readiness = readinessFor(state, e);
-            const tasks = (state.onboardingTasks ?? []).filter((t) => t.employeeId === e.id);
-            return (
-              <Card key={e.id} id={e.id}>
-                <CardHeader><CardTitle className="flex flex-wrap gap-2">{e.fullName} <Badge tone={e.status === "active" ? "positive" : "warning"}>{e.status}</Badge></CardTitle>
-                  <p className="text-sm text-muted-foreground">
-                    {e.roleTitle} · starts {e.startDate} · {e.employmentTypes.join(", ")}
-                    {e.sourceInvitationId ? " · via invitation" : null}
-                    {e.sourceOfferId ? " · via offer" : null}
-                  </p>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {readiness.blockers.length ? <div className="rounded-lg border border-warning-fg/30 bg-warning-bg p-3 text-sm text-warning-fg"><p className="font-medium">Payroll readiness blockers (activation ≠ payroll readiness)</p><ul className="list-disc pl-4">{readiness.blockers.map((b) => <li key={b.code}>{b.message} <span className="opacity-80">({b.owner})</span></li>)}</ul></div> : <p className="text-sm text-positive-fg">Payroll-ready for synthetic demonstration.</p>}
-                  {ctx.can("onboarding:review") ? <EmployeeEmployerActions employeeId={e.id} tasks={tasks} /> : <ul className="text-sm">{tasks.map((t) => <li key={t.id}>{t.label} — {t.status.replaceAll("_", " ")}</li>)}</ul>}
-                </CardContent>
-              </Card>
-            );
-          })}
+      <PageHeader
+        eyebrow="Workplace"
+        title="Your people, one roster"
+        description="Users, admins, and archived teammates in one place — open a profile to message, schedule, or manage access."
+      />
+
+      <SidebarHero>
+        <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Users className="size-5 text-sidebar-muted" aria-hidden />
+              <span className="text-sm font-medium text-sidebar-muted">Active headcount</span>
+            </div>
+            <p className="mt-3 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">{activeHeadcount}</p>
+            <p className="mt-2 text-sm text-sidebar-muted">
+              {activeHeadcount
+                ? `${counts.users} user${counts.users === 1 ? "" : "s"} · ${counts.admins} admin${counts.admins === 1 ? "" : "s"}${counts.archived ? ` · ${counts.archived} archived` : ""}`
+                : "Nobody on the team yet — they’ll land here when they join"}
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
+                <Link href={employerTeamHref({ tab: "users" })}>
+                  Open Users
+                  <ArrowRight />
+                </Link>
+              </Button>
+              <Button asChild variant="ghost" className="text-sidebar-foreground hover:bg-white/10 hover:text-sidebar-foreground">
+                <Link href={employerTeamMessagesHref()}>
+                  <MessageSquare className="size-4" aria-hidden />
+                  Message team
+                </Link>
+              </Button>
+            </div>
+          </div>
+          <p className="max-w-sm text-sm leading-relaxed text-sidebar-muted lg:justify-self-end">
+            Profiles hold roles, leave, and pay readiness. Start with Users for day-to-day teammates, or jump to Messages when cover needs a ping.
+          </p>
         </div>
+      </SidebarHero>
+
+      <MetricTileGrid className="xl:grid-cols-3">
+        <MetricTile href={employerTeamHref({ tab: "users" })} label="Users" value={counts.users} sub="Day-to-day teammates" />
+        <MetricTile href={employerTeamHref({ tab: "admins" })} label="Admins" value={counts.admins} sub="Workplace access" />
+        <MetricTile href={employerTeamHref({ tab: "archived" })} label="Archived" value={counts.archived} sub="No longer active" />
+      </MetricTileGrid>
+
+      {!employees.length ? (
+        <EmptyState title="No team members yet" description="When people join your workplace they will appear here." />
+      ) : (
+        <SurfaceSection title="Directory" description="Search, filter tabs, and move people between Users, Admins, and Archived.">
+          <Suspense fallback={<p className="text-sm text-muted-foreground">Loading team…</p>}>
+            <MyTeamTable employees={employees} counts={counts} />
+          </Suspense>
+        </SurfaceSection>
       )}
     </>
   );

@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, CalendarClock, Inbox, MessageCircleQuestion, Send } from "lucide-react";
+import { ArrowRight, CalendarClock, Inbox, MessageCircleQuestion } from "lucide-react";
 import { PageHeader } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { MetricTile, MetricTileGrid, SidebarHero } from "@/components/shell/app-page";
 import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
@@ -38,37 +38,86 @@ export default async function CandidateToday() {
     ? (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id && a.status === "confirmed" && new Date(a.endsAt) > new Date()).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0]
     : undefined;
 
+  const firstName = candidate.preferredName || candidate.fullName.split(" ")[0];
+  const interviewCount = apps.filter((a) => a.nextInterview).length;
+  const heroFocus = pending.length
+    ? "clarifications"
+    : nextShift
+      ? "shift"
+      : nextInterview?.nextInterview
+        ? "interview"
+        : "search";
+
   return (
     <div className="space-y-6">
-      <PageHeader title={`Today`} description={`What's next for you, ${candidate.preferredName || candidate.fullName.split(" ")[0]}.`} />
+      <PageHeader
+        eyebrow="Job search"
+        title={`Today, ${firstName}`}
+        description="What needs you next — clarifications, interviews, invitations, and your next shift."
+      />
 
-      {pending.length ? (
-        <Card className="border-warning-fg/30 bg-warning-bg/40">
-          <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-warning-bg text-warning-fg">
-              <MessageCircleQuestion className="size-5" aria-hidden />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">{pending.length === 1 ? `${orgName(pending[0]!.orgId)} has a quick question` : `${pending.length} quick questions from employers`}</p>
-              <p className="truncate text-sm text-muted-foreground">{pending[0]!.question}</p>
+      {(pending.length > 0 || nextShift || nextInterview?.nextInterview) ? (
+        <SidebarHero>
+          <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.2fr_auto] lg:items-center">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                {heroFocus === "clarifications" ? (
+                  <MessageCircleQuestion className="size-5 text-sidebar-muted" aria-hidden />
+                ) : heroFocus === "shift" ? (
+                  <CalendarClock className="size-5 text-sidebar-muted" aria-hidden />
+                ) : (
+                  <Inbox className="size-5 text-sidebar-muted" aria-hidden />
+                )}
+                <span className="text-sm font-medium text-sidebar-muted">
+                  {heroFocus === "clarifications" ? "Needs you now" : heroFocus === "shift" ? "Next shift" : "Next interview"}
+                </span>
+              </div>
+              <p className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
+                {heroFocus === "clarifications"
+                  ? pending.length === 1
+                    ? `${orgName(pending[0]!.orgId)} has a question`
+                    : `${pending.length} questions waiting`
+                  : heroFocus === "shift" && nextShift
+                    ? new Date(nextShift.startsAt).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
+                    : nextInterview?.nextInterview
+                      ? nextInterview.jobTitle
+                      : "You're clear"}
+              </p>
+              <p className="mt-2 text-sm text-sidebar-muted">
+                {heroFocus === "clarifications"
+                  ? pending[0]!.question
+                  : heroFocus === "shift"
+                    ? "Confirmed on your roster — open My Job for details."
+                    : nextInterview?.nextInterview
+                      ? `${nextInterview.orgName} · ${new Date(nextInterview.nextInterview.at).toLocaleString("en-AU")}`
+                      : null}
+              </p>
+              <div className="mt-6 flex flex-wrap gap-2">
+                <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
+                  <Link href={heroFocus === "clarifications" ? "/candidate/messages?view=hiring" : heroFocus === "shift" ? "/candidate/employee?view=schedule" : "/candidate/applications"}>
+                    {heroFocus === "clarifications" ? "Answer now" : heroFocus === "shift" ? "View schedule" : "View application"}
+                    <ArrowRight />
+                  </Link>
+                </Button>
+              </div>
             </div>
-            <Button asChild>
-              <Link href="/candidate/messages?view=hiring">
-                Answer now <ArrowRight />
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </SidebarHero>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={<Send />} label="Active applications" value={active.length} href="/candidate/applications" />
-        <Stat icon={<CalendarClock />} label="Upcoming interviews" value={apps.filter((a) => a.nextInterview).length} href="/candidate/applications" />
-        <Stat icon={<Inbox />} label="New invitations" value={invitations.length} href="/candidate/invitations" />
-        <Stat icon={<CalendarClock />} label={employee ? "Next shift" : "My Job"} value={nextShift ? new Date(nextShift.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }) : employee ? "None rostered" : "—"} href="/candidate/employee?view=schedule" />
-      </div>
+      <MetricTileGrid>
+        <MetricTile href="/candidate/applications" label="Active applications" value={active.length} sub="Still in play" />
+        <MetricTile href="/candidate/applications" label="Upcoming interviews" value={interviewCount} sub="On your calendar" alert={interviewCount > 0} />
+        <MetricTile href="/candidate/invitations" label="New invitations" value={invitations.length} sub="Waiting on you" alert={invitations.length > 0} />
+        <MetricTile
+          href="/candidate/employee?view=schedule"
+          label={employee ? "Next shift" : "My Job"}
+          value={nextShift ? new Date(nextShift.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }) : employee ? "None" : "—"}
+          sub={employee ? "From your roster" : "Opens after you join"}
+        />
+      </MetricTileGrid>
 
-      {nextInterview?.nextInterview ? (
+      {nextInterview?.nextInterview && heroFocus !== "interview" ? (
         <Card><CardContent className="p-5">
           <p className="font-semibold">Next interview</p>
           <p className="text-sm text-muted-foreground">{nextInterview.jobTitle} · {nextInterview.orgName} · {new Date(nextInterview.nextInterview.at).toLocaleString("en-AU")}</p>
@@ -87,17 +136,5 @@ export default async function CandidateToday() {
         </p>
       </CardContent></Card>
     </div>
-  );
-}
-
-function Stat({ icon, label, value, href }: { icon: ReactNode; label: string; value: ReactNode; href: string }) {
-  return (
-    <Link href={href} className="flex items-center gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:border-border-strong">
-      <span className="flex size-9 items-center justify-center rounded-lg bg-primary-soft text-primary [&_svg]:size-4">{icon}</span>
-      <span>
-        <span className="block text-xs text-muted-foreground">{label}</span>
-        <span className="block text-lg font-semibold tabular-nums">{value}</span>
-      </span>
-    </Link>
   );
 }

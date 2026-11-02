@@ -23,6 +23,7 @@ export default async function JobLayout({ children, params }: LayoutProps<"/empl
   return (
     <>
       <PageHeader
+        eyebrow="Hiring"
         breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: job.title }]}
         title={job.title}
         badge={<JobStatusBadge status={job.status} />}

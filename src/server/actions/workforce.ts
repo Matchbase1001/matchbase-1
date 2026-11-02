@@ -5,6 +5,7 @@ import { z } from "zod";
 import { assertJobAccess, AuthorizationError, getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
+import { builtInSetId, ensureBuiltInSets } from "@/server/demo/access-backfill";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { contentHash, findOpenEmployment, internalOptions, ONBOARDING_TASK_DEFS, outbox, queueGapAlerts, readinessFor, seedOnboarding, shiftGaps, syncTimesheetFromConfirmedAssignment, voidRosterTimesheetsForShift, wf, workforceAudit } from "@/server/services/workforce";
@@ -18,6 +19,18 @@ import { generateAba } from "@/lib/payroll/aba";
 import { createJob } from "./jobs";
 import { emptyJobDetails } from "@/lib/jobs/details";
 import type { Contract, Employee, Offer, RecruitmentRequest, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
+import {
+  employeeScheduleHref,
+  employeeTimesheetsHref,
+  employeeRequestsHref,
+  employeeJobHref,
+  employerScheduleHref,
+  employerTeamHref,
+  employerTimesheetsHref,
+  employerPayRunHref,
+  employerLeaveHref,
+  weekMondayParam,
+} from "@/lib/workforce/workplace-hrefs";
 
 const now = () => new Date().toISOString();
 const findShift = (orgId: string, id: string) => wf().shiftDemands!.find((s) => s.id === id && s.orgId === orgId);
@@ -58,6 +71,56 @@ export async function createShift(input: { workplaceId: string; workplaceLabel: 
   });
 }
 
+/** Edit an existing shift demand (times, role, headcount, workplace). Bumps revision. */
+export async function updateShift(input: {
+  shiftId: string;
+  expectedRevision: number;
+  workplaceId: string;
+  workplaceLabel: string;
+  roleTitle: string;
+  date: string;
+  startMinutes: number;
+  endMinutes: number;
+  requiredHeadcount: number;
+}): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("roster:edit");
+    const shift = findShift(ctx.org.id, input.shiftId);
+    if (!shift) throw new UserFacingError("Shift not found.");
+    if (shift.revision !== input.expectedRevision) throw new UserFacingError("This shift changed. Refresh and try again.");
+    if (shift.status === "cancelled") throw new UserFacingError("Cancelled shifts can't be edited.");
+    const { zonedTimeToUtc } = await import("@/lib/workforce/intervals");
+    const tz = shift.timezone || ctx.org.settings.timezone || "Australia/Sydney";
+    const startsAt = zonedTimeToUtc(input.date, input.startMinutes, tz).toISOString();
+    const endsAt = zonedTimeToUtc(input.date, input.endMinutes, tz).toISOString();
+    if (new Date(endsAt) <= new Date(startsAt)) throw new UserFacingError("Shift end must be after start.");
+    shift.workplaceId = input.workplaceId || shift.workplaceId;
+    shift.workplaceLabel = input.workplaceLabel || shift.workplaceLabel;
+    shift.roleTitle = input.roleTitle.trim() || shift.roleTitle;
+    shift.startsAt = startsAt;
+    shift.endsAt = endsAt;
+    shift.requiredHeadcount = Math.max(1, input.requiredHeadcount);
+    shift.revision++;
+    shift.updatedAt = now();
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.shift_updated", shift.id, `revision ${shift.revision}`);
+    const assignees = (wf().shiftAssignments ?? []).filter((a) => a.shiftId === shift.id && a.status !== "declined" && a.status !== "withdrawn");
+    for (const a of assignees) {
+      const emp = findEmployee(ctx.org.id, a.employeeId);
+      if (!emp) continue;
+      notifyEmployee(emp, {
+        kind: "shift",
+        title: `Shift updated: ${shift.roleTitle}`,
+        body: `${shift.workplaceLabel} · times or details changed`,
+        href: employeeScheduleHref({ employment: emp.id, shiftId: shift.id, assignmentId: a.id }),
+        section: "my_job",
+      });
+    }
+    commit();
+    revalidatePath("/employer/roster");
+    revalidatePath("/candidate/employee");
+  });
+}
+
 export async function setShiftStatus(shiftId: string, status: "published" | "cancelled"): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer(status === "published" ? "roster:publish" : "roster:edit");
@@ -72,6 +135,7 @@ export async function setShiftStatus(shiftId: string, status: "published" | "can
     if (status === "cancelled") {
       voidRosterTimesheetsForShift(state, ctx.org.id, shiftId, ctx.user.id, "Shift cancelled on roster — payroll hours voided");
     }
+    const week = weekMondayParam(shift.startsAt, shift.timezone);
     const assignees = (state.shiftAssignments ?? []).filter(
       (a) => a.shiftId === shiftId && a.status !== "declined" && a.status !== "withdrawn",
     );
@@ -82,7 +146,8 @@ export async function setShiftStatus(shiftId: string, status: "published" | "can
         kind: status === "cancelled" ? "shift" : "roster",
         title: status === "cancelled" ? `Shift cancelled: ${shift.roleTitle}` : `Shift published: ${shift.roleTitle}`,
         body: `${shift.workplaceLabel} · ${shift.startsAt.slice(0, 16).replace("T", " ")}`,
-        href: "/candidate/employee?view=schedule",
+        href: employeeScheduleHref({ employment: emp.id, shiftId: shift.id, assignmentId: a.id, week }),
+        section: "my_job",
       });
     }
     commit();
@@ -126,7 +191,8 @@ export async function applyRosterDraft(fromDate: string, toDate: string): Promis
             kind: "roster",
             title: "New shift proposed on your roster",
             body: `${ctx.org.name} added shift proposals for ${fromDate} – ${toDate}. Accepting does not confirm — your employer confirms next.`,
-            href: "/candidate/employee?view=schedule",
+            href: employeeScheduleHref({ employment: emp.id, shiftId: p.shiftId, week: fromDate }),
+            section: "my_job",
           });
         }
       }
@@ -169,7 +235,8 @@ export async function assignInternal(shiftId: string, employeeId: string, expect
       kind: "shift",
       title: `Shift proposed: ${shift.roleTitle}`,
       body: `${shift.workplaceLabel} · Review and respond. Accepting does not confirm the shift.`,
-      href: "/candidate/employee?view=schedule",
+      href: employeeScheduleHref({ employment: employee.id, shiftId: shift.id }),
+      section: "my_job",
     });
     commit();
     revalidatePath("/employer/roster");
@@ -204,7 +271,7 @@ export async function respondAssignment(assignmentId: string, accept: boolean): 
         section: "workplace",
         title: accept ? `${employee.fullName} accepted a shift proposal` : `${employee.fullName} declined a shift proposal`,
         body: `${shift?.roleTitle ?? "Shift"} · ${a.startsAt.slice(0, 16).replace("T", " ")}`,
-        href: "/employer/roster",
+        href: employerScheduleHref({ shiftId: a.shiftId, assignmentId: a.id, week: weekMondayParam(a.startsAt) }),
         actionRequired: accept,
       },
       { exceptUserId: session.user.id },
@@ -253,7 +320,8 @@ export async function confirmAssignment(assignmentId: string, expectedVersion: n
       body: ts
         ? `${shift.roleTitle} · ${a.startsAt.slice(0, 16).replace("T", " ")} – hours are on your timesheet for pay.`
         : `${shift.roleTitle} was confirmed, but those hours are already in a pay run and were left unchanged.`,
-      href: "/candidate/employee?view=timesheets",
+      href: employeeTimesheetsHref({ employment: employee.id, timesheetId: ts?.id, week: weekMondayParam(a.startsAt) }),
+      section: "my_job",
     });
     commit();
     revalidatePath("/employer/roster");
@@ -460,7 +528,7 @@ export async function issueContract(offerId: string): Promise<ActionResult<{ con
         section: "my_job",
         title: `Contract ready: ${offer.roleTitle}`,
         body: "Review and sign your contract (synthetic demo signing).",
-        href: "/candidate/employee?view=employment",
+        href: employeeJobHref({ view: "employment" }),
       });
     }
     commit();
@@ -498,7 +566,7 @@ export async function signContract(contractId: string, typedName: string, consen
         section: "workplace",
         title: `${candidate.fullName} signed their contract`,
         body: `${offer.roleTitle} · ready for onboarding`,
-        href: "/employer/employees",
+        href: employerTeamHref(),
         actionRequired: true,
       },
       { exceptUserId: user.id },
@@ -966,7 +1034,8 @@ export async function activateEmployee(employeeId: string, allowPayrollBlockers 
       kind: "employment",
       title: "You're activated on the roster",
       body: `${ctx.org.name} activated your employment for ${employee.roleTitle}. Shift proposals can now reach you.`,
-      href: "/candidate/employee?view=overview",
+      href: employeeJobHref({ employment: employee.id, view: "overview" }),
+      section: "my_job",
     });
     commit();
     revalidatePath("/employer/employees");
@@ -1095,7 +1164,8 @@ export async function moveEmployeeToCurrent(employeeId: string): Promise<ActionR
       kind: "employment",
       title: "You're activated on the roster",
       body: `${ctx.org.name} moved you to current employees for ${employee.roleTitle}.`,
-      href: "/candidate/employee?view=overview",
+      href: employeeJobHref({ employment: employee.id, view: "overview" }),
+      section: "my_job",
     });
     commit();
     revalidatePath("/employer/employees");
@@ -1154,7 +1224,8 @@ export async function endEmployeeEmployment(input: {
       kind: "employment",
       title: "Employment ended",
       body: `Your employment with ${ctx.org.name} ended on ${parsed.data.terminationDate}.`,
-      href: "/candidate/employee?view=overview",
+      href: employeeJobHref({ employment: employee.id, view: "overview" }),
+      section: "my_job",
     });
     commit();
     revalidatePath("/employer/employees");
@@ -1280,7 +1351,7 @@ export async function createTimesheet(input: { employeeId?: string; startsAt: st
           section: "workplace",
           title: `Timesheet submitted: ${employee.fullName}`,
           body: `${ts.workplaceLabel} · ${ts.startsAt.slice(0, 10)}${ts.unrostered ? " · unrostered — needs review" : ""}`,
-          href: "/employer/payroll/timesheets",
+          href: employerTimesheetsHref({ employeeId: employee.id, timesheetId: ts.id, week: weekMondayParam(ts.startsAt) }),
           actionRequired: true,
         },
         { exceptUserId: session.user.id },
@@ -1323,7 +1394,8 @@ export async function decideTimesheet(timesheetId: string, approve: boolean, rea
         body: approve
           ? `${ts.workplaceLabel} · ${ts.startsAt.slice(0, 10)} was approved.`
           : `${ts.returnReason ?? "Needs correction"} · ${ts.workplaceLabel}`,
-        href: "/candidate/employee?view=timesheets",
+        href: employeeTimesheetsHref({ employment: emp.id, timesheetId: ts.id, week: weekMondayParam(ts.startsAt) }),
+        section: "my_job",
       });
     }
     commit();
@@ -1493,6 +1565,18 @@ export async function createSyntheticPayRun(input: { payScheduleId?: string; per
     });
     for (const t of approved) { t.reservedByPayRunId = runId; t.updatedAt = now(); }
     workforceAudit(ctx.org.id, ctx.user.id, "payrun.prepared_synthetic", runId, `period ${periodStart}..${periodEnd} net ${totals.netCents} cents (reserved, not consumed)`);
+    notifyOrgMembers(
+      ctx.org.id,
+      {
+        kind: "payroll",
+        section: "workplace",
+        title: "Pay run prepared (demo)",
+        body: `Period ${periodStart} – ${periodEnd} · net $${(totals.netCents / 100).toFixed(2)} · not paid until a provider confirms payment`,
+        href: employerPayRunHref({ payRunId: runId }),
+        actionRequired: true,
+      },
+      { exceptUserId: ctx.user.id },
+    );
     commit();
     revalidatePath("/employer/payroll");
     return { payRunId: runId };
@@ -1585,10 +1669,32 @@ export async function approvePayRun(payRunId: string): Promise<ActionResult> {
       if (!state.payslips!.some((p) => p.payRunId === runRec.id && p.employeeId === l.employeeId)) {
         state.payslips!.push({ id: newId("slp"), orgId: ctx.org.id, payRunId: runRec.id, employeeId: l.employeeId, synthetic: runRec.synthetic, lines: l.lines, grossCents: l.grossCents, taxCents: l.taxCents, superCents: l.superCents, netCents: l.netCents, createdAt: now() });
       }
+      const emp = findEmployee(ctx.org.id, l.employeeId);
+      if (emp) {
+        notifyEmployee(emp, {
+          kind: "payroll",
+          title: "Payslip ready (demo — not paid)",
+          body: `Pay date ${runRec.payDate} · net $${(l.netCents / 100).toFixed(2)}. Finalising a demo run is not a bank payment.`,
+          href: employeeJobHref({ employment: emp.id, view: "employment" }),
+          section: "my_job",
+        });
+      }
     }
     workforceAudit(ctx.org.id, ctx.user.id, "payrun.finalised", runRec.id, runRec.synthetic ? "synthetic" : "live");
+    notifyOrgMembers(
+      ctx.org.id,
+      {
+        kind: "payroll",
+        section: "workplace",
+        title: "Pay run finalised (demo)",
+        body: `Pay date ${runRec.payDate} · payslips issued. Not marked paid without a provider payment confirmation.`,
+        href: employerPayRunHref({ payRunId: runRec.id }),
+      },
+      { exceptUserId: ctx.user.id },
+    );
     commit();
     revalidatePath("/employer/payroll");
+    revalidatePath("/candidate/employee");
   });
 }
 
@@ -1626,7 +1732,7 @@ export async function requestLeave(input: { employmentId?: string; kind: "annual
         section: "workplace",
         title: parsed.data.reportedAbsence ? `${employee.fullName} reported an absence` : `${employee.fullName} requested leave`,
         body: `${parsed.data.kind} · ${parsed.data.startsAt.slice(0, 10)} – ${parsed.data.endsAt.slice(0, 10)}`,
-        href: "/employer/employees",
+        href: employerLeaveHref({ employeeId: employee.id, highlight: id }),
         actionRequired: true,
       },
       { exceptUserId: session.user.id },
@@ -1634,6 +1740,8 @@ export async function requestLeave(input: { employmentId?: string; kind: "annual
     commit();
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/employees");
+    revalidatePath("/employer/payroll/leave");
+    revalidatePath("/employer/roster");
     return { leaveId: id };
   });
 }
@@ -1655,11 +1763,13 @@ export async function decideLeave(leaveId: string, approve: boolean): Promise<Ac
       kind: "employment",
       title: approve ? "Leave approved" : "Leave declined",
       body: `${leave.kind} · ${leave.startsAt.slice(0, 10)} – ${leave.endsAt.slice(0, 10)}`,
-      href: "/candidate/employee?view=requests",
+      href: employeeRequestsHref({ employment: employee.id, highlight: leaveId }),
+      section: "my_job",
     });
     commit();
     revalidatePath("/employer/employees");
     revalidatePath("/employer/roster");
+    revalidatePath("/employer/payroll/leave");
     revalidatePath("/candidate/employee");
   });
 }
@@ -1684,8 +1794,21 @@ export async function requestExtraHours(shiftId: string, note = ""): Promise<Act
     const id = newId("xhr");
     state.extraHoursRequests.unshift({ id, orgId: shift.orgId, employeeId: employee.id, shiftId, status: "pending", note: note.trim() || undefined, createdAt: now(), updatedAt: now() });
     workforceAudit(shift.orgId, session.user.id, "extra_hours.requested", id, `${employee.fullName} → ${shift.roleTitle}`);
+    notifyOrgMembers(
+      shift.orgId,
+      {
+        kind: "roster",
+        section: "workplace",
+        title: `${employee.fullName} requested extra hours`,
+        body: `${shift.roleTitle} · ${shift.workplaceLabel}`,
+        href: employerScheduleHref({ shiftId: shift.id, week: weekMondayParam(shift.startsAt, shift.timezone) }),
+        actionRequired: true,
+      },
+      { exceptUserId: session.user.id },
+    );
     commit();
     revalidatePath("/candidate/employee");
+    revalidatePath("/employer/roster");
     return { requestId: id };
   });
 }
@@ -1712,6 +1835,18 @@ export async function decideExtraHours(requestId: string, approve: boolean): Pro
       if (!exists) state.shiftAssignments!.unshift({ id: newId("asn"), orgId: ctx.org.id, shiftId: shift.id, employeeId: req.employeeId, startsAt: interval.startsAt, endsAt: interval.endsAt, status: "accepted", version: 1, createdAt: now(), updatedAt: now() });
     }
     workforceAudit(ctx.org.id, ctx.user.id, approve ? "extra_hours.approved" : "extra_hours.declined", requestId, req.employeeId);
+    const emp = findEmployee(ctx.org.id, req.employeeId);
+    if (emp) {
+      notifyEmployee(emp, {
+        kind: "roster",
+        title: approve ? "Extra hours approved" : "Extra hours declined",
+        body: shift ? `${shift.roleTitle} · ${shift.workplaceLabel}` : "Your extra-hours request was decided.",
+        href: approve
+          ? employeeScheduleHref({ employment: emp.id, shiftId: req.shiftId })
+          : employeeRequestsHref({ employment: emp.id, highlight: requestId }),
+        section: "my_job",
+      });
+    }
     commit();
     revalidatePath("/employer/employees");
     revalidatePath("/employer/roster");
@@ -1974,5 +2109,140 @@ export async function rejectSuperPayment(payRunId: string): Promise<ActionResult
     commit();
     revalidatePath("/employer/payroll/super");
     revalidatePath(`/employer/payroll/super/${payRunId}`);
+  });
+}
+
+const teamMemberCoreSchema = z.object({
+  employeeId: z.string().min(1),
+  firstName: z.string().trim().min(1).max(80).optional(),
+  lastName: z.string().trim().max(80).optional(),
+  email: z.string().trim().email().optional(),
+  mobile: z.string().trim().max(40).optional(),
+  roleTitle: z.string().trim().max(120).optional(),
+  workplaceIds: z.array(z.string().min(1)).max(20).optional(),
+  employmentType: z.enum(["full_time", "part_time", "casual"]).optional(),
+  maxWeeklyHours: z.number().min(0).max(80).optional(),
+});
+
+/** Updates core My Team profile fields (not tax/bank/super — those stay on Payroll). */
+export async function updateTeamMemberCore(input: z.infer<typeof teamMemberCoreSchema>): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("employees:view");
+    const parsed = teamMemberCoreSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the details.");
+    const v = parsed.data;
+    const employee = findEmployee(ctx.org.id, v.employeeId);
+    if (!employee) throw new UserFacingError("Employee not found.");
+    if (v.firstName || v.lastName !== undefined) {
+      const parts = employee.fullName.trim().split(/\s+/);
+      const first = v.firstName ?? parts[0] ?? "";
+      const last = v.lastName !== undefined ? v.lastName : parts.slice(1).join(" ");
+      employee.fullName = [first, last].filter(Boolean).join(" ");
+    }
+    if (v.email !== undefined) employee.email = v.email;
+    if (v.mobile !== undefined) employee.mobile = v.mobile || undefined;
+    if (v.roleTitle !== undefined) employee.roleTitle = v.roleTitle || employee.roleTitle;
+    if (v.workplaceIds) employee.workplaceIds = v.workplaceIds;
+    if (v.employmentType) employee.employmentTypes = [v.employmentType];
+    if (v.maxWeeklyHours !== undefined) employee.maxWeeklyHours = v.maxWeeklyHours;
+    employee.updatedAt = now();
+    employee.version++;
+    workforceAudit(ctx.org.id, ctx.user.id, "employee.team_profile_updated", employee.id, "core fields");
+    commit();
+    revalidatePath("/employer/employees");
+    revalidatePath(`/employer/employees/${employee.id}`);
+    revalidatePath(`/employer/payroll/employees/${employee.id}`);
+  });
+}
+
+const moveTeamMembersSchema = z.object({
+  employeeIds: z.array(z.string().min(1)).min(1).max(50),
+  destination: z.enum(["users", "admins", "archived"]),
+});
+
+function syncWorkplaceOversightAccess(orgId: string, employee: Employee, destination: "users" | "admins" | "archived") {
+  const state = wf();
+  if (!employee.userId) return;
+  const member = state.members.find((m) => m.orgId === orgId && m.userId === employee.userId && m.role !== "owner");
+  if (!member) return;
+  ensureBuiltInSets(state, orgId);
+  const workplaceSetId = builtInSetId(orgId, "workplace_manager");
+  const set = state.permissionSets.find((s) => s.id === workplaceSetId);
+  if (!set) return;
+
+  if (destination === "admins") {
+    if (member.permissionSetId === workplaceSetId) return;
+    const current = state.permissionSets.find((s) => s.id === member.permissionSetId);
+    // Never demote full-access / custom elevated sets into Workplace Manager.
+    if (current && (current.builtIn === "full_access" || current.permissions.includes("payroll:approve") || current.permissions.includes("team:manage"))) {
+      return;
+    }
+    employee.oversightPreviousPermissionSetId = member.permissionSetId;
+    member.permissionSetId = workplaceSetId;
+    member.role = "hiring_manager";
+    return;
+  }
+
+  // Users or archive: restore previous set only if they currently hold Workplace Manager.
+  if (member.permissionSetId === workplaceSetId) {
+    const restore = employee.oversightPreviousPermissionSetId;
+    const restoreOk = restore && state.permissionSets.some((s) => s.id === restore && s.orgId === orgId);
+    member.permissionSetId = restoreOk ? restore! : builtInSetId(orgId, "hiring_manager");
+    const restored = state.permissionSets.find((s) => s.id === member.permissionSetId);
+    if (restored) member.role = restored.builtIn === "workplace_manager" ? "hiring_manager" : (restored.builtIn === "full_access" ? "admin" : restored.assignedJobsOnly ? "hiring_manager" : "recruiter");
+    employee.oversightPreviousPermissionSetId = undefined;
+  }
+}
+
+function withdrawFutureAssignments(orgId: string, employeeId: string, at: string) {
+  const state = wf();
+  for (const a of state.shiftAssignments ?? []) {
+    if (a.orgId !== orgId || a.employeeId !== employeeId) continue;
+    if (a.status === "confirmed" || a.status === "declined" || a.status === "withdrawn") continue;
+    if (new Date(a.startsAt).getTime() < Date.now()) continue;
+    a.status = "withdrawn";
+    a.updatedAt = at;
+    a.version++;
+  }
+}
+
+/** Moves selected My Team people between Users, Admins, and Archived. */
+export async function moveTeamMembers(input: z.infer<typeof moveTeamMembersSchema>): Promise<ActionResult<{ moved: number }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("employees:view");
+    const parsed = moveTeamMembersSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Select people to move.");
+    const { employeeIds, destination } = parsed.data;
+    const at = now();
+    let moved = 0;
+    for (const id of employeeIds) {
+      const employee = findEmployee(ctx.org.id, id);
+      if (!employee) continue;
+      if (destination === "archived") {
+        if (employee.status !== "ended" && employee.status !== "inactive") {
+          employee.status = "ended";
+          employee.endDate = at.slice(0, 10);
+        }
+        withdrawFutureAssignments(ctx.org.id, employee.id, at);
+        syncWorkplaceOversightAccess(ctx.org.id, employee, "archived");
+      } else {
+        employee.teamAccess = destination === "admins" ? "admin" : "user";
+        if (employee.status === "ended" || employee.status === "inactive") {
+          employee.status = "active";
+          employee.endDate = undefined;
+        }
+        syncWorkplaceOversightAccess(ctx.org.id, employee, destination);
+      }
+      employee.updatedAt = at;
+      employee.version++;
+      moved++;
+      workforceAudit(ctx.org.id, ctx.user.id, "employee.team_section_moved", employee.id, destination);
+    }
+    if (!moved) throw new UserFacingError("No matching team members to move.");
+    commit();
+    revalidatePath("/employer/employees");
+    revalidatePath("/employer/team");
+    revalidatePath("/employer/roster");
+    return { moved };
   });
 }

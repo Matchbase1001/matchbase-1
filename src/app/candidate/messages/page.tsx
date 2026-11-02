@@ -70,7 +70,11 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
   const showHiring = view === "hiring" && !!candidate;
   return (
     <>
-      <PageHeader title="Messages" description="One inbox, two views. Team access comes from active employment — never from an application." />
+      <PageHeader
+        eyebrow="Inbox"
+        title="Talk hiring and team"
+        description="One inbox, two views. Team access comes from active employment — never from an application."
+      />
       <nav aria-label="Message views" className="mb-5 flex gap-1 border-b border-border">
         <Link href="/candidate/messages?view=team" aria-current={showTeam && !showHiring ? "page" : undefined} className={`border-b-2 px-3 py-2 text-sm font-medium ${showTeam && !showHiring ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>Team</Link>
         {candidate ? <Link href="/candidate/messages?view=hiring" aria-current={showHiring ? "page" : undefined} className={`border-b-2 px-3 py-2 text-sm font-medium ${showHiring ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>Hiring</Link> : null}

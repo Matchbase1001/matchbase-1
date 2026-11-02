@@ -63,7 +63,11 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
   if (ids.length < 2) {
     return (
       <>
-        <PageHeader title="Compare candidates" />
+        <PageHeader
+          eyebrow="Hiring"
+          title="Side-by-side match"
+          description="Line applicants up against one job's requirements before you decide."
+        />
         <EmptyState
           title="Select two to four applicants"
           description="Tick applicants in a job's application list, then choose Compare."
@@ -90,7 +94,11 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
   if (jobIds.size > 1) {
     return (
       <>
-        <PageHeader title="Compare candidates" />
+        <PageHeader
+          eyebrow="Hiring"
+          title="Side-by-side match"
+          description="Comparisons need applicants from the same job."
+        />
         <EmptyState title="These applications are for different jobs" description="Comparisons are made against one job's requirements. Select applicants from the same job." />
       </>
     );
@@ -107,9 +115,10 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
   return (
     <>
       <PageHeader
+        eyebrow="Hiring"
         breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: job.title, href: `/employer/jobs/${job.id}/applications` }, { label: "Compare" }]}
-        title="Compare candidates"
-        description="Side by side against this job's current requirements. Unknown information is shown as unknown, not as a failure. Your team makes the decision."
+        title="Side-by-side match"
+        description="Lined up against this job's requirements. Unknown stays unknown — your team makes the call."
       />
       <Card>
         <CardContent className="overflow-x-auto px-0 py-0">

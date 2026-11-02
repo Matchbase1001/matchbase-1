@@ -4,6 +4,7 @@ import { BriefcaseBusiness, MapPin, Pencil, Plus } from "lucide-react";
 import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
+import { MetricTile, MetricTileGrid } from "@/components/shell/app-page";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { formatEmploymentTypes } from "@/lib/domain/labels";
 import type { JobStatus } from "@/lib/domain/types";
@@ -28,6 +29,10 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
   const status = (TABS.find((t) => t.value === sp.status)?.value ?? "all") as JobStatus | "all";
   const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
   const all = visibleJobs(ctx);
+  const openCount = all.filter((j) => j.status === "open").length;
+  const draftCount = all.filter((j) => j.status === "draft").length;
+  const closedCount = all.filter((j) => j.status === "closed").length;
+  const pausedCount = all.filter((j) => j.status === "paused").length;
   const jobs = all
     .filter((j) => status === "all" || j.status === status)
     .filter((j) => !q || `${j.title} ${j.department} ${j.location.label} ${j.reference ?? ""}`.toLowerCase().includes(q))
@@ -37,8 +42,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
   return (
     <>
       <PageHeader
-        title="Jobs"
-        description="Vacancies, their requirements and live matching outcomes."
+        eyebrow="Hiring"
+        title="Jobs that move the needle"
+        description="Open roles, drafts waiting to publish, and live matching outcomes — all in one place."
         actions={
           ctx.can("jobs:create") ? (
             <Button asChild>
@@ -49,6 +55,14 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
           ) : null
         }
       />
+
+      <MetricTileGrid>
+        <MetricTile href="/employer/jobs?status=open" label="Open" value={openCount} sub="Live vacancies" alert={openCount === 0} />
+        <MetricTile href="/employer/jobs?status=draft" label="Drafts" value={draftCount} sub="Ready to finish" alert={draftCount > 0} />
+        <MetricTile href="/employer/jobs?status=paused" label="Paused" value={pausedCount} sub="Temporarily quiet" />
+        <MetricTile href="/employer/jobs?status=closed" label="Closed" value={closedCount} sub="Filled or ended" />
+      </MetricTileGrid>
+
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <nav aria-label="Filter by status" className="flex gap-1 overflow-x-auto">
           {TABS.map((t) => {

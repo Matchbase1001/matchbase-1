@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DemoNotice, EmptyState, PageHeader } from "@/components/ui/misc";
 import { UrlSelect } from "@/components/ui/url-filters";
+import { PulseStep, SidebarHero, SurfaceSection } from "@/components/shell/app-page";
 import { canPublishPublicly, FULLY_VERIFY_HREF, VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
 import { SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { ApplicationSource } from "@/lib/domain/types";
@@ -45,11 +46,21 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
   const vLabel = VERIFICATION_LABELS[vStatus];
   const publishReady = canPublishPublicly(ctx.org);
 
+  const topTask = todayTasks[0];
+  const heroNeedsYou = todayTasks.length > 0;
+  const pulse = [
+    { label: "Open jobs", hint: `${t.activeJobs} live`, done: t.activeJobs > 0 },
+    { label: "Review", hint: t.readyForReview ? `${t.readyForReview} ready` : "Clear", done: t.readyForReview === 0 },
+    { label: "Clarify", hint: t.pendingClarifications ? `${t.pendingClarifications} pending` : "Clear", done: t.pendingClarifications === 0 },
+    { label: "Interview", hint: t.upcomingInterviews ? `${t.upcomingInterviews} up` : "None", done: t.upcomingInterviews > 0 },
+  ];
+
   return (
     <>
       <PageHeader
+        eyebrow="Hiring"
         title={`${greeting}, ${ctx.user.name.split(" ")[0]}`}
-        description={`Here's what needs your attention at ${ctx.org.name}.`}
+        description={`Move hiring forward at ${ctx.org.name} — what needs you, what's open, and who's ready next.`}
         actions={
           <>
             <UrlSelect param="job" label="Filter by job" value={jobId ?? ""} options={[{ value: "", label: "All jobs" }, ...d.jobs.map((j) => ({ value: j.id, label: j.title }))]} className="w-56" />
@@ -99,30 +110,65 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
         </div>
       ) : null}
 
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle>Today — what needs you</CardTitle>
-          <CardDescription>Shifts at risk, starters to help, time to approve and what blocks the next pay run. One row, one next action; derived live from the underlying records.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {todayTasks.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nothing needs attention right now. New gaps, proposals, timesheets and pay blockers will appear here as they happen.</p>
-          ) : (
-            <ul className="divide-y divide-border">
-              {todayTasks.slice(0, 8).map((task) => (
-                <li key={task.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                  <Badge tone={task.severity === "high" ? "danger" : "neutral"}>{task.kind.replaceAll("_", " ")}</Badge>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{task.title}</span>
-                    <span className="block truncate text-[13px] text-muted-foreground">{task.detail}</span>
-                  </span>
-                  <Button asChild size="sm" variant="secondary"><Link href={task.href}>{task.actionLabel}</Link></Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      <SidebarHero>
+        <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              {heroNeedsYou ? <Inbox className="size-5 text-sidebar-muted" aria-hidden /> : <BriefcaseBusiness className="size-5 text-sidebar-muted" aria-hidden />}
+              <span className="text-sm font-medium text-sidebar-muted">{heroNeedsYou ? "Needs you now" : "Hiring pulse"}</span>
+            </div>
+            <p className="mt-3 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
+              {heroNeedsYou ? todayTasks.length : t.activeJobs}
+            </p>
+            <p className="mt-2 text-sm text-sidebar-muted">
+              {heroNeedsYou && topTask
+                ? topTask.title
+                : t.activeJobs
+                  ? `${t.activeJobs} open role${t.activeJobs === 1 ? "" : "s"} · ${formatNumber(t.applications)} applications in view`
+                  : "No open jobs yet — create a vacancy to start matching"}
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
+                <Link href={heroNeedsYou && topTask ? topTask.href : "/employer/jobs"}>
+                  {heroNeedsYou && topTask ? topTask.actionLabel : t.activeJobs ? "View jobs" : "Create a job"}
+                  <ArrowRight />
+                </Link>
+              </Button>
+              <Button asChild variant="ghost" className="text-sidebar-foreground hover:bg-white/10 hover:text-sidebar-foreground">
+                <Link href="/employer/candidates">Review candidates</Link>
+              </Button>
+            </div>
+          </div>
+          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+            {pulse.map((step, i) => (
+              <PulseStep key={step.label} index={i + 1} label={step.label} hint={step.hint} done={step.done} />
+            ))}
+          </ol>
+        </div>
+      </SidebarHero>
+
+      <SurfaceSection
+        className="mb-6"
+        title="Today — what needs you"
+        description="Shifts at risk, starters to help, time to approve and what blocks the next pay run. One row, one next action."
+      >
+        {todayTasks.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing needs attention right now. New gaps, proposals, timesheets and pay blockers will appear here as they happen.</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {todayTasks.slice(0, 8).map((task) => (
+              <li key={task.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                <Badge tone={task.severity === "high" ? "danger" : "neutral"}>{task.kind.replaceAll("_", " ")}</Badge>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{task.title}</span>
+                  <span className="block truncate text-[13px] text-muted-foreground">{task.detail}</span>
+                </span>
+                <Button asChild size="sm" variant="secondary"><Link href={task.href}>{task.actionLabel}</Link></Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SurfaceSection>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label="Active jobs" value={t.activeJobs} icon={BriefcaseBusiness} href="/employer/jobs" />

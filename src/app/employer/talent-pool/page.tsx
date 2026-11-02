@@ -65,8 +65,9 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
   return (
     <>
       <PageHeader
-        title="Talent pool"
-        description="Candidates who chose to be discoverable. You see a privacy-preserving preview; names and contact details are only shared when a candidate applies."
+        eyebrow="Hiring"
+        title="Discoverable talent"
+        description="People who opted into discovery. You get a privacy-preserving preview — names and contact details only when they apply."
       />
       <SectionSubnav label="Talent views" items={[{ href: "/employer/candidates", label: "Applicants" }, { href: "/employer/talent-pool", label: "Talent pool" }]} />
       <nav aria-label="Talent pool sections" className="mb-5 flex gap-5 border-b border-border">

@@ -67,6 +67,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
   return (
     <>
       <PageHeader
+        eyebrow="Hiring"
         breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: job.title, href: `/employer/jobs/${job.id}/applications` }, { label: cand.fullName }]}
         title={cand.fullName}
         badge={<StageBadge stage={app.stage} />}

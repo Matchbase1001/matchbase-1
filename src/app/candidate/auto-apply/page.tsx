@@ -23,8 +23,9 @@ export default async function AutoApplyPage() {
     <>
       <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
       <PageHeader
-        title="Application assistant"
-        description="A policy-bound helper that prepares applications from your saved profile. Mandatory conditions must pass first; anything unknown comes back to you. It never auto-accepts offers, signs contracts or fabricates answers."
+        eyebrow="Job search"
+        title="Apply with a policy"
+        description="Prepares applications from your saved profile. Mandatories must pass first; unknowns come back to you. Never auto-accepts offers, signs contracts, or fabricates answers."
       />
       <AutoApplyPanel
         hasPlus={hasActivePlus(state, user.id)}

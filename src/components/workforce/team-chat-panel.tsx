@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { MessageThread } from "@/components/chat/message-thread";
 import { Avatar } from "@/components/ui/misc";
 import type { ThreadMessage } from "@/lib/chat/message";
 import { editTeamMessage, forwardTeamMessage, markTeamRead, openTeamDirect, openTeamWorkplace, sendTeamComposer, togglePinTeamMessage, toggleTeamReaction, unsendTeamMessage } from "@/server/actions/team-chat";
+import { markMessageNotificationsRead } from "@/server/actions/notifications";
 
 export interface TeamConvoProp {
   id: string;
@@ -20,7 +21,19 @@ export interface TeamPersonProp { orgId: string; orgName: string; userId: string
 export interface TeamWorkplaceProp { orgId: string; orgName: string; workplaceId: string; label: string }
 
 /** Team tab: employment-authorised workplace messaging. In-app only — no real-time, push or SMS is claimed. */
-export function TeamChatPanel({ conversations, people, workplaces, defaultOpen }: { conversations: TeamConvoProp[]; people: TeamPersonProp[]; workplaces: TeamWorkplaceProp[]; defaultOpen?: string }) {
+export function TeamChatPanel({
+  conversations,
+  people,
+  workplaces,
+  defaultOpen,
+  preferOpenUserId,
+}: {
+  conversations: TeamConvoProp[];
+  people: TeamPersonProp[];
+  workplaces: TeamWorkplaceProp[];
+  defaultOpen?: string;
+  preferOpenUserId?: string;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [openId, setOpenId] = useState(defaultOpen ?? conversations[0]?.id ?? "");
@@ -30,14 +43,37 @@ export function TeamChatPanel({ conversations, people, workplaces, defaultOpen }
     return res.ok ? ({ ok: true } as const) : ({ ok: false, error: res.error } as const);
   };
 
-  const openConvo = (id: string) => { setOpenId(id); start(async () => { await markTeamRead(id); router.refresh(); }); };
+  useEffect(() => {
+    if (!preferOpenUserId || openId) return;
+    const peer = people.find((p) => p.userId === preferOpenUserId);
+    if (!peer) return;
+    start(async () => {
+      const res = await openTeamDirect(peer.orgId, peer.userId);
+      if (res.ok && res.data) {
+        setOpenId(res.data.conversationId);
+        await markTeamRead(res.data.conversationId);
+        await markMessageNotificationsRead("messages");
+        router.refresh();
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open once from deep link
+  }, [preferOpenUserId]);
+
+  const openConvo = (id: string) => {
+    setOpenId(id);
+    start(async () => {
+      await markTeamRead(id);
+      await markMessageNotificationsRead("messages");
+      router.refresh();
+    });
+  };
   const startDirect = (p: TeamPersonProp) => start(async () => {
     const res = await openTeamDirect(p.orgId, p.userId);
-    if (res.ok && res.data) { setOpenId(res.data.conversationId); router.refresh(); } else toast.error(res.ok ? "Could not open chat." : res.error);
+    if (res.ok && res.data) { setOpenId(res.data.conversationId); await markMessageNotificationsRead("messages"); router.refresh(); } else toast.error(res.ok ? "Could not open chat." : res.error);
   });
   const startWorkplace = (w: TeamWorkplaceProp) => start(async () => {
     const res = await openTeamWorkplace(w.orgId, w.workplaceId, w.label);
-    if (res.ok && res.data) { setOpenId(res.data.conversationId); router.refresh(); } else toast.error(res.ok ? "Could not open room." : res.error);
+    if (res.ok && res.data) { setOpenId(res.data.conversationId); await markMessageNotificationsRead("messages"); router.refresh(); } else toast.error(res.ok ? "Could not open room." : res.error);
   });
   if (!conversations.length && !people.length && !workplaces.length) {
     return <p className="text-sm text-muted-foreground">Team chat appears when you have an active employment. Hiring chats stay separate and are not workplace access.</p>;

@@ -203,7 +203,7 @@ export interface PermissionSet {
   permissions: string[];
   /** Members with this set only see jobs they're assigned to or create. */
   assignedJobsOnly: boolean;
-  builtIn?: "full_access" | "recruiter" | "hiring_manager";
+  builtIn?: "full_access" | "recruiter" | "hiring_manager" | "workplace_manager";
   createdAt: ISODate;
 }
 

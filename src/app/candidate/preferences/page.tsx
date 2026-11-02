@@ -14,7 +14,11 @@ export default async function PreferencesPage() {
   return (
     <>
       <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
-      <PageHeader title="Preferences" description="Tell employers what works for you. Jobs are matched to your preferences as well as theirs." />
+      <PageHeader
+        eyebrow="Me"
+        title="What works for you"
+        description="Jobs match both ways — their requirements and your preferences."
+      />
       <PreferencesEditor
         key={c.profileUpdatedAt}
         defaultCurrency={currency}

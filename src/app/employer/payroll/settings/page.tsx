@@ -23,6 +23,7 @@ import {
   schedulePeriodPreview,
   superFundsFromProfiles,
 } from "@/lib/payroll/settings-defaults";
+import { getActivePayrollProvider, payrollConnectionSummary } from "@/lib/payroll/provider";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Payroll settings · Payroll" };
@@ -59,10 +60,16 @@ export default async function PayrollSettingsPage({
     .join("")
     .slice(0, 2)
     .toUpperCase();
+  const connection = payrollConnectionSummary(getActivePayrollProvider());
 
   return (
     <>
       <XeroPageHeader title="Payroll settings" />
+      <div className="mb-4 rounded-lg border border-[#dfe1e6] bg-white px-4 py-3 text-[14px] text-[#172b4d] dark:border-border dark:bg-surface dark:text-foreground">
+        <p className="font-semibold">Provider: {connection.headline}</p>
+        <p className="mt-1 text-[#6b7785] dark:text-muted-foreground">{connection.detail}</p>
+        <p className="mt-1 text-[13px] text-[#6b7785] dark:text-muted-foreground">Status: {connection.status}. Live OAuth/API connection is not configured in this build.</p>
+      </div>
       <PayrollSettingsHelpBanner />
       <PayrollSettingsTabs active={tab} />
 

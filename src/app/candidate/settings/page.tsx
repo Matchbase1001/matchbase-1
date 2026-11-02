@@ -14,7 +14,11 @@ export default async function CandidateSettingsPage() {
   return (
     <>
       <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
-      <PageHeader title="Settings" description="Notifications and account details." />
+      <PageHeader
+        eyebrow="Me"
+        title="Account settings"
+        description="Notifications and the details that identify you on Matchbase."
+      />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <Card>
           <CardHeader>

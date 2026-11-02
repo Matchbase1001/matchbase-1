@@ -36,9 +36,10 @@ export function Kpi({
       {hint ? <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p> : null}
     </>
   );
-  const cls = "block rounded-xl border border-border bg-surface p-4 shadow-xs";
+  const cls =
+    "block rounded-2xl border border-border bg-surface/80 p-4 backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring";
   return href ? (
-    <Link href={href} className={cn(cls, "transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-ring")}>
+    <Link href={href} className={cls}>
       {body}
     </Link>
   ) : (

@@ -47,7 +47,12 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" description="Organisation-wide defaults. Changes are recorded in the audit log." actions={<LockNowButton />} />
+      <PageHeader
+        eyebrow="Organisation"
+        title="Company settings"
+        description="Defaults that shape hiring across your organisation. Every change is recorded in the audit log."
+        actions={<LockNowButton />}
+      />
       <div className="max-w-4xl space-y-6">
         <SettingsForm initial={initial} stages={s.pipelineStages} timezones={timezones} autopilotAvailable={ctx.hasFeature("clarification_autopilot")} />
 

@@ -81,8 +81,12 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
             </Suspense>
           </div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 sm:py-8 md:pb-8">
-          {children}
+        <main id="main" className="relative mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 sm:py-8 md:pb-8">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-[radial-gradient(ellipse_at_top_left,color-mix(in_oklab,var(--primary)_16%,transparent),transparent_55%),radial-gradient(ellipse_at_top_right,color-mix(in_oklab,var(--navy)_10%,transparent),transparent_50%)]"
+          />
+          <div className="relative">{children}</div>
         </main>
       </div>
       <CandidateBottomBar badges={badges} stage={stage} />

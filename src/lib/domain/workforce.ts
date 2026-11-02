@@ -20,6 +20,16 @@ export interface Employee {
   sourceInvitationId?: ID;
   fullName: string;
   email: string;
+  /** My Team list: user vs admin badge; archived comes from status ended/inactive. */
+  teamAccess?: "user" | "admin";
+  /** When promoted to My Team Admin, previous OrgMember permissionSetId (restored on demotion). */
+  oversightPreviousPermissionSetId?: string;
+  /** 4-digit kiosk / passcode display for My Team (demo). */
+  kioskCode?: string;
+  /** Last app/kiosk login for My Team list (demo). */
+  lastLoginAt?: ISODate;
+  /** Who added this employee (display name on My Team). */
+  addedByName?: string;
   /** Xero-style personal details (optional; never stores TFN/bank secrets). */
   title?: string;
   middleName?: string;

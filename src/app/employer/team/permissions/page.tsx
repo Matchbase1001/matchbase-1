@@ -26,8 +26,9 @@ export default async function PermissionsPage() {
   return (
     <>
       <PageHeader
-        title="Team"
-        description="Permission sets decide what people can see and do. Assign one to each team member; editing a set changes access for everyone in it."
+        eyebrow="Organisation"
+        title="Permission sets"
+        description="Decide what people can see and do. Assign a set to each teammate — editing one updates everyone on it."
         actions={
           <>
             <LockNowButton />

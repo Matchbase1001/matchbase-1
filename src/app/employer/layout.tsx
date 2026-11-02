@@ -117,8 +117,12 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
         <Suspense fallback={null}>
           <EmployerMobileNav hidden={hidden} badges={badges} />
         </Suspense>
-        <main id="main" className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 pb-20 sm:px-6 lg:px-8">
-          {children}
+        <main id="main" className="relative mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 pb-20 sm:px-6 lg:px-8">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_at_top_left,color-mix(in_oklab,var(--primary)_16%,transparent),transparent_55%),radial-gradient(ellipse_at_top_right,color-mix(in_oklab,var(--navy)_10%,transparent),transparent_50%)]"
+          />
+          <div className="relative">{children}</div>
         </main>
       </div>
       <MessagingDock selfName={dock.selfName} hiring={dock.hiring} workplace={dock.workplace} />

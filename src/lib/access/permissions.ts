@@ -168,7 +168,18 @@ export const LEVEL_PRESETS: Record<PermissionLevel, { label: string; description
   full: { label: "Full", description: "Everything except changing the plan and payment details.", permissions: FULL_ACCESS_PERMISSIONS },
 };
 
-export type BuiltInSetKey = "full_access" | "recruiter" | "hiring_manager";
+export type BuiltInSetKey = "full_access" | "recruiter" | "hiring_manager" | "workplace_manager";
+
+/** Workplace oversight: roster, team directory, leave/timesheet decisions — not payroll money or billing. */
+export const WORKPLACE_MANAGER_PERMISSIONS: Permission[] = [
+  "roster:view",
+  "roster:edit",
+  "employees:view",
+  "timesheets:approve",
+  "timesheets:create",
+  "onboarding:review",
+  "analytics:view",
+];
 
 export const BUILT_IN_SETS: Record<BuiltInSetKey, { name: string; description: string; level: PermissionLevel; permissions: Permission[]; assignedJobsOnly: boolean }> = {
   full_access: { name: "Full access", description: "Everything except changing the plan and payment details.", level: "full", permissions: FULL_ACCESS_PERMISSIONS, assignedJobsOnly: false },
@@ -179,6 +190,13 @@ export const BUILT_IN_SETS: Record<BuiltInSetKey, { name: string; description: s
     level: "standard",
     permissions: ROLE_PERMISSIONS.hiring_manager,
     assignedJobsOnly: true,
+  },
+  workplace_manager: {
+    name: "Workplace manager",
+    description: "Schedule, My Team directory, leave and timesheet oversight. Does not approve pay runs or manage billing.",
+    level: "standard",
+    permissions: WORKPLACE_MANAGER_PERMISSIONS,
+    assignedJobsOnly: false,
   },
 };
 
