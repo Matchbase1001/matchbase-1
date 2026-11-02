@@ -173,9 +173,9 @@ export function MessageThread({
                   <span className="h-px flex-1 bg-border" />
                 </p>
               ) : null}
-              <div className={cn("group relative flex max-w-full items-end gap-1", right ? "ml-auto flex-row-reverse" : "mr-auto")}>
-                <Avatar name={m.senderName} src={m.avatarUrl} tone={right ? "primary" : "neutral"} className="mb-5 size-8 ring-1 ring-border" />
-                <div className={cn("min-w-0 max-w-[85%]", right && "flex flex-col items-end")}>
+              <div className={cn("group flex w-full items-end gap-2", right && "flex-row-reverse")}>
+                <Avatar name={m.senderName} src={m.avatarUrl} tone={right ? "primary" : "neutral"} className="mb-5 size-8 shrink-0 ring-1 ring-border" />
+                <div className={cn("flex min-w-0 flex-1 flex-col", right && "items-end")}>
                   <p className={cn("mb-1 flex items-baseline gap-2 text-xs", right && "flex-row-reverse")}>
                     <span className="font-medium text-foreground">{m.own ? "You" : m.senderName}</span>
                     {m.badge ? <span className="rounded bg-primary px-1 text-[9px] font-bold tracking-wide text-primary-foreground">{m.badge}</span> : null}
@@ -203,42 +203,36 @@ export function MessageThread({
                       </div>
                     </form>
                   ) : (
-                    <div
-                      className={cn(
-                        "relative w-fit max-w-full py-2 text-sm",
-                        right ? "rounded-2xl rounded-tr-md bg-primary pl-3.5 text-primary-foreground" : "rounded-2xl rounded-tl-md bg-surface-subtle pr-3.5",
-                        m.delivery === "sending"
-                          ? right ? "pr-3.5" : "pl-3.5"
-                          : right
-                            ? "pr-3.5 group-hover:pl-[6.75rem] group-focus-within:pl-[6.75rem]"
-                            : "pl-3.5 group-hover:pr-[6.75rem] group-focus-within:pr-[6.75rem]",
-                        m.delivery !== "sending" && revealed === m.id && (right ? "pl-[6.75rem]" : "pr-[6.75rem]"),
-                      )}
-                      onClick={() => setRevealed((current) => (current === m.id ? null : m.id))}
-                    >
-                      {m.forwarded ? <p className={cn("mb-1 text-[11px] font-medium", right ? "text-primary-foreground/80" : "text-muted-foreground")}>Forwarded</p> : null}
-                      {m.replyTo ? (
-                        <p className={cn("mb-1 border-l-2 pl-2 text-xs", right ? "border-primary-foreground/50 text-primary-foreground/80" : "border-border-strong text-muted-foreground")}>
-                          <span className="font-medium">{m.replyTo.senderName}</span> {m.replyTo.body}
-                        </p>
-                      ) : null}
-                      {m.attachments.map((file) =>
-                        file.kind === "image" ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img key={file.id} src={file.href} alt={file.fileName} className="mb-1 max-h-48 rounded-lg object-cover" />
-                        ) : (
-                          <a key={file.id} href={file.href} className={cn("mb-1 block text-xs font-medium underline", right ? "text-primary-foreground" : "text-primary")}>{file.fileName}</a>
-                        ),
-                      )}
-                      {m.body ? <p className="whitespace-pre-line">{m.body}</p> : null}
+                    <div className={cn("flex w-full min-w-0 items-center gap-2", right && "flex-row-reverse")}>
+                      <div
+                        className={cn(
+                          "w-fit min-w-0 px-3.5 py-2 text-sm",
+                          m.delivery === "sending" ? "max-w-full" : "max-w-[calc(100%-6.75rem)]",
+                          right ? "rounded-2xl rounded-tr-md bg-primary text-primary-foreground" : "rounded-2xl rounded-tl-md bg-surface-subtle",
+                        )}
+                        onClick={() => setRevealed((current) => (current === m.id ? null : m.id))}
+                      >
+                        {m.forwarded ? <p className={cn("mb-1 text-[11px] font-medium", right ? "text-primary-foreground/80" : "text-muted-foreground")}>Forwarded</p> : null}
+                        {m.replyTo ? (
+                          <p className={cn("mb-1 border-l-2 pl-2 text-xs", right ? "border-primary-foreground/50 text-primary-foreground/80" : "border-border-strong text-muted-foreground")}>
+                            <span className="font-medium">{m.replyTo.senderName}</span> {m.replyTo.body}
+                          </p>
+                        ) : null}
+                        {m.attachments.map((file) =>
+                          file.kind === "image" ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img key={file.id} src={file.href} alt={file.fileName} className="mb-1 max-h-48 rounded-lg object-cover" />
+                          ) : (
+                            <a key={file.id} href={file.href} className={cn("mb-1 block text-xs font-medium underline", right ? "text-primary-foreground" : "text-primary")}>{file.fileName}</a>
+                          ),
+                        )}
+                        {m.body ? <p className="whitespace-pre-line">{m.body}</p> : null}
+                      </div>
                       {m.delivery === "sending" ? null : (
-                        <div
-                          className={cn("pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100", revealed === m.id && "pointer-events-auto opacity-100", right ? "left-1" : "right-1")}
-                          onClick={(event) => event.stopPropagation()}
-                        >
+                        <div className={cn("pointer-events-none flex w-24 shrink-0 items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100", revealed === m.id && "pointer-events-auto opacity-100")}>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button type="button" variant="ghost" size="icon-sm" className={right ? "text-primary-foreground hover:bg-white/15" : undefined} aria-label="Message options"><MoreHorizontal /></Button>
+                              <Button type="button" variant="ghost" size="icon-sm" aria-label="Message options"><MoreHorizontal /></Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align={right ? "end" : "start"}>
                               {m.own ? (
@@ -265,12 +259,12 @@ export function MessageThread({
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
-                          <Button type="button" variant="ghost" size="icon-sm" className={right ? "text-primary-foreground hover:bg-white/15" : undefined} aria-label={`Reply to ${m.own ? "yourself" : m.senderName}`} onClick={() => setReply({ id: m.id, senderName: m.own ? "yourself" : m.senderName, body: m.body.trim() || m.attachments[0]?.fileName || "Attachment" })}>
+                          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Reply to ${m.own ? "yourself" : m.senderName}`} onClick={() => setReply({ id: m.id, senderName: m.own ? "yourself" : m.senderName, body: m.body.trim() || m.attachments[0]?.fileName || "Attachment" })}>
                             <Reply />
                           </Button>
                           <Popover>
                             <PopoverTrigger asChild>
-                              <Button type="button" variant="ghost" size="icon-sm" className={right ? "text-primary-foreground hover:bg-white/15" : undefined} aria-label="React"><Smile /></Button>
+                              <Button type="button" variant="ghost" size="icon-sm" aria-label="React"><Smile /></Button>
                             </PopoverTrigger>
                             <PopoverContent className="flex w-auto gap-1 p-1" align={right ? "end" : "start"}>
                               {REACTION_EMOJIS.map((emoji) => (
