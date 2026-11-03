@@ -56,7 +56,8 @@ const FIXTURES = `
     ('${U.sam}', 'sam@c.test', 'Sam', null), ('${U.alex}', 'alex@platform.test', 'Alex', 'platform_admin');
   insert into public.organisations (id, name, slug, settings, abn, verification_status, verification_source) values
     ('org_a', 'Org A', 'org-a', '${settings}', '51000000680', 'business_verified', 'manual'),
-    ('org_b', 'Org B', 'org-b', '${settings}', null, 'abn_validated', 'abr');
+    -- Publish gate requires business_verified for open jobs (20261026000001).
+    ('org_b', 'Org B', 'org-b', '${settings}', '53004085616', 'business_verified', 'manual');
   insert into public.subscriptions (org_id, plan_id, status, provider, current_period_start, current_period_end) values
     ('org_a', 'business', 'active', 'mock', now(), now() + interval '30 days'),
     ('org_b', 'free', 'active', 'mock', now(), now() + interval '30 days');

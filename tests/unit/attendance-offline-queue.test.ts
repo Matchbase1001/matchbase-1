@@ -10,6 +10,7 @@ import {
   pendingCount,
   pruneSynced,
   queueKey,
+  recoverInterruptedOps,
   serializeQueue,
 } from "@/lib/workforce/attendance-offline-queue";
 
@@ -107,6 +108,36 @@ describe("attendance offline queue", () => {
     });
     expect(q.ops[0]!.status).toBe("conflict");
     expect(pendingCount(q)).toBe(0);
+  });
+
+  it("recovers syncing ops after reload so retry keeps the same clientOpId", () => {
+    let q = enqueueOp(emptyQueue("u1", "emp1"), {
+      clientOpId: "op-stuck",
+      kind: "clock_in",
+      deviceAt: "2026-11-03T09:00:00.000Z",
+      employmentId: "emp1",
+    });
+    q = markOpStatus(q, "op-stuck", "syncing");
+    expect(pendingCount(q)).toBe(1);
+
+    const reloaded = parseQueue(serializeQueue(q), "u1", "emp1");
+    expect(reloaded.ops[0]!.status).toBe("pending");
+    expect(reloaded.ops[0]!.clientOpId).toBe("op-stuck");
+    expect(opsNeedingSync(reloaded).map((o) => o.clientOpId)).toEqual(["op-stuck"]);
+
+    const recovered = recoverInterruptedOps(q);
+    expect(recovered.ops[0]!.status).toBe("pending");
+  });
+
+  it("includes syncing in opsNeedingSync so overlapping tabs cannot strand a punch", () => {
+    let q = enqueueOp(emptyQueue("u1", "emp1"), {
+      clientOpId: "op-1",
+      kind: "clock_out",
+      deviceAt: "2026-11-03T17:00:00.000Z",
+      employmentId: "emp1",
+    });
+    q = markOpStatus(q, "op-1", "syncing");
+    expect(opsNeedingSync(q).map((o) => o.clientOpId)).toEqual(["op-1"]);
   });
 
   it("prunes old synced ops only", () => {

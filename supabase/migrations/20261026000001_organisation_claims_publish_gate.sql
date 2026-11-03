@@ -3,10 +3,11 @@
 
 create type public.org_claim_status as enum ('pending', 'approved', 'rejected', 'closed');
 
+-- Identity is public.profiles (uuid → auth.users), not a public.users table.
 create table if not exists public.organisation_claims (
   id text primary key default gen_random_uuid()::text,
   workspace_org_id text not null references public.organisations (id) on delete cascade,
-  claimant_user_id text not null references public.users (id) on delete cascade,
+  claimant_user_id uuid not null references public.profiles (id) on delete cascade,
   checked_abn text not null check (checked_abn ~ '^[0-9]{11}$'),
   submitted_name text not null check (char_length(submitted_name) between 1 and 200),
   trading_name text check (trading_name is null or char_length(trading_name) <= 80),
@@ -15,7 +16,7 @@ create table if not exists public.organisation_claims (
   reason text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  reviewed_by text references public.users (id) on delete set null,
+  reviewed_by uuid references public.profiles (id) on delete set null,
   reviewed_at timestamptz
 );
 

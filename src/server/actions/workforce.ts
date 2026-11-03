@@ -5,6 +5,7 @@ import { z } from "zod";
 import { assertJobAccess, AuthorizationError, getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
+import { getWorkforceRepo } from "@/server/db";
 import { builtInSetId, ensureBuiltInSets } from "@/server/demo/access-backfill";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -17,6 +18,7 @@ import { packForcesSyntheticPayRun, type PayEmploymentCategory } from "@/lib/pay
 import { buildCoverPlans, type PlannerPerson } from "@/lib/workforce/planner";
 import { strictDatedCoverage } from "@/lib/workforce/coverage";
 import { addDaysToDate, zonedParts, zonedTimeToUtc } from "@/lib/workforce/intervals";
+import { isSalariedArrangement, resolvePayArrangement } from "@/lib/workforce/payable-time";
 import { generateAba } from "@/lib/payroll/aba";
 import { createJob } from "./jobs";
 import { emptyJobDetails } from "@/lib/jobs/details";
@@ -1262,7 +1264,6 @@ export async function endEmployeeEmployment(input: {
       })
       .safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the termination details.");
-    const state = wf();
     const employee = findEmployee(ctx.org.id, parsed.data.employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
     if (employee.status === "ended") throw new UserFacingError("Employment has already ended.");
@@ -1568,12 +1569,23 @@ function releaseRunReservations(state: ReturnType<typeof wf>, runId: string) {
 const unpaidMinutes = (t: Timesheet) => t.unpaidBreakMinutes ?? t.breaks.filter((b) => !b.paid).reduce((acc, b) => acc + Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
 
 function employmentCategoryFor(employee: Employee | undefined): PayEmploymentCategory {
+  const arrangement = employee ? resolvePayArrangement(employee) : undefined;
+  if (isSalariedArrangement(arrangement)) return "salaried_weekly";
   const types = employee?.employmentTypes ?? [];
   if (types.includes("casual")) return "casual";
   if (types.includes("part_time")) return "part_time";
-  if (types.includes("full_time") && employee?.hourlyRateCents == null) return "salaried_weekly";
   if (types.includes("full_time")) return "full_time";
   return "part_time";
+}
+
+function employeeActiveInPeriod(employee: Employee, periodStart: string, periodEnd: string): boolean {
+  if (employee.status === "ended" || employee.status === "inactive") {
+    if (!employee.endDate) return false;
+    if (employee.endDate < periodStart) return false;
+  }
+  if (employee.status === "pending" || employee.status === "onboarding") return false;
+  if (employee.startDate && employee.startDate > periodEnd) return false;
+  return employee.status === "active" || (employee.status === "ended" && !!employee.endDate && employee.endDate >= periodStart);
 }
 
 /**
@@ -1615,35 +1627,121 @@ export async function createSyntheticPayRun(input: { payScheduleId?: string; per
       const workDate = zonedParts(t.startsAt, t.timezone).date;
       return workDate >= periodStart && workDate <= periodEnd;
     });
-    if (!approved.length) throw new UserFacingError("No approved, unreserved timesheets in the selected period. Check the period, schedule and approvals.");
     const byEmployee = new Map<string, typeof approved>();
     for (const t of approved) byEmployee.set(t.employeeId, [...(byEmployee.get(t.employeeId) ?? []), t]);
+
+    // Salaried eligibility comes from employment + explicit payArrangement — not from timesheets.
+    // Repo active employees are the source of truth for the org payroll roster.
+    const exclusions: { employeeId: string; fullName: string; reason: string }[] = [];
+    const orgEmployees = await getWorkforceRepo().listActiveEmployeesForPayroll(ctx.org.id);
+    for (const emp of orgEmployees) {
+      if (input.employeeIds?.length && !input.employeeIds.includes(emp.id)) continue;
+      if (byEmployee.has(emp.id)) continue;
+      const arrangement = resolvePayArrangement(emp);
+      if (!isSalariedArrangement(arrangement)) {
+        if (arrangement === "hourly" || emp.hourlyRateCents != null) {
+          exclusions.push({
+            employeeId: emp.id,
+            fullName: emp.fullName,
+            reason: "Hourly employee has no approved, unreserved timesheet in this period.",
+          });
+        }
+        continue;
+      }
+      if (!employeeActiveInPeriod(emp, periodStart, periodEnd)) {
+        exclusions.push({
+          employeeId: emp.id,
+          fullName: emp.fullName,
+          reason: `Salaried employee is not active for ${periodStart}–${periodEnd} (status ${emp.status}).`,
+        });
+        continue;
+      }
+      byEmployee.set(emp.id, []);
+    }
+
+    if (!byEmployee.size) {
+      const detail = exclusions.length
+        ? ` Exclusions: ${exclusions.slice(0, 5).map((e) => `${e.fullName} — ${e.reason}`).join("; ")}`
+        : "";
+      throw new UserFacingError(
+        `No payable employees for this period. Include approved timesheets for hourly staff or set payArrangement=salaried for salaried staff.${detail}`,
+      );
+    }
+
     const runId = newId("pay");
-    const linesByEmployee = [];
-    for (const [employeeId, sheets] of byEmployee) {
+    const linesByEmployee: {
+      employeeId: string;
+      lines: { code: string; label: string; kind: "earning" | "deduction" | "tax" | "super" | "leave"; minutes?: number; amountCents: number }[];
+      grossCents: number;
+      taxCents: number;
+      superCents: number;
+      netCents: number;
+    }[] = [];
+    for (const [employeeId, sheets] of [...byEmployee.entries()]) {
       const employee = state.employees!.find((e) => e.id === employeeId);
+      const category = employmentCategoryFor(employee);
+      if (category !== "salaried_weekly" && sheets.length === 0) {
+        exclusions.push({
+          employeeId,
+          fullName: employee?.fullName ?? employeeId,
+          reason: "Hourly/casual employees require approved timesheets.",
+        });
+        continue;
+      }
       try {
         const calc = calculatePayWithPack(
           sheets.map((s) => ({ startsAt: s.startsAt, endsAt: s.endsAt, unpaidBreakMinutes: unpaidMinutes(s), timezone: s.timezone })),
           pack,
           {
-            employmentCategory: employmentCategoryFor(employee),
+            employmentCategory: category,
             hourlyRateCents: employee?.hourlyRateCents ?? pack.baseHourlyCents,
+            ...(employee?.salaryCentsWeekly != null ? {} : {}),
           },
         );
-        linesByEmployee.push({ employeeId, lines: calc.lines, grossCents: calc.grossCents, taxCents: calc.taxCents, superCents: calc.superCents, netCents: calc.netCents });
+        // Prefer employee.salaryCentsWeekly when pack allows salaried — override line amount if set.
+        if (category === "salaried_weekly" && employee?.salaryCentsWeekly != null && employee.salaryCentsWeekly > 0) {
+          const weekly = employee.salaryCentsWeekly;
+          const tax = Math.round((weekly * pack.withholdingBps) / 10_000);
+          const superCents = Math.round((weekly * pack.superBps) / 10_000);
+          linesByEmployee.push({
+            employeeId,
+            lines: [
+              {
+                code: "salaried_weekly",
+                label: "Salaried weekly (employment payArrangement)",
+                kind: "earning" as const,
+                amountCents: weekly,
+              },
+              ...(tax
+                ? [{ code: "withholding_synthetic", label: "Withholding (synthetic)", kind: "tax" as const, amountCents: -tax }]
+                : []),
+              ...(superCents
+                ? [{ code: "super_synthetic", label: "Super (synthetic)", kind: "super" as const, amountCents: superCents }]
+                : []),
+            ],
+            grossCents: weekly,
+            taxCents: tax,
+            superCents,
+            netCents: weekly - tax,
+          });
+        } else {
+          linesByEmployee.push({ employeeId, lines: calc.lines, grossCents: calc.grossCents, taxCents: calc.taxCents, superCents: calc.superCents, netCents: calc.netCents });
+        }
       } catch (e) {
         if (e instanceof UnsupportedPayrollCase) throw new UserFacingError(e.message);
         throw e;
       }
     }
+    if (!linesByEmployee.length) {
+      throw new UserFacingError("No payable employees remained after eligibility checks.");
+    }
     const totals = linesByEmployee.reduce((a, l) => ({ grossCents: a.grossCents + l.grossCents, taxCents: a.taxCents + l.taxCents, superCents: a.superCents + l.superCents, netCents: a.netCents + l.netCents }), { grossCents: 0, taxCents: 0, superCents: 0, netCents: 0 });
     // Snapshot every calculation-relevant input: a changed rate, classification,
     // rule, profile or timesheet changes the fingerprint and invalidates approval.
     const inputFingerprints: Record<string, string> = {};
-    for (const [employeeId] of byEmployee) {
-      const emp = state.employees!.find((e) => e.id === employeeId)!;
-      inputFingerprints[employeeId] = readinessFor(state, emp).fingerprint;
+    for (const line of linesByEmployee) {
+      const emp = state.employees!.find((e) => e.id === line.employeeId)!;
+      inputFingerprints[line.employeeId] = readinessFor(state, emp).fingerprint;
     }
     const synthetic = packForcesSyntheticPayRun(pack.status);
     state.payRuns!.unshift({
@@ -1652,7 +1750,14 @@ export async function createSyntheticPayRun(input: { payScheduleId?: string; per
       linesByEmployee, totals, createdBy: ctx.user.id, version: 1, createdAt: now(), updatedAt: now(),
     });
     for (const t of approved) { t.reservedByPayRunId = runId; t.updatedAt = now(); }
-    workforceAudit(ctx.org.id, ctx.user.id, "payrun.prepared_synthetic", runId, `pack ${pack.id} period ${periodStart}..${periodEnd} net ${totals.netCents} cents (reserved, not consumed; synthetic=${synthetic})`);
+    const salariedCount = linesByEmployee.filter((l) => (byEmployee.get(l.employeeId)?.length ?? 0) === 0).length;
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      "payrun.prepared_synthetic",
+      runId,
+      `pack ${pack.id} period ${periodStart}..${periodEnd} net ${totals.netCents} cents (reserved, not consumed; synthetic=${synthetic}; salariedWithoutTimesheets=${salariedCount}; exclusions=${exclusions.length})`,
+    );
     notifyOrgMembers(
       ctx.org.id,
       {

@@ -1,10 +1,18 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AttendanceEvent, Employee, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
+import type {
+  AttendanceEvent,
+  Employee,
+  OffboardingCase,
+  ShiftAssignment,
+  ShiftDemand,
+  Timesheet,
+} from "@/lib/domain/workforce";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { StorageError } from "./errors";
 import type {
   ListAttendanceEventsOpts,
+  ListOffboardingCasesOpts,
   ListShiftAssignmentsOpts,
   ListShiftDemandsOpts,
   ListTimesheetsOpts,
@@ -70,7 +78,10 @@ const EMPLOYEE_COLUMNS = [
   "employmentTypes",
   "startDate",
   "endDate",
+  "terminationReason",
   "hourlyRateCents",
+  "payArrangement",
+  "salaryCentsWeekly",
   "status",
   "availability",
   "leave",
@@ -121,6 +132,9 @@ const TIMESHEET_COLUMNS = [
   "orgId",
   "employeeId",
   "shiftId",
+  "assignmentId",
+  "source",
+  "earningsRate",
   "workplaceLabel",
   "roleTitle",
   "timezone",
@@ -137,24 +151,101 @@ const TIMESHEET_COLUMNS = [
   "reservedByPayRunId",
   "consumedByPayRunId",
   "correctsTimesheetId",
+  "attendanceEventIds",
   "version",
   "createdAt",
   "updatedAt",
 ] as const;
 
-const ATTENDANCE_COLUMNS = [
+const OFFBOARDING_COLUMNS = [
   "id",
   "orgId",
   "employeeId",
-  "kind",
-  "clientOpId",
-  "deviceAt",
-  "serverReceivedAt",
-  "workplaceId",
-  "shiftAssignmentId",
-  "metadata",
+  "status",
+  "effectiveEndDate",
+  "reason",
+  "futureShiftsDisposition",
+  "pendingRequestsNote",
+  "outstandingTimeNote",
+  "documentsNote",
+  "finalPayReviewNote",
+  "accessRevocationConfirmed",
+  "checklist",
+  "startedBy",
+  "executedAt",
+  "executedBy",
+  "version",
   "createdAt",
+  "updatedAt",
 ] as const;
+
+/** Domain assignmentId ↔ DB shift_assignment_id; breakPaid/recordedBy as columns (+ metadata fallback). */
+function attendanceToRow(event: AttendanceEvent): Record<string, unknown> {
+  const assignmentId = event.assignmentId ?? event.shiftAssignmentId;
+  const metadata: Record<string, unknown> = { ...(event.metadata ?? {}) };
+  if (event.breakPaid !== undefined && !("break_paid" in metadata) && !("breakPaid" in metadata)) {
+    metadata.breakPaid = event.breakPaid;
+  }
+  if (event.recordedBy !== undefined && !("recorded_by" in metadata) && !("recordedBy" in metadata)) {
+    metadata.recordedBy = event.recordedBy;
+  }
+  return {
+    id: event.id,
+    org_id: event.orgId,
+    employee_id: event.employeeId,
+    kind: event.kind,
+    client_op_id: event.clientOpId,
+    device_at: event.deviceAt,
+    server_received_at: event.serverReceivedAt,
+    workplace_id: event.workplaceId,
+    shift_assignment_id: assignmentId ?? null,
+    break_paid: event.breakPaid ?? null,
+    recorded_by: event.recordedBy ?? null,
+    metadata,
+    created_at: event.createdAt,
+  };
+}
+
+function attendanceFromRow(row: Record<string, unknown>): AttendanceEvent {
+  const camel = rowToCamel<AttendanceEvent & { shiftAssignmentId?: string }>(row);
+  const meta = (camel.metadata ?? {}) as Record<string, unknown>;
+  const assignmentId =
+    camel.assignmentId ??
+    camel.shiftAssignmentId ??
+    (typeof meta.assignmentId === "string" ? meta.assignmentId : undefined);
+  const breakPaid =
+    camel.breakPaid ??
+    (typeof meta.breakPaid === "boolean"
+      ? meta.breakPaid
+      : typeof meta.break_paid === "boolean"
+        ? meta.break_paid
+        : undefined);
+  const recordedBy =
+    camel.recordedBy ??
+    (typeof meta.recordedBy === "string"
+      ? meta.recordedBy
+      : typeof meta.recorded_by === "string"
+        ? meta.recorded_by
+        : undefined);
+  return {
+    ...camel,
+    assignmentId,
+    shiftAssignmentId: camel.shiftAssignmentId ?? assignmentId,
+    breakPaid,
+    recordedBy,
+  };
+}
+
+function offboardingFromRow(row: Record<string, unknown>): OffboardingCase {
+  const camel = rowToCamel<OffboardingCase & { createdBy?: string }>(row);
+  return {
+    ...camel,
+    futureShiftsDisposition: camel.futureShiftsDisposition ?? "withdraw_future",
+    checklist: (camel.checklist && !Array.isArray(camel.checklist) ? camel.checklist : {}) as OffboardingCase["checklist"],
+    startedBy: camel.startedBy ?? camel.createdBy ?? "",
+    version: camel.version ?? 1,
+  };
+}
 
 async function client(useServiceRole: boolean): Promise<SupabaseClient> {
   try {
@@ -176,6 +267,7 @@ async function optimisticUpsert<T extends { id: string; orgId: string }>(
   versionColumn: "version" | "revision",
   opts: VersionedWriteOpts | undefined,
   label: string,
+  mapRow: (data: Record<string, unknown>) => T = (data) => rowToCamel<T>(data),
 ): Promise<T> {
   if (opts?.expectedVersion !== undefined) {
     const { data, error } = await sb
@@ -190,12 +282,12 @@ async function optimisticUpsert<T extends { id: string; orgId: string }>(
     if (!data) {
       throw new StorageError(`${label} changed since you loaded it (version conflict).`, "conflict");
     }
-    return rowToCamel<T>(data as Record<string, unknown>);
+    return mapRow(data as Record<string, unknown>);
   }
 
   const { data, error } = await sb.from(table).upsert(row, { onConflict: "id" }).select("*").single();
   if (error) throwFromPostgrest(error, `upsert ${table}`);
-  return rowToCamel<T>(data as Record<string, unknown>);
+  return mapRow(data as Record<string, unknown>);
 }
 
 export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOptions = {}): WorkforceRepo {
@@ -220,6 +312,17 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       const row = pickSnake(employee as unknown as Record<string, unknown>, EMPLOYEE_COLUMNS);
       return optimisticUpsert(sb, "employees", row, employee, "version", opts, "Employee");
+    },
+
+    async listActiveEmployeesForPayroll(orgId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("employees")
+        .select("*")
+        .eq("org_id", orgId)
+        .or("status.eq.active,and(status.eq.ended,end_date.not.is.null)");
+      if (error) throwFromPostgrest(error, "list active employees");
+      return (data ?? []).map((row) => rowToCamel<Employee>(row as Record<string, unknown>));
     },
 
     async listShiftDemands(orgId, opts?: ListShiftDemandsOpts) {
@@ -297,19 +400,19 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
       const { data, error } = await q;
       if (error) throwFromPostgrest(error, "list attendance_events");
-      return (data ?? []).map((row) => rowToCamel<AttendanceEvent>(row as Record<string, unknown>));
+      return (data ?? []).map((row) => attendanceFromRow(row as Record<string, unknown>));
     },
 
     async insertAttendanceEvent(event) {
       const sb = await client(useServiceRole);
-      const row = pickSnake(event as unknown as Record<string, unknown>, ATTENDANCE_COLUMNS);
+      const row = attendanceToRow(event);
       const { data, error } = await sb
         .from("attendance_events")
         .upsert(row, { onConflict: "org_id,client_op_id", ignoreDuplicates: true })
         .select("*")
         .maybeSingle();
       if (error) throwFromPostgrest(error, "insert attendance_event");
-      if (data) return rowToCamel<AttendanceEvent>(data as Record<string, unknown>);
+      if (data) return attendanceFromRow(data as Record<string, unknown>);
 
       const existing = await sb
         .from("attendance_events")
@@ -321,7 +424,56 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       if (!existing.data) {
         throw new StorageError("Attendance event insert did not return a row.", "unavailable");
       }
-      return rowToCamel<AttendanceEvent>(existing.data as Record<string, unknown>);
+      return attendanceFromRow(existing.data as Record<string, unknown>);
+    },
+
+    async listOffboardingCases(orgId, opts?: ListOffboardingCasesOpts) {
+      const sb = await client(useServiceRole);
+      let q = sb.from("offboarding_cases").select("*").eq("org_id", orgId);
+      if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
+      if (opts?.status) {
+        const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
+        q = q.in("status", statuses);
+      }
+      const { data, error } = await q;
+      if (error) throwFromPostgrest(error, "list offboarding_cases");
+      return (data ?? []).map((row) => offboardingFromRow(row as Record<string, unknown>));
+    },
+
+    async getOffboardingCase(orgId, id) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("offboarding_cases").select("*").eq("org_id", orgId).eq("id", id).maybeSingle();
+      if (error) throwFromPostgrest(error, "get offboarding_case");
+      return data ? offboardingFromRow(data as Record<string, unknown>) : null;
+    },
+
+    async upsertOffboardingCase(case_, opts) {
+      const sb = await client(useServiceRole);
+      const row = pickSnake(case_ as unknown as Record<string, unknown>, OFFBOARDING_COLUMNS);
+      // Keep legacy created_by in sync when present.
+      if (case_.startedBy) row.created_by = case_.startedBy;
+      return optimisticUpsert(
+        sb,
+        "offboarding_cases",
+        row,
+        case_,
+        "version",
+        opts,
+        "Offboarding case",
+        offboardingFromRow,
+      );
+    },
+
+    async revokeOrgMembership(orgId, userId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("org_members")
+        .delete()
+        .eq("org_id", orgId)
+        .eq("user_id", userId)
+        .select("id");
+      if (error) throwFromPostgrest(error, "revoke org membership");
+      return { revoked: (data?.length ?? 0) > 0 };
     },
   };
 }

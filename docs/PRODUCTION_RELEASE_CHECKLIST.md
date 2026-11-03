@@ -3,7 +3,7 @@
 Evidence log for Matchbase Workplace / payroll production readiness.  
 **Do not mark the product production-ready while any Critical gate is open.**
 
-Last updated: 2026-11-03.
+Last updated: 2026-11-03 (defect remediation pass).
 
 ## Classification legend
 
@@ -16,39 +16,36 @@ Last updated: 2026-11-03.
 
 ---
 
+## Defect remediation (this pass)
+
+| ID | Defect | Evidence | Status |
+| --- | --- | --- | --- |
+| A | Migration referenced `public.users` | Fixed `20261026000001_organisation_claims_publish_gate.sql` → `profiles` uuid FKs | **A — Pass** |
+| B | `getWorkforceRepo` unused in app | Attendance, offboarding revoke, pay-run eligibility now call repo | **A partial / D** — schedule-ops & many workforce mutations still use `wf()` |
+| C | Domain/DB mismatch | `20261104000001_domain_alignment.sql` timesheet/attendance/offboarding/pay_arrangement | **A — Pass** (migration + adapter columns) |
+| D | Offline `syncing` stranded | `recoverInterruptedOps` + opsNeedingSync includes syncing; logout keeps unsynced | **A — Pass** |
+| E | Duplicate payable time | `payable-time.ts` + clock-out merges onto open roster timesheet | **A — Pass** |
+| F | Salaried omitted from pay run | Explicit `payArrangement`; createSyntheticPayRun includes salaried without sheets | **A — Pass** |
+| G | Offboarding membership not revoked | `revokeOrgMembership` via repo; scheduled jobs + `processDueOffboardingJobs` | **A — Pass** (demo job runner) |
+| H | Integration suite skipped / typecheck | RLS 25 passing; stale profile-preview types cleaned; `tsc` clean | **A — Pass** |
+
+**Suite:** 57 files, **437 passed**. Typecheck: pass. Lint: pre-existing errors remain (not introduced as gates).
+
+---
+
 ## Critical gates
 
 | Gate | Evidence | Bucket | Status |
 | --- | --- | --- | --- |
-| Durable storage selectable without silent demo fallback | `src/server/db/*`, `APP_DATA_MODE` in `src/config/env.ts`, `tests/unit/db-mode.test.ts`, migration `20261103000002_production_workforce_ops.sql` | A (factory) / D (full action migration) | **Partial** — repo factory + supabase impl exist; most mutations still call demo store until migrated |
-| Demo isolated from production writes | Demo mode default; supabase failures throw `StorageError` | A | Pass |
-| Attendance clock/break + offline queue | `src/server/actions/attendance.ts`, offline queue, `tests/unit/attendance*.test.ts` (22) | A | Pass (demo) |
-| Schedule templates / bulk / swaps | `schedule-ops` actions + unit tests (13) | A | Pass (demo) |
-| CSV import + invitations honesty + offboarding wizard | employee-import, invitation delivery, offboarding actions + 24 tests | A / B (live email) | Pass demo; email send needs `EMAIL_*` |
-| Native calc + provisional packs | `src/lib/payroll/rule-packs/*`, `docs/payroll-validation/*` | C | Engine ready; **live blocked** |
-| Sandbox payment + STP/super | `payroll-sandbox` actions + adapter tests | B | Sandbox pass; live credentials missing |
-| Tenant RLS / auth for supabase mode | Existing PGlite RLS tests + new ops table policies | B | Needs configured Supabase project + Auth wiring completion |
-| No live money / STP in tests | Sandbox flags `confirmSandbox: true`; compliance register blocked | A | Pass |
-
----
-
-## Journey coverage (unit / demo)
-
-| Journey | Coverage | Notes |
-| --- | --- | --- |
-| Import/invite → accept → onboard | Partial | CSV + invitations unit-tested; e2e browser not fully re-run in this pass |
-| Template → draft → publish | Partial | Template apply creates drafts; publish uses existing roster publish |
-| Swap → approve atomically | Unit | `shift-swap` tests |
-| Clock → offline → sync no dup | Unit | attendance + offline queue |
-| Correction → approve → payroll once | Partial | Correction + submitted timesheet path; pay-run still uses approved sheets |
-| Pay change → recalc | Existing | Fingerprints / needs_recalculation preserved |
-| Provisional calc → payslip | Unit | Fixtures provisional |
-| Payment timeout → no double pay | Unit | sandbox reconcile |
-| STP reject → correct → accept | Unit | sandbox only |
-| Offboarding → futures → history | Unit | offboarding execute |
-| Cross-org / permission boundaries | Partial | Prior trust-foundations + RLS suite |
-
-Unit suite at handoff: **52 files, 390 passed**.
+| Durable storage selectable without silent demo fallback | `getWorkforceRepo()`, `APP_DATA_MODE`, migration alignment | A / D | **Partial** — critical paths wired; remaining actions still `wf()` |
+| Demo isolated from production writes | Supabase failures throw `StorageError` | A | Pass |
+| Attendance clock/break + offline recovery | attendance actions + offline queue tests | A | Pass (demo) |
+| Schedule templates / bulk / swaps | Prior unit coverage | A | Pass (demo) |
+| CSV / invitations / offboarding membership revoke | Offboarding tests + wizard retain exception | A / B (email) | Pass demo |
+| Native calc + provisional packs | rule-packs + validation docs | C | Live blocked |
+| Sandbox payment + STP/super | sandbox adapters | B | Sandbox pass |
+| Tenant RLS | `tests/integration/supabase-rls.test.ts` (25) | A | **Pass** after claims + fixture verification fix |
+| No live money / STP in tests | Sandbox flags | A | Pass |
 
 ---
 
@@ -56,38 +53,35 @@ Unit suite at handoff: **52 files, 390 passed**.
 
 ### Credentials / configuration (Bucket B)
 
-1. `APP_DATA_MODE=supabase`
-2. `NEXT_PUBLIC_SUPABASE_URL`
-3. `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-4. `SUPABASE_SERVICE_ROLE_KEY`
-5. Supabase Auth enabled and session bridge fully replacing demo cookies for production users
-6. `EMAIL_PROVIDER` + `EMAIL_API_KEY` for real invitation delivery (otherwise `deliveryStatus=not_configured`)
-7. Live payment provider credentials (not sandbox)
-8. ATO STP Sending Service Provider credentials + test env
-9. Superannuation lodging / Payday Super pathway credentials
-10. Per-bank ABA acceptance evidence
+1. `APP_DATA_MODE=supabase` + URL + anon + service role  
+2. Supabase Auth session bridge completing demo-cookie replacement for production users  
+3. `EMAIL_*` for invitation delivery  
+4. Live payment provider, STP SSP, super lodging, bank ABA acceptance  
 
 ### Independent verification (Bucket C)
 
-1. Fair Work / payroll specialist sign-off for `au_retail_provisional_v1` and `au_hospitality_provisional_v1` (see `docs/payroll-validation/SIGN_OFF_CHECKLIST.md`)
-2. Pack status promotion to `reviewed` recorded in `docs/PAYROLL_COMPLIANCE_REGISTER.md`
-3. PAYG withholding tables replacing flat synthetic bps for live channel
-4. Privacy/TFN encrypted storage + OAIC retention rules for live sensitive capture
+1. Fair Work / payroll specialist sign-off (`docs/payroll-validation/SIGN_OFF_CHECKLIST.md`)  
+2. Promote packs from `pending_review` in compliance register  
+3. PAYG tables replacing synthetic withholding  
+4. Encrypted TFN/bank vault before live sensitive capture  
 
 ### Remaining engineering (Bucket D)
 
-1. Migrate remaining server actions/queries from direct `db()` usage onto `getWorkforceRepo()` / supabase repos
-2. End-to-end Playwright journeys against supabase mode
-3. Production encrypted vault for TFN/bank before enabling live sensitive-data collection UI
-4. Background job runner for effective-dated offboarding when `effectiveEndDate` is in the future (execute-now path exists)
+1. Migrate remaining schedule/workforce/messaging actions fully onto `getWorkforceRepo()`  
+2. Playwright e2e against supabase mode  
+3. Cron/route for `processDueOffboardingJobs` in production (demo runner exists)  
+4. Expand `listActiveEmployeesForPayroll` for mid-period terminations where required  
 
 ---
 
-## How to enable supabase mode (local/staging)
+## Competitor scope
 
-1. Apply all migrations under `supabase/migrations/` (including `20261103000002_production_workforce_ops.sql`).
-2. Set the four env vars listed above.
-3. Restart the app — boot fails closed if credentials are incomplete (no demo fallback).
-4. Use `getWorkforceRepo()` for new workforce reads/writes.
+See `docs/WORKPLACE_COMPETITOR_BENCHMARK.md` — task-based comparison; deliberate non-goals listed.
 
-See `docs/ARCHITECTURE.md` Data adapters section.
+## How to enable supabase mode
+
+1. Apply all migrations including `20261104000001_domain_alignment.sql`.  
+2. Set env vars; boot fails closed if incomplete.  
+3. Prefer `getWorkforceRepo()` for workforce writes.
+
+See `docs/ARCHITECTURE.md`.

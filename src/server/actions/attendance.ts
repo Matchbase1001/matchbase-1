@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionUser, requireEmployer } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
+import { dataMode, getWorkforceRepo } from "@/server/db";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { wf, workforceAudit } from "@/server/services/workforce";
@@ -14,6 +15,7 @@ import {
   lastCompletedSessionEvents,
   validateAttendanceOp,
 } from "@/lib/workforce/attendance";
+import { findOpenTimesheetForAssignment, mergeAttendanceOntoTimesheet } from "@/lib/workforce/payable-time";
 import type { AttendanceCorrection, AttendanceEvent, Employee, Timesheet } from "@/lib/domain/workforce";
 import { employerTimesheetsHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 
@@ -73,55 +75,53 @@ function findEmployeeForActor(args: {
   return employee;
 }
 
-function upsertSubmittedTimesheetFromClockOut(args: {
+async function buildSubmittedTimesheetFromClockOut(args: {
   employee: Employee;
   events: AttendanceEvent[];
   actorId: string;
   assignmentId?: string;
   workplaceId?: string;
-}): Timesheet | null {
-  const state = wf();
+}): Promise<Timesheet | null> {
+  const repo = getWorkforceRepo();
   const interval = completedIntervalFromEvents(args.events);
   if (!interval) return null;
 
+  const assignments = await repo.listShiftAssignments(args.employee.orgId, { employeeId: args.employee.id });
   const assignment =
-    (args.assignmentId
-      ? (state.shiftAssignments ?? []).find((a) => a.id === args.assignmentId && a.employeeId === args.employee.id)
-      : undefined) ??
-    (state.shiftAssignments ?? []).find(
+    (args.assignmentId ? assignments.find((a) => a.id === args.assignmentId) : undefined) ??
+    assignments.find(
       (a) =>
-        a.employeeId === args.employee.id &&
         a.status === "confirmed" &&
         new Date(a.startsAt).getTime() <= new Date(interval.startsAt).getTime() &&
         new Date(interval.endsAt).getTime() <= new Date(a.endsAt).getTime() + 4 * 3_600_000,
     );
-  const demand = assignment ? (state.shiftDemands ?? []).find((d) => d.id === assignment.shiftId) : undefined;
+  const demand = assignment ? await repo.getShiftDemand(args.employee.orgId, assignment.shiftId) : null;
+
+  // Org workplace labels still live on the demo org graph until orgs are on the repo.
+  const state = wf();
   const org = state.organisations.find((o) => o.id === args.employee.orgId);
-  const workplace =
-    args.workplaceId ??
-    demand?.workplaceId ??
-    args.employee.workplaceIds[0];
+  const workplace = args.workplaceId ?? demand?.workplaceId ?? args.employee.workplaceIds[0];
   const workplaceLabel =
     demand?.workplaceLabel ??
     org?.workplaces?.find((w) => w.id === workplace)?.label ??
     args.employee.roleTitle;
   const timezone = demand?.timezone ?? org?.settings?.timezone ?? "Australia/Sydney";
 
-  state.timesheets ??= [];
+  const timesheets = await repo.listTimesheets(args.employee.orgId, { employeeId: args.employee.id });
+  const unpaidBreakMinutes = interval.breaks
+    .filter((b) => !b.paid)
+    .reduce((sum, b) => sum + Math.max(0, (new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
+
+  // Canonical payable row: open timesheet for this assignment regardless of source (roster OR attendance).
   const existing =
     (assignment
-      ? state.timesheets.find(
-          (t) =>
-            t.employeeId === args.employee.id &&
-            t.assignmentId === assignment.id &&
-            t.source === "attendance" &&
-            !t.consumedByPayRunId &&
-            t.status !== "returned",
-        )
+      ? findOpenTimesheetForAssignment(timesheets, {
+          employeeId: args.employee.id,
+          assignmentId: assignment.id,
+        })
       : undefined) ??
-    state.timesheets.find(
+    timesheets.find(
       (t) =>
-        t.employeeId === args.employee.id &&
         t.source === "attendance" &&
         !t.consumedByPayRunId &&
         t.status !== "approved" &&
@@ -129,30 +129,29 @@ function upsertSubmittedTimesheetFromClockOut(args: {
         Math.abs(new Date(t.startsAt).getTime() - new Date(interval.startsAt).getTime()) < 60_000,
     );
 
-  const unpaidBreakMinutes = interval.breaks
-    .filter((b) => !b.paid)
-    .reduce((sum, b) => sum + Math.max(0, (new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
-
   if (existing) {
     if (existing.reservedByPayRunId || existing.consumedByPayRunId) {
       // Preserve reserved/consumed evidence — correction path only.
       return existing;
     }
-    existing.startsAt = interval.startsAt;
-    existing.endsAt = interval.endsAt;
-    existing.breaks = interval.breaks;
-    existing.unpaidBreakMinutes = unpaidBreakMinutes || undefined;
-    existing.attendanceEventIds = interval.eventIds;
-    existing.assignmentId = assignment?.id ?? existing.assignmentId;
-    existing.shiftId = assignment?.shiftId ?? existing.shiftId;
-    existing.workplaceLabel = workplaceLabel;
-    existing.timezone = timezone;
-    existing.status = "submitted";
-    existing.revision++;
-    existing.version++;
-    existing.updatedAt = now();
-    existing.submittedBy = args.actorId;
-    return existing;
+    const merged = mergeAttendanceOntoTimesheet(existing, {
+      startsAt: interval.startsAt,
+      endsAt: interval.endsAt,
+      breaks: interval.breaks,
+      unpaidBreakMinutes: unpaidBreakMinutes || undefined,
+      attendanceEventIds: interval.eventIds,
+      actorId: args.actorId,
+      now: now(),
+      source: "attendance",
+    });
+    const updated: Timesheet = {
+      ...merged,
+      assignmentId: assignment?.id ?? merged.assignmentId,
+      shiftId: assignment?.shiftId ?? merged.shiftId,
+      workplaceLabel,
+      timezone,
+    };
+    return repo.upsertTimesheet(updated, { expectedVersion: existing.version });
   }
 
   const ts: Timesheet = {
@@ -178,8 +177,7 @@ function upsertSubmittedTimesheetFromClockOut(args: {
     createdAt: now(),
     updatedAt: now(),
   };
-  state.timesheets.unshift(ts);
-  return ts;
+  return repo.upsertTimesheet(ts);
 }
 
 /**
@@ -219,16 +217,14 @@ export async function recordAttendanceEvent(
       orgId,
     });
 
-    state.attendanceEvents ??= [];
-    const existing = state.attendanceEvents.find((e) => e.orgId === employee.orgId && e.clientOpId === v.clientOpId);
+    const repo = getWorkforceRepo();
+    const prior = await repo.listAttendanceEvents(employee.orgId, { employeeId: employee.id });
+    const existing = prior.find((e) => e.clientOpId === v.clientOpId);
     if (existing) {
-      const sessionState = deriveAttendanceState(
-        state.attendanceEvents.filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId),
-      );
+      const sessionState = deriveAttendanceState(prior);
       return { eventId: existing.id, sessionState, idempotent: true };
     }
 
-    const prior = state.attendanceEvents.filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId);
     const stateNow = deriveAttendanceState(prior);
     const valid = validateAttendanceOp(stateNow, v.kind);
     if (!valid.ok) throw new UserFacingError(valid.error);
@@ -248,14 +244,14 @@ export async function recordAttendanceEvent(
       recordedBy: session.user.id,
       createdAt: received,
     };
-    state.attendanceEvents.unshift(event);
+    const saved = await repo.insertAttendanceEvent(event);
 
     let timesheetId: string | undefined;
     if (v.kind === "clock_out") {
-      const all = state.attendanceEvents.filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId);
+      const all = [...prior, saved];
       const completed = lastCompletedSessionEvents(all);
       const assignmentHint = v.assignmentId ?? completed.map(assignmentIdOf).find(Boolean);
-      const ts = upsertSubmittedTimesheetFromClockOut({
+      const ts = await buildSubmittedTimesheetFromClockOut({
         employee,
         events: all,
         actorId: session.user.id,
@@ -282,16 +278,15 @@ export async function recordAttendanceEvent(
       }
     }
 
-    workforceAudit(employee.orgId, session.user.id, `attendance.${v.kind}`, event.id, v.deviceAt);
-    commit();
+    workforceAudit(employee.orgId, session.user.id, `attendance.${v.kind}`, saved.id, v.deviceAt);
+    // Demo repo already commits attendance/timesheet writes; persist audit/notify side effects.
+    if (dataMode() === "demo") commit();
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/payroll/timesheets");
     revalidatePath("/employer/roster");
 
-    const sessionState = deriveAttendanceState(
-      state.attendanceEvents.filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId),
-    );
-    return { eventId: event.id, sessionState, timesheetId };
+    const sessionState = deriveAttendanceState([...prior.filter((e) => e.id !== saved.id), saved]);
+    return { eventId: saved.id, sessionState, timesheetId };
   });
 }
 

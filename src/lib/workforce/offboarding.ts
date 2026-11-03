@@ -61,6 +61,8 @@ export type OffboardingExecuteEffects = {
   endEmployment: boolean;
   withdrawFutureAssignments: boolean;
   revokeTeamChatEligibility: boolean;
+  /** Revoke org_members row unless retainOrgMembership was deliberately authorised. */
+  revokeOrgMembership: boolean;
   keepHistoricalPayslips: true;
 };
 
@@ -68,12 +70,14 @@ export function planOffboardingExecuteEffects(
   disposition: FutureShiftsDisposition,
   effectiveEndDate: string,
   at = new Date(),
+  opts?: { retainOrgMembership?: boolean },
 ): OffboardingExecuteEffects {
   const apply = shouldApplyOffboardingNow(effectiveEndDate, at);
   return {
     endEmployment: apply,
     withdrawFutureAssignments: apply && disposition === "withdraw_future",
     revokeTeamChatEligibility: apply,
+    revokeOrgMembership: apply && !opts?.retainOrgMembership,
     keepHistoricalPayslips: true,
   };
 }

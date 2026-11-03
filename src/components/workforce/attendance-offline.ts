@@ -44,7 +44,12 @@ export function saveAttendanceQueue(queue: AttendanceOfflineQueue): void {
   s.setItem(queueKey(queue.userId, queue.employmentId), serializeQueue(pruned));
 }
 
-/** Clear all attendance queues for a user (shared-device logout). */
+/**
+ * Shared-device logout hygiene: drop only server-confirmed (synced) ops.
+ * Pending / syncing / failed / conflict ops stay keyed by userId so the next
+ * person on the device cannot read them, and the owner can finish sync after
+ * signing back in. Never claim queued work is server-saved.
+ */
 export function clearAttendanceQueueForUser(userId: string): void {
   const s = storage();
   if (!s) return;
@@ -54,7 +59,29 @@ export function clearAttendanceQueueForUser(userId: string): void {
     const k = s.key(i);
     if (k?.startsWith(prefix)) keys.push(k);
   }
-  for (const k of keys) s.removeItem(k);
+  for (const k of keys) {
+    const raw = s.getItem(k);
+    if (!raw) {
+      s.removeItem(k);
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(raw) as AttendanceOfflineQueue;
+      if (!Array.isArray(parsed?.ops)) {
+        s.removeItem(k);
+        continue;
+      }
+      const keep = parsed.ops.filter((o) => o.status !== "synced");
+      if (keep.length === 0) {
+        s.removeItem(k);
+        continue;
+      }
+      s.setItem(k, serializeQueue({ ...parsed, ops: keep }));
+    } catch {
+      // Corrupt entries are removed so they cannot leak across sessions.
+      s.removeItem(k);
+    }
+  }
 }
 
 export function queueAttendanceOp(args: {

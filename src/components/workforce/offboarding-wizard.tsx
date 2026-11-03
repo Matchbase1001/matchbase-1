@@ -88,6 +88,7 @@ function OffboardingWizardSheet({
   const [documentsNote, setDocumentsNote] = useState("Returnables / equipment noted");
   const [finalPayNote, setFinalPayNote] = useState("Final pay to be reviewed in the next pay run — payslips kept");
   const [accessConfirmed, setAccessConfirmed] = useState(false);
+  const [retainMembership, setRetainMembership] = useState(false);
 
   const step = STEPS[stepIdx]!;
 
@@ -97,6 +98,7 @@ function OffboardingWizardSheet({
       effectiveEndDate: endDate,
       reason,
       futureShiftsDisposition: disposition,
+      retainOrgMembership: retainMembership,
       pendingRequestsNote,
       outstandingTimeNote,
       documentsNote,
@@ -184,15 +186,26 @@ function OffboardingWizardSheet({
             </Field>
           ) : null}
           {step === "accessRevocation" ? (
-            <label className="flex items-start gap-2">
-              <Checkbox checked={accessConfirmed} onCheckedChange={(c) => setAccessConfirmed(c === true)} />
-              <span>
-                <span className="font-medium">Confirm access revocation</span>
-                <span className="block text-xs text-muted-foreground">
-                  Ending employment closes active workplace actions and team chat eligibility. Org admin membership is separate.
+            <div className="space-y-3">
+              <label className="flex items-start gap-2">
+                <Checkbox checked={accessConfirmed} onCheckedChange={(c) => setAccessConfirmed(c === true)} />
+                <span>
+                  <span className="font-medium">Confirm access revocation</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Ending employment revokes workplace access and removes organisation membership unless you deliberately retain it as an authorised exception. Historical payslips stay available.
+                  </span>
                 </span>
-              </span>
-            </label>
+              </label>
+              <label className="flex items-start gap-2">
+                <Checkbox checked={retainMembership} onCheckedChange={(c) => setRetainMembership(c === true)} />
+                <span>
+                  <span className="font-medium">Retain organisation membership</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Only for people who remain separately authorised (for example a hiring manager). Leave unchecked to revoke membership with employment.
+                  </span>
+                </span>
+              </label>
+            </div>
           ) : null}
         </div>
 

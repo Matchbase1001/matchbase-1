@@ -169,7 +169,7 @@ export function UserMenu({
         ) : null}
         <DropdownMenuItem
           onSelect={() => {
-            // Queue is keyed by userId+employmentId; clear on logout for shared devices.
+            // Shared-device logout: drop synced ops only; keep pending punches for the same userId.
             if (userId) clearAttendanceQueueForUser(userId);
             void logout();
           }}

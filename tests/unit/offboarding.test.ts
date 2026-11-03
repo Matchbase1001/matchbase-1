@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   executeOffboardingCase,
+  processDueOffboardingJobs,
   startOffboardingCase,
   updateOffboardingCase,
 } from "@/server/actions/offboarding";
@@ -11,6 +12,7 @@ import { db } from "@/server/demo/store";
 import type { DemoState } from "@/server/demo/state";
 import type { Employee, Payslip, ShiftAssignment } from "@/lib/domain/workforce";
 import { canUseTeamChat } from "@/server/services/team-chat";
+import { __resetWorkforceRepoCacheForTests, getWorkforceRepo } from "@/server/db";
 
 const jar = new Map<string, string>();
 vi.mock("next/headers", () => ({
@@ -82,6 +84,7 @@ function ensureTestEmployee(): Employee {
 
 beforeEach(() => {
   jar.clear();
+  __resetWorkforceRepoCacheForTests();
   const s = state();
   s.offboardingCases = [];
   ensureTestEmployee();
@@ -217,5 +220,103 @@ describe("executeOffboardingCase side effects", () => {
     expect(executed.data!.ended).toBe(false);
     expect(executed.data!.status).toBe("scheduled");
     expect(state().employees!.find((e) => e.id === emp.id)!.status).toBe("active");
+    const job = (state().scheduledWorkforceJobs ?? []).find((j) => j.payload.caseId === caseId);
+    expect(job?.status).toBe("pending");
+    expect(job?.idempotencyKey).toBe(`offboarding_execute:${caseId}`);
+  });
+
+  it("revokes organisation membership when access revocation is confirmed", async () => {
+    asMaya();
+    const emp = ensureTestEmployee();
+    const s = state();
+    s.members = [
+      ...(s.members ?? []).filter((m) => !(m.orgId === "org_northwind" && m.userId === emp.userId)),
+      {
+        id: "mem_offboard_fixture",
+        orgId: "org_northwind",
+        userId: emp.userId!,
+        role: "recruiter",
+        title: "Store lead",
+        assignedJobIds: [],
+        joinedAt: new Date().toISOString(),
+      },
+    ];
+    const today = new Date().toISOString().slice(0, 10);
+    const started = await startOffboardingCase({ employeeId: emp.id, effectiveEndDate: today });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    const caseId = started.data!.caseId;
+    for (const patch of [
+      { markStepDone: "effectiveEndDate" as const },
+      { reason: "dismissal" as const, markStepDone: "reason" as const },
+      { futureShiftsDisposition: "withdraw_future" as const, markStepDone: "futureShifts" as const },
+      { pendingRequestsNote: "n", markStepDone: "pendingRequests" as const },
+      { outstandingTimeNote: "n", markStepDone: "outstandingTime" as const },
+      { documentsNote: "n", markStepDone: "documents" as const },
+      { finalPayReviewNote: "n", markStepDone: "finalPayReview" as const },
+      { accessRevocationConfirmed: true, retainOrgMembership: false, markStepDone: "accessRevocation" as const },
+    ]) {
+      const u = await updateOffboardingCase({ caseId, effectiveEndDate: today, ...patch });
+      expect(u.ok).toBe(true);
+    }
+
+    const repo = getWorkforceRepo();
+    const revokeSpy = vi.spyOn(repo, "revokeOrgMembership");
+    const upsertCaseSpy = vi.spyOn(repo, "upsertOffboardingCase");
+    const upsertEmpSpy = vi.spyOn(repo, "upsertEmployee");
+
+    const executed = await executeOffboardingCase(caseId);
+    expect(executed.ok).toBe(true);
+    expect(revokeSpy).toHaveBeenCalledWith("org_northwind", emp.userId);
+    expect(upsertCaseSpy).toHaveBeenCalled();
+    expect(upsertEmpSpy).toHaveBeenCalled();
+    expect((state().members ?? []).some((m) => m.userId === emp.userId && m.orgId === "org_northwind")).toBe(false);
+    const case_ = (state().offboardingCases ?? []).find((c) => c.id === caseId)!;
+    expect(case_.accessRevocationResult?.membershipRevoked).toBe(true);
+    // restore employee for other suites
+    const after = state().employees!.find((e) => e.id === emp.id)!;
+    after.status = "active";
+    after.endDate = undefined;
+    revokeSpy.mockRestore();
+    upsertCaseSpy.mockRestore();
+    upsertEmpSpy.mockRestore();
+  });
+
+  it("processDueOffboardingJobs executes a scheduled case when the date arrives", async () => {
+    asMaya();
+    const emp = ensureTestEmployee();
+    const future = "2099-07-01";
+    const started = await startOffboardingCase({ employeeId: emp.id, effectiveEndDate: future });
+    if (!started.ok) return;
+    const caseId = started.data!.caseId;
+    for (const key of ["effectiveEndDate", "reason", "futureShifts", "pendingRequests", "outstandingTime", "documents", "finalPayReview", "accessRevocation"] as const) {
+      await updateOffboardingCase({
+        caseId,
+        effectiveEndDate: future,
+        reason: "contract_cessation",
+        futureShiftsDisposition: "withdraw_future",
+        pendingRequestsNote: "n",
+        outstandingTimeNote: "n",
+        documentsNote: "n",
+        finalPayReviewNote: "n",
+        accessRevocationConfirmed: true,
+        markStepDone: key,
+      });
+    }
+    const scheduled = await executeOffboardingCase(caseId);
+    expect(scheduled.ok && scheduled.data?.status === "scheduled").toBe(true);
+
+    // Advance time past the effective date via processDue asOf.
+    const res = await processDueOffboardingJobs(new Date("2099-07-02T12:00:00.000Z"));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data!.succeeded).toBeGreaterThanOrEqual(1);
+    expect(state().employees!.find((e) => e.id === emp.id)!.status).toBe("ended");
+    const job = (state().scheduledWorkforceJobs ?? []).find((j) => j.payload.caseId === caseId);
+    expect(job?.status).toBe("succeeded");
+
+    const after = state().employees!.find((e) => e.id === emp.id)!;
+    after.status = "active";
+    after.endDate = undefined;
   });
 });

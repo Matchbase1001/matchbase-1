@@ -2,12 +2,21 @@ import "server-only";
 import { commit, db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { StorageError } from "./errors";
-import type { WorkforceRepo } from "./workforce-repo";
+import type { ListOffboardingCasesOpts, WorkforceRepo } from "./workforce-repo";
 
 function assertVersion(actual: number, expected: number | undefined, label: string) {
   if (expected !== undefined && actual !== expected) {
     throw new StorageError(`${label} changed since you loaded it (version conflict).`, "conflict");
   }
+}
+
+function statusMatches(
+  status: string,
+  filter: ListOffboardingCasesOpts["status"],
+): boolean {
+  if (!filter) return true;
+  if (Array.isArray(filter)) return filter.includes(status as never);
+  return status === filter;
 }
 
 export function createDemoWorkforceRepo(): WorkforceRepo {
@@ -34,6 +43,15 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       }
       commit();
       return employee;
+    },
+
+    async listActiveEmployeesForPayroll(orgId) {
+      const state = wf();
+      // Include active staff plus ended employees that still have an endDate
+      // (callers apply period filters for partial-period / termination weeks).
+      return (state.employees ?? []).filter(
+        (e) => e.orgId === orgId && (e.status === "active" || (e.status === "ended" && !!e.endDate)),
+      );
     },
 
     async listShiftDemands(orgId, opts) {
@@ -140,6 +158,44 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       state.attendanceEvents.unshift(event);
       commit();
       return event;
+    },
+
+    async listOffboardingCases(orgId, opts) {
+      const state = wf();
+      return (state.offboardingCases ?? []).filter((c) => {
+        if (c.orgId !== orgId) return false;
+        if (opts?.employeeId && c.employeeId !== opts.employeeId) return false;
+        if (!statusMatches(c.status, opts?.status)) return false;
+        return true;
+      });
+    },
+
+    async getOffboardingCase(orgId, id) {
+      const state = wf();
+      return (state.offboardingCases ?? []).find((c) => c.id === id && c.orgId === orgId) ?? null;
+    },
+
+    async upsertOffboardingCase(case_, opts) {
+      const state = wf();
+      state.offboardingCases ??= [];
+      const idx = state.offboardingCases.findIndex((c) => c.id === case_.id && c.orgId === case_.orgId);
+      if (idx >= 0) {
+        assertVersion(state.offboardingCases[idx]!.version, opts?.expectedVersion, "Offboarding case");
+        state.offboardingCases[idx] = case_;
+      } else {
+        state.offboardingCases.unshift(case_);
+      }
+      commit();
+      return case_;
+    },
+
+    async revokeOrgMembership(orgId, userId) {
+      const state = db();
+      const before = state.members.length;
+      state.members = state.members.filter((m) => !(m.orgId === orgId && m.userId === userId));
+      const revoked = state.members.length < before;
+      if (revoked) commit();
+      return { revoked };
     },
   };
 }

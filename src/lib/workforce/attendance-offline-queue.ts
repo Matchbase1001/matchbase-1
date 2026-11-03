@@ -38,6 +38,22 @@ export function emptyQueue(userId: string, employmentId: string): AttendanceOffl
   return { version: ATTENDANCE_QUEUE_VERSION, userId, employmentId, ops: [] };
 }
 
+/**
+ * Ops left in `syncing` after a reload/crash must retry with the same clientOpId.
+ * Never drop them — server may or may not have accepted the punch.
+ */
+export function recoverInterruptedOps(queue: AttendanceOfflineQueue): AttendanceOfflineQueue {
+  if (!queue.ops.some((o) => o.status === "syncing")) return queue;
+  return {
+    ...queue,
+    ops: queue.ops.map((o) =>
+      o.status === "syncing"
+        ? { ...o, status: "pending" as const, lastError: o.lastError ?? "Interrupted before sync confirmed — retrying with same id." }
+        : o,
+    ),
+  };
+}
+
 export function parseQueue(raw: string | null | undefined, userId: string, employmentId: string): AttendanceOfflineQueue {
   if (!raw) return emptyQueue(userId, employmentId);
   try {
@@ -46,7 +62,7 @@ export function parseQueue(raw: string | null | undefined, userId: string, emplo
       return emptyQueue(userId, employmentId);
     }
     if (!Array.isArray(parsed.ops)) return emptyQueue(userId, employmentId);
-    return parsed;
+    return recoverInterruptedOps(parsed);
   } catch {
     return emptyQueue(userId, employmentId);
   }
@@ -71,7 +87,8 @@ export function enqueueOp(
 }
 
 export function opsNeedingSync(queue: AttendanceOfflineQueue): QueuedAttendanceOp[] {
-  return queue.ops.filter((o) => o.status === "pending" || o.status === "failed");
+  // Include syncing so overlapping tabs / post-reload recovery still flush.
+  return queue.ops.filter((o) => o.status === "pending" || o.status === "failed" || o.status === "syncing");
 }
 
 export function markOpStatus(

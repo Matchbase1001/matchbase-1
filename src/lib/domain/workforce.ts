@@ -63,6 +63,13 @@ export interface Employee {
     | "transfer";
   /** Reviewed employment-terms hourly rate (cents). Payroll never falls back to a shared invented rate when this is set. */
   hourlyRateCents?: number;
+  /**
+   * Explicit pay arrangement. Required for salaried inclusion without timesheets.
+   * Never infer "salaried" solely from a missing hourly rate.
+   */
+  payArrangement?: "hourly" | "salaried" | "salary_and_overtime";
+  /** Weekly salary cents when payArrangement is salaried / salary_and_overtime. */
+  salaryCentsWeekly?: number;
   status: EmployeeStatus;
   availability?: WeeklyAvailability;
   leave: LeaveRecord[];
@@ -178,11 +185,25 @@ export interface OffboardingCase {
   outstandingTimeNote?: string;
   documentsNote?: string;
   finalPayReviewNote?: string;
+  /** Manager confirmed the access step in the wizard (required before execute). */
   accessRevocationConfirmed?: boolean;
+  /**
+   * Deliberate exception: keep a separately authorised org membership after employment ends
+   * (e.g. they remain a hiring manager). Default false — employment-linked access is revoked.
+   */
+  retainOrgMembership?: boolean;
+  /** Set when membership was actually removed (or skipped via retainOrgMembership). */
+  accessRevocationResult?: {
+    membershipRevoked: boolean;
+    membershipRetained: boolean;
+    memberId?: ID;
+  };
   checklist: Partial<Record<OffboardingStepKey, { done: boolean; note?: string }>>;
   startedBy: ID;
   executedAt?: ISODate;
   executedBy?: ID;
+  /** When scheduled for a future effective date, durable job id for retryable execution. */
+  scheduledJobId?: ID;
   version: number;
   createdAt: ISODate;
   updatedAt: ISODate;
