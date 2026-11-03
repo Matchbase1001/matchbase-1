@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { canActAsVerifiedOrganisation, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
-import { requireEmployer, type EmployerContext } from "@/server/auth/session";
+import { assertJobAccess, requireEmployer, type EmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { isDiscoverableBy } from "@/server/queries/marketplace";
 import { audit, notify } from "@/server/services/audit";
@@ -32,12 +32,24 @@ export async function inviteCandidate(candidateId: string, jobId: string, messag
     if (!canActAsVerifiedOrganisation(ctx.org)) throw new UserFacingError(PUBLISH_BLOCKED_MESSAGE);
     const state = db();
     const c = discoverableCandidate(ctx, candidateId);
-    const job = state.jobs.find((j) => j.id === jobId && j.orgId === ctx.org.id);
-    if (!job || job.status !== "open") throw new UserFacingError("Choose an open job to invite this candidate to.");
+    if (!jobId?.trim()) throw new UserFacingError("Choose a job to invite this candidate to.");
+    // Tenant + assigned-job + location scope — same helpers as company invitations.
+    const job = assertJobAccess(
+      ctx,
+      state.jobs.find((j) => j.id === jobId),
+    );
+    if (job.status !== "open") throw new UserFacingError("Choose an open job to invite this candidate to.");
     const text = z.string().trim().min(20, "Write a short personal message (at least 20 characters).").max(1000).parse(message);
-    if (state.candidateInvitations.some((i) => i.candidateId === c.id && i.jobId === job.id)) throw new UserFacingError("You've already invited this candidate to this job.");
+    if (state.candidateInvitations.some((i) => i.candidateId === c.id && i.jobId === job.id && i.status === "pending")) {
+      throw new UserFacingError("You've already invited this candidate to this job.");
+    }
     if (state.applications.some((a) => a.candidateId === c.id && a.jobId === job.id)) throw new UserFacingError("This candidate has already applied to this job.");
     if (!rateLimit(`invite:${ctx.org.id}`, INVITES_PER_DAY, 86_400_000).ok) throw new UserFacingError(`Your organisation can send up to ${INVITES_PER_DAY} invitations a day.`);
+
+    // Concurrent duplicate guard: re-check after rate limit before insert.
+    if (state.candidateInvitations.some((i) => i.candidateId === c.id && i.jobId === job.id && i.status === "pending")) {
+      throw new UserFacingError("You've already invited this candidate to this job.");
+    }
 
     state.candidateInvitations.unshift({
       id: newId("inv"),

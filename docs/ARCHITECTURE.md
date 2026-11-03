@@ -60,6 +60,8 @@ Marketing pages are static. Everything else is dynamically rendered per request 
 
 **Attendance corrections + shift self-read:** `attendance_corrections` columns match domain (`related_event_ids`, `requested_by`, …) via `20261104000005_attendance_corrections_domain_and_shift_self_read.sql`. Repo methods `list/get/insert/upsertAttendanceCorrection` and `markPayRunNeedsRecalculation` (service-role for pay-run status). Employees can SELECT their own `shift_demands` / `shift_assignments` without org membership.
 
+**Built-in permission reconciliation:** Catalog version `BUILT_IN_DEFAULTS_VERSION` (v3). Untouched historical fingerprints are auto-narrowed; ambiguous built-in customisations become `access_review_items` (never silently claimed migrated). Payroll operator / approver / desk presets are first-class built-ins. See `src/lib/access/reconcile-built-in-sets.ts` and migration `20261104000007`.
+
 **Payable time:** Planned draft + completed attendance evidence (including exact-match hours) submits for review. Approved + unchanged inputs keeps approval. Approved + changed inputs revokes approval. Clock-out retries reconcile the session for that clock_out event id (`completedIntervalForClockOutEvent`), not merely the latest completed session.
 
 ### Demo adapter (default)

@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { roleForSet } from "@/lib/access/member-access";
 import { isFullAccess, normalisePermissions, type Permission } from "@/lib/access/permissions";
+import { BUILT_IN_DEFAULTS_VERSION } from "@/lib/access/permission-set-history";
+import { applyAccessReviewDecision } from "@/lib/access/reconcile-built-in-sets";
+import { ensureBuiltInSets, previewBuiltInReconciliation } from "@/server/demo/access-backfill";
 import { requireSensitive } from "@/server/auth/passcode";
 import type { EmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
@@ -101,6 +104,83 @@ export async function deletePermissionSet(id: string): Promise<ActionResult> {
     audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.permission_set_deleted", targetType: "permission_set", targetId: id, detail: set.name });
     commit();
     revalidatePath("/employer/team", "layout");
+    return undefined;
+  });
+}
+
+/**
+ * Preview built-in set reconciliation for the active org (counts + summary).
+ * Does not claim migration complete — pending review items remain explicit.
+ */
+export async function previewAccessReconciliation(): Promise<
+  ActionResult<{ summary: string[]; updated: number; created: number; pendingReviews: number }>
+> {
+  return run(async () => {
+    const ctx = await requireSensitive("team:manage");
+    const preview = previewBuiltInReconciliation(db(), ctx.org.id);
+    return {
+      summary: preview.summary,
+      updated: preview.updatedSetIds.length,
+      created: preview.createdSetIds.length,
+      pendingReviews: preview.reviewItems.filter((r) => r.status === "pending_owner_review").length,
+    };
+  });
+}
+
+/** Apply catalog reconciliation for this org (idempotent). */
+export async function runAccessReconciliation(): Promise<
+  ActionResult<{ summary: string[]; pendingReviews: number }>
+> {
+  return run(async () => {
+    const ctx = await requireSensitive("team:manage");
+    const state = db();
+    const result = ensureBuiltInSets(state, ctx.org.id);
+    for (const m of state.members.filter((x) => x.orgId === ctx.org.id && x.role !== "owner")) {
+      syncMembers(m.permissionSetId ?? "");
+    }
+    audit({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "team.access_reconciled",
+      targetType: "organisation",
+      targetId: ctx.org.id,
+      detail: `v${BUILT_IN_DEFAULTS_VERSION}; updated=${result.updatedSetIds.length}; created=${result.createdSetIds.length}; reviews=${result.reviewItems.filter((r) => r.status === "pending_owner_review").length}`,
+    });
+    commit();
+    revalidatePath("/employer", "layout");
+    return {
+      summary: result.summary,
+      pendingReviews: result.reviewItems.filter((r) => r.status === "pending_owner_review").length,
+    };
+  });
+}
+
+/** Owner decision on an ambiguous built-in set review item. */
+export async function resolveAccessReviewItem(
+  reviewId: string,
+  decision: "accepted_proposed" | "kept_custom",
+): Promise<ActionResult> {
+  return run(async () => {
+    const ctx = await requireSensitive("team:manage");
+    const state = db();
+    state.accessReviewItems ??= [];
+    const item = state.accessReviewItems.find((r) => r.id === reviewId && r.orgId === ctx.org.id);
+    if (!item) throw new UserFacingError("Access review item not found.");
+    if (item.status !== "pending_owner_review") throw new UserFacingError("This review is already resolved.");
+    const applied = applyAccessReviewDecision(state.permissionSets, item, decision);
+    state.permissionSets = applied.sets;
+    Object.assign(item, applied.item);
+    syncMembers(item.setId);
+    audit({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: decision === "accepted_proposed" ? "team.access_review_accepted" : "team.access_review_kept_custom",
+      targetType: "permission_set",
+      targetId: item.setId,
+      detail: item.setName,
+    });
+    commit();
+    revalidatePath("/employer", "layout");
     return undefined;
   });
 }

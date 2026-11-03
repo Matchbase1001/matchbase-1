@@ -86,21 +86,25 @@ Last updated: 2026-11-03 (completion lead pass at `c01addb`+).
 
 ### Remaining engineering (Bucket D)
 
-1. Messaging / team chat, swaps, extra-hours, offers/contracts, payslips/onboarding portal adapters  
+1. Messaging / team chat durable Supabase adapters (reliability UX done on demo store; 20s poll ≠ realtime)  
 2. Signup / OAuth account creation still demo-bound (login migrated)  
-3. Playwright e2e against supabase mode (+ live RLS for shift self-read / corrections)  
+3. Playwright / browser e2e (draft switch, failed send/retry, scroll, mobile IME, supabase mode, RLS)  
 4. Supported `salary_and_overtime` or keep hard-reject  
-5. Scheduling depth, hiring handoff, coordination UX (tracker / What changes? remain; Question link shipped)  
+5. Scheduling depth, coordination UX (tracker / What changes? remain; Question link shipped)  
 6. Correction notifications under supabase (audit/notify still demo-gated)  
-7. Wire Access & permissions UI to `describeEffectiveAccess` plain-language preview  
-8. Apply migration `20261104000006_role_permission_allowlists.sql` — **owners must review access reductions** for recruiters/HMs/workplace managers (custom sets unchanged)  
-7. Authoritative shared records (R7): keep adapters/UI on the single SoT per entity — see `docs/SOURCE_OF_TRUTH.md` and competing-copy risks listed there (availability mirror, offer→rate seed, weekly timesheet grid vs attendance, query paths still on `db()`)
+7. Access review UI for pending `access_review_items` (actions exist: `previewAccessReconciliation` / `resolveAccessReviewItem`)  
+8. Authoritative shared records competing-copy risks — see `docs/SOURCE_OF_TRUTH.md`  
+
+### Access migration (required ops)
+
+Apply `20261104000006` **and** `20261104000007_permission_set_reconciliation_and_payroll_presets.sql`.  
+**0006 alone does not correct saved permission sets.** 0007 reconciles untouched historical built-ins, queues ambiguous customisations for owner review, and creates payroll operator/approver/desk presets. Demo: `ensureBuiltInSets` / `runAccessReconciliation`.
 
 ---
 
 ## How to enable supabase mode
 
-1. Apply all migrations including `20261104000001_domain_alignment.sql`, `20261104000002_scheduled_jobs_ops.sql`, `20261104000003_notification_kinds_workplace.sql`, `20261104000004_offboarding_worker_recovery.sql`, `20261104000005_attendance_corrections_domain_and_shift_self_read.sql`.  
+1. Apply all migrations through `20261104000007_permission_set_reconciliation_and_payroll_presets.sql` (includes 0004–0006).  
 2. Set env vars; boot fails closed if incomplete.  
 3. Prefer `getWorkforceRepo()` / `loadOrgWorkforce()` for workforce reads.  
 4. Schedule: `POST /api/internal/offboarding/run` with `Authorization: Bearer $OFFBOARDING_JOB_SECRET`.

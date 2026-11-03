@@ -72,6 +72,8 @@ export interface DemoState {
   organisationClaims?: OrganisationClaim[];
   members: OrgMember[];
   permissionSets: PermissionSet[];
+  /** Owner-facing access reconciliation queue (built-in set migrations). */
+  accessReviewItems?: import("@/lib/access/reconcile-built-in-sets").AccessReviewItem[];
   orgInvitations: OrgInvitation[];
   jobs: Job[];
   candidates: Candidate[];

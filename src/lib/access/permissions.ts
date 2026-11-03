@@ -216,7 +216,14 @@ export const LEVEL_PRESETS: Record<PermissionLevel, { label: string; description
   full: { label: "Full", description: "Everything except changing the plan and payment details.", permissions: FULL_ACCESS_PERMISSIONS },
 };
 
-export type BuiltInSetKey = "full_access" | "recruiter" | "hiring_manager" | "workplace_manager";
+export type BuiltInSetKey =
+  | "full_access"
+  | "recruiter"
+  | "hiring_manager"
+  | "workplace_manager"
+  | "payroll_operator"
+  | "payroll_approver"
+  | "payroll_desk";
 
 /**
  * Workplace oversight: draft roster, team directory, leave/timesheet decisions.
@@ -247,7 +254,7 @@ export const PAYROLL_OPERATOR_PERMISSIONS: Permission[] = [
   "analytics:view",
 ];
 
-/** Payroll approver: authorise and finalise (plus view). Combine with operator for full payroll desk. */
+/** Payroll approver: authorise and finalise (plus view). No hiring/billing/access admin. */
 export const PAYROLL_APPROVER_PERMISSIONS: Permission[] = [
   "employees:view",
   "payroll:view",
@@ -256,9 +263,33 @@ export const PAYROLL_APPROVER_PERMISSIONS: Permission[] = [
   "payroll:report",
 ];
 
-export const BUILT_IN_SETS: Record<BuiltInSetKey, { name: string; description: string; level: PermissionLevel; permissions: Permission[]; assignedJobsOnly: boolean }> = {
-  full_access: { name: "Full access", description: "Everything except changing the plan and payment details.", level: "full", permissions: FULL_ACCESS_PERMISSIONS, assignedJobsOnly: false },
-  recruiter: { name: "Recruiter", description: "Runs hiring across all jobs: candidates, clarifications, interviews and the talent pool.", level: "enhanced", permissions: ROLE_PERMISSIONS.recruiter, assignedJobsOnly: false },
+/**
+ * Small-business combined payroll desk: prepare + approve in one set.
+ * Product assigns one set per member — use this instead of stacking two sets.
+ * Still no billing or team access administration.
+ */
+export const PAYROLL_DESK_PERMISSIONS: Permission[] = ALL_PERMISSIONS.filter(
+  (p) => PAYROLL_OPERATOR_PERMISSIONS.includes(p) || PAYROLL_APPROVER_PERMISSIONS.includes(p),
+);
+
+export const BUILT_IN_SETS: Record<
+  BuiltInSetKey,
+  { name: string; description: string; level: PermissionLevel; permissions: Permission[]; assignedJobsOnly: boolean }
+> = {
+  full_access: {
+    name: "Full access",
+    description: "Everything except changing the plan and payment details.",
+    level: "full",
+    permissions: FULL_ACCESS_PERMISSIONS,
+    assignedJobsOnly: false,
+  },
+  recruiter: {
+    name: "Recruiter",
+    description: "Runs hiring across all jobs: candidates, clarifications, interviews and the talent pool. No roster ops, timesheets or payroll.",
+    level: "enhanced",
+    permissions: ROLE_PERMISSIONS.recruiter,
+    assignedJobsOnly: false,
+  },
   hiring_manager: {
     name: "Hiring manager",
     description: "Only the jobs they're assigned to or create. Can publish jobs, review applicants and give feedback.",
@@ -268,9 +299,34 @@ export const BUILT_IN_SETS: Record<BuiltInSetKey, { name: string; description: s
   },
   workplace_manager: {
     name: "Workplace manager",
-    description: "Draft schedule, My Team directory, leave and timesheet oversight. Does not publish roster by default, end employment, approve pay runs, or manage billing.",
+    description:
+      "Draft schedule, My Team directory, leave and timesheet oversight. Does not publish roster by default, end employment, approve pay runs, or manage billing.",
     level: "standard",
     permissions: WORKPLACE_MANAGER_PERMISSIONS,
+    assignedJobsOnly: false,
+  },
+  payroll_operator: {
+    name: "Payroll operator",
+    description:
+      "Payroll setup, timesheet review and pay-run calculation. Cannot finalise payroll, export ABA, manage billing or access.",
+    level: "standard",
+    permissions: PAYROLL_OPERATOR_PERMISSIONS,
+    assignedJobsOnly: false,
+  },
+  payroll_approver: {
+    name: "Payroll approver",
+    description:
+      "Review and finalise pay runs, plus payment export/reporting. Cannot change payroll setup data or manage hiring/billing/access.",
+    level: "standard",
+    permissions: PAYROLL_APPROVER_PERMISSIONS,
+    assignedJobsOnly: false,
+  },
+  payroll_desk: {
+    name: "Payroll desk",
+    description:
+      "Prepare and approve payroll in one set for small teams. Cannot manage billing or team access. Prefer separate operator/approver where duties must be split.",
+    level: "enhanced",
+    permissions: PAYROLL_DESK_PERMISSIONS,
     assignedJobsOnly: false,
   },
 };

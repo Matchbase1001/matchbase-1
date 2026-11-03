@@ -457,11 +457,21 @@ export interface Offer {
   status: OfferStatus;
   roleTitle: string;
   workplaceLabel: string;
+  /** Stable workplace IDs when known; preferred over label matching at employment handover. */
+  workplaceIds?: ID[];
   employmentTypes: EmploymentType[];
   startDate: ISODate;
+  /** Agreed ordinary hours per week (not availability or max hours). */
   hoursPerWeek: number;
-  /** Synthetic/demo pay indication in cents; not a contract or payroll rate approval. */
+  /**
+   * Explicit pay arrangement for handover. Legacy offers may omit this —
+   * handoff derives only when a single rate or salary field is present.
+   */
+  payArrangement?: "hourly" | "salaried" | "salary_and_overtime";
+  /** Synthetic/demo hourly indication in cents when payArrangement is hourly. */
   payRateCents?: number;
+  /** Weekly salary cents when payArrangement is salaried. */
+  salaryCentsWeekly?: number;
   expiresAt: ISODate;
   issuedBy: ID;
   respondedAt?: ISODate;

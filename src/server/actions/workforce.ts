@@ -505,11 +505,29 @@ export async function issueOffer(applicationId: string, payRateCents: number, st
     const job = state.jobs.find((j) => j.id === app.jobId)!;
     const revision = Math.max(0, ...state.offers!.filter((o) => o.applicationId === applicationId).map((o) => o.revision)) + 1;
     for (const o of state.offers!.filter((o) => o.applicationId === applicationId && o.status === "issued")) o.status = "withdrawn";
+    const jobWorkplaceIds =
+      "workplaceIds" in job && Array.isArray((job as { workplaceIds?: string[] }).workplaceIds)
+        ? (job as { workplaceIds: string[] }).workplaceIds
+        : undefined;
     const offer: Offer = {
-      id: newId("ofr"), orgId: ctx.org.id, applicationId, jobId: job.id, revision, status: "issued", roleTitle: job.title,
-      workplaceLabel: job.location.label, employmentTypes: job.employmentTypes, startDate: startDate || job.startDate?.slice(0, 10) || now().slice(0, 10),
-      hoursPerWeek: job.weeklyHours?.max ?? 0, payRateCents: payRateCents || undefined, expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
-      issuedBy: ctx.user.id, createdAt: now(), updatedAt: now(),
+      id: newId("ofr"),
+      orgId: ctx.org.id,
+      applicationId,
+      jobId: job.id,
+      revision,
+      status: "issued",
+      roleTitle: job.title,
+      workplaceLabel: job.location.label,
+      workplaceIds: jobWorkplaceIds?.length ? jobWorkplaceIds : undefined,
+      employmentTypes: job.employmentTypes,
+      startDate: startDate || job.startDate?.slice(0, 10) || now().slice(0, 10),
+      hoursPerWeek: job.weeklyHours?.max ?? 0,
+      payArrangement: payRateCents ? "hourly" : undefined,
+      payRateCents: payRateCents || undefined,
+      expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      issuedBy: ctx.user.id,
+      createdAt: now(),
+      updatedAt: now(),
     };
     state.offers!.unshift(offer);
     const candidate = state.candidates.find((c) => c.id === app.candidateId);
@@ -649,8 +667,15 @@ const TASK_DEFS = ONBOARDING_TASK_DEFS;
 
 export async function startOnboarding(
   offerId: string,
-  opts?: { overwriteConflictingTerms?: boolean },
-): Promise<ActionResult<{ employeeId: string; conflicts?: string[] }>> {
+  opts?: { overwriteConflictingTerms?: boolean; chosenWorkplaceIds?: string[] },
+): Promise<
+  ActionResult<{
+    employeeId: string;
+    conflicts?: string[];
+    blockers?: string[];
+    workplaceCandidates?: { id: string; label: string }[];
+  }>
+> {
   return run(async () => {
     const ctx = await requireEmployer();
     if (!ctx.can("employees:edit") && !ctx.can("onboarding:review") && !ctx.can("offers:issue")) {
@@ -665,6 +690,7 @@ export async function startOnboarding(
     const app = state.applications.find((a) => a.id === offer.applicationId);
     const candidate = app && state.candidates.find((c) => c.id === app.candidateId);
     const job = state.jobs.find((j) => j.id === offer.jobId && j.orgId === ctx.org.id);
+    if (job) assertJobAccess(ctx, job);
     const jobWorkplaceIds =
       job && "workplaceIds" in job && Array.isArray((job as { workplaceIds?: string[] }).workplaceIds)
         ? (job as { workplaceIds?: string[] }).workplaceIds
@@ -680,8 +706,12 @@ export async function startOnboarding(
       offer,
       org: ctx.org,
       jobWorkplaceIds,
+      chosenWorkplaceIds: opts?.chosenWorkplaceIds,
       prior,
     });
+    if (preview.blockers.length) {
+      throw new UserFacingError(preview.blockers.join(" "));
+    }
     if (prior) {
       if (preview.conflicts.length && !opts?.overwriteConflictingTerms) {
         throw new UserFacingError(
@@ -706,7 +736,7 @@ export async function startOnboarding(
         ctx.user.id,
         "employee.linked_from_offer",
         prior.id,
-        `${offer.id}@r${offer.revision}${preview.conflicts.length ? `; conflicts resolved=${!!opts?.overwriteConflictingTerms}` : ""}`,
+        `${offer.id}@r${offer.revision}; workplaces=${preview.workplaceIds.join(",")}; pay=${preview.payArrangement}; conflicts resolved=${!!opts?.overwriteConflictingTerms}`,
       );
       commit();
       revalidatePath("/employer/employees");

@@ -220,6 +220,15 @@ export interface OrganisationSettings {
 export type PermissionLevel = "standard" | "enhanced" | "full";
 
 /** A named bundle of permissions assigned to team members. Editing a set changes access for everyone in it. */
+export type BuiltInPermissionSetKey =
+  | "full_access"
+  | "recruiter"
+  | "hiring_manager"
+  | "workplace_manager"
+  | "payroll_operator"
+  | "payroll_approver"
+  | "payroll_desk";
+
 export interface PermissionSet {
   id: ID;
   orgId: ID;
@@ -230,7 +239,12 @@ export interface PermissionSet {
   permissions: string[];
   /** Members with this set only see jobs they're assigned to or create. */
   assignedJobsOnly: boolean;
-  builtIn?: "full_access" | "recruiter" | "hiring_manager" | "workplace_manager";
+  builtIn?: BuiltInPermissionSetKey;
+  /**
+   * Last applied built-in catalog version (`BUILT_IN_DEFAULTS_VERSION`).
+   * Absent/low on legacy sets — reconciliation uses historical fingerprints.
+   */
+  defaultsVersion?: number;
   createdAt: ISODate;
 }
 
