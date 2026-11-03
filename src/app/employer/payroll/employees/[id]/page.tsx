@@ -19,7 +19,12 @@ import {
 } from "@/components/payroll/employee-tab-forms";
 import { MoveToCurrentButton } from "@/components/payroll/move-to-current-button";
 import { XeroPanel } from "@/components/payroll/payroll-chrome";
-import { isEmployeeTabId, type EmployeeTabId } from "@/lib/payroll/employee-tabs";
+import {
+  canViewEmployeeTab,
+  EMPLOYEE_TABS,
+  isEmployeeTabId,
+  type EmployeeTabId,
+} from "@/lib/payroll/employee-tabs";
 
 export const metadata: Metadata = { title: "Employee · Payroll" };
 
@@ -49,31 +54,41 @@ export default async function PayrollEmployeeProfilePage({
   searchParams: Promise<{ tab?: string }>;
 }) {
   const ctx = await requireEmployer();
-  if (!ctx.can("payroll:view") && !ctx.can("employees:view")) {
+  if (!ctx.can("employees:view") && !ctx.can("payroll:view")) {
     throw new AuthorizationError("Your access doesn't include viewing employees.");
   }
 
   const { id } = await params;
   const { tab: tabParam } = await searchParams;
-  const tab: EmployeeTabId = isEmployeeTabId(tabParam) ? tabParam : "details";
+  const requested: EmployeeTabId = isEmployeeTabId(tabParam) ? tabParam : "details";
+  const tab: EmployeeTabId = canViewEmployeeTab(ctx.can, requested) ? requested : "details";
+  if (!canViewEmployeeTab(ctx.can, tab)) {
+    throw new AuthorizationError("Your access doesn't include this employee section.");
+  }
 
   const state = wf(db());
   const employee = (state.employees ?? []).find((e) => e.id === id && e.orgId === ctx.org.id);
   if (!employee) notFound();
 
+  const canPayroll = ctx.can("payroll:view") || ctx.can("payroll:manage_data");
   const leave = employee.leave ?? [];
-  const profile = (state.payrollProfiles ?? []).find((p) => p.employeeId === employee.id);
-  const schedules = (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
+  // Do not load payroll profile / payslips into the page when the actor lacks payroll:view.
+  const profile = canPayroll
+    ? (state.payrollProfiles ?? []).find((p) => p.employeeId === employee.id)
+    : undefined;
+  const schedules = canPayroll ? (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id) : [];
   const schedule = schedules.find((s) => s.id === profile?.payScheduleId) ?? schedules[0];
-  const runs = (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id);
-  const slips = (state.payslips ?? []).filter((p) => p.orgId === ctx.org.id && p.employeeId === employee.id);
+  const runs = canPayroll ? (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id) : [];
+  const slips = canPayroll
+    ? (state.payslips ?? []).filter((p) => p.orgId === ctx.org.id && p.employeeId === employee.id)
+    : [];
   const peers = (state.employees ?? [])
     .filter((e) => e.orgId === ctx.org.id)
     .map((e) => ({ id: e.id, name: e.fullName }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const tz = ctx.org.settings?.timezone || "Australia/Sydney";
-  const hours = safeWeekHours(employee.id, tz);
+  const hours = canPayroll ? safeWeekHours(employee.id, tz) : { ordinary: 0, saturday: 0, sunday: 0 };
 
   const empProp = {
     id: employee.id,
@@ -91,7 +106,7 @@ export default async function PayrollEmployeeProfilePage({
     endDate: employee.endDate,
     status: employee.status,
     terminationReason: employee.terminationReason,
-    openingBalancesStartDate: employee.openingBalancesStartDate,
+    openingBalancesStartDate: canPayroll ? employee.openingBalancesStartDate : undefined,
     inviteToSelfService: employee.inviteToSelfService,
     emergencyContact: employee.emergencyContact,
   };
@@ -115,7 +130,7 @@ export default async function PayrollEmployeeProfilePage({
       }
     : undefined;
 
-  const nextPayRaw = nextPaymentDate(schedule, runs);
+  const nextPayRaw = canPayroll ? nextPaymentDate(schedule, runs) : "—";
   const nextPayDay =
     !nextPayRaw || nextPayRaw === "—" || nextPayRaw.startsWith("Next ")
       ? nextPayRaw
@@ -128,6 +143,7 @@ export default async function PayrollEmployeeProfilePage({
       nextPayDay={nextPayDay}
       peers={peers}
       tab={tab}
+      visibleTabs={EMPLOYEE_TABS.filter((t) => canViewEmployeeTab(ctx.can, t.id))}
     >
       {employee.status === "onboarding" || employee.status === "pending" ? (
         <div className="mb-5">
@@ -138,11 +154,11 @@ export default async function PayrollEmployeeProfilePage({
       {tab === "employment" ? (
         <EmploymentTabForm
           employee={empProp}
-          profile={profileProp}
+          profile={canPayroll ? profileProp : undefined}
           schedules={schedules.map((s) => ({ id: s.id, label: payFrequencyLabel(s) }))}
         />
       ) : null}
-      {tab === "taxes" ? <TaxesTabForm employeeId={employee.id} profile={profileProp} /> : null}
+      {tab === "taxes" && canPayroll ? <TaxesTabForm employeeId={employee.id} profile={profileProp} /> : null}
       {tab === "leave" ? (
         <LeaveTabPanel
           employeeId={employee.id}
@@ -154,11 +170,13 @@ export default async function PayrollEmployeeProfilePage({
             startsAt: l.startsAt,
             endsAt: l.endsAt,
           }))}
-          canApprove={ctx.can("roster:edit")}
+          canApprove={ctx.can("roster:edit") || ctx.can("requests:approve")}
         />
       ) : null}
-      {tab === "bank" ? <BankTabForm employeeId={employee.id} profile={profileProp} employeeName={employee.fullName} /> : null}
-      {tab === "payslips" ? (
+      {tab === "bank" && canPayroll ? (
+        <BankTabForm employeeId={employee.id} profile={profileProp} employeeName={employee.fullName} />
+      ) : null}
+      {tab === "payslips" && canPayroll ? (
         <XeroPanel>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfe1e6] px-4 py-3 dark:border-border">
             <h2 className="text-[16px] font-semibold">Payslip History</h2>
@@ -195,7 +213,7 @@ export default async function PayrollEmployeeProfilePage({
           )}
         </XeroPanel>
       ) : null}
-      {tab === "pay-template" ? (
+      {tab === "pay-template" && canPayroll ? (
         <PayTemplateTab
           employeeId={employee.id}
           ordinaryRate={profile?.ordinaryEarningsRate ?? "Part Time"}
@@ -205,21 +223,27 @@ export default async function PayrollEmployeeProfilePage({
           sundayHours={hours.sunday}
         />
       ) : null}
-      {tab === "opening-balances" ? (
+      {tab === "opening-balances" && canPayroll ? (
         <OpeningBalancesTab
           employeeId={employee.id}
           firstName={employee.fullName.split(" ")[0] ?? employee.fullName}
           startDate={employee.openingBalancesStartDate || employee.startDate || new Date().toISOString().slice(0, 10)}
         />
       ) : null}
-      {tab === "files" ? <FilesTabPanel employeeId={employee.id} files={employee.payrollFiles ?? []} /> : null}
-      {tab === "notes" ? <NotesTabPanel employeeId={employee.id} notes={employee.payrollNotes ?? []} /> : null}
+      {tab === "files" && canPayroll ? (
+        <FilesTabPanel employeeId={employee.id} files={employee.payrollFiles ?? []} />
+      ) : null}
+      {tab === "notes" && canPayroll ? (
+        <NotesTabPanel employeeId={employee.id} notes={employee.payrollNotes ?? []} />
+      ) : null}
 
       <details className="mt-6 rounded-lg border border-[#dfe1e6] bg-white dark:border-border dark:bg-surface">
         <summary className="cursor-pointer px-4 py-3 text-[14px] font-medium">History</summary>
         <p className="border-t border-[#ebecf0] px-4 py-3 text-[13px] text-[#6b7785] dark:border-border">
           Created {safeDateLabel(employee.createdAt)} · Updated {safeDateLabel(employee.updatedAt)} · Status {employee.status}
-          {profile ? ` · Tax ${profile.taxDeclarationStatus} · Bank ${profile.bankStatus} · Super ${profile.superStatus}` : ""}
+          {canPayroll && profile
+            ? ` · Tax ${profile.taxDeclarationStatus} · Bank ${profile.bankStatus} · Super ${profile.superStatus}`
+            : ""}
         </p>
       </details>
     </EmployeeProfileShell>

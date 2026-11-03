@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INTERVIEW_READY_LIMIT, screenApplicants } from "@/lib/matching/screen";
+import { INTERVIEW_READY_PREVIEW, readyPoolLabel, screenApplicants } from "@/lib/matching/screen";
 import type { CriterionStatus, EssentialOutcome, MatchResult, PipelineStage } from "@/lib/domain/types";
 import { req } from "./fixtures";
 
@@ -77,10 +77,14 @@ describe("screenApplicants", () => {
     expect(funnel.ranked[0]?.applicationId).toBe("ready");
   });
 
-  it("separates role-fit failures from eligibility and caps the ranked shortlist", () => {
-    const applicants = Array.from({ length: INTERVIEW_READY_LIMIT + 5 }, (_, i) => applicant(`a${i}`, `p${i}@example.com`, "screening", `2026-10-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`));
+  it("excludes interview and offer from ready-for-interview labels and returns the full eligible pool", () => {
+    const applicants = Array.from({ length: INTERVIEW_READY_PREVIEW + 5 }, (_, i) =>
+      applicant(`a${i}`, `p${i}@example.com`, "screening", `2026-10-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z`),
+    );
     applicants.push(applicant("gap", "gap@example.com"));
     applicants.push(applicant("hired", "hired@example.com", "hired"));
+    applicants.push(applicant("interviewing", "iv@example.com", "interview"));
+    applicants.push(applicant("offered", "of@example.com", "offer"));
     const matches = new Map<string, MatchResult>();
     applicants.forEach((a, i) => {
       const failedSkill = a.id === "gap";
@@ -88,12 +92,21 @@ describe("screenApplicants", () => {
     });
     const funnel = screenApplicants({ requirements, applicants, match: (id) => matches.get(id) });
     expect(funnel.roleFitGap).toBe(1);
-    expect(funnel.roleFit).toBe(INTERVIEW_READY_LIMIT + 6);
-    expect(funnel.readyPool).toBe(INTERVIEW_READY_LIMIT + 5);
-    expect(funnel.interviewReady).toBe(INTERVIEW_READY_LIMIT);
-    expect(funnel.beyondShortlist).toBe(5);
+    expect(funnel.roleFit).toBe(INTERVIEW_READY_PREVIEW + 8);
+    expect(funnel.readyPool).toBe(INTERVIEW_READY_PREVIEW + 5);
+    expect(funnel.interviewReady).toBe(INTERVIEW_READY_PREVIEW + 5);
+    expect(funnel.beyondPreview).toBe(5);
+    expect(funnel.alreadyAdvanced).toBe(3);
+    expect(funnel.ranked).toHaveLength(INTERVIEW_READY_PREVIEW + 5);
     expect(funnel.ranked[0]?.rank).toBe(1);
     expect(funnel.ranked[0]?.score).toBeGreaterThan(funnel.ranked[1]?.score ?? 0);
-    expect(funnel.ranked.some((r) => r.applicationId === "hired" || r.applicationId === "gap")).toBe(false);
+    expect(funnel.ranked.some((r) => r.applicationId === "hired" || r.applicationId === "gap" || r.applicationId === "interviewing" || r.applicationId === "offered")).toBe(false);
+  });
+
+  it("labels stages truthfully for the ready pool", () => {
+    expect(readyPoolLabel("shortlisted")).toBe("Ready for interview consideration");
+    expect(readyPoolLabel("interview")).toBe("At interview");
+    expect(readyPoolLabel("offer")).toBe("Offer stage");
+    expect(readyPoolLabel("hired")).toBe("Hired");
   });
 });

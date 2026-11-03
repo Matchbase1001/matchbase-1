@@ -89,7 +89,13 @@ function asMutable(message: ChatAccess["conv"]["messages"][number]): MutableMess
   return message;
 }
 
-async function postChatMessage(conversationId: string, body: string, replyToId: string | undefined, files: File[]): Promise<ActionResult> {
+async function postChatMessage(
+  conversationId: string,
+  body: string,
+  replyToId: string | undefined,
+  files: File[],
+  clientId = "",
+): Promise<ActionResult> {
   return run(async () => {
     const text = body.trim();
     if (!text && files.length === 0) throw new UserFacingError("Write a message first.");
@@ -97,6 +103,10 @@ async function postChatMessage(conversationId: string, body: string, replyToId: 
     if (files.length > MAX_CHAT_FILES) throw new UserFacingError("You can attach up to 4 files.");
     const access = await authorizeChat(conversationId);
     if (replyToId && !access.conv.messages.some((m) => m.id === replyToId)) throw new UserFacingError("That message is no longer in this chat.");
+    // Idempotent retries: same clientId from the same sender never duplicates.
+    if (clientId && access.conv.messages.some((m) => m.clientId === clientId && m.senderUserId === access.sessionUserId)) {
+      return undefined;
+    }
 
     const stored: ChatAttachment[] = [];
     try {
@@ -117,6 +127,7 @@ async function postChatMessage(conversationId: string, body: string, replyToId: 
       body: text,
       at: now,
       replyToId,
+      clientId: clientId || undefined,
       attachments: stored.length ? stored : undefined,
     });
     access.conv.updatedAt = now;
@@ -158,7 +169,8 @@ export async function sendChatMessage(conversationIdOrForm: string | FormData, b
     const form = conversationIdOrForm;
     const files = form.getAll("file").filter((file): file is File => file instanceof File && file.size > 0);
     const reply = String(form.get("replyToId") ?? "");
-    return postChatMessage(String(form.get("conversationId") ?? ""), String(form.get("body") ?? ""), reply || undefined, files);
+    const clientId = String(form.get("clientId") ?? "");
+    return postChatMessage(String(form.get("conversationId") ?? ""), String(form.get("body") ?? ""), reply || undefined, files, clientId);
   }
   return postChatMessage(conversationIdOrForm, body ?? "", undefined, []);
 }

@@ -256,9 +256,15 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
           href={`/employer/jobs/${job.id}/applications?essential=insufficient_info`}
         />
         <Kpi
-          label="Interview-ready"
+          label="Ready for interview"
           value={formatNumber(funnel.interviewReady)}
-          hint={funnel.beyondShortlist > 0 ? `Top ${formatNumber(funnel.limit)} · hiring team decides` : "Illustrative shortlist · hiring team decides"}
+          hint={
+            funnel.alreadyAdvanced > 0
+              ? `${formatNumber(funnel.alreadyAdvanced)} already at interview/offer · hiring team decides`
+              : funnel.beyondPreview > 0
+                ? `Full pool of ${formatNumber(funnel.readyPool)} · hiring team decides`
+                : "Before interview · hiring team decides"
+          }
           icon={Users}
           tone="intelligence"
           href={`/employer/jobs/${job.id}/applications?pool=ready`}
@@ -280,20 +286,27 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
           <CardHeader className="flex-row items-start justify-between">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <Sparkles className="size-4 text-intelligence" aria-hidden /> Interview-ready shortlist
+                <Sparkles className="size-4 text-intelligence" aria-hidden /> Ready for interview consideration
               </CardTitle>
-              <CardDescription>Ranked after duplicates, eligibility and role fit. Open someone for the full explanation behind their score.</CardDescription>
+              <CardDescription>
+                Role-fit applicants still before interview or offer, ranked by preference alignment. People already at interview/offer are counted separately — not labelled ready.
+                {funnel.readyPool > top.length
+                  ? ` Showing ${formatNumber(top.length)} of ${formatNumber(funnel.readyPool)}.`
+                  : null}
+              </CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm">
               <Link href={`/employer/jobs/${job.id}/applications?pool=ready`}>
-                View all <ArrowRight />
+                View all {formatNumber(funnel.readyPool)} <ArrowRight />
               </Link>
             </Button>
           </CardHeader>
           <CardContent>
             {top.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No interview-ready applicants yet. Unknown work rights or availability stay in the funnel until the candidate confirms them — missing information is not a rejection.
+                No applicants ready for interview consideration yet
+                {funnel.alreadyAdvanced > 0 ? ` (${formatNumber(funnel.alreadyAdvanced)} already at interview, offer, or later).` : "."} Unknown work rights or
+                availability stay in the funnel until confirmed — missing information is not a rejection.
               </p>
             ) : (
               <ul className="divide-y divide-border">

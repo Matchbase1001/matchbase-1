@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { integrations } from "@/config/env";
-import { requireCandidate, requireEmployer } from "@/server/auth/session";
+import { assertJobAccess, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -74,10 +74,22 @@ export async function sendEmploymentInvitation(
     const candidate = state.candidates.find((c) => c.id === parsed.data.candidateId);
     if (!candidate) throw new UserFacingError("Candidate not found.");
     const isApplicant = state.applications.some((a) => a.orgId === ctx.org.id && a.candidateId === candidate.id);
-    const canInvite = ctx.can("marketplace:invite") || (isApplicant && ctx.can("applications:view"));
-    if (!canInvite) throw new UserFacingError("Your role cannot send company invitations. An owner, admin or recruiter can send this.");
+    // View-only application access never authorises invitations — need invite, offer, or employee-edit authority.
+    const canInvite =
+      ctx.can("marketplace:invite") ||
+      ctx.can("offers:issue") ||
+      ctx.can("employees:edit") ||
+      (isApplicant && ctx.can("applications:move_sensitive"));
+    if (!canInvite) {
+      throw new UserFacingError(
+        "Your role cannot send company invitations. Need marketplace invite, offer issue, employee edit, or sensitive pipeline authority.",
+      );
+    }
     if (!isApplicant && !isDiscoverableBy(candidate, ctx.org.id)) {
       throw new UserFacingError("You can only invite candidates who have applied to your organisation or chosen to be discoverable by it.");
+    }
+    if (!isApplicant && !ctx.can("marketplace:invite")) {
+      throw new UserFacingError("Inviting discoverable talent requires marketplace:invite.");
     }
     state.employmentInvitations ??= [];
     // Expire stale pending invitations before the duplicate check.
@@ -94,8 +106,10 @@ export async function sendEmploymentInvitation(
       email: candidate.email,
     });
     if (existingEmployee) throw new UserFacingError(`${candidate.fullName} is already on your team (${existingEmployee.status}). See People for their record.`);
-    const job = parsed.data.jobId ? state.jobs.find((j) => j.id === parsed.data.jobId && j.orgId === ctx.org.id) : undefined;
-    if (parsed.data.jobId && !job) throw new UserFacingError("That job does not belong to your organisation.");
+    const job = parsed.data.jobId ? assertJobAccess(ctx, state.jobs.find((j) => j.id === parsed.data.jobId)) : undefined;
+    if (ctx.access.assignedJobsOnly && !job) {
+      throw new UserFacingError("Choose a job you are assigned to before sending this invitation.");
+    }
     const days = parsed.data.expiresInDays;
     const inv: EmploymentInvitation = {
       id: newId("einv"),

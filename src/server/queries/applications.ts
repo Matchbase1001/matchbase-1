@@ -16,7 +16,7 @@ export interface ApplicationFilters {
   missingOnly?: boolean;
   minScore?: number;
   shortlistId?: string;
-  /** Illustrative interview-ready shortlist for one job's screening funnel. */
+  /** Full pre-interview role-fit pool for one job (not capped; paginated by pageSize). */
   pool?: "ready";
   sort: "score" | "recent" | "name" | "missing";
   page: number;

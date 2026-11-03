@@ -39,6 +39,7 @@ describe("chat message actions", () => {
     const at = "2026-10-29T04:00:00.000Z";
     const now = new Date(at).getTime() + 60_000;
     expect(deliveryPhrase("sending", at, now)).toBe("Sending…");
+    expect(deliveryPhrase("failed", at, now)).toBe("Not sent");
     expect(deliveryPhrase("sent", at, now)).toBe("Sent 1m ago");
     expect(deliveryPhrase("read", at, now)).toBe("Read 1m ago");
   });

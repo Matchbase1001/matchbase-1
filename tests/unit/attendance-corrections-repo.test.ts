@@ -195,14 +195,18 @@ describe("attendance corrections via WorkforceRepo (demo)", () => {
   it("cannot review own correction request", async () => {
     const emp = ensureCorrectionEmployee();
     const s = state();
-    // Promote fixture user to org member with approve so requireEmployer succeeds.
+    // Promote fixture user to admin so timesheets:approve is present; self-review must still fail.
     const at = new Date().toISOString();
-    if (!s.members.some((m) => m.userId === emp.userId && m.orgId === emp.orgId)) {
+    const existing = s.members.find((m) => m.userId === emp.userId && m.orgId === emp.orgId);
+    if (existing) {
+      existing.role = "admin";
+      existing.permissionSetId = undefined;
+    } else {
       s.members.push({
         id: "mem_correction_self_review",
         orgId: emp.orgId,
         userId: emp.userId!,
-        role: "hiring_manager",
+        role: "admin",
         title: "Temp reviewer",
         assignedJobIds: [],
         joinedAt: at,

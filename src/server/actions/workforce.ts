@@ -5,7 +5,7 @@ import { z } from "zod";
 import { assertJobAccess, AuthorizationError, getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
-import { getWorkforceRepo } from "@/server/db";
+import { dataMode, getWorkforceRepo } from "@/server/db";
 import { builtInSetId, ensureBuiltInSets } from "@/server/demo/access-backfill";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -23,7 +23,7 @@ import { generateAba } from "@/lib/payroll/aba";
 import { createJob } from "./jobs";
 import { emptyJobDetails } from "@/lib/jobs/details";
 import type { Permission } from "@/lib/access/permissions";
-import type { Contract, Employee, Offer, RecruitmentRequest, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
+import type { Contract, Employee, OffboardingCase, Offer, RecruitmentRequest, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
 import {
   employeeScheduleHref,
   employeeTimesheetsHref,
@@ -36,6 +36,13 @@ import {
   employerLeaveHref,
   weekMondayParam,
 } from "@/lib/workforce/workplace-hrefs";
+import {
+  emptyOffboardingChecklist,
+  planOffboardingExecuteEffects,
+  shouldApplyOffboardingNow,
+} from "@/lib/workforce/offboarding";
+import { applyOfferHandoffToEmployee, buildOfferHandoffPreview } from "@/lib/workforce/offer-handoff";
+import { applyOffboardingTermination, upsertOffboardingExecuteJob } from "@/server/services/offboarding-execute";
 
 const now = () => new Date().toISOString();
 const findShift = (orgId: string, id: string) => wf().shiftDemands!.find((s) => s.id === id && s.orgId === orgId);
@@ -640,9 +647,15 @@ export async function signContract(contractId: string, typedName: string, consen
 // ---------------------------------------------------------------- onboarding & activation
 const TASK_DEFS = ONBOARDING_TASK_DEFS;
 
-export async function startOnboarding(offerId: string): Promise<ActionResult<{ employeeId: string }>> {
+export async function startOnboarding(
+  offerId: string,
+  opts?: { overwriteConflictingTerms?: boolean },
+): Promise<ActionResult<{ employeeId: string; conflicts?: string[] }>> {
   return run(async () => {
-    const ctx = await requireEmployer("employees:view");
+    const ctx = await requireEmployer();
+    if (!ctx.can("employees:edit") && !ctx.can("onboarding:review") && !ctx.can("offers:issue")) {
+      throw new AuthorizationError("Starting onboarding requires employee edit, onboarding review, or offer authority.");
+    }
     const state = wf();
     const offer = state.offers!.find((o) => o.id === offerId && o.orgId === ctx.org.id);
     if (!offer) throw new UserFacingError("Offer not found.");
@@ -651,6 +664,11 @@ export async function startOnboarding(offerId: string): Promise<ActionResult<{ e
     if (existing) return { employeeId: existing.id }; // idempotent: one employee per offer
     const app = state.applications.find((a) => a.id === offer.applicationId);
     const candidate = app && state.candidates.find((c) => c.id === app.candidateId);
+    const job = state.jobs.find((j) => j.id === offer.jobId && j.orgId === ctx.org.id);
+    const jobWorkplaceIds =
+      job && "workplaceIds" in job && Array.isArray((job as { workplaceIds?: string[] }).workplaceIds)
+        ? (job as { workplaceIds?: string[] }).workplaceIds
+        : undefined;
     // Same person at this org may already be an employee via invite or manual add —
     // attach the offer rather than creating a second People card.
     const prior = findOpenEmployment(state, ctx.org.id, {
@@ -658,36 +676,96 @@ export async function startOnboarding(offerId: string): Promise<ActionResult<{ e
       userId: candidate?.userId,
       email: candidate?.email,
     });
+    const preview = buildOfferHandoffPreview({
+      offer,
+      org: ctx.org,
+      jobWorkplaceIds,
+      prior,
+    });
     if (prior) {
+      if (preview.conflicts.length && !opts?.overwriteConflictingTerms) {
+        throw new UserFacingError(
+          `Existing employment conflicts with accepted offer: ${preview.conflicts.join(" ")} Confirm overwrite or resolve on the People card.`,
+        );
+      }
+      const linked = applyOfferHandoffToEmployee(prior, preview, {
+        mode: "link",
+        overwriteConflictingTerms: !!opts?.overwriteConflictingTerms,
+      });
+      Object.assign(prior, linked);
       prior.candidateId ??= candidate?.id;
       prior.userId ??= candidate?.userId;
       prior.sourceOfferId ??= offer.id;
       prior.sourceApplicationId ??= offer.applicationId;
-      if (offer.payRateCents && !prior.hourlyRateCents) prior.hourlyRateCents = offer.payRateCents;
       prior.updatedAt = now();
       prior.version++;
       const contract = state.contracts!.find((c) => c.offerId === offer.id && c.status === "signed");
       if (contract) contract.employeeId = prior.id;
-      workforceAudit(ctx.org.id, ctx.user.id, "employee.linked_from_offer", prior.id, offer.id);
+      workforceAudit(
+        ctx.org.id,
+        ctx.user.id,
+        "employee.linked_from_offer",
+        prior.id,
+        `${offer.id}@r${offer.revision}${preview.conflicts.length ? `; conflicts resolved=${!!opts?.overwriteConflictingTerms}` : ""}`,
+      );
       commit();
       revalidatePath("/employer/employees");
-      return { employeeId: prior.id };
+      return { employeeId: prior.id, conflicts: preview.conflicts.length ? preview.conflicts : undefined };
     }
-    const employee: Employee = {
-      id: newId("emp"), orgId: ctx.org.id, userId: candidate?.userId, candidateId: candidate?.id, sourceOfferId: offer.id, sourceApplicationId: offer.applicationId,
-      fullName: candidate?.fullName ?? "New employee", email: candidate?.email ?? "", workplaceIds: [], roleTitle: offer.roleTitle,
-      skills: candidate?.skills ?? [], qualifications: candidate?.qualifications ?? [], employmentTypes: offer.employmentTypes,
-      startDate: offer.startDate, hourlyRateCents: offer.payRateCents, status: "onboarding", leave: [], version: 1, createdAt: now(), updatedAt: now(),
-    };
-    state.employees!.unshift(employee);
-    for (const [kind, label] of TASK_DEFS) state.onboardingTasks!.push({ id: newId("tsk"), orgId: ctx.org.id, employeeId: employee.id, kind, label, status: "not_started", provenance: "created from accepted offer", updatedAt: now() });
-    state.payrollProfiles!.push({ id: newId("ppr"), orgId: ctx.org.id, employeeId: employee.id, taxDeclarationStatus: "missing", bankStatus: "missing", superStatus: "missing", updatedAt: now(), version: 1 });
+    const seeded = applyOfferHandoffToEmployee(
+      {
+        id: newId("emp"),
+        orgId: ctx.org.id,
+        userId: candidate?.userId,
+        candidateId: candidate?.id,
+        sourceOfferId: offer.id,
+        sourceApplicationId: offer.applicationId,
+        fullName: candidate?.fullName ?? "New employee",
+        email: candidate?.email ?? "",
+        workplaceIds: [],
+        roleTitle: offer.roleTitle,
+        skills: candidate?.skills ?? [],
+        qualifications: candidate?.qualifications ?? [],
+        employmentTypes: offer.employmentTypes,
+        startDate: offer.startDate,
+        status: "onboarding",
+        leave: [],
+        version: 1,
+        createdAt: now(),
+        updatedAt: now(),
+      },
+      preview,
+      { mode: "create", overwriteConflictingTerms: false },
+    );
+    state.employees!.unshift(seeded);
+    for (const [kind, label] of TASK_DEFS) {
+      state.onboardingTasks!.push({
+        id: newId("tsk"),
+        orgId: ctx.org.id,
+        employeeId: seeded.id,
+        kind,
+        label,
+        status: "not_started",
+        provenance: `created from accepted offer ${offer.id} revision ${offer.revision}`,
+        updatedAt: now(),
+      });
+    }
+    state.payrollProfiles!.push({
+      id: newId("ppr"),
+      orgId: ctx.org.id,
+      employeeId: seeded.id,
+      taxDeclarationStatus: "missing",
+      bankStatus: "missing",
+      superStatus: "missing",
+      updatedAt: now(),
+      version: 1,
+    });
     const contract = state.contracts!.find((c) => c.offerId === offer.id && c.status === "signed");
-    if (contract) contract.employeeId = employee.id;
-    workforceAudit(ctx.org.id, ctx.user.id, "employee.created_from_offer", employee.id, offer.id);
+    if (contract) contract.employeeId = seeded.id;
+    workforceAudit(ctx.org.id, ctx.user.id, "employee.created_from_offer", seeded.id, `${offer.id}@r${offer.revision}`);
     commit();
     revalidatePath("/employer/employees");
-    return { employeeId: employee.id };
+    return { employeeId: seeded.id };
   });
 }
 
@@ -713,10 +791,7 @@ const manualEmployeeSchema = z.object({
 /** Xero-style “Add manually” — creates an onboarding employee + payroll profile (no TFN/bank secrets). */
 export async function createManualEmployee(input: z.infer<typeof manualEmployeeSchema>): Promise<ActionResult<{ employeeId: string }>> {
   return run(async () => {
-    const ctx = await requireEmployer();
-    if (!ctx.can("employees:view") && !ctx.can("payroll:view") && !ctx.can("payroll:manage_data")) {
-      throw new AuthorizationError("Your access doesn't include adding employees.");
-    }
+    const ctx = await requireEmployer("employees:edit");
     const parsed = manualEmployeeSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the employee details.");
     const v = parsed.data;
@@ -787,8 +862,8 @@ export async function scheduleLeaveForEmployee(input: {
 }): Promise<ActionResult<{ leaveId: string }>> {
   return run(async () => {
     const ctx = await requireEmployer();
-    if (!ctx.can("roster:edit") && !ctx.can("payroll:view") && !ctx.can("employees:view")) {
-      throw new AuthorizationError("Your access doesn't include scheduling leave.");
+    if (!ctx.can("roster:edit") && !ctx.can("requests:approve") && !ctx.can("payroll:manage_data")) {
+      throw new AuthorizationError("Scheduling leave requires roster edit, request approval, or payroll data authority.");
     }
     const parsed = leaveSchema.safeParse({
       kind: input.kind,
@@ -861,16 +936,60 @@ const employeeUpdateSchema = z.object({
   openingBalancesStartDate: z.string().optional(),
 });
 
+const PAYROLL_PROFILE_UPDATE_KEYS = [
+  "classification",
+  "payScheduleId",
+  "incomeType",
+  "employmentBasis",
+  "ordinaryEarningsRate",
+  "residencyStatus",
+  "taxScaleType",
+  "taxDeclarationStatus",
+  "bankStatus",
+  "bankMasked",
+  "bankStatementText",
+  "bankAccountName",
+  "superStatus",
+  "superFundLabel",
+  "openingBalancesStartDate",
+] as const;
+
 /** Updates Xero-style employee personal + payroll display fields. Rejects any field that looks like a TFN/account number payload. */
 export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateSchema>): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer();
-    if (!ctx.can("employees:view") && !ctx.can("payroll:view") && !ctx.can("payroll:manage_data")) {
-      throw new AuthorizationError("Your access doesn't include editing employees.");
-    }
     const parsed = employeeUpdateSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the details.");
     const v = parsed.data;
+    const touchesPayroll = PAYROLL_PROFILE_UPDATE_KEYS.some((k) => v[k] !== undefined);
+    const touchesPersonal =
+      v.firstName !== undefined ||
+      v.lastName !== undefined ||
+      v.middleName !== undefined ||
+      v.title !== undefined ||
+      v.dateOfBirth !== undefined ||
+      v.jobTitle !== undefined ||
+      v.gender !== undefined ||
+      v.address !== undefined ||
+      v.mobile !== undefined ||
+      v.phone !== undefined ||
+      v.email !== undefined ||
+      v.inviteToSelfService !== undefined ||
+      v.startDate !== undefined ||
+      v.employmentBasis !== undefined ||
+      v.emergencyName !== undefined ||
+      v.emergencyRelationship !== undefined ||
+      v.emergencyPhone !== undefined ||
+      v.emergencyEmail !== undefined;
+    if (touchesPersonal && !ctx.can("employees:edit") && !ctx.can("payroll:manage_data")) {
+      throw new AuthorizationError("Editing employee personal or employment details requires employees:edit.");
+    }
+    if (touchesPayroll && !ctx.can("payroll:manage_data")) {
+      throw new AuthorizationError("Editing payroll setup requires payroll:manage_data.");
+    }
+    if (!touchesPersonal && !touchesPayroll) {
+      throw new UserFacingError("No changes submitted.");
+    }
     // Soft guard: never accept raw TFN-shaped or long digit strings into bankMasked via this form.
     if (v.bankMasked && /^\d{8,}$/.test(v.bankMasked.replace(/\s|-/g, ""))) {
       throw new UserFacingError("Enter a masked BSB only (e.g. BSB •••-006). Full account numbers are not stored.");
@@ -953,18 +1072,14 @@ export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateS
   });
 }
 
-async function requireEmployeeEditor() {
-  const ctx = await requireEmployer();
-  if (!ctx.can("employees:view") && !ctx.can("payroll:view") && !ctx.can("payroll:manage_data")) {
-    throw new AuthorizationError("Your access doesn't include editing employees.");
-  }
-  return ctx;
+async function requirePayrollDataEditor() {
+  return requireEmployer("payroll:manage_data");
 }
 
 /** Appends a payroll-admin note on the employee People card. */
 export async function addEmployeePayrollNote(employeeId: string, body: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
-    const ctx = await requireEmployeeEditor();
+    const ctx = await requirePayrollDataEditor();
     const text = body.trim();
     if (!text) throw new UserFacingError("Enter a note.");
     if (text.length > 2000) throw new UserFacingError("Note is too long.");
@@ -990,7 +1105,7 @@ export async function addEmployeePayrollNote(employeeId: string, body: string): 
 /** Registers a display-only file label (demo — no binary upload). */
 export async function addEmployeePayrollFile(employeeId: string, fileName: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
-    const ctx = await requireEmployeeEditor();
+    const ctx = await requirePayrollDataEditor();
     const name = fileName.trim();
     if (!name) throw new UserFacingError("Enter a file name.");
     if (name.length > 160) throw new UserFacingError("File name is too long.");
@@ -1245,17 +1360,17 @@ const TERMINATION_REASONS = [
   "transfer",
 ] as const;
 
-/** Ends employment — employee moves to Past; kept for historical payslips/records. */
+/**
+ * Ends employment via the authoritative offboarding lifecycle (same path as the
+ * offboarding wizard / scheduled worker). Requires employees:offboard.
+ */
 export async function endEmployeeEmployment(input: {
   employeeId: string;
   terminationDate: string;
   reason: (typeof TERMINATION_REASONS)[number];
-}): Promise<ActionResult> {
-  return run(async (): Promise<undefined> => {
-    const ctx = await requireEmployer();
-    if (!ctx.can("employees:view") && !ctx.can("payroll:manage_data") && !ctx.can("onboarding:review")) {
-      throw new AuthorizationError("Your access doesn't include ending employment.");
-    }
+}): Promise<ActionResult<{ caseId: string; status: "executed" | "scheduled" }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("employees:offboard");
     const parsed = z
       .object({
         employeeId: z.string().min(1),
@@ -1264,54 +1379,95 @@ export async function endEmployeeEmployment(input: {
       })
       .safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the termination details.");
-    const employee = findEmployee(ctx.org.id, parsed.data.employeeId);
+    const repo = getWorkforceRepo();
+    const employee = await repo.getEmployee(ctx.org.id, parsed.data.employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
     if (employee.status === "ended") throw new UserFacingError("Employment has already ended.");
-    employee.endDate = parsed.data.terminationDate;
-    employee.terminationReason = parsed.data.reason;
-    employee.status = "ended";
-    employee.version++;
-    employee.updatedAt = now();
-    workforceAudit(
-      ctx.org.id,
-      ctx.user.id,
-      "employee.employment_ended",
-      employee.id,
-      `${parsed.data.terminationDate} · ${parsed.data.reason}`,
+
+    const at = now();
+    const checklist = emptyOffboardingChecklist();
+    for (const key of Object.keys(checklist) as (keyof typeof checklist)[]) {
+      checklist[key] = { done: true, note: "Completed via End employment" };
+    }
+    const case_: OffboardingCase = {
+      id: newId("ofc"),
+      orgId: ctx.org.id,
+      employeeId: employee.id,
+      status: "ready",
+      effectiveEndDate: parsed.data.terminationDate,
+      reason: parsed.data.reason,
+      futureShiftsDisposition: "withdraw_future",
+      checklist,
+      accessRevocationConfirmed: true,
+      retainOrgMembership: false,
+      startedBy: ctx.user.id,
+      createdAt: at,
+      updatedAt: at,
+      version: 1,
+    };
+    await repo.upsertOffboardingCase(case_);
+
+    if (!shouldApplyOffboardingNow(case_.effectiveEndDate)) {
+      case_.status = "scheduled";
+      case_.updatedAt = now();
+      case_.version++;
+      await repo.upsertOffboardingCase(case_);
+      await upsertOffboardingExecuteJob({
+        orgId: ctx.org.id,
+        caseId: case_.id,
+        employeeId: employee.id,
+        effectiveEndDate: case_.effectiveEndDate,
+      });
+      if (dataMode() === "demo") commit();
+      workforceAudit(ctx.org.id, ctx.user.id, "offboarding.scheduled", case_.id, case_.effectiveEndDate);
+      revalidatePath("/employer/employees");
+      revalidatePath("/employer/payroll/employees");
+      revalidatePath(`/employer/payroll/employees/${employee.id}`);
+      return { caseId: case_.id, status: "scheduled" as const };
+    }
+
+    const effects = planOffboardingExecuteEffects(
+      case_.futureShiftsDisposition,
+      case_.effectiveEndDate,
+      new Date(),
+      { retainOrgMembership: case_.retainOrgMembership },
     );
-    notifyEmployee(employee, {
-      kind: "employment",
-      title: "Employment ended",
-      body: `Your employment with ${ctx.org.name} ended on ${parsed.data.terminationDate}.`,
-      href: employeeJobHref({ employment: employee.id, view: "overview" }),
-      section: "my_job",
+    await applyOffboardingTermination({
+      case_,
+      employee,
+      orgName: ctx.org.name,
+      actorUserId: ctx.user.id,
+      effects,
+      at: now(),
     });
-    commit();
+    if (dataMode() === "demo") commit();
     revalidatePath("/employer/employees");
     revalidatePath("/employer/payroll/employees");
     revalidatePath(`/employer/payroll/employees/${employee.id}`);
+    return { caseId: case_.id, status: "executed" as const };
   });
 }
 
-/** Permanently removes an employee People card from the org (demo). Prefer End employment to keep history. */
+/**
+ * Demo-only fixture helper: removes the People card shell. Never deletes
+ * timesheets or payslips. Unavailable outside APP_DATA_MODE=demo.
+ */
 export async function deleteEmployeeRecord(employeeId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
-    const ctx = await requireEmployer();
-    if (!ctx.can("employees:view") && !ctx.can("payroll:manage_data")) {
-      throw new AuthorizationError("Your access doesn't include deleting employees.");
+    if (dataMode() !== "demo") {
+      throw new UserFacingError("Deleting employee records is only available in demo mode. End employment to keep history.");
     }
+    const ctx = await requireEmployer("employees:offboard");
     const state = wf();
     const idx = (state.employees ?? []).findIndex((e) => e.id === employeeId && e.orgId === ctx.org.id);
     if (idx < 0) throw new UserFacingError("Employee not found.");
     const [removed] = state.employees!.splice(idx, 1);
     if (!removed) throw new UserFacingError("Employee not found.");
-    // Detach related demo records so the store stays consistent.
+    // Detach onboarding/profile shells only — never purge historical time or pay.
     state.onboardingTasks = (state.onboardingTasks ?? []).filter((t) => t.employeeId !== employeeId);
     state.payrollProfiles = (state.payrollProfiles ?? []).filter((p) => p.employeeId !== employeeId);
     state.payrollHandoffs = (state.payrollHandoffs ?? []).filter((h) => h.employeeId !== employeeId);
-    state.timesheets = (state.timesheets ?? []).filter((t) => t.employeeId !== employeeId);
-    state.payslips = (state.payslips ?? []).filter((p) => p.employeeId !== employeeId);
-    workforceAudit(ctx.org.id, ctx.user.id, "employee.deleted", employeeId, removed.fullName);
+    workforceAudit(ctx.org.id, ctx.user.id, "employee.deleted_demo_shell", employeeId, removed.fullName);
     commit();
     revalidatePath("/employer/employees");
     revalidatePath("/employer/payroll/employees");
@@ -2436,7 +2592,7 @@ function assertMoveTeamPermission(
 /** Moves selected My Team people: users/admins (access) or archived (end employment → Former). */
 export async function moveTeamMembers(input: z.infer<typeof moveTeamMembersSchema>): Promise<ActionResult<{ moved: number }>> {
   return run(async () => {
-    const ctx = await requireEmployer("employees:view");
+    const ctx = await requireEmployer();
     const parsed = moveTeamMembersSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Select people to move.");
     const { employeeIds, destination } = parsed.data;

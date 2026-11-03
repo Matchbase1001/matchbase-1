@@ -1,9 +1,25 @@
 import type { CriterionStatus, MatchResult, PipelineStage, Requirement } from "@/lib/domain/types";
 
-/** Illustrative interview list. The hiring team makes every final decision. */
-export const INTERVIEW_READY_LIMIT = 100;
+/** Preview size for job overview cards. The full eligible pool stays accessible via Applications. */
+export const INTERVIEW_READY_PREVIEW = 100;
 
-const PAST_INTERVIEW: ReadonlySet<PipelineStage> = new Set(["hired", "closed"]);
+/** @deprecated Use INTERVIEW_READY_PREVIEW — kept so existing imports/tests keep compiling during rename. */
+export const INTERVIEW_READY_LIMIT = INTERVIEW_READY_PREVIEW;
+
+/**
+ * Stages that are already past "ready for interview consideration".
+ * Labelling these people as interview-ready would be untruthful.
+ */
+export const PAST_READY_FOR_INTERVIEW: ReadonlySet<PipelineStage> = new Set(["interview", "offer", "hired", "closed"]);
+
+/** Stages still before interview where role-fit applicants can be considered for interview. */
+export const PRE_INTERVIEW_STAGES: ReadonlySet<PipelineStage> = new Set([
+  "applied",
+  "screening",
+  "clarification",
+  "ready_for_review",
+  "shortlisted",
+]);
 
 export interface ScreenApplicant {
   id: string;
@@ -19,6 +35,7 @@ export interface RankedApplicant {
   score: number | null;
   coverage: number;
   summary: string;
+  stage: PipelineStage;
 }
 
 export interface ScreeningFunnel {
@@ -35,11 +52,19 @@ export interface ScreeningFunnel {
   roleFit: number;
   roleFitGap: number;
   matchPending: number;
-  /** Role-fit applicants still in process, before the shortlist cap. */
+  /** Role-fit applicants still before interview / offer / hired / closed. */
   readyPool: number;
+  /** Role-fit applicants already at interview, offer, hired, or closed. */
+  alreadyAdvanced: number;
+  /** How many beyond the overview preview size (full pool remains listable). */
+  beyondPreview: number;
+  /** @deprecated Alias of beyondPreview for older callers. */
   beyondShortlist: number;
+  /** Count of pre-interview role-fit applicants (full pool, not capped). */
   interviewReady: number;
+  /** Overview preview cap — not a hard eligibility ceiling. */
   limit: number;
+  /** Full ranked eligible pool (pre-interview). Callers slice for overview previews. */
   ranked: RankedApplicant[];
 }
 
@@ -65,10 +90,20 @@ function eligibilityStatus(criteria: { requirementId: string; status: CriterionS
   return "met";
 }
 
+/** Truthful label for the role-fit pool given the applicant's current stage. */
+export function readyPoolLabel(stage: PipelineStage): string {
+  if (stage === "interview") return "At interview";
+  if (stage === "offer") return "Offer stage";
+  if (stage === "hired") return "Hired";
+  if (stage === "closed") return "Closed";
+  return "Ready for interview consideration";
+}
+
 /**
  * Reduces a job's applicant pool in order: drop duplicate emails, confirm work
  * rights and availability, keep people who meet the remaining essentials, then
- * rank that group by preference score and keep an illustrative shortlist.
+ * rank pre-interview role-fit applicants by preference score. The full eligible
+ * pool is returned; overview UIs may show a preview with "showing N of M".
  */
 export function screenApplicants(args: {
   requirements: Requirement[];
@@ -98,6 +133,7 @@ export function screenApplicants(args: {
   let roleFit = 0;
   let roleFitGap = 0;
   let matchPending = 0;
+  let alreadyAdvanced = 0;
   const rankable: { applicant: ScreenApplicant; match: MatchResult }[] = [];
 
   for (const applicant of unique) {
@@ -118,7 +154,11 @@ export function screenApplicants(args: {
     eligible++;
     if (match.essential === "meets") {
       roleFit++;
-      if (!PAST_INTERVIEW.has(applicant.stage)) rankable.push({ applicant, match });
+      if (PAST_READY_FOR_INTERVIEW.has(applicant.stage)) {
+        alreadyAdvanced++;
+      } else {
+        rankable.push({ applicant, match });
+      }
     } else if (match.essential === "does_not_meet") {
       roleFitGap++;
     } else {
@@ -132,13 +172,16 @@ export function screenApplicants(args: {
       b.match.preferenceCoverage - a.match.preferenceCoverage ||
       b.applicant.appliedAt.localeCompare(a.applicant.appliedAt),
   );
-  const ranked = rankable.slice(0, INTERVIEW_READY_LIMIT).map((row, i) => ({
+  const ranked = rankable.map((row, i) => ({
     applicationId: row.applicant.id,
     rank: i + 1,
     score: row.match.preferenceScore,
     coverage: row.match.preferenceCoverage,
     summary: row.match.summary,
+    stage: row.applicant.stage,
   }));
+
+  const beyondPreview = Math.max(0, rankable.length - INTERVIEW_READY_PREVIEW);
 
   return {
     received: args.applicants.length + skipped,
@@ -152,9 +195,11 @@ export function screenApplicants(args: {
     roleFitGap,
     matchPending,
     readyPool: rankable.length,
-    beyondShortlist: Math.max(0, rankable.length - INTERVIEW_READY_LIMIT),
+    alreadyAdvanced,
+    beyondPreview,
+    beyondShortlist: beyondPreview,
     interviewReady: ranked.length,
-    limit: INTERVIEW_READY_LIMIT,
+    limit: INTERVIEW_READY_PREVIEW,
     ranked,
   };
 }

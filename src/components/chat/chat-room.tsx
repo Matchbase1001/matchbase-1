@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { editChatMessage, forwardChatMessage, sendChatMessage, toggleChatReaction, togglePinChatMessage, unsendChatMessage } from "@/server/actions/chat";
 import type { ReactionEmoji, ThreadMessage } from "@/lib/chat/message";
@@ -7,7 +8,9 @@ import { MessageThread } from "@/components/chat/message-thread";
 
 type Act = { ok: true } | { ok: false; error: string };
 
-/** Hiring chat between a candidate and an employer organisation. */
+const POLL_MS = 20_000;
+
+/** Hiring chat between a candidate and an employer organisation. Polls while mounted; no typing/presence. */
 export function ChatRoom({
   conversationId,
   messages,
@@ -23,14 +26,21 @@ export function ChatRoom({
     return res.ok ? { ok: true } : { ok: false, error: res.error };
   };
 
+  useEffect(() => {
+    const id = window.setInterval(() => router.refresh(), POLL_MS);
+    return () => window.clearInterval(id);
+  }, [conversationId, router]);
+
   return (
     <MessageThread
+      conversationId={conversationId}
       messages={messages}
       forwardTargets={forwardTargets}
-      onSend={async ({ body, replyToId, files }) => {
+      onSend={async ({ body, replyToId, files, clientId }) => {
         const form = new FormData();
         form.set("conversationId", conversationId);
         form.set("body", body);
+        form.set("clientId", clientId);
         if (replyToId) form.set("replyToId", replyToId);
         for (const file of files) form.append("file", file);
         return finish(await sendChatMessage(form));

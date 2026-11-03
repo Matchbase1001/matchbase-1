@@ -952,6 +952,8 @@ export interface ChatMessage {
   pinned?: boolean;
   forwarded?: boolean;
   replyToId?: ID;
+  /** Client op id for idempotent retries (hiring chat). */
+  clientId?: string;
   reactions?: { userId: ID; emoji: "👍" | "❤️" }[];
   attachments?: { id: ID; fileName: string; mimeType: string; sizeBytes: number; storageKey: string; kind: "image" | "file" }[];
 }

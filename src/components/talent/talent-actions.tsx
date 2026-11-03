@@ -9,10 +9,24 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
 import { Dialog, DialogContent, DialogTrigger, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/overlay";
 
-export function InviteDialog({ candidateId, alias, jobs, orgName }: { candidateId: string; alias: string; jobs: { id: string; title: string }[]; orgName: string }) {
+export function InviteDialog({
+  candidateId,
+  alias,
+  jobs,
+  orgName,
+  preferredJobId,
+}: {
+  candidateId: string;
+  alias: string;
+  jobs: { id: string; title: string }[];
+  orgName: string;
+  /** Prefill from the vacancy used for discovery ranking. */
+  preferredJobId?: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [jobId, setJobId] = useState(jobs[0]?.id ?? "");
+  const initialJob = preferredJobId && jobs.some((j) => j.id === preferredJobId) ? preferredJobId : (jobs[0]?.id ?? "");
+  const [jobId, setJobId] = useState(initialJob);
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();

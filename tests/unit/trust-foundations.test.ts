@@ -35,15 +35,17 @@ beforeEach(() => {
 });
 
 describe("employee trust permissions", () => {
-  it("owner/admin include edit, offboard and manage_access; workplace manager gets edit+offboard only", () => {
+  it("owner/admin include edit, offboard and manage_access; workplace manager edits but does not offboard by default", () => {
     for (const p of ["employees:edit", "employees:offboard", "employees:manage_access"] as const) {
       expect(ROLE_PERMISSIONS.owner).toContain(p);
       expect(ROLE_PERMISSIONS.admin).toContain(p);
       expect(ROLE_PERMISSIONS.recruiter).not.toContain(p);
       expect(ROLE_PERMISSIONS.hiring_manager).not.toContain(p);
     }
-    expect(WORKPLACE_MANAGER_PERMISSIONS).toEqual(expect.arrayContaining(["employees:edit", "employees:offboard"]));
+    expect(WORKPLACE_MANAGER_PERMISSIONS).toContain("employees:edit");
+    expect(WORKPLACE_MANAGER_PERMISSIONS).not.toContain("employees:offboard");
     expect(WORKPLACE_MANAGER_PERMISSIONS).not.toContain("employees:manage_access");
+    expect(WORKPLACE_MANAGER_PERMISSIONS).not.toContain("roster:publish");
   });
 
   it("updateTeamMemberCore requires employees:edit", async () => {

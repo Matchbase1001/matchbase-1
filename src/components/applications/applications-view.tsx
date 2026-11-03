@@ -40,7 +40,7 @@ export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerCo
     <div className="space-y-4">
       {ready ? (
         <p className="rounded-lg border border-intelligence/25 bg-intelligence-soft/60 px-3 py-2 text-sm text-foreground">
-          Illustrative shortlist of up to 100, ranked after duplicates, work rights, availability, and role fit. Scores are explained on each person. The hiring team makes every decision.
+          Full eligible pool: role-fit applicants still before interview or offer, ranked after duplicates, work rights, availability, and remaining essentials. Preference scores are alignment — not hiring probability. Applicants already at interview/offer/hired/closed are excluded from this label. The hiring team makes every decision.
         </p>
       ) : null}
       <nav aria-label="Filter by essential outcome" className="flex gap-1 overflow-x-auto">
@@ -53,7 +53,7 @@ export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerCo
               ready ? "bg-intelligence-soft text-intelligence-text shadow-xs ring-1 ring-intelligence/30" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            Interview-ready
+            Ready for interview
           </Link>
         ) : null}
         {outcomeTabs.map((o) => {

@@ -1,9 +1,22 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { Forward, Image as ImageIcon, MoreHorizontal, Paperclip, Pencil, Pin, Reply, Smile, SmilePlus, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Forward, Image as ImageIcon, MoreHorizontal, Paperclip, Pencil, Pin, Reply, RotateCcw, Smile, SmilePlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { COMPOSER_EMOJIS, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, REACTION_EMOJIS, chatFileSelectionError, deliveryPhrase, type ReactionEmoji, type ThreadMessage } from "@/lib/chat/message";
+import {
+  clearDraft,
+  draftForConversation,
+  growTextarea,
+  isNearBottom,
+  newClientOpId,
+  patchDraft,
+  scrollTopAfterPrepend,
+  shouldSendOnEnter,
+  shouldStickScroll,
+  type ComposerDraft,
+  type PendingSendPayload,
+} from "@/lib/chat/thread-ux";
 import { PROFILE_PHOTO_ACCEPT } from "@/lib/profile-photo";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
@@ -25,7 +38,38 @@ function dayLabel(iso: string) {
   return d.toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 }
 
+function localId(clientId: string) {
+  return `local-${clientId}`;
+}
+
+function buildPending(payload: PendingSendPayload): ThreadMessage {
+  return {
+    id: localId(payload.clientId),
+    body: payload.body,
+    at: new Date().toISOString(),
+    side: "right",
+    own: true,
+    senderName: "You",
+    reactions: [],
+    attachments: payload.files.map((file, index) => ({
+      id: `${payload.clientId}-${index}`,
+      fileName: file.name,
+      kind: file.type.startsWith("image/") ? "image" : "file",
+      href: URL.createObjectURL(file),
+    })),
+    replyTo: undefined,
+    delivery: "sending",
+  };
+}
+
+/**
+ * Shared message thread for hiring + workplace rooms.
+ * Drafts, optimistic sends, and busy state are keyed by conversationId so switching
+ * chats never leaks composer or in-flight results. No typing/online indicators —
+ * parents refresh via actions and optional polling.
+ */
 export function MessageThread({
+  conversationId,
   messages,
   forwardTargets,
   fill,
@@ -38,6 +82,7 @@ export function MessageThread({
   onReact,
   onForward,
 }: {
+  conversationId: string;
   messages: ThreadMessage[];
   forwardTargets: { id: string; label: string }[];
   /** Fill a fixed-height pane and scroll inside it. */
@@ -53,20 +98,33 @@ export function MessageThread({
   onForward: (messageId: string, targetId: string) => Promise<Act>;
 }) {
   const uid = useId();
-  const [text, setText] = useState("");
-  const [cursor, setCursor] = useState(0);
-  const [files, setFiles] = useState<File[]>([]);
-  const [reply, setReply] = useState<{ id: string; senderName: string; body: string } | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, ComposerDraft | undefined>>({});
+  const [outgoingById, setOutgoingById] = useState<Record<string, ThreadMessage[]>>({});
+  const [payloadsByLocalId, setPayloadsByLocalId] = useState<Record<string, PendingSendPayload>>({});
+  const [editingById, setEditingById] = useState<Record<string, { messageId: string; draft: string } | undefined>>({});
+  const [busyById, setBusyById] = useState<Record<string, number>>({});
+  const [loadingEarlierById, setLoadingEarlierById] = useState<Record<string, boolean>>({});
   const [unsendId, setUnsendId] = useState<string | null>(null);
   const [forwardingId, setForwardingId] = useState<string | null>(null);
-  const [outgoing, setOutgoing] = useState<ThreadMessage[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [now, setNow] = useState<number | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
+  const [newBelow, setNewBelow] = useState(false);
+
+  const listRef = useRef<HTMLOListElement>(null);
   const endRef = useRef<HTMLLIElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const nearBottomRef = useRef(true);
+  const pendingScrollReason = useRef<"own-send" | "incoming" | "history" | "switch" | null>("switch");
+  const prevConversationId = useRef(conversationId);
+  const prevServerCount = useRef(messages.length);
+  const historyAnchor = useRef<{ height: number; top: number } | null>(null);
+
+  const draft = draftForConversation(drafts, conversationId);
+  const outgoing = outgoingById[conversationId] ?? [];
+  const editing = editingById[conversationId];
+  const busy = (busyById[conversationId] ?? 0) > 0;
+  const loadingEarlier = !!loadingEarlierById[conversationId];
+  const shown = [...messages, ...outgoing];
 
   useEffect(() => {
     setNow(Date.now());
@@ -74,19 +132,70 @@ export function MessageThread({
     return () => window.clearInterval(id);
   }, []);
 
-  const shown = [...messages, ...outgoing];
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [shown.length]);
+    const switched = prevConversationId.current !== conversationId;
+    if (switched) {
+      prevConversationId.current = conversationId;
+      prevServerCount.current = messages.length;
+      nearBottomRef.current = true;
+      setNewBelow(false);
+    }
+    // Bottom-align on first paint and whenever the open conversation changes.
+    if (switched || pendingScrollReason.current === "switch") {
+      pendingScrollReason.current = null;
+      requestAnimationFrame(() => {
+        endRef.current?.scrollIntoView({ block: "end" });
+        nearBottomRef.current = true;
+      });
+    }
+  }, [conversationId, messages.length]);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+
+    if (historyAnchor.current) {
+      const { height, top } = historyAnchor.current;
+      historyAnchor.current = null;
+      list.scrollTop = scrollTopAfterPrepend(height, top, list.scrollHeight);
+      pendingScrollReason.current = null;
+      return;
+    }
+
+    const reason = pendingScrollReason.current;
+    const serverGrew = messages.length > prevServerCount.current;
+    prevServerCount.current = messages.length;
+
+    if (reason === "own-send" || (reason !== "history" && reason !== "switch" && shouldStickScroll({ nearBottom: nearBottomRef.current, reason: reason ?? "incoming" }))) {
+      endRef.current?.scrollIntoView({ block: "end" });
+      setNewBelow(false);
+      nearBottomRef.current = true;
+    } else if (serverGrew && !nearBottomRef.current) {
+      setNewBelow(true);
+    }
+    pendingScrollReason.current = null;
+  }, [shown.length, messages, conversationId]);
+
+  useEffect(() => {
+    if (composerRef.current) growTextarea(composerRef.current);
+  }, [draft.text, conversationId]);
 
   const fail = (res: Act) => {
     if (!res.ok) toast.error(res.error);
     return res.ok;
   };
 
+  const setBusyDelta = (id: string, delta: number) => {
+    setBusyById((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] ?? 0) + delta) }));
+  };
+
+  const updateOutgoing = (id: string, updater: (items: ThreadMessage[]) => ThreadMessage[]) => {
+    setOutgoingById((prev) => ({ ...prev, [id]: updater(prev[id] ?? []) }));
+  };
+
   const addFiles = (list: FileList | null, kind: "image" | "file") => {
     if (!list?.length) return;
-    const next = [...files];
+    const next = [...draft.files];
     for (const file of list) {
       if (next.length >= MAX_CHAT_FILES) {
         toast.error("You can attach up to 4 files.");
@@ -99,64 +208,136 @@ export function MessageThread({
       }
       next.push(file);
     }
-    setFiles(next);
+    setDrafts((d) => patchDraft(d, conversationId, { files: next }));
   };
 
   const insertEmoji = (emoji: string) => {
-    setText((current) => {
-      const at = Math.min(cursor, current.length);
-      const next = `${current.slice(0, at)}${emoji}${current.slice(at)}`;
-      setCursor(at + emoji.length);
-      return next.slice(0, MAX_MESSAGE_CHARS);
+    setDrafts((d) => {
+      const current = draftForConversation(d, conversationId);
+      const at = Math.min(current.cursor, current.text.length);
+      const next = `${current.text.slice(0, at)}${emoji}${current.text.slice(at)}`.slice(0, MAX_MESSAGE_CHARS);
+      return patchDraft(d, conversationId, { text: next, cursor: at + emoji.length });
     });
   };
 
   const send = async () => {
-    const body = text.trim();
-    if ((!body && files.length === 0) || busy) return;
-    const clientId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const pending: ThreadMessage = {
-      id: `local-${clientId}`,
+    const body = draft.text.trim();
+    if ((!body && draft.files.length === 0) || busy) return;
+    const clientId = newClientOpId();
+    const payload: PendingSendPayload = {
       body,
-      at: new Date().toISOString(),
-      side: "right",
-      own: true,
-      senderName: "You",
-      reactions: [],
-      attachments: files.map((file, index) => ({
-        id: `${clientId}-${index}`,
-        fileName: file.name,
-        kind: file.type.startsWith("image/") ? "image" : "file",
-        href: URL.createObjectURL(file),
-      })),
-      replyTo: reply ? { senderName: reply.senderName, body: reply.body } : undefined,
-      delivery: "sending",
+      replyToId: draft.reply?.id,
+      files: draft.files,
+      clientId,
+      conversationId,
     };
-    setOutgoing((items) => [...items, pending]);
-    setText("");
-    setCursor(0);
-    const sentFiles = files;
-    const sentReply = reply?.id;
-    setFiles([]);
-    setReply(null);
-    setBusy(true);
-    const res = await onSend({ body, replyToId: sentReply, files: sentFiles, clientId });
-    setBusy(false);
-    if (!fail(res)) {
-      setOutgoing((items) => items.filter((item) => item.id !== pending.id));
-      setText(body);
-      setFiles(sentFiles);
+    // Capture reply preview before clear
+    const replyPreview = draft.reply;
+    const pending = buildPending(payload);
+    if (replyPreview) pending.replyTo = { senderName: replyPreview.senderName, body: replyPreview.body };
+    const boundId = conversationId;
+    const id = pending.id;
+    updateOutgoing(boundId, (items) => [...items, pending]);
+    setPayloadsByLocalId((prev) => ({ ...prev, [id]: payload }));
+    setDrafts((d) => clearDraft(d, boundId));
+    pendingScrollReason.current = "own-send";
+
+    setBusyDelta(boundId, 1);
+    let res: Act;
+    try {
+      res = await onSend({
+        body: payload.body,
+        replyToId: payload.replyToId,
+        files: payload.files,
+        clientId: payload.clientId,
+      });
+    } catch {
+      res = { ok: false, error: "Message could not be sent. Check your connection and retry." };
+    }
+    setBusyDelta(boundId, -1);
+
+    if (!res.ok) {
+      toast.error(res.error);
+      updateOutgoing(boundId, (items) => items.map((item) => (item.id === id ? { ...item, delivery: "failed" as const } : item)));
       return;
     }
-    for (const file of pending.attachments) URL.revokeObjectURL(file.href);
-    setOutgoing((items) => items.filter((item) => item.id !== pending.id));
+
+    updateOutgoing(boundId, (items) => {
+      const target = items.find((item) => item.id === id);
+      if (target) {
+        for (const file of target.attachments) {
+          if (file.href.startsWith("blob:")) URL.revokeObjectURL(file.href);
+        }
+      }
+      return items.filter((item) => item.id !== id);
+    });
+    setPayloadsByLocalId((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const retry = async (messageId: string) => {
+    const payload = payloadsByLocalId[messageId];
+    if (!payload || busy) return;
+    const boundId = payload.conversationId;
+    updateOutgoing(boundId, (items) => items.map((item) => (item.id === messageId ? { ...item, delivery: "sending" as const } : item)));
+    setBusyDelta(boundId, 1);
+    let res: Act;
+    try {
+      res = await onSend({
+        body: payload.body,
+        replyToId: payload.replyToId,
+        files: payload.files,
+        clientId: payload.clientId,
+      });
+    } catch {
+      res = { ok: false, error: "Message could not be sent. Check your connection and retry." };
+    }
+    setBusyDelta(boundId, -1);
+    if (!res.ok) {
+      toast.error(res.error);
+      updateOutgoing(boundId, (items) => items.map((item) => (item.id === messageId ? { ...item, delivery: "failed" as const } : item)));
+      return;
+    }
+    updateOutgoing(boundId, (items) => {
+      const target = items.find((item) => item.id === messageId);
+      if (target) {
+        for (const file of target.attachments) {
+          if (file.href.startsWith("blob:")) URL.revokeObjectURL(file.href);
+        }
+      }
+      return items.filter((item) => item.id !== messageId);
+    });
+    setPayloadsByLocalId((prev) => {
+      const next = { ...prev };
+      delete next[messageId];
+      return next;
+    });
   };
 
   const pinned = messages.filter((m) => m.pinned);
 
+  const jumpToLatest = () => {
+    endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    nearBottomRef.current = true;
+    setNewBelow(false);
+  };
+
   return (
-    <div className={cn("flex flex-col gap-3", fill && "min-h-0 flex-1")}>
-      <ol className={cn("flex flex-col gap-3 px-1", fill ? "min-h-0 flex-1 overflow-y-auto" : "min-h-72")} aria-label="Messages">
+    <div className={cn("relative flex flex-col gap-3", fill && "min-h-0 flex-1")}>
+      <ol
+        ref={listRef}
+        className={cn("flex flex-col gap-3 px-1", fill ? "min-h-0 flex-1 overflow-y-auto" : "min-h-72")}
+        aria-label="Messages"
+        onScroll={() => {
+          const list = listRef.current;
+          if (!list) return;
+          nearBottomRef.current = isNearBottom(list);
+          if (nearBottomRef.current) setNewBelow(false);
+        }}
+      >
         {hasEarlier && onLoadEarlier ? (
           <li className="flex justify-center py-1">
             <button
@@ -164,9 +345,16 @@ export function MessageThread({
               disabled={loadingEarlier || busy}
               className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground disabled:opacity-60"
               onClick={async () => {
-                setLoadingEarlier(true);
-                await onLoadEarlier();
-                setLoadingEarlier(false);
+                const list = listRef.current;
+                const boundId = conversationId;
+                if (list) historyAnchor.current = { height: list.scrollHeight, top: list.scrollTop };
+                pendingScrollReason.current = "history";
+                setLoadingEarlierById((prev) => ({ ...prev, [boundId]: true }));
+                try {
+                  await onLoadEarlier();
+                } finally {
+                  setLoadingEarlierById((prev) => ({ ...prev, [boundId]: false }));
+                }
               }}
             >
               {loadingEarlier ? "Loading…" : "Load earlier messages"}
@@ -204,24 +392,43 @@ export function MessageThread({
                   </p>
                   {m.unsent ? (
                     <p className="text-sm text-muted-foreground italic">{m.own ? "You unsent a message" : `${m.senderName} unsent a message`}</p>
-                  ) : editingId === m.id ? (
+                  ) : editing?.messageId === m.id ? (
                     <form
                       className="space-y-2"
                       onSubmit={(e) => {
                         e.preventDefault();
                         void (async () => {
-                          setBusy(true);
-                          const ok = fail(await onEdit(m.id, editDraft));
-                          setBusy(false);
-                          if (ok) setEditingId(null);
+                          const boundId = conversationId;
+                          const body = editing.draft;
+                          setBusyDelta(boundId, 1);
+                          let ok = false;
+                          try {
+                            ok = fail(await onEdit(m.id, body));
+                          } catch {
+                            toast.error("Could not save the edit.");
+                          }
+                          setBusyDelta(boundId, -1);
+                          if (ok) setEditingById((prev) => ({ ...prev, [boundId]: undefined }));
                         })();
                       }}
                     >
                       <label className="sr-only" htmlFor={`${uid}-edit`}>Edit message</label>
-                      <textarea id={`${uid}-edit`} value={editDraft} maxLength={MAX_MESSAGE_CHARS} onChange={(e) => setEditDraft(e.target.value)} className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm" rows={2} />
+                      <textarea
+                        id={`${uid}-edit`}
+                        value={editing.draft}
+                        maxLength={MAX_MESSAGE_CHARS}
+                        onChange={(e) =>
+                          setEditingById((prev) => ({
+                            ...prev,
+                            [conversationId]: { messageId: m.id, draft: e.target.value },
+                          }))
+                        }
+                        className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm"
+                        rows={2}
+                      />
                       <div className="flex justify-end gap-2">
-                        <Button type="button" variant="secondary" size="sm" onClick={() => setEditingId(null)}>Cancel</Button>
-                        <Button type="submit" size="sm" disabled={busy || !editDraft.trim()}>Save</Button>
+                        <Button type="button" variant="secondary" size="sm" onClick={() => setEditingById((prev) => ({ ...prev, [conversationId]: undefined }))}>Cancel</Button>
+                        <Button type="submit" size="sm" disabled={busy || !editing.draft.trim()}>Save</Button>
                       </div>
                     </form>
                   ) : (
@@ -229,8 +436,9 @@ export function MessageThread({
                       <div
                         className={cn(
                           "w-fit min-w-0 px-3.5 py-2 text-sm",
-                          m.delivery === "sending" ? "max-w-full" : "max-w-[calc(100%-6.75rem)]",
+                          m.delivery === "sending" || m.delivery === "failed" ? "max-w-full" : "max-w-[calc(100%-6.75rem)]",
                           right ? "rounded-2xl rounded-tr-md bg-primary text-primary-foreground" : "rounded-2xl rounded-tl-md bg-surface-subtle",
+                          m.delivery === "failed" && "opacity-80 ring-1 ring-danger-fg/40",
                         )}
                         onClick={() => setRevealed((current) => (current === m.id ? null : m.id))}
                       >
@@ -250,7 +458,11 @@ export function MessageThread({
                         )}
                         {m.body ? <p className="whitespace-pre-line">{m.body}</p> : null}
                       </div>
-                      {m.delivery === "sending" ? null : (
+                      {m.delivery === "sending" ? null : m.delivery === "failed" ? (
+                        <Button type="button" variant="ghost" size="sm" className="shrink-0" disabled={busy} onClick={() => void retry(m.id)}>
+                          <RotateCcw className="size-3.5" aria-hidden /> Retry
+                        </Button>
+                      ) : (
                         <div className={cn("pointer-events-none flex w-24 shrink-0 items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100", revealed === m.id && "pointer-events-auto opacity-100")}>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -258,7 +470,7 @@ export function MessageThread({
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align={right ? "end" : "start"}>
                               {m.own ? (
-                                <DropdownMenuItem onSelect={() => { setEditingId(m.id); setEditDraft(m.body); }}>
+                                <DropdownMenuItem onSelect={() => setEditingById((prev) => ({ ...prev, [conversationId]: { messageId: m.id, draft: m.body } }))}>
                                   <Pencil /> Edit
                                 </DropdownMenuItem>
                               ) : null}
@@ -281,7 +493,19 @@ export function MessageThread({
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
-                          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Reply to ${m.own ? "yourself" : m.senderName}`} onClick={() => setReply({ id: m.id, senderName: m.own ? "yourself" : m.senderName, body: m.body.trim() || m.attachments[0]?.fileName || "Attachment" })}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Reply to ${m.own ? "yourself" : m.senderName}`}
+                            onClick={() =>
+                              setDrafts((d) =>
+                                patchDraft(d, conversationId, {
+                                  reply: { id: m.id, senderName: m.own ? "yourself" : m.senderName, body: m.body.trim() || m.attachments[0]?.fileName || "Attachment" },
+                                }),
+                              )
+                            }
+                          >
                             <Reply />
                           </Button>
                           <Popover>
@@ -311,8 +535,8 @@ export function MessageThread({
                   ) : null}
                   {m.own && m.delivery ? (
                     <p className="mt-1 text-[11px] text-muted-foreground">
-                      {now ? deliveryPhrase(m.delivery, m.at, now) : m.delivery === "sending" ? "Sending…" : m.delivery === "read" ? "Read" : "Sent"}
-                      {m.editedAt && m.delivery !== "sending" ? " · Edited" : ""}
+                      {now ? deliveryPhrase(m.delivery, m.at, now) : m.delivery === "sending" ? "Sending…" : m.delivery === "failed" ? "Not sent" : m.delivery === "read" ? "Read" : "Sent"}
+                      {m.editedAt && m.delivery !== "sending" && m.delivery !== "failed" ? " · Edited" : ""}
                     </p>
                   ) : null}
                 </div>
@@ -322,6 +546,18 @@ export function MessageThread({
         })}
         <li ref={endRef} aria-hidden />
       </ol>
+
+      {newBelow ? (
+        <div className="pointer-events-none absolute right-3 bottom-28 z-10 flex justify-end md:bottom-32">
+          <button
+            type="button"
+            className="pointer-events-auto rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium shadow-md hover:bg-surface-subtle"
+            onClick={jumpToLatest}
+          >
+            New messages
+          </button>
+        </div>
+      ) : null}
 
       {forwardingId ? (
         <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2">
@@ -337,12 +573,17 @@ export function MessageThread({
                   className="w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-surface"
                   onClick={() => {
                     const messageId = forwardingId;
+                    const boundId = conversationId;
                     setForwardingId(null);
                     void (async () => {
-                      setBusy(true);
-                      const ok = fail(await onForward(messageId, target.id));
-                      setBusy(false);
-                      if (ok) toast.success(`Forwarded to ${target.label}`);
+                      setBusyDelta(boundId, 1);
+                      try {
+                        const ok = fail(await onForward(messageId, target.id));
+                        if (ok) toast.success(`Forwarded to ${target.label}`);
+                      } catch {
+                        toast.error("Could not forward that message.");
+                      }
+                      setBusyDelta(boundId, -1);
                     })();
                   }}
                 >
@@ -361,34 +602,50 @@ export function MessageThread({
           void send();
         }}
       >
-        {reply ? (
+        {draft.reply ? (
           <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2 text-xs">
-            <p className="min-w-0 truncate text-muted-foreground">Replying to <span className="font-medium text-foreground">{reply.senderName}</span> · {reply.body}</p>
-            <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label="Cancel reply" onClick={() => setReply(null)}><X className="size-3.5" /></button>
+            <p className="min-w-0 truncate text-muted-foreground">Replying to <span className="font-medium text-foreground">{draft.reply.senderName}</span> · {draft.reply.body}</p>
+            <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label="Cancel reply" onClick={() => setDrafts((d) => patchDraft(d, conversationId, { reply: null }))}><X className="size-3.5" /></button>
           </div>
         ) : null}
-        {files.length ? (
+        {draft.files.length ? (
           <ul className="flex flex-wrap gap-1.5 px-3 pt-2">
-            {files.map((file, index) => (
+            {draft.files.map((file, index) => (
               <li key={`${file.name}-${index}`} className="flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-xs">
                 <span className="max-w-40 truncate">{file.name}</span>
-                <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}><X className="size-3" /></button>
+                <button
+                  type="button"
+                  aria-label={`Remove ${file.name}`}
+                  onClick={() =>
+                    setDrafts((d) =>
+                      patchDraft(d, conversationId, {
+                        files: draftForConversation(d, conversationId).files.filter((_, i) => i !== index),
+                      }),
+                    )
+                  }
+                >
+                  <X className="size-3" />
+                </button>
               </li>
             ))}
           </ul>
         ) : null}
         <label htmlFor={`${uid}-body`} className="sr-only">Message</label>
         <textarea
+          ref={composerRef}
           id={`${uid}-body`}
-          rows={2}
+          rows={1}
           maxLength={MAX_MESSAGE_CHARS}
-          value={text}
+          value={draft.text}
           placeholder="Write a message"
-          className="min-h-14 w-full resize-none bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
-          onChange={(e) => { setText(e.target.value); setCursor(e.target.selectionStart ?? e.target.value.length); }}
-          onSelect={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
+          className="min-h-14 w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
+          onChange={(e) => {
+            setDrafts((d) => patchDraft(d, conversationId, { text: e.target.value, cursor: e.target.selectionStart ?? e.target.value.length }));
+            growTextarea(e.target);
+          }}
+          onSelect={(e) => setDrafts((d) => patchDraft(d, conversationId, { cursor: e.currentTarget.selectionStart ?? 0 }))}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (shouldSendOnEnter(e)) {
               e.preventDefault();
               void send();
             }
@@ -411,7 +668,7 @@ export function MessageThread({
               ))}
             </PopoverContent>
           </Popover>
-          <Button type="submit" size="sm" className="ml-auto" disabled={busy || (!text.trim() && files.length === 0)}>
+          <Button type="submit" size="sm" className="ml-auto" disabled={busy || (!draft.text.trim() && draft.files.length === 0)}>
             {busy ? "Sending…" : "Send"}
           </Button>
         </div>

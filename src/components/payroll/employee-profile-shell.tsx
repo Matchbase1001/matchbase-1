@@ -14,6 +14,7 @@ export function EmployeeProfileShell({
   nextPayDay,
   peers,
   tab,
+  visibleTabs = EMPLOYEE_TABS,
   children,
 }: {
   employeeId: string;
@@ -21,8 +22,11 @@ export function EmployeeProfileShell({
   nextPayDay: string;
   peers: { id: string; name: string }[];
   tab: EmployeeTabId;
+  /** Permission-filtered tabs — never rely on CSS hide for access control. */
+  visibleTabs?: readonly { id: EmployeeTabId; label: string }[];
   children: React.ReactNode;
 }) {
+  const tabs = visibleTabs.length ? visibleTabs : EMPLOYEE_TABS;
   return (
     <div>
       <div className="mb-3">
@@ -76,7 +80,7 @@ export function EmployeeProfileShell({
       </div>
 
       <nav aria-label="Employee sections" className="mt-4 flex gap-1 overflow-x-auto border-b border-[#dfe1e6] dark:border-border">
-        {EMPLOYEE_TABS.map((t) => {
+        {tabs.map((t) => {
           const active = t.id === tab;
           return (
             <Link

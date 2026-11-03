@@ -68,7 +68,7 @@ export interface ThreadMessage {
   replyTo?: { senderName: string; body: string };
   reactions: { emoji: ReactionEmoji; count: number; mine: boolean }[];
   attachments: ThreadAttachment[];
-  delivery?: "sending" | "sent" | "read";
+  delivery?: "sending" | "sent" | "read" | "failed";
 }
 
 export function isReactionEmoji(value: string): value is ReactionEmoji {
@@ -85,8 +85,9 @@ export function messagePreview(message: Pick<MutableMessage, "body" | "unsentAt"
   return file.kind === "image" ? "Photo" : file.fileName;
 }
 
-export function deliveryPhrase(status: "sending" | "sent" | "read", iso: string, now = Date.now()): string {
+export function deliveryPhrase(status: "sending" | "sent" | "read" | "failed", iso: string, now = Date.now()): string {
   if (status === "sending") return "Sending…";
+  if (status === "failed") return "Not sent";
   const prefix = status === "read" ? "Read" : "Sent";
   const diff = Math.max(0, now - new Date(iso).getTime());
   const minutes = Math.round(diff / 60000);

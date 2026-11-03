@@ -1,10 +1,16 @@
 import "server-only";
-import type { Candidate, SearchStatus, Weekday } from "@/lib/domain/types";
+import type { Candidate, EssentialOutcome, Job, SearchStatus, Weekday } from "@/lib/domain/types";
 import { expandSkillTerms } from "@/lib/domain/skill-match";
 import { summariseAvailability } from "@/lib/domain/time";
 import { freshness } from "@/lib/domain/freshness";
+import { profileToFacts } from "@/lib/forms/questions";
+import { evaluateApplication } from "@/lib/matching/evaluate";
+import { hoursFit, type HoursFit } from "@/lib/matching/hours-fit";
+import { compareVacancyRank } from "@/lib/matching/rank";
 import { isWithinPast } from "@/lib/utils";
 import { commit, db } from "@/server/demo/store";
+import { hasActivePlus } from "@/server/services/entitlements";
+import { evaluateOptions } from "@/server/services/matching";
 import { newId } from "@/server/util/ids";
 
 /**
@@ -30,6 +36,19 @@ export interface CandidatePreview {
   availabilityFreshness: ReturnType<typeof freshness>;
   /** Set from server-side entitlements only; promotion applies within equal canonical scores. */
   promoted?: boolean;
+  /** Absolute rank among vacancy-ranked results (1-based). Absent when browsing without a vacancy. */
+  rank?: number;
+  /** Vacancy match summary — preference alignment, not a hiring probability. */
+  match?: MarketplaceMatchSummary;
+}
+
+export interface MarketplaceMatchSummary {
+  essential: EssentialOutcome;
+  preferenceScore: number | null;
+  preferenceCoverage: number;
+  hoursFit: HoursFit;
+  summary: string;
+  missingCount: number;
 }
 
 export function isDiscoverableBy(c: Candidate, orgId: string): boolean {
@@ -74,22 +93,42 @@ export function toPreview(c: Candidate): CandidatePreview {
   };
 }
 
+export const MARKETPLACE_PAGE_SIZE = 24;
+
 export interface MarketplaceFilters {
   q?: string;
   city?: string;
   day?: Weekday;
   minYears?: number;
   pool?: string;
+  /** Vacancy used for role-specific ranking. Required for ranked recommendations. */
+  jobId?: string;
+  essential?: EssentialOutcome;
+  page?: number;
+  pageSize?: number;
 }
 
-export function searchMarketplace(orgId: string, f: MarketplaceFilters) {
+export interface MarketplaceSearchResult {
+  total: number;
+  discoverable: number;
+  cities: string[];
+  pool?: { id: string; name: string };
+  job?: Pick<Job, "id" | "title" | "status" | "weeklyHours">;
+  ranked: boolean;
+  page: number;
+  pages: number;
+  pageSize: number;
+  previews: CandidatePreview[];
+}
+
+function filterCandidates(orgId: string, f: MarketplaceFilters) {
   const state = db();
   const pool = f.pool ? state.talentPools.find((p) => p.id === f.pool && p.orgId === orgId) : undefined;
   const inPool = pool ? new Set(pool.candidateIds) : null;
   const q = f.q?.toLowerCase().trim();
   const all = state.candidates.filter((c) => isDiscoverableBy(c, orgId));
   const cities = [...new Set(all.map((c) => c.location.city))].sort();
-  const results = all.filter((c) => {
+  const filtered = all.filter((c) => {
     if (inPool && !inPool.has(c.id)) return false;
     if (f.city && c.location.city !== f.city) return false;
     if (f.day && c.availability.days[f.day].status !== "available") return false;
@@ -100,6 +139,109 @@ export function searchMarketplace(orgId: string, f: MarketplaceFilters) {
     }
     return true;
   });
-  results.sort((a, b) => b.profileUpdatedAt.localeCompare(a.profileUpdatedAt));
-  return { total: results.length, discoverable: all.length, cities, pool, previews: results.slice(0, 60).map(toPreview) };
+  return { state, pool, all, cities, filtered };
+}
+
+/** Rank discoverable candidates against a vacancy's essentials, preferences, and hours. */
+export function rankMarketplaceForJob(orgId: string, job: Job, candidates: Candidate[]) {
+  const state = db();
+  const opts = evaluateOptions(job);
+  return candidates.map((c) => {
+    const match = evaluateApplication(
+      {
+        applicationId: `marketplace:${c.id}`,
+        jobId: job.id,
+        requirementsVersion: job.requirementsVersion,
+        requirements: job.requirements,
+        facts: profileToFacts(c),
+      },
+      opts,
+    );
+    const fit = hoursFit({
+      jobHours: job.weeklyHours,
+      preferredHours: c.preferences.weeklyHours,
+      availability: c.availability,
+    });
+    const promoted = c.userId ? hasActivePlus(state, c.userId) : false;
+    return { candidate: c, match, hoursFit: fit, promoted };
+  });
+}
+
+export function searchMarketplace(orgId: string, f: MarketplaceFilters): MarketplaceSearchResult {
+  const { state, pool, all, cities, filtered } = filterCandidates(orgId, f);
+  const pageSize = Math.min(60, Math.max(1, f.pageSize ?? MARKETPLACE_PAGE_SIZE));
+  const job = f.jobId ? state.jobs.find((j) => j.id === f.jobId && j.orgId === orgId && j.status === "open") : undefined;
+
+  if (job) {
+    const rankedRows = rankMarketplaceForJob(orgId, job, filtered)
+      .filter((row) => !f.essential || row.match.essential === f.essential)
+      .sort((a, b) =>
+        compareVacancyRank(
+          {
+            essential: a.match.essential,
+            preferenceScore: a.match.preferenceScore,
+            promoted: a.promoted,
+            hoursFit: a.hoursFit.status,
+            profileUpdatedAt: a.candidate.profileUpdatedAt,
+          },
+          {
+            essential: b.match.essential,
+            preferenceScore: b.match.preferenceScore,
+            promoted: b.promoted,
+            hoursFit: b.hoursFit.status,
+            profileUpdatedAt: b.candidate.profileUpdatedAt,
+          },
+        ),
+      );
+
+    const total = rankedRows.length;
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(Math.max(1, f.page ?? 1), pages);
+    const start = (page - 1) * pageSize;
+    const previews = rankedRows.slice(start, start + pageSize).map((row, i) => {
+      const preview = toPreview(row.candidate);
+      preview.promoted = row.promoted || undefined;
+      preview.rank = start + i + 1;
+      preview.match = {
+        essential: row.match.essential,
+        preferenceScore: row.match.preferenceScore,
+        preferenceCoverage: row.match.preferenceCoverage,
+        hoursFit: row.hoursFit,
+        summary: row.match.summary,
+        missingCount: row.match.missing.length,
+      };
+      return preview;
+    });
+
+    return {
+      total,
+      discoverable: all.length,
+      cities,
+      pool: pool ? { id: pool.id, name: pool.name } : undefined,
+      job: { id: job.id, title: job.title, status: job.status, weeklyHours: job.weeklyHours },
+      ranked: true,
+      page,
+      pages,
+      pageSize,
+      previews,
+    };
+  }
+
+  // Directory browse without vacancy ranking — paginated, not a hard illustrative cap.
+  const sorted = [...filtered].sort((a, b) => b.profileUpdatedAt.localeCompare(a.profileUpdatedAt));
+  const total = sorted.length;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, f.page ?? 1), pages);
+  const start = (page - 1) * pageSize;
+  return {
+    total,
+    discoverable: all.length,
+    cities,
+    pool: pool ? { id: pool.id, name: pool.name } : undefined,
+    ranked: false,
+    page,
+    pages,
+    pageSize,
+    previews: sorted.slice(start, start + pageSize).map(toPreview),
+  };
 }

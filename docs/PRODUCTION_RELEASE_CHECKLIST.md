@@ -92,6 +92,8 @@ Last updated: 2026-11-03 (completion lead pass at `c01addb`+).
 4. Supported `salary_and_overtime` or keep hard-reject  
 5. Scheduling depth, hiring handoff, coordination UX (tracker / What changes? remain; Question link shipped)  
 6. Correction notifications under supabase (audit/notify still demo-gated)  
+7. Wire Access & permissions UI to `describeEffectiveAccess` plain-language preview  
+8. Apply migration `20261104000006_role_permission_allowlists.sql` — **owners must review access reductions** for recruiters/HMs/workplace managers (custom sets unchanged)  
 7. Authoritative shared records (R7): keep adapters/UI on the single SoT per entity — see `docs/SOURCE_OF_TRUTH.md` and competing-copy risks listed there (availability mirror, offer→rate seed, weekly timesheet grid vs attendance, query paths still on `db()`)
 
 ---

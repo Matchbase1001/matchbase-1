@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Search, ShieldCheck, UserRoundSearch } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, ShieldCheck, UserRoundSearch } from "lucide-react";
 import { InviteDialog, PoolMenu } from "@/components/talent/talent-actions";
 import { PreviewCard } from "@/components/talent/preview-card";
 import { Badge } from "@/components/ui/badge";
@@ -11,13 +11,14 @@ import { EmptyState, NoAccess, PageHeader, UpgradePrompt } from "@/components/ui
 import { SectionSubnav } from "@/components/shell/section-subnav";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { hasFeature } from "@/lib/billing/plans";
-import { WEEKDAYS, type Weekday } from "@/lib/domain/types";
+import { ESSENTIAL_LABELS } from "@/lib/domain/labels";
+import { WEEKDAYS, type EssentialOutcome, type Weekday } from "@/lib/domain/types";
 import { DAY_LABELS } from "@/lib/domain/time";
 import { cn, formatNumber, relativeTime } from "@/lib/utils";
 import { requireEmployer, visibleJobs } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { userName } from "@/server/queries/employer";
-import { aliasFor, searchMarketplace } from "@/server/queries/marketplace";
+import { aliasFor, MARKETPLACE_PAGE_SIZE, searchMarketplace } from "@/server/queries/marketplace";
 
 export const metadata: Metadata = { title: "Talent pool" };
 
@@ -28,6 +29,19 @@ const INVITE_STATUS: Record<string, { label: string; tone: "neutral" | "positive
   info_requested: { label: "Asked a question", tone: "warning" },
   expired: { label: "Expired", tone: "neutral" },
 };
+
+const ESSENTIAL_FILTERS: (EssentialOutcome | "")[] = ["", "meets", "needs_review", "insufficient_info", "does_not_meet"];
+
+function talentHref(patch: Record<string, string | undefined>, base: Record<string, string | undefined>) {
+  const next = new URLSearchParams();
+  for (const [k, v] of Object.entries(base)) if (v) next.set(k, v);
+  for (const [k, v] of Object.entries(patch)) {
+    if (v) next.set(k, v);
+    else next.delete(k);
+  }
+  const s = next.toString();
+  return s ? `/employer/talent-pool?${s}` : "/employer/talent-pool";
+}
 
 export default async function TalentPoolPage({ searchParams }: PageProps<"/employer/talent-pool">) {
   const sp = await searchParams;
@@ -41,7 +55,22 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
   const tab = str("tab") === "invitations" ? "invitations" : "search";
   const day = WEEKDAYS.includes(str("day") as Weekday) ? (str("day") as Weekday) : undefined;
   const minYears = Number(str("minYears")) || undefined;
-  const filters = { q: str("q"), city: str("city"), day, minYears, pool: str("pool") };
+  const essentialRaw = str("essential");
+  const essential = (["meets", "does_not_meet", "insufficient_info", "needs_review"] as const).includes(essentialRaw as EssentialOutcome)
+    ? (essentialRaw as EssentialOutcome)
+    : undefined;
+  const page = Math.max(1, Number(str("page")) || 1);
+  const filters = {
+    q: str("q"),
+    city: str("city"),
+    day,
+    minYears,
+    pool: str("pool"),
+    jobId: str("job"),
+    essential,
+    page,
+    pageSize: MARKETPLACE_PAGE_SIZE,
+  };
   const result = searchMarketplace(ctx.org.id, filters);
   const pools = state.talentPools.filter((p) => p.orgId === ctx.org.id);
   const openJobs = visibleJobs(ctx)
@@ -51,9 +80,20 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
   const jobTitles = new Map(state.jobs.map((j) => [j.id, j.title]));
   const canInvite = ctx.can("marketplace:invite");
 
+  const keep: Record<string, string | undefined> = {
+    q: filters.q,
+    city: filters.city,
+    day,
+    minYears: minYears ? String(minYears) : undefined,
+    pool: filters.pool,
+    job: filters.jobId,
+    essential,
+    page: page > 1 ? String(page) : undefined,
+  };
+
   const tabLink = (t: string, label: string, count?: number) => (
     <Link
-      href={t === "search" ? "/employer/talent-pool" : `/employer/talent-pool?tab=${t}`}
+      href={t === "search" ? talentHref({ tab: undefined }, { job: keep.job, pool: keep.pool }) : `/employer/talent-pool?tab=${t}`}
       aria-current={tab === t ? "page" : undefined}
       className={cn("-mb-px border-b-2 px-1 pb-2.5 text-sm font-medium", tab === t ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
     >
@@ -61,6 +101,10 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
       {count !== undefined ? <span className="ml-1.5 text-xs text-muted-foreground">{count}</span> : null}
     </Link>
   );
+
+  const previewReturn = new URLSearchParams();
+  for (const [k, v] of Object.entries(keep)) if (v) previewReturn.set(k, v);
+  const returnQs = previewReturn.toString();
 
   return (
     <>
@@ -128,6 +172,19 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
             <form method="get" className="space-y-3" role="search" aria-label="Filter candidates">
               {filters.pool ? <input type="hidden" name="pool" value={filters.pool} /> : null}
               <div>
+                <label htmlFor="tp-job" className="mb-1 block text-xs font-medium text-muted-foreground">
+                  Vacancy for recommendations
+                </label>
+                <Select id="tp-job" name="job" defaultValue={filters.jobId ?? ""}>
+                  <option value="">Select a vacancy…</option>
+                  {openJobs.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.title}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
                 <label htmlFor="tp-q" className="mb-1 block text-xs font-medium text-muted-foreground">
                   Skills or experience
                 </label>
@@ -165,6 +222,20 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
                 </label>
                 <Input id="tp-years" name="minYears" type="number" min={0} max={40} defaultValue={minYears ?? ""} />
               </div>
+              {result.ranked ? (
+                <div>
+                  <label htmlFor="tp-essential" className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Essential outcome
+                  </label>
+                  <Select id="tp-essential" name="essential" defaultValue={essential ?? ""}>
+                    {ESSENTIAL_FILTERS.map((o) => (
+                      <option key={o || "all"} value={o}>
+                        {o ? ESSENTIAL_LABELS[o] : "Any essential outcome"}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              ) : null}
               <Button type="submit" className="w-full">
                 <Search /> Search
               </Button>
@@ -174,14 +245,17 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
               <h2 className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Saved pools</h2>
               <ul className="space-y-1 text-sm">
                 <li>
-                  <Link href="/employer/talent-pool" className={cn("block rounded-md px-2 py-1 hover:bg-neutral-bg", !filters.pool && "bg-neutral-bg font-medium")}>
+                  <Link
+                    href={talentHref({ pool: undefined, page: undefined }, { ...keep, pool: undefined, page: undefined })}
+                    className={cn("block rounded-md px-2 py-1 hover:bg-neutral-bg", !filters.pool && "bg-neutral-bg font-medium")}
+                  >
                     Everyone discoverable
                   </Link>
                 </li>
                 {pools.map((p) => (
                   <li key={p.id}>
                     <Link
-                      href={`/employer/talent-pool?pool=${p.id}`}
+                      href={talentHref({ pool: p.id, page: undefined }, { ...keep, pool: p.id, page: undefined })}
                       className={cn("flex justify-between rounded-md px-2 py-1 hover:bg-neutral-bg", filters.pool === p.id && "bg-neutral-bg font-medium")}
                     >
                       <span className="truncate">{p.name}</span>
@@ -196,36 +270,101 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
 
             <p className="flex gap-2 rounded-lg bg-intelligence-soft/50 p-3 text-xs text-intelligence-text">
               <ShieldCheck className="size-4 shrink-0" aria-hidden />
-              Opening a full preview is recorded and visible to the candidate. Search by skills and availability, never by personal characteristics.
+              Opening a full preview is recorded and visible to the candidate. Search by skills and availability, never by personal characteristics. Preference scores are alignment with the vacancy — not a hiring probability.
             </p>
           </aside>
 
           <section aria-label="Candidates">
-            <p className="mb-3 text-sm text-muted-foreground">
-              {formatNumber(result.total)} {result.total === 1 ? "candidate" : "candidates"}
-              {result.pool ? ` in ${result.pool.name}` : ""}
-              {result.total > result.previews.length ? ` · showing the ${result.previews.length} most recently updated` : ""}
-            </p>
-            {result.previews.length === 0 ? (
-              <EmptyState icon={<UserRoundSearch />} title="No matching candidates" description="Try fewer filters. Only candidates who opted into discovery appear here." />
+            {!result.ranked ? (
+              <p className="mb-3 rounded-lg border border-border bg-surface-subtle px-3 py-2 text-sm text-muted-foreground">
+                Select a vacancy to rank people by that role&apos;s essentials, preferences, and shared hours. Until then this is a discoverable directory sorted by profile update.
+              </p>
             ) : (
-              <div className="grid gap-3 xl:grid-cols-2">
-                {result.previews.map((p) => (
-                  <PreviewCard
-                    key={p.id}
-                    p={p}
-                    actions={
-                      <>
-                        {canInvite ? <InviteDialog candidateId={p.id} alias={p.alias} jobs={openJobs} orgName={ctx.org.name} /> : null}
-                        <PoolMenu candidateId={p.id} activePoolId={filters.pool} pools={pools.map((pool) => ({ id: pool.id, name: pool.name, has: pool.candidateIds.includes(p.id) }))} />
-                        <Link href={`/employer/talent-pool/${p.id}`} className="ml-auto text-[13px] text-primary hover:underline">
-                          Full preview
-                        </Link>
-                      </>
-                    }
-                  />
-                ))}
-              </div>
+              <p className="mb-3 text-sm text-muted-foreground">
+                Ranked for <span className="font-medium text-foreground">{result.job?.title}</span>
+                {" · "}
+                {formatNumber(result.total)} {result.total === 1 ? "candidate" : "candidates"}
+                {result.pool ? ` in ${result.pool.name}` : ""}
+                {result.total > 0
+                  ? ` · showing ${formatNumber((result.page - 1) * result.pageSize + 1)}–${formatNumber(Math.min(result.page * result.pageSize, result.total))} of ${formatNumber(result.total)}`
+                  : null}
+                . Missing information stays unknown — never treated as a fail. Scores are preference alignment, not hiring odds.
+              </p>
+            )}
+            {result.ranked ? null : (
+              <p className="mb-3 text-sm text-muted-foreground">
+                {formatNumber(result.total)} {result.total === 1 ? "candidate" : "candidates"}
+                {result.pool ? ` in ${result.pool.name}` : ""}
+                {result.total > 0
+                  ? ` · showing ${formatNumber((result.page - 1) * result.pageSize + 1)}–${formatNumber(Math.min(result.page * result.pageSize, result.total))} of ${formatNumber(result.total)}`
+                  : null}
+              </p>
+            )}
+            {result.previews.length === 0 ? (
+              <EmptyState
+                icon={<UserRoundSearch />}
+                title={result.ranked ? "No matching candidates for this vacancy" : "No matching candidates"}
+                description={
+                  result.ranked
+                    ? "Try fewer filters, or clear the essential outcome. Only opted-in, non-paused profiles appear — and hidden employers stay out."
+                    : "Try fewer filters. Only candidates who opted into discovery appear here."
+                }
+              />
+            ) : (
+              <>
+                <div className="grid gap-3 xl:grid-cols-2">
+                  {result.previews.map((p) => {
+                    const previewHref = returnQs ? `/employer/talent-pool/${p.id}?${returnQs}${p.rank ? `&rank=${p.rank}` : ""}` : `/employer/talent-pool/${p.id}${p.rank ? `?rank=${p.rank}` : ""}`;
+                    return (
+                      <PreviewCard
+                        key={p.id}
+                        p={p}
+                        href={previewHref}
+                        actions={
+                          <>
+                            {canInvite ? <InviteDialog candidateId={p.id} alias={p.alias} jobs={openJobs} orgName={ctx.org.name} preferredJobId={filters.jobId} /> : null}
+                            <PoolMenu candidateId={p.id} activePoolId={filters.pool} pools={pools.map((pool) => ({ id: pool.id, name: pool.name, has: pool.candidateIds.includes(p.id) }))} />
+                            <Link href={previewHref} className="ml-auto text-[13px] text-primary hover:underline">
+                              Full preview
+                            </Link>
+                          </>
+                        }
+                      />
+                    );
+                  })}
+                </div>
+                {result.pages > 1 ? (
+                  <div className="mt-4 flex flex-col items-center justify-between gap-3 text-sm sm:flex-row">
+                    <p className="text-muted-foreground">
+                      Page {result.page} of {result.pages}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Button asChild={result.page > 1} variant="secondary" size="sm" disabled={result.page <= 1}>
+                        {result.page > 1 ? (
+                          <Link href={talentHref({ page: String(result.page - 1) }, keep)}>
+                            <ChevronLeft /> Previous
+                          </Link>
+                        ) : (
+                          <span>
+                            <ChevronLeft /> Previous
+                          </span>
+                        )}
+                      </Button>
+                      <Button asChild={result.page < result.pages} variant="secondary" size="sm" disabled={result.page >= result.pages}>
+                        {result.page < result.pages ? (
+                          <Link href={talentHref({ page: String(result.page + 1) }, keep)}>
+                            Next <ChevronRight />
+                          </Link>
+                        ) : (
+                          <span>
+                            Next <ChevronRight />
+                          </span>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </>
             )}
           </section>
         </div>

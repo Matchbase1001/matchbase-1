@@ -96,33 +96,52 @@ export const FULL_ACCESS_PERMISSIONS: Permission[] = ALL_PERMISSIONS.filter((p) 
  * Default role → permission mapping. The built-in permission sets start from
  * these, and app.role_permissions() in supabase/migrations mirrors them.
  */
+/**
+ * Built-in role defaults are explicit allowlists — never “all permissions minus exclusions”.
+ * Custom permission sets may still grant more; assigners cannot grant authority they lack.
+ */
 export const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: FULL_ACCESS_PERMISSIONS,
-  recruiter: ALL_PERMISSIONS.filter(
-    (p) =>
-      ![
-        "billing:manage",
-        "team:manage",
-        "locations:assign",
-        "settings:manage",
-        "scenarios:apply",
-        "requests:approve",
-        "roster:publish",
-        "employees:edit",
-        "employees:offboard",
-        "employees:manage_access",
-        "onboarding:review",
-        "timesheets:approve",
-        "payroll:view",
-        "payroll:manage_data",
-        "payroll:calculate",
-        "payroll:approve",
-        "payroll:export_aba",
-        "payroll:report",
-      ].includes(p),
-  ),
-  hiring_manager: ["jobs:create", "jobs:edit", "jobs:publish", "applications:view", "applications:move", "notes:write", "feedback:write", "interviews:manage", "scenarios:run", "analytics:view", "roster:view", "requests:submit", "employees:view", "timesheets:approve"],
+  /** Hiring across jobs: pipeline, marketplace, offers/contracts. No roster ops, timesheets, employee admin, or payroll. */
+  recruiter: [
+    "jobs:create",
+    "jobs:edit",
+    "jobs:publish",
+    "applications:view",
+    "applications:move",
+    "applications:move_sensitive",
+    "applications:override",
+    "notes:write",
+    "clarifications:send",
+    "interviews:manage",
+    "feedback:write",
+    "scenarios:run",
+    "marketplace:search",
+    "marketplace:invite",
+    "import:run",
+    "export:run",
+    "analytics:view",
+    "requests:submit",
+    "offers:issue",
+    "contracts:issue",
+    "employees:view",
+  ],
+  /** Assigned jobs only (enforced via assignedJobsOnly). No timesheet/payroll/employee-admin powers. */
+  hiring_manager: [
+    "jobs:create",
+    "jobs:edit",
+    "jobs:publish",
+    "applications:view",
+    "applications:move",
+    "notes:write",
+    "feedback:write",
+    "interviews:manage",
+    "scenarios:run",
+    "analytics:view",
+    "requests:submit",
+    "employees:view",
+  ],
 };
 
 export function roleCan(role: OrgRole, permission: Permission): boolean {
@@ -199,17 +218,42 @@ export const LEVEL_PRESETS: Record<PermissionLevel, { label: string; description
 
 export type BuiltInSetKey = "full_access" | "recruiter" | "hiring_manager" | "workplace_manager";
 
-/** Workplace oversight: roster, team directory, leave/timesheet decisions — not payroll money, billing, or access grants. */
+/**
+ * Workplace oversight: draft roster, team directory, leave/timesheet decisions.
+ * Publishing the roster and ending employment are explicit grants (not defaults).
+ * No payroll money, billing, or access grants.
+ */
 export const WORKPLACE_MANAGER_PERMISSIONS: Permission[] = [
   "roster:view",
   "roster:edit",
+  "requests:submit",
+  "requests:approve",
   "employees:view",
   "employees:edit",
-  "employees:offboard",
   "timesheets:approve",
   "timesheets:create",
   "onboarding:review",
   "analytics:view",
+];
+
+/** Payroll operator: setup, time review, prepare runs — not final approval by default. */
+export const PAYROLL_OPERATOR_PERMISSIONS: Permission[] = [
+  "employees:view",
+  "timesheets:create",
+  "timesheets:approve",
+  "payroll:view",
+  "payroll:manage_data",
+  "payroll:calculate",
+  "analytics:view",
+];
+
+/** Payroll approver: authorise and finalise (plus view). Combine with operator for full payroll desk. */
+export const PAYROLL_APPROVER_PERMISSIONS: Permission[] = [
+  "employees:view",
+  "payroll:view",
+  "payroll:approve",
+  "payroll:export_aba",
+  "payroll:report",
 ];
 
 export const BUILT_IN_SETS: Record<BuiltInSetKey, { name: string; description: string; level: PermissionLevel; permissions: Permission[]; assignedJobsOnly: boolean }> = {
@@ -224,12 +268,38 @@ export const BUILT_IN_SETS: Record<BuiltInSetKey, { name: string; description: s
   },
   workplace_manager: {
     name: "Workplace manager",
-    description: "Schedule, My Team directory, leave and timesheet oversight. Does not approve pay runs or manage billing.",
+    description: "Draft schedule, My Team directory, leave and timesheet oversight. Does not publish roster by default, end employment, approve pay runs, or manage billing.",
     level: "standard",
     permissions: WORKPLACE_MANAGER_PERMISSIONS,
     assignedJobsOnly: false,
   },
 };
+
+/** Plain-language capability lines for Access & permissions preview. */
+export function describeEffectiveAccess(permissions: readonly Permission[]): {
+  can: string[];
+  cannot: string[];
+} {
+  const has = (p: Permission) => permissions.includes(p);
+  const can: string[] = [];
+  const cannot: string[] = [];
+  if (has("roster:edit") && !has("roster:publish")) can.push("Draft schedules for permitted workplaces");
+  if (has("roster:publish")) can.push("Publish roster changes");
+  else cannot.push("Publish roster");
+  if (has("timesheets:approve")) can.push("Approve timesheets");
+  else cannot.push("Approve timesheets");
+  if (has("payroll:view") || has("payroll:manage_data")) can.push("View payroll setup");
+  else cannot.push("View pay / payroll setup");
+  if (has("payroll:approve")) can.push("Approve and finalise payroll");
+  else cannot.push("Approve payroll");
+  if (has("employees:offboard")) can.push("End employment / offboard");
+  else cannot.push("End employment");
+  if (has("team:manage") || has("employees:manage_access")) can.push("Manage access");
+  else cannot.push("Manage access");
+  if (has("offers:issue")) can.push("Issue offers");
+  if (has("marketplace:invite")) can.push("Invite from talent pool");
+  return { can, cannot };
+}
 
 export function isFullAccess(permissions: readonly string[]): boolean {
   return FULL_ACCESS_PERMISSIONS.every((p) => permissions.includes(p));

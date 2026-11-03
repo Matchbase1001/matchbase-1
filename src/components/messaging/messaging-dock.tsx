@@ -94,6 +94,13 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
     .map((id) => byId.get(id))
     .filter(Boolean) as DockConversation[];
 
+  // Light poll while a hiring thread is open — no typing/presence/realtime yet.
+  useEffect(() => {
+    if (!activeId || !hiringIds.has(activeId)) return;
+    const id = window.setInterval(() => router.refresh(), 20_000);
+    return () => window.clearInterval(id);
+  }, [activeId, hiringIds, router]);
+
   const openChat = (c: DockConversation) => {
     // Workplace team chat lives on the Messages page — dock only deep-links so
     // we do not run a second competing workplace composer.
@@ -206,7 +213,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
             <button type="button" onClick={() => openChat(c)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
               <span className="relative shrink-0">
                 <Avatar name={c.title} src={c.avatarUrl} className="size-7" />
-                {c.unread ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-positive-fg ring-2 ring-surface" /> : null}
+                {c.unread && !muted.has(c.id) ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-primary ring-2 ring-surface" aria-label="Unread" /> : null}
               </span>
               <span className="truncate text-sm font-semibold">{c.title}</span>
             </button>
@@ -230,7 +237,6 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
             <button type="button" onClick={minimizeActive} className="flex min-w-0 flex-1 items-center gap-2 text-left">
               <span className="relative shrink-0">
                 <Avatar name={active.title} src={active.avatarUrl} className="size-9" />
-                <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-positive-fg ring-2 ring-surface" />
               </span>
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold">{active.title}</span>
@@ -260,13 +266,15 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
 
           <div className="flex min-h-0 flex-1 flex-col px-2 py-2">
             <MessageThread
+              conversationId={active.id}
               fill
               messages={active.messages}
               forwardTargets={hiring.filter((c) => c.id !== active.id).map((c) => ({ id: c.id, label: c.title }))}
-              onSend={async ({ body, replyToId, files }) => {
+              onSend={async ({ body, replyToId, files, clientId }) => {
                 const form = new FormData();
                 form.set("conversationId", active.id);
                 form.set("body", body);
+                form.set("clientId", clientId);
                 if (replyToId) form.set("replyToId", replyToId);
                 for (const file of files) form.append("file", file);
                 const res = await sendChatMessage(form);
@@ -358,7 +366,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
                       >
                         <span className="relative shrink-0">
                           <Avatar name={c.title} src={c.avatarUrl} className="size-10" />
-                          {c.unread ? <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-positive-fg ring-2 ring-surface" /> : null}
+                          {c.unread && !muted.has(c.id) ? <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-primary ring-2 ring-surface" aria-label="Unread" /> : null}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className={cn("block truncate text-sm", c.unread ? "font-semibold" : "font-medium")}>{c.title}</span>
@@ -386,7 +394,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
                     >
                       <span className="relative shrink-0">
                         <Avatar name={c.title} src={c.avatarUrl} className="size-10" />
-                        {c.unread ? <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-positive-fg ring-2 ring-surface" /> : null}
+                        {c.unread && !muted.has(c.id) ? <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-primary ring-2 ring-surface" aria-label="Unread" /> : null}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-baseline justify-between gap-2">
@@ -419,7 +427,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
         >
           <span className="relative">
             <Avatar name={selfName} tone="primary" className="size-7" />
-            {unreadSide ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-positive-fg ring-2 ring-surface" /> : null}
+            {unreadSide ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-primary ring-2 ring-surface" aria-label="Unread" /> : null}
           </span>
           <span className="text-sm font-semibold">Messaging</span>
           {unreadSide ? (

@@ -4,7 +4,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Pencil, Plus } from "lucide-react";
-import { LEVEL_PRESETS, PERMISSION_GROUPS, PERMISSION_LABELS, type Permission } from "@/lib/access/permissions";
+import {
+  describeEffectiveAccess,
+  LEVEL_PRESETS,
+  PERMISSION_GROUPS,
+  PERMISSION_LABELS,
+  type Permission,
+} from "@/lib/access/permissions";
 import type { PermissionLevel } from "@/lib/domain/types";
 import { deletePermissionSet, savePermissionSet, type PermissionSetInput } from "@/server/actions/permission-sets";
 import { Button } from "@/components/ui/button";
@@ -37,6 +43,7 @@ export function PermissionSetDialog({
   const toggle = (p: Permission, on: boolean) => set({ permissions: on ? [...value.permissions, p] : value.permissions.filter((x) => x !== p) });
   const preset = LEVEL_PRESETS[value.level].permissions;
   const customised = preset.length !== value.permissions.length || preset.some((p) => !value.permissions.includes(p));
+  const preview = describeEffectiveAccess(value.permissions as Permission[]);
 
   return (
     <Dialog
@@ -121,6 +128,16 @@ export function PermissionSetDialog({
               </div>
             </div>
           </fieldset>
+
+          <div className="rounded-lg border border-border bg-surface-subtle px-3 py-2.5 text-sm" role="status">
+            <p className="font-medium text-foreground">Effective access</p>
+            <p className="mt-1 text-muted-foreground">
+              {preview.can.length ? `Can ${preview.can.map((l) => l.replace(/^Can /i, "").replace(/^[A-Z]/, (c) => c.toLowerCase())).join("; ")}.` : "No highlighted operational capabilities."}
+              {preview.cannot.length ? ` Cannot ${preview.cannot.map((l) => l.replace(/^Cannot /i, "").toLowerCase()).join(", ")}.` : ""}
+              {value.assignedJobsOnly ? " Limited to assigned jobs." : " All jobs in their locations."}
+            </p>
+          </div>
+
           {error ? (
             <p role="alert" className="text-sm text-danger-fg">
               {error}

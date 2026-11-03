@@ -15,6 +15,8 @@ export interface Employee {
   candidateId?: ID;
   /** Set when created from an accepted offer; idempotency anchor (one employee per offer). */
   sourceOfferId?: ID;
+  /** Accepted offer revision that seeded this employment (provenance; never rewrite the offer). */
+  sourceOfferRevision?: number;
   sourceApplicationId?: ID;
   /** Set when created by accepting an employment invitation; idempotency anchor (one employee per invitation). */
   sourceInvitationId?: ID;
