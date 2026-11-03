@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAttendanceExceptions,
+  completedIntervalForClockOutEvent,
   completedIntervalFromEvents,
+  completedSessionForClockOutEvent,
   deriveAttendanceState,
   employeeRequiresClocking,
+  lastCompletedSessionEvents,
   openSessionEvents,
   validateAttendanceOp,
 } from "@/lib/workforce/attendance";
@@ -130,6 +133,25 @@ describe("completedIntervalFromEvents + open session", () => {
     const open = openSessionEvents(events);
     expect(open.map((e) => e.id)).toEqual(["new_in"]);
     expect(deriveAttendanceState(events)).toBe("clocked_in");
+  });
+
+  it("targets the original clock-out session after a newer completed session exists", () => {
+    const events = [
+      ev("clock_in", "2026-11-02T09:00:00.000Z", "old_in"),
+      ev("clock_out", "2026-11-02T17:00:00.000Z", "old_out"),
+      ev("clock_in", "2026-11-03T09:00:00.000Z", "new_in"),
+      ev("clock_out", "2026-11-03T17:00:00.000Z", "new_out"),
+    ];
+    const latest = lastCompletedSessionEvents(events);
+    expect(latest.map((e) => e.id)).toEqual(["new_in", "new_out"]);
+
+    const original = completedSessionForClockOutEvent(events, "old_out");
+    expect(original.map((e) => e.id)).toEqual(["old_in", "old_out"]);
+
+    const interval = completedIntervalForClockOutEvent(events, "old_out");
+    expect(interval?.startsAt).toBe("2026-11-02T09:00:00.000Z");
+    expect(interval?.endsAt).toBe("2026-11-02T17:00:00.000Z");
+    expect(interval?.eventIds).toEqual(["old_in", "old_out"]);
   });
 });
 

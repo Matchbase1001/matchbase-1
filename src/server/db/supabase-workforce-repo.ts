@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
+  AttendanceCorrection,
   AttendanceEvent,
   Employee,
   OffboardingCase,
@@ -12,6 +13,7 @@ import type {
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { StorageError } from "./errors";
 import type {
+  ListAttendanceCorrectionsOpts,
   ListAttendanceEventsOpts,
   ListOffboardingCasesOpts,
   ListShiftAssignmentsOpts,
@@ -158,6 +160,23 @@ const TIMESHEET_COLUMNS = [
   "updatedAt",
 ] as const;
 
+const ATTENDANCE_CORRECTION_COLUMNS = [
+  "id",
+  "orgId",
+  "employeeId",
+  "reason",
+  "proposedStartsAt",
+  "proposedEndsAt",
+  "relatedEventIds",
+  "relatedTimesheetId",
+  "status",
+  "requestedBy",
+  "reviewedBy",
+  "reviewReason",
+  "createdAt",
+  "updatedAt",
+] as const;
+
 const OFFBOARDING_COLUMNS = [
   "id",
   "orgId",
@@ -172,10 +191,13 @@ const OFFBOARDING_COLUMNS = [
   "finalPayReviewNote",
   "accessRevocationConfirmed",
   "retainOrgMembership",
+  "accessRevocationResult",
+  "executionProgress",
   "checklist",
   "startedBy",
   "executedAt",
   "executedBy",
+  "scheduledJobId",
   "version",
   "createdAt",
   "updatedAt",
@@ -191,6 +213,7 @@ const SCHEDULED_JOB_COLUMNS = [
   "attempts",
   "lastError",
   "nextAttemptAt",
+  "leaseExpiresAt",
   "idempotencyKey",
   "createdAt",
   "updatedAt",
@@ -267,6 +290,39 @@ function attendanceFromRow(row: Record<string, unknown>): AttendanceEvent {
     shiftAssignmentId: camel.shiftAssignmentId ?? assignmentId,
     breakPaid,
     recordedBy,
+  };
+}
+
+function correctionFromRow(row: Record<string, unknown>): AttendanceCorrection {
+  const camel = rowToCamel<
+    AttendanceCorrection & {
+      /** Legacy column names before domain-alignment migration. */
+      timesheetId?: string;
+      actorUserId?: string;
+      reviewerUserId?: string;
+      targetEventId?: string;
+    }
+  >(row);
+  const relatedEventIds = Array.isArray(camel.relatedEventIds)
+    ? camel.relatedEventIds.map(String)
+    : camel.targetEventId
+      ? [String(camel.targetEventId)]
+      : undefined;
+  return {
+    id: String(camel.id),
+    orgId: String(camel.orgId),
+    employeeId: String(camel.employeeId),
+    reason: String(camel.reason ?? ""),
+    proposedStartsAt: camel.proposedStartsAt ?? undefined,
+    proposedEndsAt: camel.proposedEndsAt ?? undefined,
+    relatedEventIds,
+    relatedTimesheetId: camel.relatedTimesheetId ?? camel.timesheetId ?? undefined,
+    status: camel.status,
+    requestedBy: String(camel.requestedBy ?? camel.actorUserId ?? ""),
+    reviewedBy: camel.reviewedBy ?? camel.reviewerUserId ?? undefined,
+    reviewReason: camel.reviewReason ?? undefined,
+    createdAt: String(camel.createdAt),
+    updatedAt: String(camel.updatedAt),
   };
 }
 
@@ -461,6 +517,107 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       return attendanceFromRow(existing.data as Record<string, unknown>);
     },
 
+    async listAttendanceCorrections(orgId, opts?: ListAttendanceCorrectionsOpts) {
+      const sb = await client(useServiceRole);
+      let q = sb.from("attendance_corrections").select("*").eq("org_id", orgId);
+      if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
+      if (opts?.status) {
+        const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
+        q = q.in("status", statuses);
+      }
+      const { data, error } = await q;
+      if (error) throwFromPostgrest(error, "list attendance_corrections");
+      return (data ?? []).map((row) => correctionFromRow(row as Record<string, unknown>));
+    },
+
+    async getAttendanceCorrection(orgId, id) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("attendance_corrections")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("id", id)
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "get attendance_correction");
+      return data ? correctionFromRow(data as Record<string, unknown>) : null;
+    },
+
+    async insertAttendanceCorrection(correction) {
+      const sb = await client(useServiceRole);
+      const row = pickSnake(correction as unknown as Record<string, unknown>, ATTENDANCE_CORRECTION_COLUMNS);
+      if (!row.related_event_ids) row.related_event_ids = correction.relatedEventIds ?? [];
+      const { data, error } = await sb
+        .from("attendance_corrections")
+        .upsert(row, { onConflict: "id", ignoreDuplicates: true })
+        .select("*")
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "insert attendance_correction");
+      if (data) return correctionFromRow(data as Record<string, unknown>);
+
+      const existing = await sb
+        .from("attendance_corrections")
+        .select("*")
+        .eq("id", correction.id)
+        .eq("org_id", correction.orgId)
+        .maybeSingle();
+      if (existing.error) throwFromPostgrest(existing.error, "read attendance_correction");
+      if (!existing.data) {
+        throw new StorageError("Attendance correction insert did not return a row.", "unavailable");
+      }
+      return correctionFromRow(existing.data as Record<string, unknown>);
+    },
+
+    async upsertAttendanceCorrection(correction) {
+      const sb = await client(useServiceRole);
+      const row = pickSnake(correction as unknown as Record<string, unknown>, ATTENDANCE_CORRECTION_COLUMNS);
+      if (!row.related_event_ids) row.related_event_ids = correction.relatedEventIds ?? [];
+      const { data, error } = await sb.from("attendance_corrections").upsert(row, { onConflict: "id" }).select("*").single();
+      if (error) throwFromPostgrest(error, "upsert attendance_correction");
+      return correctionFromRow(data as Record<string, unknown>);
+    },
+
+    async markPayRunNeedsRecalculation(orgId, payRunId, at) {
+      // pay_runs has org-member SELECT only — no authenticated UPDATE policy.
+      // Trusted post-auth side effect after attendance merge authorised the actor.
+      const sb = jobsClient();
+      const { data: existing, error: readError } = await sb
+        .from("pay_runs")
+        .select("id, status, version")
+        .eq("id", payRunId)
+        .eq("org_id", orgId)
+        .maybeSingle();
+      if (readError) throwFromPostgrest(readError, "read pay_run for invalidation");
+      if (!existing) return false;
+      const status = String((existing as { status: string }).status);
+      if (status === "needs_recalculation") return true;
+      if (status !== "draft" && status !== "calculated" && status !== "approved") return false;
+      const version = Number((existing as { version?: number }).version ?? 1);
+      const { data, error } = await sb
+        .from("pay_runs")
+        .update({
+          status: "needs_recalculation",
+          updated_at: at,
+          version: version + 1,
+        })
+        .eq("id", payRunId)
+        .eq("org_id", orgId)
+        .eq("version", version)
+        .in("status", ["draft", "calculated", "approved"])
+        .select("id")
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "mark pay_run needs_recalculation");
+      if (data) return true;
+      // Lost race — re-check whether another writer already invalidated.
+      const { data: again, error: againError } = await sb
+        .from("pay_runs")
+        .select("status")
+        .eq("id", payRunId)
+        .eq("org_id", orgId)
+        .maybeSingle();
+      if (againError) throwFromPostgrest(againError, "re-read pay_run after invalidation race");
+      return again ? String((again as { status: string }).status) === "needs_recalculation" : false;
+    },
+
     async listOffboardingCases(orgId, opts?: ListOffboardingCasesOpts) {
       const sb = await client(useServiceRole);
       let q = sb.from("offboarding_cases").select("*").eq("org_id", orgId);
@@ -510,6 +667,30 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       return { revoked: (data?.length ?? 0) > 0 };
     },
 
+    async findOrgMembership(orgId, userId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("org_members")
+        .select("id, role")
+        .eq("org_id", orgId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "find org membership");
+      if (!data) return null;
+      return { id: String((data as { id: string }).id), role: String((data as { role: string }).role) };
+    },
+
+    async countOrgOwners(orgId) {
+      const sb = await client(useServiceRole);
+      const { count, error } = await sb
+        .from("org_members")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", orgId)
+        .eq("role", "owner");
+      if (error) throwFromPostgrest(error, "count org owners");
+      return count ?? 0;
+    },
+
     async upsertScheduledJob(job) {
       const sb = jobsClient();
       const row = pickSnake(job as unknown as Record<string, unknown>, SCHEDULED_JOB_COLUMNS);
@@ -555,17 +736,42 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
         .filter((j) => new Date(j.nextAttemptAt ?? j.runAfter).getTime() <= asOfMs);
     },
 
-    async claimScheduledJob(id, asOf) {
+    async claimScheduledJob(id, asOf, leaseMs = 300_000) {
       const sb = jobsClient();
       const { data, error } = await sb.rpc("claim_scheduled_workforce_job", {
         p_id: id,
         p_as_of: asOf.toISOString(),
+        p_lease_ms: leaseMs,
       });
       if (error) throwFromPostgrest(error, "claim scheduled_workforce_jobs");
       if (!data) return null;
       // rpc may return a row object or a one-element array depending on PostgREST version.
       const row = Array.isArray(data) ? data[0] : data;
       return row ? scheduledJobFromRow(row as Record<string, unknown>) : null;
+    },
+
+    async recoverExpiredScheduledJobLeases(kind, asOf, backoffMs = 60_000) {
+      const sb = jobsClient();
+      const { data, error } = await sb.rpc("recover_expired_scheduled_workforce_jobs", {
+        p_kind: kind,
+        p_as_of: asOf.toISOString(),
+        p_backoff_ms: backoffMs,
+      });
+      if (error) throwFromPostgrest(error, "recover expired scheduled_workforce_jobs");
+      return typeof data === "number" ? data : Number(data ?? 0);
+    },
+
+    async heartbeatScheduledJob(id, leaseExpiresAt) {
+      const sb = jobsClient();
+      const { error } = await sb
+        .from("scheduled_workforce_jobs")
+        .update({
+          lease_expires_at: leaseExpiresAt.toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", id)
+        .eq("status", "running");
+      if (error) throwFromPostgrest(error, "heartbeat scheduled_workforce_jobs");
     },
 
     async updateScheduledJob(job) {

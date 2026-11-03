@@ -113,6 +113,34 @@ describe("payable time canonical model", () => {
     expect(merged.timesheet.unpaidBreakMinutes).toBe(60);
   });
 
+  it("promotes draft roster timesheet to submitted when exact-match clock evidence is attached", () => {
+    const roster = sheet({
+      id: "t1",
+      assignmentId: "asg_1",
+      source: "roster",
+      status: "draft",
+      startsAt: "2026-11-03T09:00:00.000Z",
+      endsAt: "2026-11-03T17:00:00.000Z",
+      unpaidBreakMinutes: 30,
+    });
+    const merged = mergeAttendanceOntoTimesheet(roster, {
+      startsAt: roster.startsAt,
+      endsAt: roster.endsAt,
+      breaks: roster.breaks,
+      unpaidBreakMinutes: roster.unpaidBreakMinutes,
+      attendanceEventIds: ["att_in", "att_out"],
+      actorId: "usr_a",
+      now: "2026-11-03T17:01:00.000Z",
+      source: "attendance",
+    });
+    expect(merged.outcome).toBe("updated");
+    expect(merged.timesheet.status).toBe("submitted");
+    expect(merged.timesheet.submittedBy).toBe("usr_a");
+    expect(merged.timesheet.source).toBe("roster");
+    expect(payableInputsEqual(roster, merged.timesheet)).toBe(true);
+    expect(merged.timesheet.attendanceEventIds).toEqual(["att_in", "att_out"]);
+  });
+
   it("does not revoke approval when only attendance evidence ids are attached", () => {
     const approved = sheet({
       id: "t1",

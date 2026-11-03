@@ -3,7 +3,7 @@ import type { ScheduledWorkforceJob } from "@/lib/domain/workforce";
 import { commit, db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { StorageError } from "./errors";
-import type { ListOffboardingCasesOpts, WorkforceRepo } from "./workforce-repo";
+import type { ListAttendanceCorrectionsOpts, ListOffboardingCasesOpts, WorkforceRepo } from "./workforce-repo";
 
 function jobDueAt(job: ScheduledWorkforceJob): number {
   return new Date(job.nextAttemptAt ?? job.runAfter).getTime();
@@ -17,7 +17,7 @@ function assertVersion(actual: number, expected: number | undefined, label: stri
 
 function statusMatches(
   status: string,
-  filter: ListOffboardingCasesOpts["status"],
+  filter: ListOffboardingCasesOpts["status"] | ListAttendanceCorrectionsOpts["status"],
 ): boolean {
   if (!filter) return true;
   if (Array.isArray(filter)) return filter.includes(status as never);
@@ -165,6 +165,56 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       return event;
     },
 
+    async listAttendanceCorrections(orgId, opts) {
+      const state = wf();
+      return (state.attendanceCorrections ?? []).filter((c) => {
+        if (c.orgId !== orgId) return false;
+        if (opts?.employeeId && c.employeeId !== opts.employeeId) return false;
+        if (!statusMatches(c.status, opts?.status)) return false;
+        return true;
+      });
+    },
+
+    async getAttendanceCorrection(orgId, id) {
+      const state = wf();
+      return (state.attendanceCorrections ?? []).find((c) => c.id === id && c.orgId === orgId) ?? null;
+    },
+
+    async insertAttendanceCorrection(correction) {
+      const state = wf();
+      state.attendanceCorrections ??= [];
+      const existing = state.attendanceCorrections.find((c) => c.id === correction.id && c.orgId === correction.orgId);
+      if (existing) return existing;
+      state.attendanceCorrections.unshift(correction);
+      commit();
+      return correction;
+    },
+
+    async upsertAttendanceCorrection(correction) {
+      const state = wf();
+      state.attendanceCorrections ??= [];
+      const idx = state.attendanceCorrections.findIndex((c) => c.id === correction.id && c.orgId === correction.orgId);
+      if (idx >= 0) state.attendanceCorrections[idx] = correction;
+      else state.attendanceCorrections.unshift(correction);
+      commit();
+      return correction;
+    },
+
+    async markPayRunNeedsRecalculation(orgId, payRunId, at) {
+      const state = wf();
+      const runRec = (state.payRuns ?? []).find((p) => p.id === payRunId && p.orgId === orgId);
+      if (!runRec) return false;
+      if (runRec.status === "needs_recalculation") return true;
+      if (runRec.status !== "draft" && runRec.status !== "calculated" && runRec.status !== "approved") {
+        return false;
+      }
+      runRec.status = "needs_recalculation";
+      runRec.updatedAt = at;
+      runRec.version++;
+      commit();
+      return true;
+    },
+
     async listOffboardingCases(orgId, opts) {
       const state = wf();
       return (state.offboardingCases ?? []).filter((c) => {
@@ -203,6 +253,17 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       return { revoked };
     },
 
+    async findOrgMembership(orgId, userId) {
+      const state = db();
+      const member = (state.members ?? []).find((m) => m.orgId === orgId && m.userId === userId);
+      return member ? { id: member.id, role: member.role } : null;
+    },
+
+    async countOrgOwners(orgId) {
+      const state = db();
+      return (state.members ?? []).filter((m) => m.orgId === orgId && m.role === "owner").length;
+    },
+
     async upsertScheduledJob(job) {
       const state = wf();
       state.scheduledWorkforceJobs ??= [];
@@ -236,7 +297,7 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       );
     },
 
-    async claimScheduledJob(id, asOf) {
+    async claimScheduledJob(id, asOf, leaseMs = 300_000) {
       const state = wf();
       state.scheduledWorkforceJobs ??= [];
       const job = state.scheduledWorkforceJobs.find((j) => j.id === id);
@@ -245,9 +306,40 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       const at = new Date().toISOString();
       job.status = "running";
       job.attempts += 1;
+      job.leaseExpiresAt = new Date(asOf.getTime() + Math.max(leaseMs, 1_000)).toISOString();
       job.updatedAt = at;
       commit();
-      return { ...job };
+      // Return the live store object so callers/tests keep a consistent reference.
+      return job;
+    },
+
+    async recoverExpiredScheduledJobLeases(kind, asOf, backoffMs = 60_000) {
+      const state = wf();
+      state.scheduledWorkforceJobs ??= [];
+      const asOfMs = asOf.getTime();
+      let recovered = 0;
+      const at = new Date().toISOString();
+      for (const job of state.scheduledWorkforceJobs) {
+        if (job.kind !== kind || job.status !== "running" || !job.leaseExpiresAt) continue;
+        if (new Date(job.leaseExpiresAt).getTime() >= asOfMs) continue;
+        job.status = "pending";
+        job.leaseExpiresAt = undefined;
+        job.nextAttemptAt = backoffMs > 0 ? new Date(asOfMs + backoffMs).toISOString() : undefined;
+        job.lastError = job.lastError || "Recovered after lease expiry";
+        job.updatedAt = at;
+        recovered++;
+      }
+      if (recovered > 0) commit();
+      return recovered;
+    },
+
+    async heartbeatScheduledJob(id, leaseExpiresAt) {
+      const state = wf();
+      const job = (state.scheduledWorkforceJobs ?? []).find((j) => j.id === id);
+      if (!job || job.status !== "running") return;
+      job.leaseExpiresAt = leaseExpiresAt.toISOString();
+      job.updatedAt = new Date().toISOString();
+      commit();
     },
 
     async updateScheduledJob(job) {
@@ -256,11 +348,14 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       const idx = state.scheduledWorkforceJobs.findIndex((j) => j.id === job.id);
       if (idx < 0) {
         state.scheduledWorkforceJobs.unshift(job);
-      } else {
-        state.scheduledWorkforceJobs[idx] = job;
+        commit();
+        return job;
       }
+      // Mutate the live store object in place so held references stay current.
+      const live = state.scheduledWorkforceJobs[idx]!;
+      Object.assign(live, job);
       commit();
-      return job;
+      return live;
     },
   };
 }

@@ -5,18 +5,25 @@ import {
   planOffboardingExecuteEffects,
   shouldApplyOffboardingNow,
 } from "@/lib/workforce/offboarding";
-import { dataMode, getWorkforceRepo } from "@/server/db";
-import { applyOffboardingTermination } from "@/server/services/offboarding-execute";
+import { dataMode, getJobsWorkforceRepo } from "@/server/db";
+import {
+  applyOffboardingTermination,
+  isOffboardingExecutionComplete,
+} from "@/server/services/offboarding-execute";
 import { wf } from "@/server/services/workforce";
 
 const MAX_ATTEMPTS = 8;
 const BASE_BACKOFF_MS = 60_000;
+/** Running-job lease TTL; expired leases are requeued to pending. */
+export const OFFBOARDING_JOB_LEASE_MS = 5 * 60_000;
+const RECOVERY_BACKOFF_MS = 60_000;
 
 export type OffboardingRunnerResult = {
   processed: number;
   succeeded: number;
   failed: number;
   skipped: number;
+  recovered: number;
 };
 
 function configuredJobSecret(): string | undefined {
@@ -53,7 +60,12 @@ export type ProcessDueOffboardingJobsOpts = {
 
 /**
  * Process due scheduled offboarding jobs. Protected by OFFBOARDING_JOB_SECRET / CRON_SECRET.
- * Uses server time unless a valid secret is presented (tests may pass asOf).
+ *
+ * Uses `getJobsWorkforceRepo()` for every job + employee + case + membership +
+ * assignment write (service-role in supabase; shared demo store in demo). Never
+ * mixes a signed-in userClient into this path — cron has no session cookies.
+ *
+ * Server time unless a valid secret is presented (tests may pass asOf).
  */
 export async function processDueOffboardingJobs(
   opts: ProcessDueOffboardingJobsOpts = {},
@@ -69,7 +81,15 @@ export async function processDueOffboardingJobs(
   // Only a verified secret (or test helper) may override the clock.
   const asOf = opts.asOf && (allowTest || verifyOffboardingJobSecret(opts.secret)) ? opts.asOf : new Date();
 
-  const repo = getWorkforceRepo();
+  // Consistent jobs client for the entire worker pipeline (claim → effects → status).
+  const repo = getJobsWorkforceRepo();
+
+  const recovered = await repo.recoverExpiredScheduledJobLeases(
+    "offboarding_execute",
+    asOf,
+    RECOVERY_BACKOFF_MS,
+  );
+
   const due = await repo.listDueScheduledJobs("offboarding_execute", asOf);
 
   let succeeded = 0;
@@ -78,7 +98,7 @@ export async function processDueOffboardingJobs(
   let processed = 0;
 
   for (const candidate of due) {
-    const claimed = await repo.claimScheduledJob(candidate.id, asOf);
+    const claimed = await repo.claimScheduledJob(candidate.id, asOf, OFFBOARDING_JOB_LEASE_MS);
     if (!claimed) {
       skipped++;
       continue;
@@ -86,18 +106,22 @@ export async function processDueOffboardingJobs(
     processed++;
     const at = new Date().toISOString();
 
+    const heartbeat = async () => {
+      await repo.heartbeatScheduledJob(
+        claimed.id,
+        new Date(Date.now() + OFFBOARDING_JOB_LEASE_MS),
+      );
+    };
+
     try {
-      const case_ =
-        (await repo.getOffboardingCase(claimed.orgId, claimed.payload.caseId)) ??
-        (dataMode() === "demo"
-          ? (wf().offboardingCases ?? []).find((c) => c.id === claimed.payload.caseId && c.orgId === claimed.orgId)
-          : null);
+      const case_ = await repo.getOffboardingCase(claimed.orgId, claimed.payload.caseId);
 
       if (!case_) {
         await repo.updateScheduledJob({
           ...claimed,
           status: "failed",
           lastError: "Offboarding case missing",
+          leaseExpiresAt: undefined,
           updatedAt: at,
         });
         failed++;
@@ -108,62 +132,56 @@ export async function processDueOffboardingJobs(
         await repo.updateScheduledJob({
           ...claimed,
           status: "cancelled",
+          lastError: undefined,
+          leaseExpiresAt: undefined,
           updatedAt: at,
         });
         skipped++;
         continue;
       }
 
-      if (case_.status === "executed") {
+      const effects = planOffboardingExecuteEffects(case_.futureShiftsDisposition, case_.effectiveEndDate, asOf, {
+        retainOrgMembership: case_.retainOrgMembership === true,
+      });
+
+      // Fully complete (including revoke/withdraw checklist) → succeed idempotently.
+      if (case_.status === "executed" && isOffboardingExecutionComplete(case_, effects)) {
         await repo.updateScheduledJob({
           ...claimed,
           status: "succeeded",
           lastError: undefined,
+          leaseExpiresAt: undefined,
+          nextAttemptAt: undefined,
           updatedAt: at,
         });
         succeeded++;
         continue;
       }
 
-      const employee =
-        (await repo.getEmployee(claimed.orgId, case_.employeeId)) ??
-        (dataMode() === "demo"
-          ? (wf().employees ?? []).find((e) => e.id === case_.employeeId && e.orgId === claimed.orgId)
-          : null);
+      const employee = await repo.getEmployee(claimed.orgId, case_.employeeId);
 
       if (!employee) {
         await repo.updateScheduledJob({
           ...claimed,
           status: "failed",
           lastError: "Employee missing",
+          leaseExpiresAt: undefined,
           updatedAt: at,
         });
         failed++;
         continue;
       }
 
-      if (employee.status === "ended") {
-        case_.status = "executed";
-        case_.executedAt = case_.executedAt ?? at;
-        case_.updatedAt = at;
-        case_.version++;
-        await repo.upsertOffboardingCase(case_);
-        await repo.updateScheduledJob({
-          ...claimed,
-          status: "succeeded",
-          lastError: undefined,
-          updatedAt: at,
-        });
-        succeeded++;
-        continue;
-      }
-
+      // Do NOT treat employee.status === ended alone as success — finish outstanding steps.
       if (!shouldApplyOffboardingNow(case_.effectiveEndDate, asOf)) {
-        // Not yet due by calendar date — release back to pending without burning backoff.
+        // Not yet due by workplace calendar date — release back to pending without burning backoff.
         await repo.updateScheduledJob({
           ...claimed,
           status: "pending",
           attempts: Math.max(0, claimed.attempts - 1),
+          leaseExpiresAt: undefined,
+          nextAttemptAt: undefined,
+          lastError: undefined,
           updatedAt: at,
         });
         skipped++;
@@ -175,10 +193,6 @@ export async function processDueOffboardingJobs(
           ? (wf().organisations.find((o) => o.id === claimed.orgId)?.name ?? "organisation")
           : "organisation";
 
-      const effects = planOffboardingExecuteEffects(case_.futureShiftsDisposition, case_.effectiveEndDate, asOf, {
-        retainOrgMembership: case_.retainOrgMembership === true,
-      });
-
       await applyOffboardingTermination({
         case_,
         employee,
@@ -186,14 +200,21 @@ export async function processDueOffboardingJobs(
         actorUserId: case_.startedBy,
         effects,
         at,
+        repo,
+        onStepComplete: heartbeat,
       });
+
+      if (!isOffboardingExecutionComplete(case_, effects)) {
+        throw new Error("Offboarding effects incomplete after apply (checklist unfinished).");
+      }
 
       await repo.updateScheduledJob({
         ...claimed,
         status: "succeeded",
         lastError: undefined,
         nextAttemptAt: undefined,
-        updatedAt: at,
+        leaseExpiresAt: undefined,
+        updatedAt: new Date().toISOString(),
       });
       succeeded++;
     } catch (err) {
@@ -205,13 +226,14 @@ export async function processDueOffboardingJobs(
         status: retry ? "pending" : "failed",
         lastError: message,
         nextAttemptAt,
+        leaseExpiresAt: undefined,
         updatedAt: new Date().toISOString(),
       });
       failed++;
     }
   }
 
-  return { processed, succeeded, failed, skipped };
+  return { processed, succeeded, failed, skipped, recovered };
 }
 
 /**

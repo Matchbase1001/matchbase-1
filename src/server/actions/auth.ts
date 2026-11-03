@@ -24,10 +24,13 @@ import {
 } from "@/lib/signup-validation";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { consumeSignupCode, issueSignupCode, signupCodeDeliveryAvailable, signupCodeError } from "@/server/auth/signup-code";
-import { endSession, getEmployerContext, getSessionUser, homeFor, startSession } from "@/server/auth/session";
+import { endSession, getEmployerContext, getSessionUser, homeFor, homeForAsync, startSession } from "@/server/auth/session";
+import { loadSupabaseSessionUser } from "@/server/auth/supabase-context";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { commit, db } from "@/server/demo/store";
+import { dataMode } from "@/server/db";
 import { audit } from "@/server/services/audit";
+import { userClient } from "@/server/supabase/clients";
 import { newId } from "@/server/util/ids";
 import { rateLimit } from "@/server/util/rate-limit";
 
@@ -60,6 +63,24 @@ export async function login(_prev: FormState, form: FormData): Promise<FormState
   if (!parsed.success) return { fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
   const limit = rateLimit(`login:${parsed.data.email}`, 8, 10 * 60_000);
   if (!limit.ok) return { error: "Too many sign-in attempts. Please wait a few minutes and try again." };
+
+  // Production auth: Supabase Auth only — never touch the demo store.
+  if (dataMode() === "supabase") {
+    const sb = await userClient();
+    const { data, error } = await sb.auth.signInWithPassword({
+      email: parsed.data.email,
+      password: parsed.data.password,
+    });
+    if (error || !data.user) {
+      return { error: "That email and password combination didn't match an account." };
+    }
+    const session = await loadSupabaseSessionUser();
+    if (!session) {
+      return { error: "That email and password combination didn't match an account." };
+    }
+    await startSession(session.user.id);
+    redirect(safeNext(form.get("next")) ?? (await homeForAsync(session.user)));
+  }
 
   const state = db();
   const user = state.users.find((u) => u.email.toLowerCase() === parsed.data.email);

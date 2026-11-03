@@ -56,7 +56,11 @@ Marketing pages are static. Everything else is dynamically rendered per request 
 
 **Auth:** demo mode uses the HMAC session cookie as identity. Supabase mode loads identity from Supabase Auth (`userClient` + `profiles`); the Matchbase cookie only stores active-org preference and never authorises alone (`src/server/auth/supabase-context.ts`).
 
-**Scheduled offboarding:** durable jobs on `scheduled_workforce_jobs` with atomic `claim_scheduled_workforce_job`. Execution is via `src/server/jobs/offboarding-runner.ts` and `POST /api/internal/offboarding/run` (Bearer `OFFBOARDING_JOB_SECRET` or `CRON_SECRET`). The former server action `processDueOffboardingJobs` refuses to process jobs.
+**Scheduled offboarding:** durable jobs on `scheduled_workforce_jobs` with atomic `claim_scheduled_workforce_job`. Execution is via `src/server/jobs/offboarding-runner.ts` and `POST /api/internal/offboarding/run` (Bearer `OFFBOARDING_JOB_SECRET` or `CRON_SECRET`), using `getJobsWorkforceRepo()` (service-role) for all job/employee/case/membership/assignment writes. Cases track `executionProgress` so retries finish revoke/withdraw after a partial crash; stuck `running` jobs recover after lease TTL (`20261104000004_offboarding_worker_recovery.sql`). The former server action `processDueOffboardingJobs` refuses to process jobs.
+
+**Attendance corrections + shift self-read:** `attendance_corrections` columns match domain (`related_event_ids`, `requested_by`, …) via `20261104000005_attendance_corrections_domain_and_shift_self_read.sql`. Repo methods `list/get/insert/upsertAttendanceCorrection` and `markPayRunNeedsRecalculation` (service-role for pay-run status). Employees can SELECT their own `shift_demands` / `shift_assignments` without org membership.
+
+**Payable time:** Planned draft + completed attendance evidence (including exact-match hours) submits for review. Approved + unchanged inputs keeps approval. Approved + changed inputs revokes approval. Clock-out retries reconcile the session for that clock_out event id (`completedIntervalForClockOutEvent`), not merely the latest completed session.
 
 ### Demo adapter (default)
 
@@ -112,6 +116,19 @@ Not yet verified against a live Stripe account.
 - Notifications are in-app only. Email providers are reserved in `.env.example` but not called; the UI never reports anything as emailed. Status links and invitation links are shown to copy.
 - Interviews provide an `.ics` file; nothing is written to external calendars.
 - No AI model is called. Resume assistance is rule-based keyword/date extraction from pasted text, labelled as such, and it never extracts protected characteristics.
+
+## Authoritative shared records (R7)
+
+Each important entity has one source of truth. Employer and candidate screens are **filtered views** of that record — not separate copies. Demo JSON and Supabase tables are storage adapters for the same domain shapes.
+
+Full catalogue (SoT table, mutators, transitions, snapshots, screen map, propagation rules, competing-copy risks): **`docs/SOURCE_OF_TRUTH.md`**. Navigation constants (docs-as-code only): **`src/lib/domain/source-of-truth.ts`**.
+
+Highlights:
+
+- **Identities stay distinct.** `User` / `profiles`, `OrgMember`, `Candidate`, and `Employee` link explicitly; employment never grants employer-app access by itself.
+- **Accepted offer revision and finalised pay are historical.** Later edits create new revisions, corrections, or recalculation of *open* pay runs — never silent rewrites of accepted terms or finalised payroll.
+- **Planned ≠ punched ≠ payable.** Schedule assignments, `attendance_events`, and approved `timesheets` are separate; payable-time helpers converge on one open timesheet per assignment.
+- **Propagation** (accepted terms → employment draft; readiness → schedule/payroll eligibility; approved leave → availability/shifts; published roster → workers; payable change → review/recalc; resolved requests leave queues; ended employment → revoke active access, keep history) is spelled out in the SoT doc.
 
 ## Trade-offs
 

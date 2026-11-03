@@ -23,12 +23,20 @@ function extractSecret(req: Request): string | null {
  * Cron/internal endpoint: process due scheduled offboarding jobs.
  * Requires Authorization: Bearer <OFFBOARDING_JOB_SECRET|CRON_SECRET>.
  * Execution time is always server-controlled (`new Date()`). Client-supplied
- * asOf / processingDate is ignored so early execution cannot be forced via HTTP.
+ * asOf / processingDate (query, header, or JSON body) is ignored so early
+ * execution cannot be forced via HTTP.
  */
 export async function POST(req: Request) {
   const secret = extractSecret(req);
   if (!verifyOffboardingJobSecret(secret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Drain body if present but never trust client clocks / asOf.
+  try {
+    await req.text();
+  } catch {
+    // ignore empty / already-consumed body
   }
 
   try {

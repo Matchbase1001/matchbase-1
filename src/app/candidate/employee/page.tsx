@@ -8,9 +8,16 @@ import { Button } from "@/components/ui/button";
 import { SurfaceSection, WorkspaceLink } from "@/components/shell/app-page";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/server/auth/session";
+import { resolveEmploymentFromList } from "@/server/auth/employee";
+import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
-import { employmentsFor, resolveEmployment } from "@/server/auth/employee";
+import {
+  listEmploymentsForUser,
+  loadOrganisationBrief,
+  loadOrgWorkforce,
+  type OrganisationBrief,
+} from "@/server/queries/workplace";
 import { employeeTodayTasks } from "@/server/services/today";
 import { AssignmentRespondButtons, ExtraHoursButtons, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
 import {
@@ -20,7 +27,7 @@ import {
 } from "@/components/workforce/schedule-request-swap-button";
 import { AvailabilityView } from "@/components/matching/availability-view";
 import { TeamSection } from "@/components/workforce/team-section";
-import { gapQueue, internalOptions } from "@/server/services/workforce";
+import { gapQueue, internalOptions, wf } from "@/server/services/workforce";
 import { schedulePeriodPreview } from "@/lib/payroll/settings-defaults";
 import {
   employmentStatusLabel,
@@ -33,6 +40,25 @@ import {
 import { deriveAttendanceState, employeeRequiresClocking } from "@/lib/workforce/attendance";
 import { AttendanceClockPanel } from "@/components/workforce/attendance-clock-panel";
 import { cn } from "@/lib/utils";
+import type { Candidate } from "@/lib/domain/types";
+import type {
+  AttendanceCorrection,
+  AttendanceEvent,
+  Contract,
+  Employee,
+  ExtraHoursRequest,
+  Offer,
+  OnboardingTask,
+  PayRun,
+  PaySchedule,
+  PayrollProfile,
+  Payslip,
+  ShiftAssignment,
+  ShiftDemand,
+  ShiftSwapRequest,
+  Timesheet,
+} from "@/lib/domain/workforce";
+import type { DemoState } from "@/server/demo/state";
 
 export const metadata: Metadata = { title: "My Job" };
 
@@ -98,28 +124,147 @@ export default async function CandidateEmployeePage({
   const session = await getSessionUser();
   if (!session) redirect("/login");
   const user = session.user;
-  const state = wf(db());
-  const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
-  const apps = candidate ? state.applications.filter((a) => a.candidateId === candidate.id) : [];
-  const appIds = new Set(apps.map((a) => a.id));
-  const offers = (state.offers ?? []).filter((o) => appIds.has(o.applicationId));
-  const contracts = (state.contracts ?? []).filter((c) => offers.some((o) => o.id === c.offerId));
-  // Employee context is explicit: with multiple employers the person chooses;
-  // we never silently act on the first record found.
-  const employments = employmentsFor(state, user.id, candidate?.id);
+  const mode = dataMode();
   const sp = await searchParams;
   const { employment: requested, view: viewParam, shiftId, assignmentId, timesheetId, conversationId, highlight } = sp;
   // highlight may be a swap id when deep-linked from notifications
   const LEGACY: Record<string, WorkView> = { documents: "employment" };
   const view: WorkView = VIEWS.some((v) => v.id === viewParam) ? (viewParam as WorkView) : (LEGACY[viewParam ?? ""] ?? "overview");
-  const employee = resolveEmployment(state, user.id, candidate?.id, requested);
+
+  // Demo keeps the full org graph. Supabase loads employments + workforce via
+  // repo helpers and leaves messaging/hiring/pay-run adapters empty (no db()).
+  let candidate: Candidate | undefined;
+  let offers: Offer[] = [];
+  let contracts: Contract[] = [];
+  let employments: Employee[] = [];
+  let employee: Employee | null = null;
+  let tasks: OnboardingTask[] = [];
+  let slips: Payslip[] = [];
+  let assignments: ShiftAssignment[] = [];
+  let ownTimesheets: Timesheet[] = [];
+  let demandById = new Map<string, ShiftDemand>();
+  let attendanceEvents: AttendanceEvent[] = [];
+  let attendanceCorrections: AttendanceCorrection[] = [];
+  let payrollProfile: PayrollProfile | undefined;
+  let orgBrief: OrganisationBrief | null = null;
+  let schedule: PaySchedule | undefined;
+  let orgRuns: PayRun[] = [];
+  let orgEmployees: Employee[] = [];
+  let extraHoursRequests: ExtraHoursRequest[] = [];
+  let shiftSwapRequests: ShiftSwapRequest[] = [];
+  let demoState: DemoState | null = null;
+  let managerContact: { name: string; detail: string } | null = null;
+  const orgNamesById = new Map<string, string>();
+
+  if (mode === "demo") {
+    const state = wf(db());
+    demoState = state;
+    candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
+    const apps = candidate ? state.applications.filter((a) => a.candidateId === candidate!.id) : [];
+    const appIds = new Set(apps.map((a) => a.id));
+    offers = (state.offers ?? []).filter((o) => appIds.has(o.applicationId));
+    contracts = (state.contracts ?? []).filter((c) => offers.some((o) => o.id === c.offerId));
+    employments = await listEmploymentsForUser(user.id, { candidateId: candidate?.id });
+    employee = resolveEmploymentFromList(employments, requested);
+    if (employee) {
+      tasks = (state.onboardingTasks ?? []).filter((t) => t.employeeId === employee!.id);
+      slips = (state.payslips ?? []).filter((p) => p.employeeId === employee!.id);
+      assignments = (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee!.id);
+      ownTimesheets = (state.timesheets ?? [])
+        .filter((t) => t.employeeId === employee!.id)
+        .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+      demandById = new Map((state.shiftDemands ?? []).filter((d) => d.orgId === employee!.orgId).map((d) => [d.id, d]));
+      attendanceEvents = (state.attendanceEvents ?? [])
+        .filter((e) => e.employeeId === employee!.id && e.orgId === employee!.orgId)
+        .sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+      attendanceCorrections = (state.attendanceCorrections ?? [])
+        .filter((c) => c.employeeId === employee!.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      payrollProfile = (state.payrollProfiles ?? []).find((p) => p.employeeId === employee!.id);
+      schedule = (state.paySchedules ?? []).find((s) => s.orgId === employee!.orgId);
+      orgRuns = (state.payRuns ?? []).filter((r) => r.orgId === employee!.orgId);
+      orgEmployees = (state.employees ?? []).filter((e) => e.orgId === employee!.orgId);
+      extraHoursRequests = (state.extraHoursRequests ?? []).filter((r) => r.employeeId === employee!.id);
+      shiftSwapRequests = (state.shiftSwapRequests ?? []).filter(
+        (r) =>
+          r.orgId === employee!.orgId &&
+          (r.fromEmployeeId === employee!.id || r.toEmployeeId === employee!.id) &&
+          (r.status === "requested" || r.status === "accepted"),
+      );
+      orgBrief = await loadOrganisationBrief(employee.orgId);
+      for (const org of state.organisations) orgNamesById.set(org.id, org.name);
+
+      const employmentLivePreview = !isFormerEmployment(employee.status);
+      if (employmentLivePreview) {
+        const teamAdmin = orgEmployees.find(
+          (e) =>
+            e.id !== employee!.id &&
+            e.teamAccess === "admin" &&
+            e.status !== "ended" &&
+            e.status !== "inactive" &&
+            e.workplaceIds.some((w) => employee!.workplaceIds.includes(w)),
+        );
+        if (teamAdmin) {
+          managerContact = { name: teamAdmin.fullName, detail: teamAdmin.email || teamAdmin.roleTitle };
+        } else {
+          const member = (state.members ?? [])
+            .filter((m) => m.orgId === employee!.orgId)
+            .map((m) => {
+              const set = (state.permissionSets ?? []).find((p) => p.id === m.permissionSetId);
+              const u = state.users.find((x) => x.id === m.userId);
+              return { m, set, u };
+            })
+            .find((x) => x.m.role === "owner" || x.set?.builtIn === "workplace_manager" || x.set?.builtIn === "full_access");
+          if (member?.u) {
+            managerContact = {
+              name: member.u.name,
+              detail: member.m.title || member.u.email || "Workplace contact",
+            };
+          }
+        }
+      }
+    }
+    for (const e of employments) {
+      if (!orgNamesById.has(e.orgId)) {
+        const org = state.organisations.find((o) => o.id === e.orgId);
+        if (org) orgNamesById.set(e.orgId, org.name);
+      }
+    }
+  } else {
+    candidate = user.candidateId
+      ? ((await loadSupabaseCandidate(user.id, user.candidateId)) ?? undefined)
+      : undefined;
+    employments = await listEmploymentsForUser(user.id, { candidateId: user.candidateId });
+    employee = resolveEmploymentFromList(employments, requested);
+    if (employee) {
+      const workforce = await loadOrgWorkforce(employee.orgId);
+      orgEmployees = workforce.employees;
+      assignments = workforce.shiftAssignments.filter((a) => a.employeeId === employee!.id);
+      ownTimesheets = workforce.timesheets
+        .filter((t) => t.employeeId === employee!.id)
+        .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+      demandById = new Map(workforce.shiftDemands.map((d) => [d.id, d]));
+      attendanceEvents = workforce.attendanceEvents
+        .filter((e) => e.employeeId === employee!.id)
+        .sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+      attendanceCorrections = workforce.attendanceCorrections
+        .filter((c) => c.employeeId === employee!.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      orgBrief = await loadOrganisationBrief(employee.orgId);
+      if (orgBrief) orgNamesById.set(orgBrief.id, orgBrief.name);
+      // Hiring offers/contracts, pay runs, onboarding tasks, swaps, messaging:
+      // still demo-only adapters — empty lists rather than db().
+    }
+    for (const e of employments) {
+      if (!orgNamesById.has(e.orgId)) {
+        const brief = await loadOrganisationBrief(e.orgId);
+        if (brief) orgNamesById.set(brief.id, brief.name);
+      }
+    }
+  }
+
   const employmentEnded = !!employee && isFormerEmployment(employee.status);
   const employmentLive = !!employee && !employmentEnded;
-  const tasks = employee ? (state.onboardingTasks ?? []).filter((t) => t.employeeId === employee.id) : [];
-  const slips = employee ? (state.payslips ?? []).filter((p) => p.employeeId === employee.id) : [];
-  const assignments = employee ? (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id) : [];
-  const ownTimesheets = employee ? (state.timesheets ?? []).filter((t) => t.employeeId === employee.id).sort((a, b) => b.startsAt.localeCompare(a.startsAt)) : [];
-  const demandById = new Map((state.shiftDemands ?? []).map((d) => [d.id, d]));
   const nowMs = Date.now();
   const upcoming = assignments
     .filter((a) => a.status !== "declined" && new Date(a.endsAt).getTime() > nowMs)
@@ -127,8 +272,8 @@ export default async function CandidateEmployeePage({
   const nextConfirmed = upcoming.find((a) => a.status === "confirmed") ?? upcoming.find((a) => a.status === "accepted" || a.status === "proposed");
   const nextShift = nextConfirmed;
   const nextDemand = nextShift ? demandById.get(nextShift.shiftId) : undefined;
-  const shiftTz = nextDemand?.timezone ?? "Australia/Sydney";
-  const orgName = employee ? state.organisations.find((o) => o.id === employee.orgId)?.name ?? "Employer" : "";
+  const shiftTz = nextDemand?.timezone ?? orgBrief?.settings.timezone ?? "Australia/Sydney";
+  const orgName = employee ? orgNamesById.get(employee.orgId) ?? orgBrief?.name ?? "Employer" : "";
   const empQuery = employee ? `employment=${employee.id}&` : "";
   const onboardingOpen = tasks.filter((t) => t.status === "not_started" || t.status === "needs_changes");
   const gettingStarted = !!employee && isGettingStartedEmployment(employee.status);
@@ -145,29 +290,15 @@ export default async function CandidateEmployeePage({
       })
     : null;
   const pendingLeave = employee ? employee.leave.filter((l) => l.status === "pending").length : 0;
-  const pendingExtra = employee
-    ? (state.extraHoursRequests ?? []).filter((r) => r.employeeId === employee.id && r.status === "pending").length
-    : 0;
-  // Next-shift and onboarding have their own blocks; attention is requests + proposals.
-  const attentionTasks = employee ? employeeTodayTasks(state, employee).filter((t) => t.kind === "shift_proposal") : [];
+  const pendingExtra = extraHoursRequests.filter((r) => r.status === "pending").length;
+  const attentionTasks =
+    employee && demoState ? employeeTodayTasks(demoState, employee).filter((t) => t.kind === "shift_proposal") : [];
   const requestAttention = pendingLeave + pendingExtra + attentionTasks.length;
 
-  const attendanceEvents = employee
-    ? (state.attendanceEvents ?? [])
-        .filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId)
-        .sort((a, b) => a.deviceAt.localeCompare(b.deviceAt))
-    : [];
-  const attendanceCorrections = employee
-    ? (state.attendanceCorrections ?? [])
-        .filter((c) => c.employeeId === employee.id)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    : [];
-  const payrollProfile = employee ? (state.payrollProfiles ?? []).find((p) => p.employeeId === employee.id) : undefined;
-  const orgForEmp = employee ? state.organisations.find((o) => o.id === employee.orgId) : undefined;
   const requiresClocking = employee
     ? employeeRequiresClocking(
         { employmentTypes: employee.employmentTypes, classification: payrollProfile?.classification },
-        { requireClocking: orgForEmp?.settings.requireClocking },
+        { requireClocking: orgBrief?.settings.requireClocking },
       )
     : false;
   const attendanceState = deriveAttendanceState(attendanceEvents);
@@ -178,11 +309,9 @@ export default async function CandidateEmployeePage({
   const clockTz =
     nextDemand?.timezone ??
     (nextShift ? demandById.get(nextShift.shiftId)?.timezone : undefined) ??
-    orgForEmp?.settings.timezone ??
+    orgBrief?.settings.timezone ??
     "Australia/Sydney";
 
-  const schedule = employee ? (state.paySchedules ?? []).find((s) => s.orgId === employee.orgId) : undefined;
-  const orgRuns = employee ? (state.payRuns ?? []).filter((r) => r.orgId === employee.orgId) : [];
   const employeeId = employee?.id;
   const openRun =
     (employeeId
@@ -201,38 +330,6 @@ export default async function CandidateEmployeePage({
     openRun,
     slipsCount: slips.length,
   });
-
-  // Manager contact: shared-workplace team admin, else workplace/full-access org member.
-  let managerContact: { name: string; detail: string } | null = null;
-  if (employee && employmentLive) {
-    const teamAdmin = (state.employees ?? []).find(
-      (e) =>
-        e.orgId === employee.orgId &&
-        e.id !== employee.id &&
-        e.teamAccess === "admin" &&
-        e.status !== "ended" &&
-        e.status !== "inactive" &&
-        e.workplaceIds.some((w) => employee.workplaceIds.includes(w)),
-    );
-    if (teamAdmin) {
-      managerContact = { name: teamAdmin.fullName, detail: teamAdmin.email || teamAdmin.roleTitle };
-    } else {
-      const member = (state.members ?? [])
-        .filter((m) => m.orgId === employee.orgId)
-        .map((m) => {
-          const set = (state.permissionSets ?? []).find((p) => p.id === m.permissionSetId);
-          const u = state.users.find((x) => x.id === m.userId);
-          return { m, set, u };
-        })
-        .find((x) => x.m.role === "owner" || x.set?.builtIn === "workplace_manager" || x.set?.builtIn === "full_access");
-      if (member?.u) {
-        managerContact = {
-          name: member.u.name,
-          detail: member.m.title || member.u.email || "Workplace contact",
-        };
-      }
-    }
-  }
 
   return (
     <>
@@ -270,7 +367,7 @@ export default async function CandidateEmployeePage({
           <CardContent>
             <ul className="space-y-1 text-sm">
               {employments.map((e) => {
-                const name = state.organisations.find((o) => o.id === e.orgId)?.name ?? "Employer";
+                const name = orgNamesById.get(e.orgId) ?? "Employer";
                 return (
                   <li key={e.id}>
                     <a className="underline" href={`/candidate/employee?employment=${e.id}&view=${view}`}>
@@ -596,35 +693,27 @@ export default async function CandidateEmployeePage({
               Rostered shifts your employer has assigned or proposed — different from your general availability.
               {employmentEnded ? " This employment has ended; responding to new proposals is closed." : " Cancelled or changed shifts are marked. Swap/cover requests are approved on Schedule, never in chat."}
             </p>
-            {(() => {
-              const mySwaps = (state.shiftSwapRequests ?? []).filter(
-                (r) =>
-                  r.orgId === employee.orgId &&
-                  (r.fromEmployeeId === employee.id || r.toEmployeeId === employee.id) &&
-                  (r.status === "requested" || r.status === "accepted"),
-              );
-              return mySwaps.length ? (
-                <ul className="mb-3 space-y-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
-                  {mySwaps.map((r) => {
-                    const d = demandById.get(r.shiftId);
-                    const highlighted = highlight === r.id;
-                    return (
-                      <li key={r.id} id={`swap-${r.id}`} className={cn("flex flex-wrap items-center gap-2", highlighted && "rounded-md bg-primary-soft ring-1 ring-primary px-1 py-1")}>
-                        <Badge tone="warning">{r.status}</Badge>
-                        <span>
-                          {r.fromEmployeeId === employee.id ? "Your" : "Incoming"} swap/cover · {d?.roleTitle ?? "Shift"}
-                          {r.toEmployeeId === employee.id ? " (you were asked to cover)" : r.toEmployeeId ? "" : " (open cover)"}
-                        </span>
-                        {r.toEmployeeId === employee.id && r.status === "requested" && employmentLive ? (
-                          <ScheduleSwapRespondButtons swapId={r.id} />
-                        ) : null}
-                        {r.fromEmployeeId === employee.id && employmentLive ? <ScheduleSwapWithdrawButton swapId={r.id} /> : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : null;
-            })()}
+            {shiftSwapRequests.length ? (
+              <ul className="mb-3 space-y-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
+                {shiftSwapRequests.map((r) => {
+                  const d = demandById.get(r.shiftId);
+                  const highlighted = highlight === r.id;
+                  return (
+                    <li key={r.id} id={`swap-${r.id}`} className={cn("flex flex-wrap items-center gap-2", highlighted && "rounded-md bg-primary-soft ring-1 ring-primary px-1 py-1")}>
+                      <Badge tone="warning">{r.status}</Badge>
+                      <span>
+                        {r.fromEmployeeId === employee.id ? "Your" : "Incoming"} swap/cover · {d?.roleTitle ?? "Shift"}
+                        {r.toEmployeeId === employee.id ? " (you were asked to cover)" : r.toEmployeeId ? "" : " (open cover)"}
+                      </span>
+                      {r.toEmployeeId === employee.id && r.status === "requested" && employmentLive ? (
+                        <ScheduleSwapRespondButtons swapId={r.id} />
+                      ) : null}
+                      {r.fromEmployeeId === employee.id && employmentLive ? <ScheduleSwapWithdrawButton swapId={r.id} /> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
             {assignments.length ? (
               <ul className="space-y-1.5 text-sm">
                 {[...assignments]
@@ -641,15 +730,18 @@ export default async function CandidateEmployeePage({
                     const tz = d?.timezone ?? "Australia/Sydney";
                     const canSwap =
                       employmentLive &&
+                      mode === "demo" &&
+                      demoState &&
                       (a.status === "confirmed" || a.status === "accepted" || a.status === "proposed") &&
                       d &&
                       d.status !== "cancelled" &&
                       new Date(d.startsAt).getTime() > Date.now();
-                    const eligible = d
-                      ? internalOptions(state, d)
-                          .filter((o) => o.employeeId !== employee.id)
-                          .map((o) => ({ employeeId: o.employeeId, name: o.name, status: o.status }))
-                      : [];
+                    const eligible =
+                      d && demoState
+                        ? internalOptions(demoState, d)
+                            .filter((o) => o.employeeId !== employee.id)
+                            .map((o) => ({ employeeId: o.employeeId, name: o.name, status: o.status }))
+                        : [];
                     return (
                       <li key={a.id} id={`assignment-${a.id}`} className={cn("flex flex-wrap items-center gap-2 rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}>
                         <span className={d?.status === "cancelled" ? "line-through" : undefined}>
@@ -797,7 +889,14 @@ export default async function CandidateEmployeePage({
           <p className="text-sm text-muted-foreground">
             Workplace conversations with {orgName} only — separate from hiring messages. Team chat opens once your employment is activated by your employer.
           </p>
-          <TeamSection userId={user.id} orgId={employee.orgId} conversationId={conversationId} />
+          {mode === "demo" ? (
+            <TeamSection userId={user.id} orgId={employee.orgId} conversationId={conversationId} />
+          ) : (
+            <EmptyState
+              title="Team messaging coming soon"
+              description="Workplace chat is not wired to production storage yet. Schedule, time, and employment details still load here."
+            />
+          )}
         </div>
       ) : null}
       {view === "team" && employee && employmentEnded ? (
@@ -858,7 +957,7 @@ export default async function CandidateEmployeePage({
               <p>
                 <span className="font-medium">Workplaces:</span>{" "}
                 {employee.workplaceIds
-                  .map((id) => state.organisations.find((o) => o.id === employee.orgId)?.workplaces?.find((w) => w.id === id)?.label ?? id)
+                  .map((id) => orgBrief?.workplaces.find((w) => w.id === id)?.label ?? id)
                   .join(", ") || "—"}
               </p>
               {employee.endDate ? (
@@ -956,8 +1055,11 @@ export default async function CandidateEmployeePage({
                   Open shifts at your employer that still need people. Requesting never assigns you — your manager decides, then confirms on the roster. Your other employers&rsquo; shifts are never shown here.
                 </p>
                 {(() => {
-                  const myRequests = (state.extraHoursRequests ?? []).filter((r) => r.employeeId === employee.id);
-                  const open = gapQueue(state, employee.orgId).filter((g) => new Date(g.startsAt) > new Date());
+                  const myRequests = extraHoursRequests;
+                  const open =
+                    demoState != null
+                      ? gapQueue(demoState, employee.orgId).filter((g) => new Date(g.startsAt) > new Date())
+                      : [];
                   return (
                     <>
                       {open.length ? (
@@ -975,7 +1077,9 @@ export default async function CandidateEmployeePage({
                           })}
                         </ul>
                       ) : (
-                        <p className="text-sm text-muted-foreground">No open shifts right now.</p>
+                        <p className="text-sm text-muted-foreground">
+                          {mode === "demo" ? "No open shifts right now." : "Open shifts are not available in production storage yet."}
+                        </p>
                       )}
                       {myRequests.length ? (
                         <ul className="space-y-1 text-sm">

@@ -107,19 +107,13 @@ export function openSessionEvents<T extends Pick<AttendanceEvent, "kind" | "devi
 }
 
 /**
- * Most recent completed session: from a clock_in through its matching clock_out.
- * Used when clock_out lands — openSessionEvents would be empty after that punch.
+ * Completed session ending at `outIdx` (inclusive): walk back to the matching clock_in.
  */
-export function lastCompletedSessionEvents<T extends Pick<AttendanceEvent, "kind" | "deviceAt">>(events: readonly T[]): T[] {
-  const ordered = [...events].sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
-  let outIdx = -1;
-  for (let i = ordered.length - 1; i >= 0; i--) {
-    if (ordered[i]!.kind === "clock_out") {
-      outIdx = i;
-      break;
-    }
-  }
-  if (outIdx < 0) return [];
+function sessionSliceEndingAt<T extends Pick<AttendanceEvent, "kind" | "deviceAt">>(
+  ordered: readonly T[],
+  outIdx: number,
+): T[] {
+  if (outIdx < 0 || ordered[outIdx]?.kind !== "clock_out") return [];
   let inIdx = -1;
   for (let i = outIdx - 1; i >= 0; i--) {
     if (ordered[i]!.kind === "clock_in") {
@@ -132,6 +126,35 @@ export function lastCompletedSessionEvents<T extends Pick<AttendanceEvent, "kind
   return ordered.slice(inIdx, outIdx + 1);
 }
 
+/**
+ * Most recent completed session: from a clock_in through its matching clock_out.
+ * Used when clock_out lands — openSessionEvents would be empty after that punch.
+ */
+export function lastCompletedSessionEvents<T extends Pick<AttendanceEvent, "kind" | "deviceAt">>(events: readonly T[]): T[] {
+  const ordered = [...events].sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+  let outIdx = -1;
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    if (ordered[i]!.kind === "clock_out") {
+      outIdx = i;
+      break;
+    }
+  }
+  return sessionSliceEndingAt(ordered, outIdx);
+}
+
+/**
+ * Completed session that contains a specific clock_out event (by id).
+ * Retries must reconcile that original session — not a newer completed session.
+ */
+export function completedSessionForClockOutEvent<T extends Pick<AttendanceEvent, "id" | "kind" | "deviceAt">>(
+  events: readonly T[],
+  clockOutEventId: string,
+): T[] {
+  const ordered = [...events].sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+  const outIdx = ordered.findIndex((e) => e.id === clockOutEventId && e.kind === "clock_out");
+  return sessionSliceEndingAt(ordered, outIdx);
+}
+
 export type CompletedAttendanceInterval = {
   startsAt: string;
   endsAt: string;
@@ -139,11 +162,9 @@ export type CompletedAttendanceInterval = {
   eventIds: string[];
 };
 
-/** Build worked interval from the most recent completed clock_in → clock_out session. */
-export function completedIntervalFromEvents(
-  events: readonly Pick<AttendanceEvent, "id" | "kind" | "deviceAt" | "breakPaid">[],
+function intervalFromSession(
+  session: readonly Pick<AttendanceEvent, "id" | "kind" | "deviceAt" | "breakPaid">[],
 ): CompletedAttendanceInterval | null {
-  const session = lastCompletedSessionEvents(events);
   if (!session.length) return null;
   const clockIn = session.find((e) => e.kind === "clock_in");
   const clockOut = [...session].reverse().find((e) => e.kind === "clock_out");
@@ -172,6 +193,24 @@ export function completedIntervalFromEvents(
     breaks,
     eventIds: session.map((e) => e.id).filter(Boolean),
   };
+}
+
+/** Build worked interval from the most recent completed clock_in → clock_out session. */
+export function completedIntervalFromEvents(
+  events: readonly Pick<AttendanceEvent, "id" | "kind" | "deviceAt" | "breakPaid">[],
+): CompletedAttendanceInterval | null {
+  return intervalFromSession(lastCompletedSessionEvents(events));
+}
+
+/**
+ * Build worked interval for the session that ends with a specific clock_out event.
+ * Prefer this on idempotent retry so newer sessions do not steal reconciliation.
+ */
+export function completedIntervalForClockOutEvent(
+  events: readonly Pick<AttendanceEvent, "id" | "kind" | "deviceAt" | "breakPaid">[],
+  clockOutEventId: string,
+): CompletedAttendanceInterval | null {
+  return intervalFromSession(completedSessionForClockOutEvent(events, clockOutEventId));
 }
 
 export type AttendanceExceptionKind = "open_clock" | "missing_punch" | "pending_correction";

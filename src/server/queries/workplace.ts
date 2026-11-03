@@ -1,16 +1,19 @@
 import "server-only";
-import type { Notification } from "@/lib/domain/types";
+import type { Notification, Organisation, Workplace } from "@/lib/domain/types";
 import type {
+  AttendanceCorrection,
   AttendanceEvent,
   Employee,
   ShiftAssignment,
   ShiftDemand,
   Timesheet,
 } from "@/lib/domain/workforce";
+import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
+import { employmentsMatching } from "@/server/auth/employee";
 import { dataMode, getWorkforceRepo } from "@/server/db";
 import { StorageError } from "@/server/db/errors";
 import { db } from "@/server/demo/store";
-import { userClient } from "@/server/supabase/clients";
+import { serviceClient, userClient } from "@/server/supabase/clients";
 import { wf } from "@/server/services/workforce";
 
 export type OrgWorkforceBundle = {
@@ -19,6 +22,23 @@ export type OrgWorkforceBundle = {
   shiftAssignments: ShiftAssignment[];
   timesheets: Timesheet[];
   attendanceEvents: AttendanceEvent[];
+  attendanceCorrections: AttendanceCorrection[];
+};
+
+export type OrganisationBrief = {
+  id: string;
+  name: string;
+  settings: Organisation["settings"];
+  workplaces: Workplace[];
+};
+
+const DEFAULT_ORG_SETTINGS: Organisation["settings"] = {
+  defaultCurrency: "AUD",
+  timezone: "Australia/Sydney",
+  clarificationAutopilot: true,
+  clarificationResponseDays: 5,
+  clarificationMaxReminders: 2,
+  pipelineStages: DEFAULT_PIPELINE,
 };
 
 /**
@@ -35,18 +55,28 @@ export async function loadOrgWorkforce(orgId: string): Promise<OrgWorkforceBundl
       shiftAssignments: (state.shiftAssignments ?? []).filter((a) => a.orgId === orgId),
       timesheets: (state.timesheets ?? []).filter((t) => t.orgId === orgId),
       attendanceEvents: (state.attendanceEvents ?? []).filter((e) => e.orgId === orgId),
+      attendanceCorrections: (state.attendanceCorrections ?? []).filter((c) => c.orgId === orgId),
     };
   }
 
   const repo = getWorkforceRepo();
-  const [employees, shiftDemands, shiftAssignments, timesheets, attendanceEvents] = await Promise.all([
-    repo.listEmployees(orgId),
-    repo.listShiftDemands(orgId),
-    repo.listShiftAssignments(orgId),
-    repo.listTimesheets(orgId),
-    repo.listAttendanceEvents(orgId),
-  ]);
-  return { employees, shiftDemands, shiftAssignments, timesheets, attendanceEvents };
+  const [employees, shiftDemands, shiftAssignments, timesheets, attendanceEvents, attendanceCorrections] =
+    await Promise.all([
+      repo.listEmployees(orgId),
+      repo.listShiftDemands(orgId),
+      repo.listShiftAssignments(orgId),
+      repo.listTimesheets(orgId),
+      repo.listAttendanceEvents(orgId),
+      repo.listAttendanceCorrections(orgId),
+    ]);
+  return {
+    employees,
+    shiftDemands,
+    shiftAssignments,
+    timesheets,
+    attendanceEvents,
+    attendanceCorrections,
+  };
 }
 
 /** Notifications for the signed-in user from the active data mode. */
@@ -77,18 +107,104 @@ export async function listNotificationsForUser(userId: string): Promise<Notifica
   }));
 }
 
-/** Employments for a user via the active workforce repository. */
-export async function listEmploymentsForUser(userId: string, orgId?: string): Promise<Employee[]> {
+/**
+ * Employments for a user via the active data mode.
+ * Supabase: RLS self-read on employees (no demo store). Cross-org list works
+ * without a prior orgId because rows are scoped by auth.uid().
+ */
+export async function listEmploymentsForUser(
+  userId: string,
+  opts?: { orgId?: string; candidateId?: string },
+): Promise<Employee[]> {
   if (dataMode() === "demo") {
-    const all = (wf(db()).employees ?? []).filter((e) => e.userId === userId);
-    return orgId ? all.filter((e) => e.orgId === orgId) : all;
+    const all = employmentsMatching(wf(db()).employees ?? [], userId, opts?.candidateId);
+    return opts?.orgId ? all.filter((e) => e.orgId === opts.orgId) : all;
   }
-  if (!orgId) {
-    throw new StorageError(
-      "listEmploymentsForUser in supabase mode requires orgId until a cross-org employment index is wired.",
-      "not_configured",
-    );
+
+  const sb = await userClient();
+  let query = sb.from("employees").select("*");
+  if (opts?.candidateId) {
+    query = query.or(`user_id.eq.${userId},candidate_id.eq.${opts.candidateId}`);
+  } else {
+    query = query.eq("user_id", userId);
   }
-  const employees = await getWorkforceRepo().listEmployees(orgId);
-  return employees.filter((e) => e.userId === userId);
+  if (opts?.orgId) query = query.eq("org_id", opts.orgId);
+
+  const { data, error } = await query;
+  if (error) {
+    throw new StorageError(`Failed to load employments: ${error.message}`, "unavailable", { cause: error });
+  }
+  return (data ?? []).map((row) => rowToEmployee(row as Record<string, unknown>));
+}
+
+/**
+ * Org name / settings / workplaces for workplace labels and employee portal chrome.
+ * Demo → demo store. Supabase → service role after the caller has authorised
+ * employment (or membership) ownership — pure employees are not org_members,
+ * so userClient RLS cannot read organisations.
+ */
+export async function loadOrganisationBrief(orgId: string): Promise<OrganisationBrief | null> {
+  if (dataMode() === "demo") {
+    const org = db().organisations.find((o) => o.id === orgId);
+    if (!org) return null;
+    return {
+      id: org.id,
+      name: org.name,
+      settings: org.settings,
+      workplaces: org.workplaces ?? [],
+    };
+  }
+
+  const sb = serviceClient();
+  const { data, error } = await sb.from("organisations").select("id, name, settings").eq("id", orgId).maybeSingle();
+  if (error) {
+    throw new StorageError(`Failed to load organisation: ${error.message}`, "unavailable", { cause: error });
+  }
+  if (!data) return null;
+
+  const { data: workplaces, error: wpError } = await sb.from("org_workplaces").select("id, label").eq("org_id", orgId);
+  if (wpError) {
+    throw new StorageError(`Failed to load workplaces: ${wpError.message}`, "unavailable", { cause: wpError });
+  }
+
+  const settingsRaw = data.settings;
+  const settings =
+    settingsRaw && typeof settingsRaw === "object"
+      ? { ...DEFAULT_ORG_SETTINGS, ...(settingsRaw as object) }
+      : DEFAULT_ORG_SETTINGS;
+
+  return {
+    id: String(data.id),
+    name: String(data.name ?? "Employer"),
+    settings: settings as Organisation["settings"],
+    workplaces: (workplaces ?? []).map((w) => ({ id: String(w.id), label: String(w.label ?? "") })),
+  };
+}
+
+function toCamelKey(key: string): string {
+  return key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+}
+
+function rowToEmployee(row: Record<string, unknown>): Employee {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) out[toCamelKey(k)] = v;
+  const camel = out as unknown as Employee;
+  return {
+    ...camel,
+    id: String(camel.id),
+    orgId: String(camel.orgId),
+    fullName: String(camel.fullName ?? ""),
+    email: String(camel.email ?? ""),
+    workplaceIds: Array.isArray(camel.workplaceIds) ? camel.workplaceIds.map(String) : [],
+    roleTitle: String(camel.roleTitle ?? ""),
+    skills: Array.isArray(camel.skills) ? camel.skills.map(String) : [],
+    qualifications: Array.isArray(camel.qualifications) ? camel.qualifications : [],
+    employmentTypes: Array.isArray(camel.employmentTypes) ? camel.employmentTypes : [],
+    startDate: String(camel.startDate ?? ""),
+    status: camel.status,
+    leave: Array.isArray(camel.leave) ? camel.leave : [],
+    version: Number(camel.version ?? 1),
+    createdAt: String(camel.createdAt ?? new Date(0).toISOString()),
+    updatedAt: String(camel.updatedAt ?? new Date(0).toISOString()),
+  };
 }

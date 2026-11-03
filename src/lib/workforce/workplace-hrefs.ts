@@ -20,6 +20,12 @@ export type WorkplaceHrefParams = {
   view?: string;
   employment?: string;
   highlight?: string;
+  /**
+   * Record-linked enquiry context for Messages ("Question this record").
+   * Does not approve or mutate the subject — conversation only.
+   */
+  about?: "timesheet" | "shift" | "payslip" | "correction";
+  aboutId?: string;
 };
 
 function qs(params: WorkplaceHrefParams): string {
@@ -84,7 +90,35 @@ export function employerTeamMessagesHref(p: WorkplaceHrefParams = {}): string {
   return `/employer/messages/team${qs({
     conversationId: p.conversationId,
     employeeId: p.employeeId,
+    about: p.about,
+    aboutId: p.aboutId ?? p.timesheetId,
   })}`;
+}
+
+/**
+ * Open a private enquiry about a workplace record (timesheet/shift/payslip).
+ * Routes to Messages with subject params; formal approval stays on the record screen.
+ */
+export function questionRecordHref(p: {
+  side: "employer" | "employee";
+  about: "timesheet" | "shift" | "payslip" | "correction";
+  aboutId: string;
+  employeeId?: string;
+  employment?: string;
+}): string {
+  if (p.side === "employer") {
+    return employerTeamMessagesHref({
+      employeeId: p.employeeId,
+      about: p.about,
+      aboutId: p.aboutId,
+    });
+  }
+  return employeeTeamHref({
+    employment: p.employment,
+    about: p.about,
+    aboutId: p.aboutId,
+    employeeId: p.employeeId,
+  });
 }
 
 /** Employer workplace notifications inbox. */
@@ -103,6 +137,8 @@ export function employeeJobHref(p: WorkplaceHrefParams & { view?: string } = {})
     conversationId: p.conversationId,
     highlight: p.highlight,
     week: p.week,
+    about: p.about,
+    aboutId: p.aboutId,
   })}`;
 }
 
@@ -123,7 +159,11 @@ export function employeeRequestsHref(p: WorkplaceHrefParams = {}): string {
 }
 
 export function employeeTeamHref(p: WorkplaceHrefParams = {}): string {
-  return employeeJobHref({ ...p, view: "team" });
+  return employeeJobHref({
+    ...p,
+    view: "team",
+    // about / aboutId flow through employeeJobHref via qs when present on p
+  });
 }
 
 export function employeeMoreHref(p: WorkplaceHrefParams = {}): string {

@@ -3,6 +3,7 @@ import type { Employee, OffboardingCase, ScheduledWorkforceJob } from "@/lib/dom
 import { planOffboardingExecuteEffects } from "@/lib/workforce/offboarding";
 import { employeeJobHref } from "@/lib/workforce/workplace-hrefs";
 import { dataMode, getWorkforceRepo } from "@/server/db";
+import type { WorkforceRepo } from "@/server/db/workforce-repo";
 import { commit, db } from "@/server/demo/store";
 import { notify } from "@/server/services/audit";
 import { wf, workforceAudit } from "@/server/services/workforce";
@@ -10,13 +11,33 @@ import { newId } from "@/server/util/ids";
 
 const nowIso = () => new Date().toISOString();
 
+export type OffboardingExecuteEffects = ReturnType<typeof planOffboardingExecuteEffects>;
+
+export function isOffboardingExecutionComplete(
+  case_: OffboardingCase,
+  effects: OffboardingExecuteEffects,
+): boolean {
+  const progress = case_.executionProgress ?? {};
+  if (effects.endEmployment && !progress.endEmploymentDone) return false;
+  if (effects.withdrawFutureAssignments && !progress.withdrawFutureAssignmentsDone) return false;
+  // Access step must be recorded whether revoked, retained (authorised), or sole-owner retained.
+  if (!progress.revokeOrgMembershipDone) return false;
+  if (!progress.caseMarkedExecutedDone) return false;
+  return case_.status === "executed";
+}
+
+function ensureProgress(case_: OffboardingCase): NonNullable<OffboardingCase["executionProgress"]> {
+  case_.executionProgress ??= {};
+  return case_.executionProgress;
+}
+
 /** Withdraws future assignments (including confirmed). Past confirmed stay. Payslips untouched. */
 export async function withdrawFutureAssignments(
   orgId: string,
   employeeId: string,
   at: string,
+  repo: WorkforceRepo = getWorkforceRepo(),
 ): Promise<{ withdrawn: number; confirmedFuture: number }> {
-  const repo = getWorkforceRepo();
   const assignments = await repo.listShiftAssignments(orgId, { employeeId });
   let withdrawn = 0;
   let confirmedFuture = 0;
@@ -57,81 +78,153 @@ export function resolvePendingRequests(employee: Employee, at: string): number {
   return n;
 }
 
+async function persistCaseProgress(repo: WorkforceRepo, case_: OffboardingCase, at: string): Promise<void> {
+  case_.updatedAt = at;
+  case_.version++;
+  await repo.upsertOffboardingCase(case_);
+}
+
+/**
+ * Apply (or resume) offboarding termination effects.
+ *
+ * Prefer access revocation + future-assignment disposition before marking
+ * employment ended. Each required step is recorded on `executionProgress` so a
+ * crash mid-pipeline can resume without treating `employee.status === ended`
+ * alone as success while membership/assignments remain active.
+ */
 export async function applyOffboardingTermination(args: {
   case_: OffboardingCase;
   employee: Employee;
   orgName: string;
   actorUserId: string;
-  effects: ReturnType<typeof planOffboardingExecuteEffects>;
+  effects: OffboardingExecuteEffects;
   at: string;
-}): Promise<{ withdrawnAssignments: number; membershipRevoked: boolean }> {
-  const { case_, employee, orgName, actorUserId, effects, at } = args;
+  /** When set (worker path), all writes go through this repo — do not mix clients. */
+  repo?: WorkforceRepo;
+  /** Optional lease heartbeat after each durable step. */
+  onStepComplete?: () => Promise<void>;
+}): Promise<{ withdrawnAssignments: number; membershipRevoked: boolean; resumed: boolean }> {
+  const { case_, employee, orgName, actorUserId, effects, at, onStepComplete } = args;
+  const repo = args.repo ?? getWorkforceRepo();
   const state = dataMode() === "demo" ? wf() : null;
-  const repo = getWorkforceRepo();
+  const progress = ensureProgress(case_);
+  const resumed = Boolean(
+    progress.endEmploymentDone ||
+      progress.withdrawFutureAssignmentsDone ||
+      progress.revokeOrgMembershipDone ||
+      progress.caseMarkedExecutedDone,
+  );
 
-  // Apply termination now. Archive/hide is NOT used here.
-  // Demo store holds shared object refs — bump version then upsert without optimistic
-  // expectedVersion (would race the in-place bump). Concurrent edits use separate paths.
-  employee.status = "ended";
-  employee.endDate = case_.effectiveEndDate;
-  employee.terminationReason = case_.reason;
-  employee.updatedAt = at;
-  employee.version++;
-  await repo.upsertEmployee(employee);
+  const heartbeat = async () => {
+    if (onStepComplete) await onStepComplete();
+  };
 
   let withdrawn = { withdrawn: 0, confirmedFuture: 0 };
-  if (effects.withdrawFutureAssignments) {
-    withdrawn = await withdrawFutureAssignments(case_.orgId, employee.id, at);
+
+  // 1) Future shifts — before ending employment when still incomplete.
+  if (effects.withdrawFutureAssignments && !progress.withdrawFutureAssignmentsDone) {
+    withdrawn = await withdrawFutureAssignments(case_.orgId, employee.id, at, repo);
+    progress.withdrawFutureAssignmentsDone = true;
+    await persistCaseProgress(repo, case_, at);
+    await heartbeat();
+  } else if (!effects.withdrawFutureAssignments) {
+    progress.withdrawFutureAssignmentsDone = true;
   }
+
   if (dataMode() === "demo") resolvePendingRequests(employee, at);
 
-  let membershipRevoked = false;
-  let memberId: string | undefined;
-  if (effects.revokeOrgMembership && employee.userId) {
-    // Demo-store sole-owner guard (members may be absent in supabase mode — repo revoke still runs).
-    const members = state?.members ?? [];
-    const removed = members.find((m) => m.orgId === case_.orgId && m.userId === employee.userId);
-    const isSoleOwner =
-      removed?.role === "owner" && members.filter((m) => m.orgId === case_.orgId && m.role === "owner").length <= 1;
-    if (isSoleOwner) {
-      case_.retainOrgMembership = true;
-      case_.accessRevocationResult = {
-        membershipRevoked: false,
-        membershipRetained: true,
-        memberId: removed?.id,
-      };
-      if (dataMode() === "demo") {
-        workforceAudit(
-          case_.orgId,
-          actorUserId,
-          "offboarding.membership_retained_sole_owner",
-          case_.id,
-          employee.fullName,
-        );
+  // 2) Membership revoke / sole-owner retain — before or with status=ended.
+  let membershipRevoked = case_.accessRevocationResult?.membershipRevoked === true;
+  if (!progress.revokeOrgMembershipDone) {
+    if (effects.revokeOrgMembership && employee.userId) {
+      const removed = await repo.findOrgMembership(case_.orgId, employee.userId);
+      const ownerCount = removed?.role === "owner" ? await repo.countOrgOwners(case_.orgId) : 0;
+      const isSoleOwner = removed?.role === "owner" && ownerCount <= 1;
+      if (isSoleOwner) {
+        case_.retainOrgMembership = true;
+        case_.accessRevocationResult = {
+          membershipRevoked: false,
+          membershipRetained: true,
+          memberId: removed?.id,
+        };
+        membershipRevoked = false;
+        // Demo audit store only — supabase mode records retention on the case.
+        if (dataMode() === "demo") {
+          workforceAudit(
+            case_.orgId,
+            actorUserId,
+            "offboarding.membership_retained_sole_owner",
+            case_.id,
+            employee.fullName,
+          );
+        }
+      } else {
+        const result = await repo.revokeOrgMembership(case_.orgId, employee.userId);
+        membershipRevoked = result.revoked;
+        case_.accessRevocationResult = {
+          membershipRevoked,
+          membershipRetained: false,
+          memberId: removed?.id,
+        };
       }
     } else {
-      memberId = removed?.id;
-      const result = await repo.revokeOrgMembership(case_.orgId, employee.userId);
-      membershipRevoked = result.revoked;
+      // retainOrgMembership authorised, or no user linked — record retention/skip.
+      case_.accessRevocationResult = {
+        membershipRevoked: false,
+        membershipRetained: case_.retainOrgMembership === true,
+        memberId: case_.accessRevocationResult?.memberId,
+      };
+      membershipRevoked = false;
     }
+    progress.revokeOrgMembershipDone = true;
+    await persistCaseProgress(repo, case_, at);
+    await heartbeat();
   }
 
-  if (!case_.accessRevocationResult) {
-    case_.accessRevocationResult = {
-      membershipRevoked,
-      membershipRetained: !membershipRevoked && case_.retainOrgMembership === true,
-      memberId,
-    };
+  // 3) End employment (idempotent if already ended from a prior partial run).
+  if (effects.endEmployment && !progress.endEmploymentDone) {
+    if (employee.status !== "ended") {
+      employee.status = "ended";
+      employee.endDate = case_.effectiveEndDate;
+      employee.terminationReason = case_.reason;
+      employee.updatedAt = at;
+      employee.version++;
+      await repo.upsertEmployee(employee);
+    } else {
+      // Crash recovery: status already ended — still mark the step done and finish remaining work.
+      if (!employee.endDate) employee.endDate = case_.effectiveEndDate;
+      if (!employee.terminationReason && case_.reason) employee.terminationReason = case_.reason;
+      employee.updatedAt = at;
+      await repo.upsertEmployee(employee);
+    }
+    progress.endEmploymentDone = true;
+    await persistCaseProgress(repo, case_, at);
+    await heartbeat();
+  } else if (!effects.endEmployment) {
+    progress.endEmploymentDone = true;
+  } else if (employee.status === "ended") {
+    progress.endEmploymentDone = true;
   }
 
-  case_.status = "executed";
-  case_.executedAt = at;
-  case_.executedBy = actorUserId;
-  case_.updatedAt = at;
-  case_.version++;
-  await repo.upsertOffboardingCase(case_);
+  // 4) Mark case executed only after required access/assignment steps.
+  if (!progress.caseMarkedExecutedDone) {
+    if (!case_.accessRevocationResult) {
+      case_.accessRevocationResult = {
+        membershipRevoked,
+        membershipRetained: !membershipRevoked && case_.retainOrgMembership === true,
+      };
+    }
+    case_.status = "executed";
+    case_.executedAt = case_.executedAt ?? at;
+    case_.executedBy = case_.executedBy ?? actorUserId;
+    case_.updatedAt = at;
+    progress.caseMarkedExecutedDone = true;
+    case_.version++;
+    await repo.upsertOffboardingCase(case_);
+    await heartbeat();
+  }
 
-  if (dataMode() === "demo") {
+  if (dataMode() === "demo" && !resumed) {
     if (employee.userId) {
       notify({
         userId: employee.userId,
@@ -154,8 +247,11 @@ export async function applyOffboardingTermination(args: {
     );
     // Demo-only side effects (assignments, leave, jobs, audit/notify) need an explicit commit.
     commit();
+  } else if (dataMode() === "demo") {
+    commit();
   }
-  return { withdrawnAssignments: withdrawn.withdrawn, membershipRevoked };
+
+  return { withdrawnAssignments: withdrawn.withdrawn, membershipRevoked, resumed };
 }
 
 /** Ensure a durable pending offboarding_execute job exists for a scheduled case. */
@@ -165,8 +261,9 @@ export async function upsertOffboardingExecuteJob(args: {
   employeeId: string;
   effectiveEndDate: string;
   existingJobId?: string;
+  repo?: WorkforceRepo;
 }): Promise<ScheduledWorkforceJob> {
-  const repo = getWorkforceRepo();
+  const repo = args.repo ?? getWorkforceRepo();
   const at = nowIso();
   const idempotencyKey = `offboarding_execute:${args.caseId}`;
   const runAfter = `${args.effectiveEndDate}T00:00:00.000Z`;
@@ -181,6 +278,7 @@ export async function upsertOffboardingExecuteJob(args: {
       runAfter,
       nextAttemptAt: undefined,
       lastError: undefined,
+      leaseExpiresAt: undefined,
       status: "pending",
       attempts: existing.status === "cancelled" || existing.status === "failed" ? 0 : existing.attempts,
       payload: { caseId: args.caseId, employeeId: args.employeeId },

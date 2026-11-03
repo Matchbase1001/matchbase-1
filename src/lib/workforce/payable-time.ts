@@ -109,14 +109,35 @@ export function mergeAttendanceOntoTimesheet(
   const inputsChanged = !payableInputsEqual(existing, nextInputs);
   const eventIds = [...new Set([...(existing.attendanceEventIds ?? []), ...patch.attendanceEventIds])];
   const evidenceOnly = !inputsChanged;
+  const newEvidenceAttached =
+    eventIds.length > (existing.attendanceEventIds ?? []).length ||
+    eventIds.some((id) => !(existing.attendanceEventIds ?? []).includes(id));
 
   if (evidenceOnly) {
-    const sameEvents =
-      eventIds.length === (existing.attendanceEventIds ?? []).length &&
-      eventIds.every((id) => (existing.attendanceEventIds ?? []).includes(id));
+    // Planned draft + completed work evidence → submit for review (exact-match hours still count as worked).
+    if (existing.status === "draft" && newEvidenceAttached) {
+      const source: TimesheetSource | undefined =
+        existing.source === "roster" ? "roster" : patch.source ?? existing.source ?? "attendance";
+      return {
+        timesheet: {
+          ...existing,
+          attendanceEventIds: eventIds,
+          source,
+          status: "submitted",
+          submittedBy: patch.actorId,
+          revision: existing.revision + 1,
+          version: existing.version + 1,
+          updatedAt: patch.now,
+          unrostered: false,
+        },
+        outcome: "updated",
+      };
+    }
+    const sameEvents = !newEvidenceAttached;
     if (sameEvents) {
       return { timesheet: existing, outcome: "unchanged_evidence" };
     }
+    // Approved (or other non-draft) + unchanged payable inputs: attach evidence only; keep approval.
     return {
       timesheet: {
         ...existing,

@@ -198,6 +198,16 @@ export interface OffboardingCase {
     membershipRetained: boolean;
     memberId?: ID;
   };
+  /**
+   * Durable execute-effect progress. Worker retries resume unfinished steps —
+   * `employee.status === ended` alone is not success if revoke/withdraw/case steps remain.
+   */
+  executionProgress?: {
+    endEmploymentDone?: boolean;
+    withdrawFutureAssignmentsDone?: boolean;
+    revokeOrgMembershipDone?: boolean;
+    caseMarkedExecutedDone?: boolean;
+  };
   checklist: Partial<Record<OffboardingStepKey, { done: boolean; note?: string }>>;
   startedBy: ID;
   executedAt?: ISODate;
@@ -223,6 +233,11 @@ export interface ScheduledWorkforceJob {
   lastError?: string;
   /** When set, job is not claimable until this time (retry backoff). */
   nextAttemptAt?: ISODate;
+  /**
+   * Lease expiry for a `running` claim. Past this instant, another worker may
+   * recover the job back to `pending` (crash / hung worker safety).
+   */
+  leaseExpiresAt?: ISODate;
   idempotencyKey: string;
   createdAt: ISODate;
   updatedAt: ISODate;

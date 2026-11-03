@@ -5,12 +5,15 @@ import { z } from "zod";
 import { getSessionUser, requireEmployer } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
 import { dataMode, getWorkforceRepo } from "@/server/db";
+import { listEmploymentsForUser, loadOrganisationBrief } from "@/server/queries/workplace";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
-import { wf, workforceAudit } from "@/server/services/workforce";
+import { workforceAudit } from "@/server/services/workforce";
 import { notify, notifyOrgMembers } from "@/server/services/audit";
 import {
+  completedIntervalForClockOutEvent,
   completedIntervalFromEvents,
+  completedSessionForClockOutEvent,
   deriveAttendanceState,
   lastCompletedSessionEvents,
   validateAttendanceOp,
@@ -18,6 +21,11 @@ import {
 import { findOpenTimesheetForAssignment, mergeAttendanceOntoTimesheet } from "@/lib/workforce/payable-time";
 import type { AttendanceCorrection, AttendanceEvent, Employee, Timesheet } from "@/lib/domain/workforce";
 import { employerTimesheetsHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
+
+/** Demo-store audit/notify helpers still call db() — never invoke under supabase. */
+function demoSideEffect(fn: () => void) {
+  if (dataMode() === "demo") fn();
+}
 
 const now = () => new Date().toISOString();
 
@@ -44,6 +52,8 @@ const eventInput = z.object({
 });
 
 const correctionInput = z.object({
+  /** Stable client id for exactly-once retries; generated server-side when omitted. */
+  id: z.string().min(8).max(80).optional(),
   employmentId: z.string().min(1).optional(),
   employeeId: z.string().min(1).optional(),
   reason: z.string().trim().min(3).max(500),
@@ -57,42 +67,56 @@ function assignmentIdOf(e: AttendanceEvent): string | undefined {
   return e.assignmentId ?? e.shiftAssignmentId;
 }
 
-function findEmployeeForActor(args: {
+function isLiveEmployment(employee: Employee): boolean {
+  return employee.status !== "ended" && employee.status !== "inactive";
+}
+
+/**
+ * Resolve the employment the actor may clock for.
+ * Demo and supabase both go through listEmploymentsForUser / WorkforceRepo —
+ * never reads db()/wf() under APP_DATA_MODE=supabase.
+ */
+async function findEmployeeForActor(args: {
   sessionUserId: string;
   employmentId?: string;
   employeeId?: string;
   asManager: boolean;
   orgId?: string;
-}): Employee {
-  const state = wf();
+}): Promise<Employee> {
   const id = args.employmentId ?? args.employeeId;
   let employee: Employee | undefined;
-  if (id) {
-    employee = (state.employees ?? []).find((e) => e.id === id);
-  } else if (!args.asManager) {
-    employee = (state.employees ?? []).find((e) => e.userId === args.sessionUserId && e.status !== "ended" && e.status !== "inactive");
-  }
-  if (!employee) throw new UserFacingError("Employee record not found.");
+
   if (args.asManager) {
-    if (!args.orgId || employee.orgId !== args.orgId) throw new UserFacingError("That employee belongs to a different organisation.");
-  } else if (employee.userId !== args.sessionUserId) {
-    throw new UserFacingError("You can only clock for your own employment.");
+    if (!args.orgId) throw new UserFacingError("That employee belongs to a different organisation.");
+    const repo = getWorkforceRepo();
+    if (id) {
+      employee = (await repo.getEmployee(args.orgId, id)) ?? undefined;
+    }
+    if (!employee) throw new UserFacingError("Employee record not found.");
+    if (employee.orgId !== args.orgId) throw new UserFacingError("That employee belongs to a different organisation.");
+  } else {
+    const mine = await listEmploymentsForUser(args.sessionUserId);
+    if (id) {
+      employee = mine.find((e) => e.id === id);
+    } else {
+      employee = mine.find((e) => isLiveEmployment(e));
+    }
+    if (!employee) throw new UserFacingError("Employee record not found.");
+    if (employee.userId !== args.sessionUserId) {
+      throw new UserFacingError("You can only clock for your own employment.");
+    }
   }
-  if (employee.status === "ended" || employee.status === "inactive") {
+
+  if (!isLiveEmployment(employee)) {
     throw new UserFacingError("This employment is closed — clock actions are unavailable.");
   }
   return employee;
 }
 
-function invalidateReservedPayRun(orgId: string, payRunId: string | undefined, at: string) {
+/** Marks a reserved pay run needs_recalculation via WorkforceRepo (demo + supabase). */
+async function invalidateReservedPayRun(orgId: string, payRunId: string | undefined, at: string) {
   if (!payRunId) return;
-  const state = wf();
-  const runRec = (state.payRuns ?? []).find((p) => p.id === payRunId && p.orgId === orgId);
-  if (runRec && (runRec.status === "calculated" || runRec.status === "approved" || runRec.status === "draft")) {
-    runRec.status = "needs_recalculation";
-    runRec.updatedAt = at;
-    runRec.version++;
-  }
+  await getWorkforceRepo().markPayRunNeedsRecalculation(orgId, payRunId, at);
 }
 
 async function buildSubmittedTimesheetFromClockOut(args: {
@@ -101,9 +125,13 @@ async function buildSubmittedTimesheetFromClockOut(args: {
   actorId: string;
   assignmentId?: string;
   workplaceId?: string;
+  /** When set (idempotent retry), reconcile this clock_out’s session only. */
+  clockOutEventId?: string;
 }): Promise<ClockOutTimesheetResult> {
   const repo = getWorkforceRepo();
-  const interval = completedIntervalFromEvents(args.events);
+  const interval = args.clockOutEventId
+    ? completedIntervalForClockOutEvent(args.events, args.clockOutEventId)
+    : completedIntervalFromEvents(args.events);
   if (!interval) return { timesheet: null, notifySubmission: false };
 
   const assignments = await repo.listShiftAssignments(args.employee.orgId, { employeeId: args.employee.id });
@@ -117,9 +145,8 @@ async function buildSubmittedTimesheetFromClockOut(args: {
     );
   const demand = assignment ? await repo.getShiftDemand(args.employee.orgId, assignment.shiftId) : null;
 
-  // Org workplace labels still live on the demo org graph until orgs are on the repo.
-  const state = wf();
-  const org = state.organisations.find((o) => o.id === args.employee.orgId);
+  // Workplace labels from shift demand, else org brief (demo store or trusted supabase read).
+  const org = await loadOrganisationBrief(args.employee.orgId);
   const workplace = args.workplaceId ?? demand?.workplaceId ?? args.employee.workplaceIds[0];
   const workplaceLabel =
     demand?.workplaceLabel ??
@@ -175,22 +202,26 @@ async function buildSubmittedTimesheetFromClockOut(args: {
     }
     const saved = await repo.upsertTimesheet(updated, { expectedVersion: existing.version });
     if (merged.invalidatedPayRunId) {
-      invalidateReservedPayRun(args.employee.orgId, merged.invalidatedPayRunId, at);
-      workforceAudit(
-        args.employee.orgId,
-        args.actorId,
-        "payrun.needs_recalculation",
-        merged.invalidatedPayRunId,
-        `timesheet ${saved.id} payable inputs changed after reservation`,
+      await invalidateReservedPayRun(args.employee.orgId, merged.invalidatedPayRunId, at);
+      demoSideEffect(() =>
+        workforceAudit(
+          args.employee.orgId,
+          args.actorId,
+          "payrun.needs_recalculation",
+          merged.invalidatedPayRunId!,
+          `timesheet ${saved.id} payable inputs changed after reservation`,
+        ),
       );
     }
     if (merged.outcome === "approval_revoked") {
-      workforceAudit(
-        args.employee.orgId,
-        args.actorId,
-        "timesheet.approval_revoked",
-        saved.id,
-        `payable inputs changed; prior approval retained as snapshot`,
+      demoSideEffect(() =>
+        workforceAudit(
+          args.employee.orgId,
+          args.actorId,
+          "timesheet.approval_revoked",
+          saved.id,
+          `payable inputs changed; prior approval retained as snapshot`,
+        ),
       );
     }
     const notifySubmission =
@@ -238,6 +269,7 @@ async function ensureClockOutTimesheet(args: {
   owned: boolean;
   /** Skip duplicate audit/notify when retrying an already-reconciled sheet. */
   quiet?: boolean;
+  clockOutEventId?: string;
 }): Promise<{ timesheetId?: string; requiresCorrection?: boolean }> {
   const result = await buildSubmittedTimesheetFromClockOut(args);
   if (result.requiresCorrection) {
@@ -249,31 +281,33 @@ async function ensureClockOutTimesheet(args: {
     throw new UserFacingError("Clock-out saved, but payable hours could not be built from the punch pair. Retry when online.");
   }
   if (result.notifySubmission && !args.quiet) {
-    workforceAudit(
-      args.employee.orgId,
-      args.actorId,
-      "timesheet.submitted",
-      result.timesheet.id,
-      `${args.employee.fullName} via attendance`,
-    );
-    if (!args.asManager || args.owned) {
-      notifyOrgMembers(
+    demoSideEffect(() => {
+      workforceAudit(
         args.employee.orgId,
-        {
-          kind: "payroll",
-          section: "workplace",
-          title: `Timesheet submitted: ${args.employee.fullName}`,
-          body: `${result.timesheet.workplaceLabel} · ${result.timesheet.startsAt.slice(0, 10)} · from clock punches (not yet approved)`,
-          href: employerTimesheetsHref({
-            employeeId: args.employee.id,
-            timesheetId: result.timesheet.id,
-            week: weekMondayParam(result.timesheet.startsAt),
-          }),
-          actionRequired: true,
-        },
-        { exceptUserId: args.actorId },
+        args.actorId,
+        "timesheet.submitted",
+        result.timesheet!.id,
+        `${args.employee.fullName} via attendance`,
       );
-    }
+      if (!args.asManager || args.owned) {
+        notifyOrgMembers(
+          args.employee.orgId,
+          {
+            kind: "payroll",
+            section: "workplace",
+            title: `Timesheet submitted: ${args.employee.fullName}`,
+            body: `${result.timesheet!.workplaceLabel} · ${result.timesheet!.startsAt.slice(0, 10)} · from clock punches (not yet approved)`,
+            href: employerTimesheetsHref({
+              employeeId: args.employee.id,
+              timesheetId: result.timesheet!.id,
+              week: weekMondayParam(result.timesheet!.startsAt),
+            }),
+            actionRequired: true,
+          },
+          { exceptUserId: args.actorId },
+        );
+      }
+    });
   }
   return { timesheetId: result.timesheet.id, requiresCorrection: result.requiresCorrection };
 }
@@ -292,11 +326,11 @@ export async function recordAttendanceEvent(
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in to sync");
 
-    const state = wf();
     const targetId = v.employmentId ?? v.employeeId;
+    const mine = await listEmploymentsForUser(session.user.id);
     const owned = targetId
-      ? (state.employees ?? []).find((e) => e.id === targetId && e.userId === session.user.id)
-      : (state.employees ?? []).find((e) => e.userId === session.user.id && e.status !== "ended" && e.status !== "inactive");
+      ? mine.find((e) => e.id === targetId && e.userId === session.user.id)
+      : mine.find((e) => e.userId === session.user.id && isLiveEmployment(e));
 
     let asManager = false;
     let orgId: string | undefined;
@@ -307,7 +341,7 @@ export async function recordAttendanceEvent(
       orgId = ctx.org.id;
     }
 
-    const employee = findEmployeeForActor({
+    const employee = await findEmployeeForActor({
       sessionUserId: session.user.id,
       employmentId: v.employmentId ?? owned?.id,
       employeeId: v.employeeId,
@@ -325,8 +359,12 @@ export async function recordAttendanceEvent(
       let timesheetId: string | undefined;
       if (v.kind === "clock_out") {
         const all = prior;
-        const completed = lastCompletedSessionEvents(all);
-        const assignmentHint = v.assignmentId ?? existing.assignmentId ?? completed.map(assignmentIdOf).find(Boolean);
+        const sessionEvents = completedSessionForClockOutEvent(all, existing.id);
+        const assignmentHint =
+          v.assignmentId ??
+          existing.assignmentId ??
+          sessionEvents.map(assignmentIdOf).find(Boolean) ??
+          lastCompletedSessionEvents(all).map(assignmentIdOf).find(Boolean);
         const ensured = await ensureClockOutTimesheet({
           employee,
           events: all,
@@ -336,6 +374,7 @@ export async function recordAttendanceEvent(
           asManager,
           owned: !!owned,
           quiet: true,
+          clockOutEventId: existing.id,
         });
         timesheetId = ensured.timesheetId;
       }
@@ -371,8 +410,8 @@ export async function recordAttendanceEvent(
     let timesheetId: string | undefined;
     if (v.kind === "clock_out") {
       const all = [...prior, saved];
-      const completed = lastCompletedSessionEvents(all);
-      const assignmentHint = v.assignmentId ?? completed.map(assignmentIdOf).find(Boolean);
+      const sessionEvents = completedSessionForClockOutEvent(all, saved.id);
+      const assignmentHint = v.assignmentId ?? sessionEvents.map(assignmentIdOf).find(Boolean);
       try {
         const ensured = await ensureClockOutTimesheet({
           employee,
@@ -382,6 +421,7 @@ export async function recordAttendanceEvent(
           workplaceId: v.workplaceId,
           asManager,
           owned: !!owned,
+          clockOutEventId: saved.id,
         });
         timesheetId = ensured.timesheetId;
       } catch (err) {
@@ -392,7 +432,7 @@ export async function recordAttendanceEvent(
       }
     }
 
-    workforceAudit(employee.orgId, session.user.id, `attendance.${v.kind}`, saved.id, v.deviceAt);
+    demoSideEffect(() => workforceAudit(employee.orgId, session.user.id, `attendance.${v.kind}`, saved.id, v.deviceAt));
     // Demo repo already commits attendance/timesheet writes; persist audit/notify side effects.
     if (dataMode() === "demo") commit();
     revalidatePath("/candidate/employee");
@@ -414,11 +454,11 @@ export async function requestAttendanceCorrection(
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
 
-    const state = wf();
     const targetId = v.employmentId ?? v.employeeId;
+    const mine = await listEmploymentsForUser(session.user.id);
     const owned = targetId
-      ? (state.employees ?? []).find((e) => e.id === targetId && e.userId === session.user.id)
-      : (state.employees ?? []).find((e) => e.userId === session.user.id && e.status !== "ended");
+      ? mine.find((e) => e.id === targetId && e.userId === session.user.id)
+      : mine.find((e) => e.userId === session.user.id && e.status !== "ended");
 
     let asManager = false;
     let orgId: string | undefined;
@@ -428,7 +468,7 @@ export async function requestAttendanceCorrection(
       orgId = ctx.org.id;
     }
 
-    const employee = findEmployeeForActor({
+    const employee = await findEmployeeForActor({
       sessionUserId: session.user.id,
       employmentId: v.employmentId ?? owned?.id,
       employeeId: v.employeeId,
@@ -442,7 +482,7 @@ export async function requestAttendanceCorrection(
 
     const at = now();
     const correction: AttendanceCorrection = {
-      id: newId("atc"),
+      id: v.id ?? newId("atc"),
       orgId: employee.orgId,
       employeeId: employee.id,
       reason: v.reason,
@@ -455,25 +495,26 @@ export async function requestAttendanceCorrection(
       createdAt: at,
       updatedAt: at,
     };
-    state.attendanceCorrections ??= [];
-    state.attendanceCorrections.unshift(correction);
-    workforceAudit(employee.orgId, session.user.id, "attendance.correction_requested", correction.id, v.reason.slice(0, 80));
-    notifyOrgMembers(
-      employee.orgId,
-      {
-        kind: "payroll",
-        section: "workplace",
-        title: `Attendance correction: ${employee.fullName}`,
-        body: v.reason.slice(0, 140),
-        href: employerTimesheetsHref({ employeeId: employee.id }),
-        actionRequired: true,
-      },
-      { exceptUserId: session.user.id },
-    );
-    commit();
+    const saved = await getWorkforceRepo().insertAttendanceCorrection(correction);
+    demoSideEffect(() => {
+      workforceAudit(employee.orgId, session.user.id, "attendance.correction_requested", saved.id, v.reason.slice(0, 80));
+      notifyOrgMembers(
+        employee.orgId,
+        {
+          kind: "payroll",
+          section: "workplace",
+          title: `Attendance correction: ${employee.fullName}`,
+          body: v.reason.slice(0, 140),
+          href: employerTimesheetsHref({ employeeId: employee.id }),
+          actionRequired: true,
+        },
+        { exceptUserId: session.user.id },
+      );
+      commit();
+    });
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/payroll/timesheets");
-    return { correctionId: correction.id };
+    return { correctionId: saved.id };
   });
 }
 
@@ -484,22 +525,25 @@ export async function reviewAttendanceCorrection(
 ): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("timesheets:approve");
-    const state = wf();
-    const correction = (state.attendanceCorrections ?? []).find((c) => c.id === id && c.orgId === ctx.org.id);
+    const repo = getWorkforceRepo();
+    const correction = await repo.getAttendanceCorrection(ctx.org.id, id);
     if (!correction) throw new UserFacingError("Correction not found.");
     if (correction.status !== "pending") throw new UserFacingError("Only a pending correction can be reviewed.");
     if (correction.requestedBy === ctx.user.id) throw new UserFacingError("You cannot review your own correction request.");
 
-    correction.status = decision === "approve" ? "approved" : "rejected";
-    correction.reviewedBy = ctx.user.id;
-    correction.reviewReason = reason || (decision === "reject" ? "Needs revision" : undefined);
-    correction.updatedAt = now();
+    const at = now();
+    let next: AttendanceCorrection = {
+      ...correction,
+      status: decision === "approve" ? "approved" : "rejected",
+      reviewedBy: ctx.user.id,
+      reviewReason: reason || (decision === "reject" ? "Needs revision" : undefined),
+      updatedAt: at,
+    };
 
-    // Approving creates/updates a submitted timesheet from proposed times — original punches stay.
-    if (decision === "approve" && correction.proposedStartsAt && correction.proposedEndsAt) {
-      const employee = (state.employees ?? []).find((e) => e.id === correction.employeeId);
+    // Approving creates a submitted timesheet from proposed times — original punches stay.
+    if (decision === "approve" && next.proposedStartsAt && next.proposedEndsAt) {
+      const employee = await repo.getEmployee(ctx.org.id, next.employeeId);
       if (employee) {
-        state.timesheets ??= [];
         const ts: Timesheet = {
           id: newId("tsh"),
           orgId: employee.orgId,
@@ -508,48 +552,48 @@ export async function reviewAttendanceCorrection(
           workplaceLabel: employee.roleTitle,
           roleTitle: employee.roleTitle,
           timezone: ctx.org.settings.timezone || "Australia/Sydney",
-          startsAt: correction.proposedStartsAt,
-          endsAt: correction.proposedEndsAt,
+          startsAt: next.proposedStartsAt,
+          endsAt: next.proposedEndsAt,
           breaks: [],
-          correctsTimesheetId: correction.relatedTimesheetId,
-          attendanceEventIds: correction.relatedEventIds,
+          correctsTimesheetId: next.relatedTimesheetId,
+          attendanceEventIds: next.relatedEventIds,
           unrostered: true,
           status: "submitted",
           revision: 1,
           submittedBy: ctx.user.id,
           version: 1,
-          createdAt: now(),
-          updatedAt: now(),
+          createdAt: at,
+          updatedAt: at,
         };
-        state.timesheets.unshift(ts);
-        correction.relatedTimesheetId = ts.id;
+        const savedTs = await repo.upsertTimesheet(ts);
+        next = { ...next, relatedTimesheetId: savedTs.id };
       }
     }
 
-    workforceAudit(
-      ctx.org.id,
-      ctx.user.id,
-      decision === "approve" ? "attendance.correction_approved" : "attendance.correction_rejected",
-      correction.id,
-      correction.reviewReason ?? "",
-    );
+    await repo.upsertAttendanceCorrection(next);
 
-    const employee = (state.employees ?? []).find((e) => e.id === correction.employeeId);
-    const userId =
-      employee?.userId ??
-      (employee?.candidateId ? state.candidates.find((c) => c.id === employee.candidateId)?.userId : undefined);
-    if (userId) {
-      notify({
-        userId,
-        kind: "payroll",
-        section: "my_job",
-        title: decision === "approve" ? "Attendance correction approved" : "Attendance correction rejected",
-        body: correction.reviewReason || correction.reason,
-        href: `/candidate/employee?employment=${correction.employeeId}&view=time`,
-      });
-    }
+    const notifyEmployee = await repo.getEmployee(ctx.org.id, next.employeeId);
+    demoSideEffect(() => {
+      workforceAudit(
+        ctx.org.id,
+        ctx.user.id,
+        decision === "approve" ? "attendance.correction_approved" : "attendance.correction_rejected",
+        next.id,
+        next.reviewReason ?? "",
+      );
+      if (notifyEmployee?.userId) {
+        notify({
+          userId: notifyEmployee.userId,
+          kind: "payroll",
+          section: "my_job",
+          title: decision === "approve" ? "Attendance correction approved" : "Attendance correction rejected",
+          body: next.reviewReason || next.reason,
+          href: `/candidate/employee?employment=${next.employeeId}&view=time`,
+        });
+      }
+      commit();
+    });
 
-    commit();
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/payroll/timesheets");
   });

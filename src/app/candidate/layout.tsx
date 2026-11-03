@@ -8,7 +8,10 @@ import { ThemeToggle } from "@/components/theme";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { getSessionUser } from "@/server/auth/session";
+import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queries/workplace";
 import { listConversations } from "@/server/services/chat";
 
 export default async function CandidateLayout({ children }: LayoutProps<"/candidate">) {
@@ -18,49 +21,100 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   const session = await getSessionUser();
   if (!session) redirect("/login");
   const user = session.user;
-  const state = db();
-  const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
-  const allNotifications = state.notifications.filter((n) => n.userId === user.id);
-  const notifications = allNotifications
-    .slice(0, 20)
-    .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
-  const unreadBySection = allNotifications.reduce(
-    (acc, n) => {
-      if (n.readAt) return acc;
-      const section = candidateNotificationSection(n);
-      if (section === "job_search") acc.jobSearch += 1;
-      else acc.myJob += 1;
-      return acc;
-    },
-    { jobSearch: 0, myJob: 0 },
-  );
-  const pendingQuestions = candidate ? state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending").length : 0;
-  const unreadChats = candidate ? listConversations().filter((c) => c.candidateId === candidate.id && isConversationUnread(c, user.id)).length : 0;
-  const badges = {
-    messages: pendingQuestions + unreadChats,
-    invitations: candidate ? state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length : 0,
-    jobSearchNotifications: unreadBySection.jobSearch,
-    myJobNotifications: unreadBySection.myJob,
+  const mode = dataMode();
+
+  let candidateName: string | undefined;
+  let candidatePhotoUploadedAt: string | undefined;
+  let notifications: { id: string; title: string; body: string; href?: string; createdAt: string; read: boolean }[] = [];
+  let badges = {
+    messages: 0,
+    invitations: 0,
+    jobSearchNotifications: 0,
+    myJobNotifications: 0,
   };
-  // Lifecycle stage: pipeline labels never grant workplace access — only an
-  // accepted formal offer (Getting started) or an activated employment (My Job).
-  const employments = (state.employees ?? []).filter((e) => e.userId === user.id || (candidate && e.candidateId === candidate.id));
-  const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
-  const acceptedOffer = candidate
-    ? (state.offers ?? []).some((o) => o.status === "accepted" && state.applications.some((a) => a.id === o.applicationId && a.candidateId === candidate.id))
-    : false;
-  // Ended-only employment does not keep the person in a workplace stage — they can still open My Job via the workspace switch for history.
-  const stage: CandidateStage = liveEmployments.some((e) => e.status === "active")
-    ? "working"
-    : acceptedOffer || liveEmployments.length
-      ? "getting_started"
-      : "seeking";
+  let stage: CandidateStage = "seeking";
+
+  if (mode === "demo") {
+    const state = db();
+    const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
+    candidateName = candidate?.fullName;
+    candidatePhotoUploadedAt = candidate?.photo?.uploadedAt;
+    const allNotifications = state.notifications.filter((n) => n.userId === user.id);
+    notifications = allNotifications
+      .slice(0, 20)
+      .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
+    const unreadBySection = allNotifications.reduce(
+      (acc, n) => {
+        if (n.readAt) return acc;
+        const section = candidateNotificationSection(n);
+        if (section === "job_search") acc.jobSearch += 1;
+        else acc.myJob += 1;
+        return acc;
+      },
+      { jobSearch: 0, myJob: 0 },
+    );
+    const pendingQuestions = candidate ? state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending").length : 0;
+    const unreadChats = candidate ? listConversations().filter((c) => c.candidateId === candidate.id && isConversationUnread(c, user.id)).length : 0;
+    badges = {
+      messages: pendingQuestions + unreadChats,
+      invitations: candidate ? state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length : 0,
+      jobSearchNotifications: unreadBySection.jobSearch,
+      myJobNotifications: unreadBySection.myJob,
+    };
+    const employments = (state.employees ?? []).filter((e) => e.userId === user.id || (candidate && e.candidateId === candidate.id));
+    const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
+    const acceptedOffer = candidate
+      ? (state.offers ?? []).some((o) => o.status === "accepted" && state.applications.some((a) => a.id === o.applicationId && a.candidateId === candidate.id))
+      : false;
+    stage = liveEmployments.some((e) => e.status === "active")
+      ? "working"
+      : acceptedOffer || liveEmployments.length
+        ? "getting_started"
+        : "seeking";
+  } else {
+    // Production: notifications + employments via supabase helpers. Messaging /
+    // invitations / clarifications stay gated empty until adapters land (no db()).
+    const [allNotifications, employments, candidate] = await Promise.all([
+      listNotificationsForUser(user.id),
+      listEmploymentsForUser(user.id, { candidateId: user.candidateId }),
+      user.candidateId ? loadSupabaseCandidate(user.id, user.candidateId) : Promise.resolve(null),
+    ]);
+    candidateName = candidate?.fullName;
+    candidatePhotoUploadedAt = candidate?.photo?.uploadedAt;
+    notifications = allNotifications
+      .slice(0, 20)
+      .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
+    const unreadBySection = allNotifications.reduce(
+      (acc, n) => {
+        if (n.readAt) return acc;
+        const section = candidateNotificationSection(n);
+        if (section === "job_search") acc.jobSearch += 1;
+        else acc.myJob += 1;
+        return acc;
+      },
+      { jobSearch: 0, myJob: 0 },
+    );
+    badges = {
+      messages: 0,
+      invitations: 0,
+      jobSearchNotifications: unreadBySection.jobSearch,
+      myJobNotifications: unreadBySection.myJob,
+    };
+    const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
+    stage = liveEmployments.some((e) => e.status === "active")
+      ? "working"
+      : liveEmployments.length
+        ? "getting_started"
+        : user.candidateId
+          ? "seeking"
+          : "seeking";
+  }
 
   const stageLabel = stage === "working" ? "Employee" : stage === "getting_started" ? "New starter" : "Candidate";
   return (
     <div className="min-h-screen bg-background lg:flex">
       <Suspense fallback={<aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-sidebar-border bg-sidebar lg:block" aria-hidden />}>
-        <CandidateSidebar name={candidate?.fullName ?? user.name} subtitle={stageLabel} badges={badges} />
+        <CandidateSidebar name={candidateName ?? user.name} subtitle={stageLabel} badges={badges} />
       </Suspense>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
@@ -72,13 +126,13 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
               <NotificationsBell items={notifications} inboxHref="/candidate/notifications" />
               <UserMenu
                 userId={user.id}
-                name={candidate?.fullName ?? user.name}
+                name={candidateName ?? user.name}
                 email={user.email}
                 subtitle={stageLabel}
                 demo={env.APP_DATA_MODE === "demo" && user.isDemo}
                 currentPersona="candidate"
                 profileHref="/candidate/profile"
-                avatarSrc={candidate?.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
+                avatarSrc={candidatePhotoUploadedAt ? `/candidate/profile/photo?v=${encodeURIComponent(candidatePhotoUploadedAt)}` : undefined}
               />
             </div>
           </div>
