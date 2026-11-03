@@ -1,0 +1,447 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getSessionUser, requireEmployer } from "@/server/auth/session";
+import { commit } from "@/server/demo/store";
+import { newId } from "@/server/util/ids";
+import { run, UserFacingError, type ActionResult } from "./result";
+import { wf, workforceAudit } from "@/server/services/workforce";
+import { notify, notifyOrgMembers } from "@/server/services/audit";
+import {
+  completedIntervalFromEvents,
+  deriveAttendanceState,
+  lastCompletedSessionEvents,
+  validateAttendanceOp,
+} from "@/lib/workforce/attendance";
+import type { AttendanceCorrection, AttendanceEvent, Employee, Timesheet } from "@/lib/domain/workforce";
+import { employerTimesheetsHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
+
+const now = () => new Date().toISOString();
+
+const isoInstant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid time.");
+
+const eventInput = z.object({
+  clientOpId: z.string().min(8).max(80),
+  kind: z.enum(["clock_in", "clock_out", "break_start", "break_end"]),
+  deviceAt: isoInstant,
+  employmentId: z.string().min(1).optional(),
+  employeeId: z.string().min(1).optional(),
+  assignmentId: z.string().min(1).optional(),
+  workplaceId: z.string().min(1).optional(),
+  breakPaid: z.boolean().optional(),
+});
+
+const correctionInput = z.object({
+  employmentId: z.string().min(1).optional(),
+  employeeId: z.string().min(1).optional(),
+  reason: z.string().trim().min(3).max(500),
+  proposedStartsAt: isoInstant.optional(),
+  proposedEndsAt: isoInstant.optional(),
+  relatedEventIds: z.array(z.string()).optional(),
+  relatedTimesheetId: z.string().optional(),
+});
+
+function assignmentIdOf(e: AttendanceEvent): string | undefined {
+  return e.assignmentId ?? e.shiftAssignmentId;
+}
+
+function findEmployeeForActor(args: {
+  sessionUserId: string;
+  employmentId?: string;
+  employeeId?: string;
+  asManager: boolean;
+  orgId?: string;
+}): Employee {
+  const state = wf();
+  const id = args.employmentId ?? args.employeeId;
+  let employee: Employee | undefined;
+  if (id) {
+    employee = (state.employees ?? []).find((e) => e.id === id);
+  } else if (!args.asManager) {
+    employee = (state.employees ?? []).find((e) => e.userId === args.sessionUserId && e.status !== "ended" && e.status !== "inactive");
+  }
+  if (!employee) throw new UserFacingError("Employee record not found.");
+  if (args.asManager) {
+    if (!args.orgId || employee.orgId !== args.orgId) throw new UserFacingError("That employee belongs to a different organisation.");
+  } else if (employee.userId !== args.sessionUserId) {
+    throw new UserFacingError("You can only clock for your own employment.");
+  }
+  if (employee.status === "ended" || employee.status === "inactive") {
+    throw new UserFacingError("This employment is closed — clock actions are unavailable.");
+  }
+  return employee;
+}
+
+function upsertSubmittedTimesheetFromClockOut(args: {
+  employee: Employee;
+  events: AttendanceEvent[];
+  actorId: string;
+  assignmentId?: string;
+  workplaceId?: string;
+}): Timesheet | null {
+  const state = wf();
+  const interval = completedIntervalFromEvents(args.events);
+  if (!interval) return null;
+
+  const assignment =
+    (args.assignmentId
+      ? (state.shiftAssignments ?? []).find((a) => a.id === args.assignmentId && a.employeeId === args.employee.id)
+      : undefined) ??
+    (state.shiftAssignments ?? []).find(
+      (a) =>
+        a.employeeId === args.employee.id &&
+        a.status === "confirmed" &&
+        new Date(a.startsAt).getTime() <= new Date(interval.startsAt).getTime() &&
+        new Date(interval.endsAt).getTime() <= new Date(a.endsAt).getTime() + 4 * 3_600_000,
+    );
+  const demand = assignment ? (state.shiftDemands ?? []).find((d) => d.id === assignment.shiftId) : undefined;
+  const org = state.organisations.find((o) => o.id === args.employee.orgId);
+  const workplace =
+    args.workplaceId ??
+    demand?.workplaceId ??
+    args.employee.workplaceIds[0];
+  const workplaceLabel =
+    demand?.workplaceLabel ??
+    org?.workplaces?.find((w) => w.id === workplace)?.label ??
+    args.employee.roleTitle;
+  const timezone = demand?.timezone ?? org?.settings?.timezone ?? "Australia/Sydney";
+
+  state.timesheets ??= [];
+  const existing =
+    (assignment
+      ? state.timesheets.find(
+          (t) =>
+            t.employeeId === args.employee.id &&
+            t.assignmentId === assignment.id &&
+            t.source === "attendance" &&
+            !t.consumedByPayRunId &&
+            t.status !== "returned",
+        )
+      : undefined) ??
+    state.timesheets.find(
+      (t) =>
+        t.employeeId === args.employee.id &&
+        t.source === "attendance" &&
+        !t.consumedByPayRunId &&
+        t.status !== "approved" &&
+        t.status !== "returned" &&
+        Math.abs(new Date(t.startsAt).getTime() - new Date(interval.startsAt).getTime()) < 60_000,
+    );
+
+  const unpaidBreakMinutes = interval.breaks
+    .filter((b) => !b.paid)
+    .reduce((sum, b) => sum + Math.max(0, (new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
+
+  if (existing) {
+    if (existing.reservedByPayRunId || existing.consumedByPayRunId) {
+      // Preserve reserved/consumed evidence — correction path only.
+      return existing;
+    }
+    existing.startsAt = interval.startsAt;
+    existing.endsAt = interval.endsAt;
+    existing.breaks = interval.breaks;
+    existing.unpaidBreakMinutes = unpaidBreakMinutes || undefined;
+    existing.attendanceEventIds = interval.eventIds;
+    existing.assignmentId = assignment?.id ?? existing.assignmentId;
+    existing.shiftId = assignment?.shiftId ?? existing.shiftId;
+    existing.workplaceLabel = workplaceLabel;
+    existing.timezone = timezone;
+    existing.status = "submitted";
+    existing.revision++;
+    existing.version++;
+    existing.updatedAt = now();
+    existing.submittedBy = args.actorId;
+    return existing;
+  }
+
+  const ts: Timesheet = {
+    id: newId("tsh"),
+    orgId: args.employee.orgId,
+    employeeId: args.employee.id,
+    shiftId: assignment?.shiftId,
+    assignmentId: assignment?.id,
+    source: "attendance",
+    workplaceLabel,
+    roleTitle: demand?.roleTitle ?? args.employee.roleTitle,
+    timezone,
+    startsAt: interval.startsAt,
+    endsAt: interval.endsAt,
+    breaks: interval.breaks,
+    unpaidBreakMinutes: unpaidBreakMinutes || undefined,
+    attendanceEventIds: interval.eventIds,
+    unrostered: !assignment,
+    status: "submitted",
+    revision: 1,
+    submittedBy: args.actorId,
+    version: 1,
+    createdAt: now(),
+    updatedAt: now(),
+  };
+  state.timesheets.unshift(ts);
+  return ts;
+}
+
+/**
+ * Record a clock/break punch. Employee self OR manager with timesheets:approve.
+ * Idempotent on (orgId, clientOpId). Never claims offline-queued as saved until ok.
+ */
+export async function recordAttendanceEvent(
+  input: z.infer<typeof eventInput>,
+): Promise<ActionResult<{ eventId: string; sessionState: string; timesheetId?: string; idempotent?: boolean }>> {
+  return run(async () => {
+    const parsed = eventInput.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the attendance details.");
+    const v = parsed.data;
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in to sync");
+
+    const state = wf();
+    const targetId = v.employmentId ?? v.employeeId;
+    const owned = targetId
+      ? (state.employees ?? []).find((e) => e.id === targetId && e.userId === session.user.id)
+      : (state.employees ?? []).find((e) => e.userId === session.user.id && e.status !== "ended" && e.status !== "inactive");
+
+    let asManager = false;
+    let orgId: string | undefined;
+    if (!owned) {
+      // Only managers use timesheets:approve — never call requireEmployer for self (it redirects).
+      const ctx = await requireEmployer("timesheets:approve");
+      asManager = true;
+      orgId = ctx.org.id;
+    }
+
+    const employee = findEmployeeForActor({
+      sessionUserId: session.user.id,
+      employmentId: v.employmentId ?? owned?.id,
+      employeeId: v.employeeId,
+      asManager,
+      orgId,
+    });
+
+    state.attendanceEvents ??= [];
+    const existing = state.attendanceEvents.find((e) => e.orgId === employee.orgId && e.clientOpId === v.clientOpId);
+    if (existing) {
+      const sessionState = deriveAttendanceState(
+        state.attendanceEvents.filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId),
+      );
+      return { eventId: existing.id, sessionState, idempotent: true };
+    }
+
+    const prior = state.attendanceEvents.filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId);
+    const stateNow = deriveAttendanceState(prior);
+    const valid = validateAttendanceOp(stateNow, v.kind);
+    if (!valid.ok) throw new UserFacingError(valid.error);
+
+    const received = now();
+    const event: AttendanceEvent = {
+      id: newId("att"),
+      orgId: employee.orgId,
+      employeeId: employee.id,
+      kind: v.kind,
+      clientOpId: v.clientOpId,
+      deviceAt: v.deviceAt,
+      serverReceivedAt: received,
+      workplaceId: v.workplaceId,
+      assignmentId: v.assignmentId,
+      breakPaid: v.breakPaid,
+      recordedBy: session.user.id,
+      createdAt: received,
+    };
+    state.attendanceEvents.unshift(event);
+
+    let timesheetId: string | undefined;
+    if (v.kind === "clock_out") {
+      const all = state.attendanceEvents.filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId);
+      const completed = lastCompletedSessionEvents(all);
+      const assignmentHint = v.assignmentId ?? completed.map(assignmentIdOf).find(Boolean);
+      const ts = upsertSubmittedTimesheetFromClockOut({
+        employee,
+        events: all,
+        actorId: session.user.id,
+        assignmentId: assignmentHint,
+        workplaceId: v.workplaceId,
+      });
+      if (ts) {
+        timesheetId = ts.id;
+        workforceAudit(employee.orgId, session.user.id, "timesheet.submitted", ts.id, `${employee.fullName} via attendance`);
+        if (!asManager || owned) {
+          notifyOrgMembers(
+            employee.orgId,
+            {
+              kind: "payroll",
+              section: "workplace",
+              title: `Timesheet submitted: ${employee.fullName}`,
+              body: `${ts.workplaceLabel} · ${ts.startsAt.slice(0, 10)} · from clock punches (not yet approved)`,
+              href: employerTimesheetsHref({ employeeId: employee.id, timesheetId: ts.id, week: weekMondayParam(ts.startsAt) }),
+              actionRequired: true,
+            },
+            { exceptUserId: session.user.id },
+          );
+        }
+      }
+    }
+
+    workforceAudit(employee.orgId, session.user.id, `attendance.${v.kind}`, event.id, v.deviceAt);
+    commit();
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/payroll/timesheets");
+    revalidatePath("/employer/roster");
+
+    const sessionState = deriveAttendanceState(
+      state.attendanceEvents.filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId),
+    );
+    return { eventId: event.id, sessionState, timesheetId };
+  });
+}
+
+export async function requestAttendanceCorrection(
+  input: z.infer<typeof correctionInput>,
+): Promise<ActionResult<{ correctionId: string }>> {
+  return run(async () => {
+    const parsed = correctionInput.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the correction details.");
+    const v = parsed.data;
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+
+    const state = wf();
+    const targetId = v.employmentId ?? v.employeeId;
+    const owned = targetId
+      ? (state.employees ?? []).find((e) => e.id === targetId && e.userId === session.user.id)
+      : (state.employees ?? []).find((e) => e.userId === session.user.id && e.status !== "ended");
+
+    let asManager = false;
+    let orgId: string | undefined;
+    if (!owned) {
+      const ctx = await requireEmployer("timesheets:approve");
+      asManager = true;
+      orgId = ctx.org.id;
+    }
+
+    const employee = findEmployeeForActor({
+      sessionUserId: session.user.id,
+      employmentId: v.employmentId ?? owned?.id,
+      employeeId: v.employeeId,
+      asManager,
+      orgId,
+    });
+
+    if (v.proposedStartsAt && v.proposedEndsAt && v.proposedEndsAt <= v.proposedStartsAt) {
+      throw new UserFacingError("Proposed end must be after proposed start.");
+    }
+
+    const at = now();
+    const correction: AttendanceCorrection = {
+      id: newId("atc"),
+      orgId: employee.orgId,
+      employeeId: employee.id,
+      reason: v.reason,
+      proposedStartsAt: v.proposedStartsAt,
+      proposedEndsAt: v.proposedEndsAt,
+      relatedEventIds: v.relatedEventIds,
+      relatedTimesheetId: v.relatedTimesheetId,
+      status: "pending",
+      requestedBy: session.user.id,
+      createdAt: at,
+      updatedAt: at,
+    };
+    state.attendanceCorrections ??= [];
+    state.attendanceCorrections.unshift(correction);
+    workforceAudit(employee.orgId, session.user.id, "attendance.correction_requested", correction.id, v.reason.slice(0, 80));
+    notifyOrgMembers(
+      employee.orgId,
+      {
+        kind: "payroll",
+        section: "workplace",
+        title: `Attendance correction: ${employee.fullName}`,
+        body: v.reason.slice(0, 140),
+        href: employerTimesheetsHref({ employeeId: employee.id }),
+        actionRequired: true,
+      },
+      { exceptUserId: session.user.id },
+    );
+    commit();
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/payroll/timesheets");
+    return { correctionId: correction.id };
+  });
+}
+
+export async function reviewAttendanceCorrection(
+  id: string,
+  decision: "approve" | "reject",
+  reason = "",
+): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("timesheets:approve");
+    const state = wf();
+    const correction = (state.attendanceCorrections ?? []).find((c) => c.id === id && c.orgId === ctx.org.id);
+    if (!correction) throw new UserFacingError("Correction not found.");
+    if (correction.status !== "pending") throw new UserFacingError("Only a pending correction can be reviewed.");
+    if (correction.requestedBy === ctx.user.id) throw new UserFacingError("You cannot review your own correction request.");
+
+    correction.status = decision === "approve" ? "approved" : "rejected";
+    correction.reviewedBy = ctx.user.id;
+    correction.reviewReason = reason || (decision === "reject" ? "Needs revision" : undefined);
+    correction.updatedAt = now();
+
+    // Approving creates/updates a submitted timesheet from proposed times — original punches stay.
+    if (decision === "approve" && correction.proposedStartsAt && correction.proposedEndsAt) {
+      const employee = (state.employees ?? []).find((e) => e.id === correction.employeeId);
+      if (employee) {
+        state.timesheets ??= [];
+        const ts: Timesheet = {
+          id: newId("tsh"),
+          orgId: employee.orgId,
+          employeeId: employee.id,
+          source: "manual",
+          workplaceLabel: employee.roleTitle,
+          roleTitle: employee.roleTitle,
+          timezone: ctx.org.settings.timezone || "Australia/Sydney",
+          startsAt: correction.proposedStartsAt,
+          endsAt: correction.proposedEndsAt,
+          breaks: [],
+          correctsTimesheetId: correction.relatedTimesheetId,
+          attendanceEventIds: correction.relatedEventIds,
+          unrostered: true,
+          status: "submitted",
+          revision: 1,
+          submittedBy: ctx.user.id,
+          version: 1,
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        state.timesheets.unshift(ts);
+        correction.relatedTimesheetId = ts.id;
+      }
+    }
+
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      decision === "approve" ? "attendance.correction_approved" : "attendance.correction_rejected",
+      correction.id,
+      correction.reviewReason ?? "",
+    );
+
+    const employee = (state.employees ?? []).find((e) => e.id === correction.employeeId);
+    const userId =
+      employee?.userId ??
+      (employee?.candidateId ? state.candidates.find((c) => c.id === employee.candidateId)?.userId : undefined);
+    if (userId) {
+      notify({
+        userId,
+        kind: "payroll",
+        section: "my_job",
+        title: decision === "approve" ? "Attendance correction approved" : "Attendance correction rejected",
+        body: correction.reviewReason || correction.reason,
+        href: `/candidate/employee?employment=${correction.employeeId}&view=time`,
+      });
+    }
+
+    commit();
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/payroll/timesheets");
+  });
+}

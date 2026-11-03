@@ -50,6 +50,36 @@ export function SidebarHero({
   );
 }
 
+/** Compact exception callout — use instead of SidebarHero on Workplace hubs. */
+export function ExceptionStrip({
+  children,
+  href,
+  linkLabel,
+  className,
+}: {
+  children: React.ReactNode;
+  href?: string;
+  linkLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning-fg/30 bg-warning-bg/50 px-4 py-2.5 text-sm",
+        className,
+      )}
+    >
+      <div className="min-w-0 text-foreground">{children}</div>
+      {href && linkLabel ? (
+        <Link href={href} className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline">
+          {linkLabel}
+          <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
 export function MetricTile({
   href,
   label,

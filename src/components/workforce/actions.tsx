@@ -10,7 +10,9 @@ import {
   createShift, createSyntheticPayRun, createTimesheet, decideExtraHours, decideLeave, decideRecruitmentRequest, decideTimesheet, getCoverPlan, previewRosterDraft, requestExtraHours, requestLeave, withdrawExtraHours,
   issueContract, issueOffer, markSyntheticPayrollSetup, recalculatePayRun, respondAssignment, respondOffer, setOnboardingTask, setShiftStatus, signContract, startOnboarding, updateShift,
 } from "@/server/actions/workforce";
+import { submitSandboxPayment } from "@/server/actions/payroll-sandbox";
 import { zonedParts } from "@/lib/workforce/intervals";
+import { SYNTHETIC_RULE_PACK } from "@/lib/payroll/calc";
 
 type Res = { ok: boolean; error?: string };
 
@@ -35,15 +37,23 @@ export function ActButton({ label, action, variant = "primary", successMessage }
 
 const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return (h ?? 0) * 60 + (m ?? 0); };
 
-export function CreateShiftForm({ workplaces }: { workplaces: { id: string; label: string }[] }) {
+export function CreateShiftForm({
+  workplaces,
+  defaultDate = "",
+  defaultWorkplaceId,
+}: {
+  workplaces: { id: string; label: string }[];
+  defaultDate?: string;
+  defaultWorkplaceId?: string;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [date, setDate] = useState("");
+  const [date, setDate] = useState(defaultDate);
   const [from, setFrom] = useState("09:00");
   const [to, setTo] = useState("17:00");
   const [role, setRole] = useState("Retail Team Member");
   const [headcount, setHeadcount] = useState(3);
-  const [wp, setWp] = useState(workplaces[0]?.id ?? "wp_main");
+  const [wp, setWp] = useState(defaultWorkplaceId ?? workplaces[0]?.id ?? "wp_main");
   return (
     <form
       className="grid gap-3 sm:grid-cols-3"
@@ -254,20 +264,41 @@ export function TimesheetEmployerActions({ timesheetId, status }: { timesheetId:
   return <span className="flex gap-1.5"><ActButton label="Approve" action={() => decideTimesheet(timesheetId, true)} /><ActButton label="Return" variant="ghost" action={() => decideTimesheet(timesheetId, false, "Please correct and resubmit")} /></span>;
 }
 
-export function PayrollActions({ payRunId, status, schedules }: { payRunId?: string; status?: string; schedules?: { id: string; label: string }[] }) {
+export function PayrollActions({
+  payRunId,
+  status,
+  schedules,
+  rulePacks,
+  paymentStatus,
+}: {
+  payRunId?: string;
+  status?: string;
+  schedules?: { id: string; label: string }[];
+  rulePacks?: { id: string; label: string }[];
+  /** Separate from pay-run finalise status. */
+  paymentStatus?: string;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [scheduleId, setScheduleId] = useState(schedules?.[0]?.id ?? "");
+  const [rulePackId, setRulePackId] = useState(rulePacks?.[0]?.id ?? SYNTHETIC_RULE_PACK.id);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [payday, setPayday] = useState("");
   if (!payRunId) {
     return (
-      <form className="grid gap-3 sm:grid-cols-5" onSubmit={(e) => { e.preventDefault(); start(async () => {
-        const res = await createSyntheticPayRun({ payScheduleId: scheduleId || undefined, periodStart: from || undefined, periodEnd: to || undefined, payDate: payday || undefined });
-        if (res.ok) { toast.success("Draft prepared — timesheets reserved, not consumed"); router.refresh(); } else toast.error(res.error);
+      <form className="grid gap-3 sm:grid-cols-6" onSubmit={(e) => { e.preventDefault(); start(async () => {
+        const res = await createSyntheticPayRun({ payScheduleId: scheduleId || undefined, periodStart: from || undefined, periodEnd: to || undefined, payDate: payday || undefined, rulePackId: rulePackId || undefined });
+        if (res.ok) { toast.success("Draft prepared — timesheets reserved, not consumed (synthetic until pack is reviewed)"); router.refresh(); } else toast.error(res.error);
       }); }}>
         <Field label="Pay schedule" htmlFor="pr-schedule"><select id="pr-schedule" className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm" value={scheduleId} onChange={(e) => setScheduleId(e.target.value)}>{(schedules ?? []).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></Field>
+        <Field label="Rule pack" htmlFor="pr-pack">
+          <select id="pr-pack" className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm" value={rulePackId} onChange={(e) => setRulePackId(e.target.value)}>
+            {(rulePacks ?? [{ id: SYNTHETIC_RULE_PACK.id, label: SYNTHETIC_RULE_PACK.label }]).map((p) => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
+          </select>
+        </Field>
         <Field label="Period start" htmlFor="pr-from" required><Input id="pr-from" type="date" required value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field label="Period end" htmlFor="pr-to" required><Input id="pr-to" type="date" required value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         <Field label="Payday" htmlFor="pr-payday" required><Input id="pr-payday" type="date" required value={payday} onChange={(e) => setPayday(e.target.value)} /></Field>
@@ -277,9 +308,25 @@ export function PayrollActions({ payRunId, status, schedules }: { payRunId?: str
   }
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      {status === "calculated" ? <ActButton label="Approve & finalise (different approver)" variant="secondary" successMessage="Pay run finalised — inputs consumed and payslips issued" action={() => approvePayRun(payRunId)} /> : null}
+      {status === "calculated" ? <ActButton label="Approve & finalise (different approver)" variant="secondary" successMessage="Pay run finalised — payslips issued (not paid; bank payment blocked in demo)" action={() => approvePayRun(payRunId)} /> : null}
       {status === "calculated" || status === "needs_recalculation" ? <ActButton label="Recalculate" variant="ghost" successMessage="Recalculated from current approved inputs" action={async () => { const r = await recalculatePayRun(payRunId); return r.ok ? { ok: true } : r; }} /> : null}
       {status !== "finalised" && status !== "cancelled" ? <ActButton label="Cancel draft (release time)" variant="ghost" successMessage="Draft cancelled — reserved timesheets released" action={() => cancelPayRun(payRunId)} /> : null}
+      {status === "finalised" && paymentStatus !== "settled" ? (
+        <ActButton
+          label="Submit sandbox payment"
+          variant="secondary"
+          successMessage="Sandbox payment recorded (never real money) — status separate from finalise"
+          action={async () => {
+            const r = await submitSandboxPayment({ payRunId, confirmSandbox: true });
+            return r.ok ? { ok: true } : r;
+          }}
+        />
+      ) : null}
+      {paymentStatus ? (
+        <span className="rounded-md border border-border bg-muted/40 px-2 py-1 text-xs text-muted-foreground">
+          Payment: {paymentStatus} (≠ finalise)
+        </span>
+      ) : null}
       <span className="rounded-md border border-warning-fg/30 bg-warning-bg px-2 py-1 text-xs text-warning-fg">Bank file (ABA) download is blocked until bank acceptance and payroll verification exist. Preparing or downloading never pays wages.</span>
     </span>
   );
@@ -335,11 +382,19 @@ type RosterDraftData = {
 };
 
 /** Draft roster builder: preview first; applying creates proposals only (confirmation is separate). */
-export function RosterDraftPanel({ canEdit }: { canEdit: boolean }) {
+export function RosterDraftPanel({
+  canEdit,
+  defaultFrom = "",
+  defaultTo = "",
+}: {
+  canEdit: boolean;
+  defaultFrom?: string;
+  defaultTo?: string;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [from, setFrom] = useState(defaultFrom);
+  const [to, setTo] = useState(defaultTo);
   const [data, setData] = useState<RosterDraftData | null>(null);
   const [error, setError] = useState("");
   const preview = () => start(async () => {

@@ -1,16 +1,15 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { TeamMemberShell } from "@/components/workforce/team-member-shell";
 import {
-  ActivityPanel,
   EmploymentPanel,
   FormsPanel,
+  HistoryPanel,
   NotesPanel,
   PayslipsPanel,
-  TimelinePanel,
   TimeOffPanel,
 } from "@/components/workforce/team-member-panels";
-import { isTeamDetailTabId, type TeamDetailTabId } from "@/lib/workforce/team-list";
+import { resolveTeamDetailTab, visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
 import { getActivePayrollProvider } from "@/lib/payroll/provider";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -26,9 +25,15 @@ export default async function TeamMemberPage({
   searchParams: Promise<{ tab?: string }>;
 }) {
   const ctx = await requireEmployer("employees:view");
+  const canViewPayroll = ctx.can("payroll:view") || ctx.can("payroll:manage_data");
+  const canOffboard = ctx.can("employees:offboard");
   const { id } = await params;
   const { tab: tabParam } = await searchParams;
-  const tab: TeamDetailTabId = isTeamDetailTabId(tabParam) ? tabParam : "employment";
+  let tab: TeamDetailTabId = resolveTeamDetailTab(tabParam);
+  const allowed = visibleTeamDetailTabs(canViewPayroll);
+  if (!allowed.some((t) => t.id === tab)) {
+    redirect(`/employer/employees/${id}?tab=employment`);
+  }
 
   const state = wf(db());
   const employee = (state.employees ?? []).find((e) => e.id === id && e.orgId === ctx.org.id);
@@ -55,18 +60,20 @@ export default async function TeamMemberPage({
 
   const runsById = new Map((state.payRuns ?? []).map((r) => [r.id, r]));
   const provider = getActivePayrollProvider();
-  const slips = (state.payslips ?? [])
-    .filter((p) => p.orgId === ctx.org.id && p.employeeId === employee.id)
-    .map((p) => {
-      const run = runsById.get(p.payRunId);
-      return {
-        id: p.id,
-        payDate: run?.payDate ?? p.createdAt,
-        netCents: p.netCents,
-        status: provider.moneyLabel("payslip_finalised"),
-      };
-    })
-    .sort((a, b) => b.payDate.localeCompare(a.payDate));
+  const slips = canViewPayroll
+    ? (state.payslips ?? [])
+        .filter((p) => p.orgId === ctx.org.id && p.employeeId === employee.id)
+        .map((p) => {
+          const run = runsById.get(p.payRunId);
+          return {
+            id: p.id,
+            payDate: run?.payDate ?? p.createdAt,
+            netCents: p.netCents,
+            status: provider.moneyLabel("payslip_finalised"),
+          };
+        })
+        .sort((a, b) => b.payDate.localeCompare(a.payDate))
+    : [];
 
   const timeline = [
     { id: "added", label: "Added to My Team", at: employee.createdAt, detail: employee.addedByName ? `Added by ${employee.addedByName}` : undefined },
@@ -78,6 +85,12 @@ export default async function TeamMemberPage({
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   const employmentType = employee.employmentTypes[0] ?? "casual";
+
+  const inv =
+    (state.employmentInvitations ?? []).find((i) => i.employmentId === employee.id) ??
+    (employee.sourceInvitationId
+      ? (state.employmentInvitations ?? []).find((i) => i.id === employee.sourceInvitationId)
+      : undefined);
 
   return (
     <TeamMemberShell
@@ -96,6 +109,20 @@ export default async function TeamMemberPage({
       }}
       workplaces={workplaces}
       tab={tab}
+      canViewPayroll={canViewPayroll}
+      canOffboard={canOffboard}
+      invitation={
+        inv
+          ? {
+              id: inv.id,
+              status: inv.status,
+              roleTitle: inv.roleTitle,
+              deliveryStatus: inv.deliveryStatus,
+              deliveryError: inv.deliveryError,
+              lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
+            }
+          : null
+      }
     >
       {tab === "employment" ? (
         <EmploymentPanel
@@ -104,15 +131,15 @@ export default async function TeamMemberPage({
           startDate={employee.startDate}
           endDate={employee.endDate}
           maxWeeklyHours={employee.maxWeeklyHours}
-          hourlyRateCents={employee.hourlyRateCents}
+          hourlyRateCents={canViewPayroll ? employee.hourlyRateCents : undefined}
+          canViewPayroll={canViewPayroll}
         />
       ) : null}
-      {tab === "activity" ? <ActivityPanel lastLoginAt={employee.lastLoginAt} assignments={assignments} /> : null}
+      {tab === "history" ? <HistoryPanel lastLoginAt={employee.lastLoginAt} assignments={assignments} events={timeline} /> : null}
       {tab === "time_off" ? <TimeOffPanel leave={employee.leave ?? []} /> : null}
-      {tab === "notes" ? <NotesPanel notes={employee.payrollNotes ?? []} /> : null}
+      {tab === "notes" && canViewPayroll ? <NotesPanel notes={employee.payrollNotes ?? []} /> : null}
       {tab === "forms" ? <FormsPanel files={employee.payrollFiles ?? []} /> : null}
-      {tab === "timeline" ? <TimelinePanel events={timeline} /> : null}
-      {tab === "payslips" ? <PayslipsPanel slips={slips} /> : null}
+      {tab === "payslips" && canViewPayroll ? <PayslipsPanel slips={slips} /> : null}
     </TeamMemberShell>
   );
 }

@@ -20,6 +20,8 @@ import {
   XeroPanel,
   XeroStatusPill,
 } from "@/components/payroll/payroll-chrome";
+import { AttendanceExceptionStrip } from "@/components/workforce/attendance-exception-strip";
+import { buildAttendanceExceptions } from "@/lib/workforce/attendance";
 
 export const metadata: Metadata = { title: "Timesheets · Payroll" };
 
@@ -68,6 +70,15 @@ export default async function PayrollTimesheetsPage({
   const rangeStart = sortedStarts[0] ?? new Date(Date.now() - 30 * 86_400_000).toISOString();
   const rangeEnd = sortedEnds[sortedEnds.length - 1] ?? new Date().toISOString();
 
+  const attendanceExceptions = buildAttendanceExceptions({
+    orgId: ctx.org.id,
+    employees: employees.map((e) => ({ id: e.id, fullName: e.fullName, orgId: e.orgId })),
+    events: state.attendanceEvents ?? [],
+    corrections: state.attendanceCorrections ?? [],
+    assignments: state.shiftAssignments ?? [],
+    timesheets: rows,
+  });
+
   return (
     <>
       <XeroPageHeader
@@ -76,8 +87,10 @@ export default async function PayrollTimesheetsPage({
       />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#dfe1e6] bg-[#f4f5f7] px-4 py-2.5 text-[13px] text-[#42526e] dark:border-border dark:bg-surface-subtle dark:text-muted-foreground">
-        <p>You&apos;re viewing the Timesheets experience for payroll hours.</p>
+        <p>You&apos;re viewing the Timesheets experience for payroll hours. Planned shifts ≠ worked punches ≠ approved pay.</p>
       </div>
+
+      <AttendanceExceptionStrip exceptions={attendanceExceptions} />
 
       <XeroPanel className="mb-4">
         <div className="grid grid-cols-2 divide-x divide-[#dfe1e6] sm:grid-cols-4 dark:divide-border">

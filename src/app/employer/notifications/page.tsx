@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { EmployerNotificationsInbox } from "@/components/employer/notifications-inbox";
 import { PageHeader } from "@/components/ui/misc";
-import { MetricTile, MetricTileGrid } from "@/components/shell/app-page";
+import { ExceptionStrip } from "@/components/shell/app-page";
 import {
   employerNotificationSection,
   isEmployerInboxNotification,
@@ -43,31 +43,30 @@ export default async function EmployerNotificationsPage({
     (unreadWorkplace > 0 && unreadHiring === 0 ? "workplace" : "hiring");
 
   const eyebrow = requested === "hiring" ? "Hiring" : requested === "workplace" ? "Workplace" : "Inbox";
+  const totalUnread = unreadHiring + unreadWorkplace;
 
   return (
     <>
       <PageHeader
         eyebrow={eyebrow}
-        title="What needs you next"
-        description="Hiring covers applications, interviews, and offers. Workplace covers roster, leave, pay, and onboarding. Chats stay in Messages."
+        title="Notifications"
+        description="Hiring covers applications and offers. Workplace covers roster, leave, and pay."
       />
 
-      <MetricTileGrid className="xl:grid-cols-2">
-        <MetricTile
-          href="/employer/notifications?section=hiring"
-          label="Unread hiring"
-          value={unreadHiring}
-          sub="Applications & offers"
-          alert={unreadHiring > 0}
-        />
-        <MetricTile
-          href="/employer/notifications?section=workplace"
-          label="Unread workplace"
-          value={unreadWorkplace}
-          sub="Roster, leave & pay"
-          alert={unreadWorkplace > 0}
-        />
-      </MetricTileGrid>
+      {totalUnread > 0 ? (
+        <ExceptionStrip
+          href={unreadWorkplace > unreadHiring ? "/employer/notifications?section=workplace" : "/employer/notifications?section=hiring"}
+          linkLabel={unreadWorkplace > unreadHiring ? "Workplace inbox" : "Hiring inbox"}
+        >
+          <span className="font-medium">
+            {totalUnread} unread
+          </span>
+          <span className="text-muted-foreground">
+            {" "}
+            · {unreadHiring} hiring · {unreadWorkplace} workplace
+          </span>
+        </ExceptionStrip>
+      ) : null}
 
       <EmployerNotificationsInbox items={items} initialSection={initialSection} />
     </>

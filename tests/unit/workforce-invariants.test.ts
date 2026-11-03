@@ -213,10 +213,12 @@ describe("workforce action invariants", () => {
     expect(confirmed.ok).toBe(true);
     expect(s.shiftAssignments!.find((a) => a.id === assignment.id)!.status).toBe("confirmed");
 
-    // Confirmed roster hours land in payroll as an approved timesheet — no manual re-entry.
+    // Confirmed roster hours prefill a timesheet — past end → submitted (not auto-approved); never approvedBy on confirm.
     const fromRoster = s.timesheets!.find((t) => t.assignmentId === assignment.id && t.source === "roster");
     expect(fromRoster).toBeTruthy();
-    expect(fromRoster!.status).toBe("approved");
+    const expectedStatus = new Date(assignment.endsAt).getTime() <= Date.now() ? "submitted" : "draft";
+    expect(fromRoster!.status).toBe(expectedStatus);
+    expect(fromRoster!.approvedBy).toBeUndefined();
     expect(fromRoster!.employeeId).toBe(empId);
     expect(fromRoster!.startsAt).toBe(assignment.startsAt);
     expect(fromRoster!.endsAt).toBe(assignment.endsAt);

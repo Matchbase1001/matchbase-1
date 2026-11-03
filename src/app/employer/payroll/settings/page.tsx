@@ -1,25 +1,25 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Info, Lock, X } from "lucide-react";
+import { Info, Lock } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { XeroPageHeader, XeroPanel } from "@/components/payroll/payroll-chrome";
+import { PayrollOrganisationSettingsForm } from "@/components/payroll/payroll-organisation-settings-form";
 import {
   PayrollSettingsHelpBanner,
   PayrollSettingsTabs,
   RowMenu,
   SettingsHistory,
   SettingsOutlineButton,
-  SettingsSelect,
 } from "@/components/payroll/payroll-settings-shell";
 import { formatHolidayDate, holidaysForGroup, HOLIDAY_GROUPS, type HolidayGroup } from "@/lib/payroll/au-holidays";
 import type { PayRun, PaySchedule } from "@/lib/domain/workforce";
 import {
   DEMO_PAYROLL_BANK,
-  GL_ACCOUNT_OPTIONS,
   defaultEarningsPayItems,
   parseSettingsTab,
+  resolvePayrollOrgSettings,
   schedulePeriodPreview,
   superFundsFromProfiles,
 } from "@/lib/payroll/settings-defaults";
@@ -53,6 +53,8 @@ export default async function PayrollSettingsPage({
   const funds = superFundsFromProfiles(profiles);
   const earnings = defaultEarningsPayItems(profiles);
   const holidays = holidaysForGroup(holidayGroup);
+  const payrollSettings = resolvePayrollOrgSettings(ctx.org.settings.payroll);
+  const canManage = ctx.can("payroll:manage_data") || ctx.can("settings:manage");
 
   const initials = ctx.user.name
     .split(/\s+/)
@@ -68,18 +70,22 @@ export default async function PayrollSettingsPage({
       <div className="mb-4 rounded-lg border border-[#dfe1e6] bg-white px-4 py-3 text-[14px] text-[#172b4d] dark:border-border dark:bg-surface dark:text-foreground">
         <p className="font-semibold">Provider: {connection.headline}</p>
         <p className="mt-1 text-[#6b7785] dark:text-muted-foreground">{connection.detail}</p>
-        <p className="mt-1 text-[13px] text-[#6b7785] dark:text-muted-foreground">Status: {connection.status}. Live OAuth/API connection is not configured in this build.</p>
+        <p className="mt-1 text-[13px] text-[#6b7785] dark:text-muted-foreground">
+          Status: {connection.status}. Live OAuth/API connection is not configured in this build.
+        </p>
       </div>
-      <PayrollSettingsHelpBanner />
+      <PayrollSettingsHelpBanner hidden={payrollSettings.helpBannerHidden} />
       <PayrollSettingsTabs active={tab} />
 
-      {tab === "organisation" ? <OrganisationTab /> : null}
-      {tab === "pay-frequencies" ? <PayFrequenciesTab schedules={schedules} runs={runs} /> : null}
-      {tab === "holidays" ? <HolidaysTab group={holidayGroup} holidays={holidays} /> : null}
-      {tab === "pay-items" ? (
-        <PayItemsTab section={payItemsSection} earnings={earnings} />
+      {tab === "organisation" ? (
+        <PayrollOrganisationSettingsForm initial={payrollSettings} canManage={canManage} />
       ) : null}
-      {tab === "superannuation" ? <SuperannuationTab funds={funds} /> : null}
+      {tab === "pay-frequencies" ? (
+        <PayFrequenciesTab schedules={schedules} runs={runs} history={payrollSettings.history} />
+      ) : null}
+      {tab === "holidays" ? <HolidaysTab group={holidayGroup} holidays={holidays} /> : null}
+      {tab === "pay-items" ? <PayItemsTab section={payItemsSection} earnings={earnings} /> : null}
+      {tab === "superannuation" ? <SuperannuationTab funds={funds} history={payrollSettings.history} /> : null}
       {tab === "automatic-superannuation" ? (
         <AutomaticSuperTab
           abn={ctx.org.abn}
@@ -93,99 +99,15 @@ export default async function PayrollSettingsPage({
   );
 }
 
-function OrganisationTab() {
-  return (
-    <>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-md bg-[#0747a6] px-4 py-3 text-white">
-        <p className="text-[14px] font-medium">Need to finish setting up payroll?</p>
-        <div className="flex items-center gap-3">
-          <Link
-            href="/employer/payroll/employees"
-            className="inline-flex h-8 items-center rounded-md bg-white px-3 text-[13px] font-semibold text-[#0747a6]"
-          >
-            Continue setup
-          </Link>
-          <span className="inline-flex items-center gap-1 text-[13px] text-white/90">
-            Close
-            <X className="size-3.5" aria-hidden />
-          </span>
-        </div>
-      </div>
-
-      <XeroPanel className="p-5 sm:p-6">
-        <h2 className="mb-4 text-[16px] font-semibold text-[#172b4d] dark:text-foreground">Organisation</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <SettingsSelect id="bankAccount" label="Bank Account" options={GL_ACCOUNT_OPTIONS.bank} />
-          <SettingsSelect id="payg" label="PAYG Liability Account" options={GL_ACCOUNT_OPTIONS.payg} />
-          <SettingsSelect id="wagesExpense" label="Wages Expense Account" options={GL_ACCOUNT_OPTIONS.wagesExpense} />
-          <SettingsSelect id="wagesPayable" label="Wages Payable Account" options={GL_ACCOUNT_OPTIONS.wagesPayable} />
-          <SettingsSelect
-            id="superLiability"
-            label="Superannuation Liability Account"
-            options={GL_ACCOUNT_OPTIONS.superLiability}
-          />
-          <SettingsSelect
-            id="superExpense"
-            label="Superannuation Expense Account"
-            options={GL_ACCOUNT_OPTIONS.superExpense}
-          />
-        </div>
-
-        <h2 className="mt-8 mb-4 text-[16px] font-semibold text-[#172b4d] dark:text-foreground">Payroll Tracking</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <SettingsSelect id="employeeGroups" label="Employee Groups (optional)" options={["None"]} />
-          <SettingsSelect id="timesheetCategories" label="Timesheet Categories (optional)" options={["None"]} />
-        </div>
-
-        <h2 className="mt-8 mb-3 text-[16px] font-semibold text-[#172b4d] dark:text-foreground">Payslip Options</h2>
-        <div className="space-y-2.5">
-          <label className="flex items-center gap-2.5 text-[14px] text-[#172b4d] dark:text-foreground">
-            <input type="checkbox" defaultChecked className="size-4 rounded border-[#dfe1e6]" />
-            Show Annual Salary
-          </label>
-          <label className="flex items-center gap-2.5 text-[14px] text-[#172b4d] dark:text-foreground">
-            <input type="checkbox" className="size-4 rounded border-[#dfe1e6]" />
-            Show Employment Basis
-          </label>
-        </div>
-
-        <h2 className="mt-8 mb-3 text-[16px] font-semibold text-[#172b4d] dark:text-foreground">Company Logo</h2>
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex size-20 items-center justify-center rounded border border-dashed border-[#dfe1e6] bg-[#fafbfc] text-[12px] text-[#6b7785] dark:border-border">
-            Logo
-          </div>
-          <div>
-            <p className="text-[13px] text-[#6b7785]">Your company logo will be used on things like payslips. (optional)</p>
-            <button
-              type="button"
-              className="mt-2 inline-flex h-9 items-center rounded-md border border-[#0052cc] bg-white px-3 text-[14px] font-medium text-[#0052cc] dark:border-primary dark:text-primary"
-            >
-              Upload Logo
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-8 flex justify-end gap-2 border-t border-[#ebecf0] pt-4 dark:border-border">
-          <Link
-            href="/employer/payroll"
-            className="inline-flex h-9 items-center rounded-md border border-[#dfe1e6] bg-white px-3.5 text-[14px] font-medium text-[#172b4d] dark:border-border dark:text-foreground"
-          >
-            Close
-          </Link>
-          <button
-            type="button"
-            className="inline-flex h-9 items-center rounded-md bg-[#00875a] px-3.5 text-[14px] font-medium text-white hover:bg-[#006644]"
-          >
-            Save
-          </button>
-        </div>
-      </XeroPanel>
-      <SettingsHistory />
-    </>
-  );
-}
-
-function PayFrequenciesTab({ schedules, runs }: { schedules: PaySchedule[]; runs: PayRun[] }) {
+function PayFrequenciesTab({
+  schedules,
+  runs,
+  history,
+}: {
+  schedules: PaySchedule[];
+  runs: PayRun[];
+  history: ReturnType<typeof resolvePayrollOrgSettings>["history"];
+}) {
   return (
     <>
       <XeroPanel>
@@ -229,7 +151,7 @@ function PayFrequenciesTab({ schedules, runs }: { schedules: PaySchedule[]; runs
           </div>
         )}
       </XeroPanel>
-      <SettingsHistory />
+      <SettingsHistory history={history} />
     </>
   );
 }
@@ -297,9 +219,15 @@ function HolidaysTab({
               );
             })}
             <li>
-              <span className="mt-2 block px-4 py-2 text-[14px] font-medium text-[#0052cc] dark:text-primary">
+              <button
+                type="button"
+                disabled
+                title="Unavailable in demo"
+                className="mt-2 block w-full px-4 py-2 text-left text-[14px] font-medium text-[#6b7785] opacity-80"
+              >
                 Add Group
-              </span>
+                <span className="sr-only"> (Unavailable in demo)</span>
+              </button>
             </li>
           </ul>
         </aside>
@@ -325,10 +253,14 @@ function HolidaysTab({
                   <td className="px-2 py-3 text-right">
                     <button
                       type="button"
-                      className="inline-flex size-7 items-center justify-center rounded text-[#6b7785] hover:bg-[#f4f5f7]"
-                      aria-label={`Remove ${h.name}`}
+                      disabled
+                      title="Unavailable in demo"
+                      className="inline-flex size-7 cursor-not-allowed items-center justify-center rounded text-[#6b7785] opacity-60"
+                      aria-label={`Remove ${h.name} — Unavailable in demo`}
                     >
-                      <X className="size-3.5" aria-hidden />
+                      <span className="text-sm" aria-hidden>
+                        ×
+                      </span>
                     </button>
                   </td>
                 </tr>
@@ -428,10 +360,10 @@ function PayItemsTab({
                 </table>
               </div>
               <div className="flex items-center gap-2 border-t border-[#ebecf0] px-4 py-3 dark:border-border">
-                <span className="relative inline-flex h-5 w-9 items-center rounded-full bg-[#dfe1e6]">
+                <span className="relative inline-flex h-5 w-9 items-center rounded-full bg-[#dfe1e6]" aria-hidden>
                   <span className="size-4 translate-x-0.5 rounded-full bg-white shadow" />
                 </span>
-                <span className="text-[13px] text-[#6b7785]">Show inactive items</span>
+                <span className="text-[13px] text-[#6b7785]">Show inactive items (Unavailable in demo)</span>
               </div>
             </>
           ) : (
@@ -445,7 +377,13 @@ function PayItemsTab({
   );
 }
 
-function SuperannuationTab({ funds }: { funds: ReturnType<typeof superFundsFromProfiles> }) {
+function SuperannuationTab({
+  funds,
+  history,
+}: {
+  funds: ReturnType<typeof superFundsFromProfiles>;
+  history: ReturnType<typeof resolvePayrollOrgSettings>["history"];
+}) {
   return (
     <>
       <XeroPanel>
@@ -487,7 +425,7 @@ function SuperannuationTab({ funds }: { funds: ReturnType<typeof superFundsFromP
           </table>
         </div>
       </XeroPanel>
-      <SettingsHistory />
+      <SettingsHistory history={history} />
     </>
   );
 }
@@ -544,8 +482,7 @@ function AutomaticSuperTab({
           </div>
           <p className="mt-3 flex gap-2 text-[13px] text-[#6b7785]">
             <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            Primary authoriser is displayed. Edit registration details to review all authoriser details, edit, or add
-            authorisers.
+            Primary authoriser is displayed. Live authoriser edits need a connected payroll provider.
           </p>
 
           <h2 className="mt-8 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">
@@ -564,14 +501,9 @@ function AutomaticSuperTab({
           <div className="mt-8 flex flex-col gap-3 border-t border-[#ebecf0] pt-4 sm:flex-row sm:items-end sm:justify-between dark:border-border">
             <p className="max-w-xl text-[12px] leading-relaxed text-[#6b7785]">
               Automatic superannuation settings can only be updated by the subscriber or the current superannuation
-              authoriser. Any saved changes will only apply to new payments.
+              authoriser. Live edits are blocked while the demo synthetic provider is active.
             </p>
-            <button
-              type="button"
-              className="inline-flex h-9 shrink-0 items-center rounded-md bg-[#0052cc] px-4 text-[14px] font-medium text-white hover:bg-[#0747a6] dark:bg-primary"
-            >
-              Edit
-            </button>
+            <SettingsOutlineButton>Edit</SettingsOutlineButton>
           </div>
         </div>
       </div>

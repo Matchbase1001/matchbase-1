@@ -130,7 +130,7 @@ export default async function CandidateToday() {
         <p className="mt-2 flex flex-wrap gap-3 text-sm">
           <Link href="/candidate/jobs" className="font-medium text-primary hover:underline">Find work</Link>
           {employee ? <Link href="/candidate/employee?view=requests" className="font-medium text-primary hover:underline">Request leave or extra hours</Link> : null}
-          {employee ? <Link href="/candidate/employee?view=employment" className="font-medium text-primary hover:underline">Check pay</Link> : null}
+          {employee ? <Link href="/candidate/employee?view=pay" className="font-medium text-primary hover:underline">Check pay</Link> : null}
           <Link href="/candidate/profile" className="font-medium text-primary hover:underline">My profile</Link>
           <Link href="/candidate/availability" className="font-medium text-primary hover:underline">My availability</Link>
         </p>

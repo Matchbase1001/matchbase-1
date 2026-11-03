@@ -153,7 +153,7 @@ export default async function PayrollSuperPage({
                 : "border-transparent text-[#6b7785] hover:text-[#172b4d]",
             )}
           >
-            Paid ({paidBatches.length})
+            Lodged demo ({paidBatches.length})
           </Link>
         </div>
 

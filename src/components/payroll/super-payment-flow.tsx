@@ -23,9 +23,10 @@ export function SuperStatusBadge({ status }: { status: string }) {
       </span>
     );
   }
+  const label = status === "Paid" ? "Lodged (demo)" : status;
   return (
     <span className="inline-flex rounded border border-[#dfe1e6] bg-white px-1.5 py-0.5 text-[11px] font-medium text-[#42526e] dark:border-border dark:bg-surface dark:text-muted-foreground">
-      {status}
+      {label}
     </span>
   );
 }
@@ -291,7 +292,7 @@ export function SuperApproveForm({
           code.length === 6 ? "bg-[#0052cc] hover:bg-[#0747a6]" : "bg-[#6b7785]",
         )}
       >
-        {pending ? "Approving…" : "Approve and pay"}
+        {pending ? "Approving…" : "Approve and lodge (demo)"}
       </button>
       <button
         type="button"

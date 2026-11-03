@@ -2,15 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 import { applyEdit, applyPin, applyReaction, applyUnsend, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, messagePreview, type ChatAttachment, type MutableMessage } from "@/lib/chat/message";
+import { employeeTeamHref, employerTeamMessagesHref } from "@/lib/workforce/workplace-hrefs";
 import { getSessionUser } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
 import { copyChatFile, deleteStoredDocument, storeChatUpload, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { wf } from "@/server/services/workforce";
-import { canAccessRoom, canUseTeamChat, directRoomKey, teamConversations, teamPeople } from "@/server/services/team-chat";
+import { canAccessRoom, canUseTeamChat, directRoomKey, sliceTeamMessages, teamConversations, teamPeople } from "@/server/services/team-chat";
 import { notify } from "@/server/services/audit";
+import { buildThreadMessage, everyoneElseReadAt, type ThreadMessage } from "@/lib/chat/message";
 import type { TeamConversation } from "@/lib/domain/workforce";
+
+function teamMessageHref(isManagerSide: boolean, conversationId: string) {
+  return isManagerSide
+    ? employerTeamMessagesHref({ conversationId })
+    : employeeTeamHref({ conversationId });
+}
 
 const now = () => new Date().toISOString();
 
@@ -101,7 +109,7 @@ export async function sendTeamMessage(conversationId: string, body: string, clie
         section: isManagerSide ? undefined : "my_job",
         title: "New team message",
         body: text.slice(0, 120),
-        href: isManagerSide ? "/employer/messages/team" : "/candidate/employee?view=team",
+        href: teamMessageHref(isManagerSide, c.id),
       });
     }
     commit();
@@ -117,6 +125,37 @@ export async function markTeamRead(conversationId: string): Promise<ActionResult
     const c = mine(state, conversationId, user.id);
     c.lastReadBy[user.id] = now();
     commit();
+  });
+}
+
+/** Load an older page of messages for a team conversation (beyond the initial last-50 slice). */
+export async function loadEarlierTeamMessages(
+  conversationId: string,
+  beforeMessageId: string,
+): Promise<ActionResult<{ messages: ThreadMessage[]; hasEarlier: boolean }>> {
+  return run(async () => {
+    const user = await me();
+    const state = wf();
+    const c = mine(state, conversationId, user.id);
+    const { page, hasEarlier } = sliceTeamMessages(c.messages, { beforeMessageId });
+    const nameOf = (id: string) =>
+      state.users.find((u) => u.id === id)?.name ?? (state.employees ?? []).find((e) => e.userId === id)?.fullName ?? "Teammate";
+    const peerReadAt = everyoneElseReadAt(c.memberUserIds, c.lastReadBy, user.id);
+    return {
+      messages: page.map((m) =>
+        buildThreadMessage({
+          message: m,
+          all: c.messages,
+          viewerId: user.id,
+          side: m.senderUserId === user.id ? "right" : "left",
+          senderName: nameOf(m.senderUserId),
+          nameOf,
+          conversationId: c.id,
+          peerReadAt,
+        }),
+      ),
+      hasEarlier,
+    };
   });
 }
 
@@ -170,7 +209,7 @@ async function postTeamMessage(conversationId: string, body: string, clientId: s
         section: isManagerSide ? undefined : "my_job",
         title: "New team message",
         body: previewSource.slice(0, 120),
-        href: isManagerSide ? "/employer/messages/team" : "/candidate/employee?view=team",
+        href: teamMessageHref(isManagerSide, c.id),
       });
     }
     commit();

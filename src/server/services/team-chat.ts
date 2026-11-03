@@ -83,3 +83,25 @@ export function unreadTeamCount(c: TeamConversation, userId: string): number {
 export function directRoomKey(orgId: string, a: string, b: string): string {
   return `${orgId}:${[a, b].sort().join("+")}`;
 }
+
+/** Default page size for team message history (newest slice first). */
+export const TEAM_MESSAGE_PAGE = 50;
+
+/**
+ * Slice messages for the thread pane. When `beforeMessageId` is set, returns
+ * the page of messages strictly older than that id (for "Load earlier").
+ */
+export function sliceTeamMessages(
+  messages: TeamConversation["messages"],
+  opts: { beforeMessageId?: string; limit?: number } = {},
+): { page: TeamConversation["messages"]; hasEarlier: boolean } {
+  const limit = opts.limit ?? TEAM_MESSAGE_PAGE;
+  let end = messages.length;
+  if (opts.beforeMessageId) {
+    const idx = messages.findIndex((m) => m.id === opts.beforeMessageId);
+    if (idx <= 0) return { page: [], hasEarlier: false };
+    end = idx;
+  }
+  const start = Math.max(0, end - limit);
+  return { page: messages.slice(start, end), hasEarlier: start > 0 };
+}

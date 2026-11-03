@@ -96,12 +96,20 @@ export const ONBOARDING_TASK_DEFS = [
   ["credentials", "Role-required credentials"], ["employment_terms", "Employment terms confirmed"], ["payroll_setup", "Payroll setup (status only in demo)"],
 ] as const;
 
-/** Seeds the onboarding checklist + status-only payroll profile for a newly created employee. */
+/** Seeds the onboarding checklist + status-only payroll profile for a newly created employee. Idempotent: skips task kinds and payroll profiles that already exist. */
 export function seedOnboarding(state: DemoState, employee: { id: string; orgId: string }, provenance: string) {
   const s = wf(state);
   const at = new Date().toISOString();
-  for (const [kind, label] of ONBOARDING_TASK_DEFS) s.onboardingTasks!.push({ id: newId("tsk"), orgId: employee.orgId, employeeId: employee.id, kind, label, status: "not_started", provenance, updatedAt: at });
-  s.payrollProfiles!.push({ id: newId("ppr"), orgId: employee.orgId, employeeId: employee.id, taxDeclarationStatus: "missing", bankStatus: "missing", superStatus: "missing", updatedAt: at, version: 1 });
+  s.onboardingTasks ??= [];
+  s.payrollProfiles ??= [];
+  const existingKinds = new Set(s.onboardingTasks.filter((t) => t.employeeId === employee.id && t.orgId === employee.orgId).map((t) => t.kind));
+  for (const [kind, label] of ONBOARDING_TASK_DEFS) {
+    if (existingKinds.has(kind)) continue;
+    s.onboardingTasks.push({ id: newId("tsk"), orgId: employee.orgId, employeeId: employee.id, kind, label, status: "not_started", provenance, updatedAt: at });
+  }
+  if (!s.payrollProfiles.some((p) => p.employeeId === employee.id && p.orgId === employee.orgId)) {
+    s.payrollProfiles.push({ id: newId("ppr"), orgId: employee.orgId, employeeId: employee.id, taxDeclarationStatus: "missing", bankStatus: "missing", superStatus: "missing", updatedAt: at, version: 1 });
+  }
 }
 
 export function workforceAudit(orgId: string, actorId: string, action: string, targetId: string, detail: string) {
@@ -109,9 +117,11 @@ export function workforceAudit(orgId: string, actorId: string, action: string, t
 }
 
 /**
- * Roster → payroll: when a manager confirms an assignment, working hours are
- * written straight into an approved timesheet. Managers should not re-key or
- * re-approve the same hours the roster already locked in.
+ * Roster → timesheet prefill on confirm.
+ * Confirmed schedule ≠ worked hours ≠ approved pay.
+ * - Assignment end still in the future → `draft` (prefill only; not submitted/approved).
+ * - Assignment end in the past → `submitted` (ready for manager approval), never auto-approved
+ *   unless an explicit org policy opts in (default: false; not enabled here).
  * Returns null if the entry is already reserved/consumed by a pay run (left unchanged).
  */
 export function syncTimesheetFromConfirmedAssignment(
@@ -134,6 +144,8 @@ export function syncTimesheetFromConfirmedAssignment(
   const employee = s.employees?.find((e) => e.id === assignment.employeeId);
   const wd = zonedParts(assignment.startsAt, shift.timezone).weekday;
   const earningsRate = wd === 5 ? "Saturday" : wd === 6 ? "Sunday" : "Ordinary hours";
+  const endInPast = new Date(assignment.endsAt).getTime() <= Date.now();
+  const status = endInPast ? ("submitted" as const) : ("draft" as const);
   const payload = {
     shiftId: shift.id,
     assignmentId: assignment.id,
@@ -147,8 +159,8 @@ export function syncTimesheetFromConfirmedAssignment(
     breaks: shift.breaks.map((b) => ({ ...b })),
     unpaidBreakMinutes: undefined as number | undefined,
     unrostered: false,
-    status: "approved" as const,
-    approvedBy: actorId,
+    status,
+    approvedBy: undefined as string | undefined,
     returnReason: undefined as string | undefined,
     updatedAt: at,
   };
@@ -157,7 +169,7 @@ export function syncTimesheetFromConfirmedAssignment(
     Object.assign(existing, payload);
     existing.revision++;
     existing.version++;
-    workforceAudit(assignment.orgId, actorId, "timesheet.synced_from_roster", existing.id, `${employee?.fullName ?? assignment.employeeId} ${assignment.startsAt}–${assignment.endsAt}`);
+    workforceAudit(assignment.orgId, actorId, "timesheet.synced_from_roster", existing.id, `${employee?.fullName ?? assignment.employeeId} ${assignment.startsAt}–${assignment.endsAt} → ${status}`);
     return existing;
   }
 
@@ -172,7 +184,7 @@ export function syncTimesheetFromConfirmedAssignment(
     createdAt: at,
   };
   s.timesheets.unshift(ts);
-  workforceAudit(assignment.orgId, actorId, "timesheet.from_roster", ts.id, `${employee?.fullName ?? assignment.employeeId} ${assignment.startsAt}–${assignment.endsAt}`);
+  workforceAudit(assignment.orgId, actorId, "timesheet.from_roster", ts.id, `${employee?.fullName ?? assignment.employeeId} ${assignment.startsAt}–${assignment.endsAt} → ${status}`);
   return ts;
 }
 

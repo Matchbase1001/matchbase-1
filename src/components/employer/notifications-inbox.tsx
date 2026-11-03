@@ -8,9 +8,13 @@ import { toast } from "sonner";
 import {
   employerNotificationSection,
   employerSectionLabel,
+  employerStatusFilterLabel,
+  groupEmployerNotificationsByRecord,
   isEmployerInboxNotification,
+  matchesEmployerStatusFilter,
   notificationKindLabel,
   type EmployerNotificationSection,
+  type EmployerNotificationStatusFilter,
 } from "@/lib/chat/employer-notifications";
 import { markAllNotificationsRead, markNotificationRead } from "@/server/actions/notifications";
 import { Button } from "@/components/ui/button";
@@ -37,6 +41,7 @@ export function EmployerNotificationsInbox({
 }) {
   const router = useRouter();
   const [section, setSection] = useState<EmployerNotificationSection>(initialSection);
+  const [status, setStatus] = useState<EmployerNotificationStatusFilter>("action");
   const [pending, start] = useTransition();
 
   const enriched = useMemo(
@@ -53,24 +58,43 @@ export function EmployerNotificationsInbox({
   const counts = useMemo(() => {
     const hiring = enriched.filter((n) => n.resolvedSection === "hiring");
     const workplace = enriched.filter((n) => n.resolvedSection === "workplace");
+    const inSection = (s: EmployerNotificationSection) => enriched.filter((n) => n.resolvedSection === s);
+    const statusCounts = (list: typeof enriched) => ({
+      action: list.filter((n) => matchesEmployerStatusFilter(n, "action")).length,
+      updates: list.filter((n) => matchesEmployerStatusFilter(n, "updates")).length,
+      history: list.filter((n) => matchesEmployerStatusFilter(n, "history")).length,
+    });
     return {
-      hiring: { total: hiring.length, unread: hiring.filter((n) => !n.read).length },
-      workplace: { total: workplace.length, unread: workplace.filter((n) => !n.read).length },
+      hiring: { total: hiring.length, unread: hiring.filter((n) => !n.read).length, ...statusCounts(hiring) },
+      workplace: { total: workplace.length, unread: workplace.filter((n) => !n.read).length, ...statusCounts(workplace) },
+      sectionStatus: statusCounts(inSection(section)),
     };
-  }, [enriched]);
+  }, [enriched, section]);
+
+  // Prefer Action required when it has items; else Updates; else History.
+  const effectiveStatus: EmployerNotificationStatusFilter = useMemo(() => {
+    const sc = counts.sectionStatus;
+    if (status === "action" && sc.action === 0 && sc.updates > 0) return "updates";
+    if (status === "action" && sc.action === 0 && sc.updates === 0 && sc.history > 0) return "history";
+    return status;
+  }, [counts.sectionStatus, status]);
 
   const visible = useMemo(() => {
-    const list = enriched.filter((n) => n.resolvedSection === section);
-    return [...list].sort((a, b) => {
+    const list = enriched.filter(
+      (n) => n.resolvedSection === section && matchesEmployerStatusFilter(n, effectiveStatus),
+    );
+    const grouped = groupEmployerNotificationsByRecord(list);
+    return [...grouped].sort((a, b) => {
       const action = Number(!!b.actionRequired && !b.read) - Number(!!a.actionRequired && !a.read);
       if (action) return action;
       const unread = Number(!b.read) - Number(!a.read);
       if (unread) return unread;
       return b.createdAt.localeCompare(a.createdAt);
     });
-  }, [enriched, section]);
+  }, [enriched, section, effectiveStatus]);
 
   const markOne = (id: string) => {
+    // Read-only: never approves leave / pay / shift requests.
     start(async () => {
       await markNotificationRead(id);
       router.refresh();
@@ -93,7 +117,7 @@ export function EmployerNotificationsInbox({
             Your updates
           </h2>
           <p className="text-sm text-muted-foreground">
-            Hiring and Workplace each keep their own inbox. Chat stays under Messages.
+            Hiring and Workplace each keep their own inbox. Marking read never approves a request. Chat stays under Messages.
           </p>
         </div>
         {counts[section].unread ? (
@@ -120,14 +144,43 @@ export function EmployerNotificationsInbox({
         />
       </div>
 
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Notification status">
+        {(["action", "updates", "history"] as const).map((f) => {
+          const count = counts.sectionStatus[f];
+          const active = effectiveStatus === f;
+          return (
+            <button
+              key={f}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setStatus(f)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                active
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "border-border bg-surface text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {employerStatusFilterLabel(f)}
+              {count ? (
+                <span className={cn("tabular-nums", active ? "text-primary" : "")}>{count > 99 ? "99+" : count}</span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
       <ul
         className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
-        aria-label={`${employerSectionLabel(section)} notifications`}
+        aria-label={`${employerSectionLabel(section)} · ${employerStatusFilterLabel(effectiveStatus)}`}
       >
         {visible.length === 0 ? (
           <li className="flex flex-col items-center gap-2 px-5 py-12 text-center">
             <Bell className="size-8 text-muted-foreground" aria-hidden />
-            <p className="text-sm font-medium">No {employerSectionLabel(section).toLowerCase()} notifications</p>
+            <p className="text-sm font-medium">
+              No {employerStatusFilterLabel(effectiveStatus).toLowerCase()} in {employerSectionLabel(section).toLowerCase()}
+            </p>
             <p className="max-w-sm text-[13px] text-muted-foreground">
               {section === "hiring"
                 ? "New applications, interview replies, offer responses, and hiring updates will show up here."
@@ -146,6 +199,11 @@ export function EmployerNotificationsInbox({
                     </span>
                     {n.actionRequired && !n.read ? (
                       <span className="rounded-md bg-warning-bg px-1.5 py-0.5 text-[11px] font-semibold text-warning-fg">Needs action</span>
+                    ) : null}
+                    {n.groupCount > 1 ? (
+                      <span className="rounded-md bg-surface-subtle px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {n.groupCount} related
+                      </span>
                     ) : null}
                     <span className="text-xs text-muted-foreground">{relativeTime(n.createdAt)}</span>
                     {!n.read ? <span className="text-[11px] font-semibold text-primary">Unread</span> : null}

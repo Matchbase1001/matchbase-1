@@ -1,5 +1,5 @@
 import "server-only";
-import { buildThreadMessage, everyoneElseReadAt, messagePreview } from "@/lib/chat/message";
+import { buildThreadMessage, messagePreview } from "@/lib/chat/message";
 import type { DockConversation } from "@/lib/chat/messaging-dock";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { canSeeJob, type EmployerContext } from "@/server/auth/session";
@@ -71,6 +71,7 @@ export function messagingDockFor(ctx: EmployerContext): {
     const title =
       c.kind === "workplace" ? (c.title ?? "Workplace") : nameOf(c.memberUserIds.find((m) => m !== ctx.user.id) ?? ctx.user.id);
     const last = c.messages[c.messages.length - 1];
+    // Preview-only: workplace chat opens on Team messages, not a dock composer.
     workplace.push({
       id: c.id,
       side: "workplace",
@@ -78,21 +79,10 @@ export function messagingDockFor(ctx: EmployerContext): {
       subtitle: c.kind === "workplace" ? "Team room" : "Direct message",
       unread: unreadTeamCount(c, ctx.user.id) > 0,
       starred: false,
-      href: "/employer/messages/team",
+      href: `/employer/messages/team?conversationId=${encodeURIComponent(c.id)}`,
       preview: messagePreview(last),
       updatedAt: c.updatedAt,
-      messages: c.messages.slice(-40).map((m) =>
-        buildThreadMessage({
-          message: m,
-          all: c.messages,
-          viewerId: ctx.user.id,
-          side: m.senderUserId === ctx.user.id ? "right" : "left",
-          senderName: m.senderUserId === ctx.user.id ? selfName : nameOf(m.senderUserId),
-          nameOf,
-          conversationId: c.id,
-          peerReadAt: everyoneElseReadAt(c.memberUserIds, c.lastReadBy, ctx.user.id),
-        }),
-      ),
+      messages: [],
     });
   }
   workplace.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));

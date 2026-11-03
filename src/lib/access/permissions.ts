@@ -31,6 +31,9 @@ export type Permission =
   | "offers:issue"
   | "contracts:issue"
   | "employees:view"
+  | "employees:edit"
+  | "employees:offboard"
+  | "employees:manage_access"
   | "onboarding:review"
   | "timesheets:create"
   | "timesheets:approve"
@@ -72,6 +75,9 @@ export const ALL_PERMISSIONS: Permission[] = [
   "offers:issue",
   "contracts:issue",
   "employees:view",
+  "employees:edit",
+  "employees:offboard",
+  "employees:manage_access",
   "onboarding:review",
   "timesheets:create",
   "timesheets:approve",
@@ -95,7 +101,26 @@ export const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
   admin: FULL_ACCESS_PERMISSIONS,
   recruiter: ALL_PERMISSIONS.filter(
     (p) =>
-      !["billing:manage", "team:manage", "locations:assign", "settings:manage", "scenarios:apply", "requests:approve", "roster:publish", "onboarding:review", "timesheets:approve", "payroll:view", "payroll:manage_data", "payroll:calculate", "payroll:approve", "payroll:export_aba", "payroll:report"].includes(p),
+      ![
+        "billing:manage",
+        "team:manage",
+        "locations:assign",
+        "settings:manage",
+        "scenarios:apply",
+        "requests:approve",
+        "roster:publish",
+        "employees:edit",
+        "employees:offboard",
+        "employees:manage_access",
+        "onboarding:review",
+        "timesheets:approve",
+        "payroll:view",
+        "payroll:manage_data",
+        "payroll:calculate",
+        "payroll:approve",
+        "payroll:export_aba",
+        "payroll:report",
+      ].includes(p),
   ),
   hiring_manager: ["jobs:create", "jobs:edit", "jobs:publish", "applications:view", "applications:move", "notes:write", "feedback:write", "interviews:manage", "scenarios:run", "analytics:view", "roster:view", "requests:submit", "employees:view", "timesheets:approve"],
 };
@@ -135,6 +160,9 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "offers:issue": "Issue, revise and withdraw offers",
   "contracts:issue": "Issue contracts from offers",
   "employees:view": "View employees and onboarding status",
+  "employees:edit": "Edit employee profile and employment terms (non-payroll)",
+  "employees:offboard": "End employment and archive team members with effective dates",
+  "employees:manage_access": "Change team access and Workplace Manager permission sets",
   "onboarding:review": "Review onboarding tasks and evidence",
   "timesheets:create": "Create timesheets for employees in this organisation",
   "timesheets:approve": "Approve or return timesheets",
@@ -158,7 +186,8 @@ export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] =
   { label: "Billing", permissions: ["billing:manage"] },
   { label: "Settings", permissions: ["settings:manage"] },
   { label: "Roster and requests", permissions: ["roster:view", "roster:edit", "roster:publish", "requests:submit", "requests:approve"] },
-  { label: "Offers, contracts and onboarding", permissions: ["offers:issue", "contracts:issue", "employees:view", "onboarding:review", "timesheets:create", "timesheets:approve"] },
+  { label: "Offers, contracts and onboarding", permissions: ["offers:issue", "contracts:issue", "onboarding:review", "timesheets:create", "timesheets:approve"] },
+  { label: "Employees", permissions: ["employees:view", "employees:edit", "employees:offboard", "employees:manage_access"] },
   { label: "Payroll", permissions: ["payroll:view", "payroll:manage_data", "payroll:calculate", "payroll:approve", "payroll:export_aba", "payroll:report"] },
 ];
 
@@ -170,11 +199,13 @@ export const LEVEL_PRESETS: Record<PermissionLevel, { label: string; description
 
 export type BuiltInSetKey = "full_access" | "recruiter" | "hiring_manager" | "workplace_manager";
 
-/** Workplace oversight: roster, team directory, leave/timesheet decisions — not payroll money or billing. */
+/** Workplace oversight: roster, team directory, leave/timesheet decisions — not payroll money, billing, or access grants. */
 export const WORKPLACE_MANAGER_PERMISSIONS: Permission[] = [
   "roster:view",
   "roster:edit",
   "employees:view",
+  "employees:edit",
+  "employees:offboard",
   "timesheets:approve",
   "timesheets:create",
   "onboarding:review",

@@ -1,61 +1,77 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { AlertTriangle, ArrowRight } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { SectionSubnav } from "@/components/shell/section-subnav";
-import { MetricTile, MetricTileGrid, SidebarHero } from "@/components/shell/app-page";
+import { ExceptionStrip, MetricTile, MetricTileGrid } from "@/components/shell/app-page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { internalOptions, shiftGaps, wf } from "@/server/services/workforce";
 import {
-  AssignButton,
-  ConfirmAssignmentButton,
-  CoverPlanPanel,
-  CreateShiftForm,
-  EditShiftForm,
   ExtraHoursEmployerActions,
   LeaveEmployerActions,
-  RosterDraftPanel,
-  ShiftActions,
 } from "@/components/workforce/actions";
 import { ScheduleWeekToolbar } from "@/components/workforce/schedule-week-toolbar";
-import { employerTeamHref, employerTeamMessagesHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
+import { ScheduleWeekGrid } from "@/components/workforce/schedule-week-grid";
+import { ScheduleShiftDrawer, type ScheduleDrawerShift } from "@/components/workforce/schedule-shift-drawer";
+import { ScheduleSecondaryActions } from "@/components/workforce/schedule-secondary-actions";
+import { ScheduleSelectionProvider } from "@/components/workforce/schedule-selection";
+import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@/lib/workforce/schedule-week";
+import { addDaysToDate } from "@/lib/workforce/intervals";
+import { employerTeamHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 
 export const metadata: Metadata = { title: "Schedule" };
 
-const fmt = (iso: string, tz: string) =>
-  new Intl.DateTimeFormat("en-AU", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+function formatUncoveredHours(minutes: number) {
+  if (minutes <= 0) return "0h uncovered";
+  const hours = minutes / 60;
+  const rounded = hours >= 10 ? Math.round(hours) : Math.round(hours * 10) / 10;
+  return `${rounded}h uncovered`;
+}
 
-function addDays(monday: string, n: number) {
-  const d = new Date(`${monday}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+function formatAud(cents: number) {
+  return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(cents / 100);
 }
 
 export default async function RosterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ week?: string; workplaceId?: string; gaps?: string; shiftId?: string; assignmentId?: string; date?: string }>;
+  searchParams: Promise<{
+    week?: string;
+    workplaceId?: string;
+    gaps?: string;
+    shiftId?: string;
+    assignmentId?: string;
+    date?: string;
+    employeeId?: string;
+    role?: string;
+    status?: string;
+    q?: string;
+    view?: string;
+    highlight?: string;
+  }>;
 }) {
   const ctx = await requireEmployer("roster:view");
   const sp = await searchParams;
   const state = wf(db());
   const tz = ctx.org.settings?.timezone || "Australia/Sydney";
   const weekMonday = sp.week || (sp.date ? weekMondayParam(`${sp.date}T12:00:00Z`, tz) : weekMondayParam(new Date().toISOString(), tz));
-  const weekEnd = addDays(weekMonday, 6);
+  const weekEnd = addDaysToDate(weekMonday, 6);
   const workplaces = ctx.org.workplaces?.length ? ctx.org.workplaces : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
   const workplaceId = sp.workplaceId;
   const gapsOnly = sp.gaps === "1";
   const focusShiftId = sp.shiftId;
+  const selectedDay = sp.date && sp.date >= weekMonday && sp.date <= weekEnd ? sp.date : weekMonday;
+  const roleFilter = sp.role?.trim() || undefined;
+  const statusFilter = sp.status?.trim() || undefined;
+  const qFilter = sp.q?.trim() || undefined;
 
   const allGaps = shiftGaps(state, ctx.org.id);
   const rows = allGaps
     .filter(({ shift }) => {
-      const startDay = new Intl.DateTimeFormat("en-CA", { timeZone: shift.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(shift.startsAt));
+      const startDay = shiftLocalDay(shift);
       if (startDay < weekMonday || startDay > weekEnd) return false;
       if (workplaceId && shift.workplaceId !== workplaceId) return false;
       return true;
@@ -63,119 +79,195 @@ export default async function RosterPage({
     .filter(({ gaps }) => (gapsOnly ? gaps.length > 0 : true))
     .sort((a, b) => a.shift.startsAt.localeCompare(b.shift.startsAt));
 
+  const employees = activeEmployeesForWeek(state.employees ?? [], ctx.org.id, workplaceId);
+  const assignments = (state.shiftAssignments ?? []).filter((a) => a.orgId === ctx.org.id);
+
+  const model = buildScheduleWeekModel({
+    weekMonday,
+    employees,
+    gapRows: rows,
+    assignments,
+    filters: { role: roleFilter, q: qFilter, status: statusFilter, gapsOnly },
+  });
+
+  const roles = [...new Set(rows.map((r) => r.shift.roleTitle))].sort((a, b) => a.localeCompare(b));
+
   const pendingLeave = (state.employees ?? [])
     .filter((e) => e.orgId === ctx.org.id)
     .flatMap((e) => (e.leave ?? []).filter((l) => l.status === "pending").map((l) => ({ employee: e, leave: l })));
 
   const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending");
 
-  const dayColumns = Array.from({ length: 7 }, (_, i) => addDays(weekMonday, i));
   const shiftsThisWeek = rows.length;
-  const openGaps = rows.reduce((sum, { gaps }) => sum + gaps.reduce((a, g) => a + g.missing, 0), 0);
-  const gapShiftCount = rows.filter(({ gaps }) => gaps.length > 0).length;
+  const gapRows = rows.filter(({ gaps }) => gaps.length > 0);
+  const unfilledShifts = gapRows.length;
+  const unfilledHeadcount = gapRows.reduce((sum, { gaps }) => sum + Math.max(...gaps.map((g) => g.missing), 0), 0);
+  const uncoveredWorkerMinutes = rows.reduce((sum, row) => sum + (row.uncoveredWorkerMinutes ?? 0), 0);
+  const gapsHref = `/employer/roster?week=${weekMonday}${workplaceId ? `&workplaceId=${workplaceId}` : ""}&gaps=1`;
+
+  let drawerShift: ScheduleDrawerShift | null = null;
+  if (focusShiftId) {
+    const focused = rows.find((r) => r.shift.id === focusShiftId) ?? allGaps.find((r) => r.shift.id === focusShiftId && r.shift.orgId === ctx.org.id);
+    if (focused) {
+      const { shift, gaps, segments, uncoveredWorkerMinutes: shiftUncovered } = focused;
+      const shiftAssignments = assignments.filter((a) => a.shiftId === shift.id && a.status !== "declined" && a.status !== "withdrawn");
+      const options = internalOptions(state, shift);
+      drawerShift = {
+        id: shift.id,
+        revision: shift.revision,
+        workplaceId: shift.workplaceId,
+        workplaceLabel: shift.workplaceLabel,
+        roleTitle: shift.roleTitle,
+        startsAt: shift.startsAt,
+        endsAt: shift.endsAt,
+        timezone: shift.timezone,
+        requiredHeadcount: shift.requiredHeadcount,
+        status: shift.status,
+        breaks: shift.breaks ?? [],
+        hasGap: gaps.length > 0,
+        peakShort: gaps.length ? Math.max(...gaps.map((g) => g.missing)) : 0,
+        uncoveredWorkerMinutes: shiftUncovered ?? 0,
+        segments,
+        assignments: shiftAssignments.map((a) => {
+          const emp = (state.employees ?? []).find((e) => e.id === a.employeeId);
+          return {
+            id: a.id,
+            employeeId: a.employeeId,
+            employeeName: emp?.fullName ?? a.employeeId,
+            userId: emp?.userId,
+            status: a.status,
+            version: a.version,
+            startsAt: a.startsAt,
+            endsAt: a.endsAt,
+          };
+        }),
+        options: options.map((o) => ({
+          employeeId: o.employeeId,
+          name: o.name,
+          status: o.status,
+          reasons: o.reasons,
+          costCentsEstimate: o.costCentsEstimate,
+        })),
+      };
+    }
+  }
+
+  const canEdit = ctx.can("roster:edit");
+  const openCreate = sp.view === "new" || Boolean(sp.employeeId && sp.date && !focusShiftId);
+  const openSwap = sp.view === "swap";
+  const highlightSwapId = sp.highlight;
+
+  const templates = (state.scheduleTemplates ?? [])
+    .filter((t) => t.orgId === ctx.org.id)
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      description: t.description,
+      slotCount: t.slots.length,
+      sourceWeekMonday: t.sourceWeekMonday,
+    }));
+
+  const filterShiftIds = [...new Set(rows.map((r) => r.shift.id))];
+
+  const openSwaps = (state.shiftSwapRequests ?? [])
+    .filter((r) => r.orgId === ctx.org.id)
+    .filter((r) => r.status === "requested" || r.status === "accepted" || r.id === highlightSwapId)
+    .map((r) => {
+      const from = (state.employees ?? []).find((e) => e.id === r.fromEmployeeId);
+      const to = r.toEmployeeId ? (state.employees ?? []).find((e) => e.id === r.toEmployeeId) : undefined;
+      const shift = (state.shiftDemands ?? []).find((s) => s.id === r.shiftId);
+      return {
+        id: r.id,
+        status: r.status,
+        fromName: from?.fullName ?? r.fromEmployeeId,
+        toName: to?.fullName,
+        roleTitle: shift?.roleTitle ?? "Shift",
+        workplaceLabel: shift?.workplaceLabel ?? "",
+        startsAt: shift?.startsAt ?? r.createdAt,
+        assignmentId: r.assignmentId,
+        shiftId: r.shiftId,
+        note: r.note,
+      };
+    })
+    .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
 
   return (
-    <>
+    <ScheduleSelectionProvider>
       <SectionSubnav label="Schedule views" items={[{ href: "/employer/roster", label: "Schedule" }, { href: "/employer/payroll/timesheets", label: "Timesheets" }]} />
       <PageHeader
         eyebrow="Workplace"
-        title="Cover the week"
-        description="Multi-workplace week view. Confirming cover writes approved hours into Payroll → Timesheets. Proposals do not reduce gaps until confirmed."
+        title="Schedule"
+        description="Employee × day week grid. Confirming cover reduces gaps; pay approval stays on Timesheets."
       />
 
-      {openGaps > 0 ? (
-        <SidebarHero>
-          <div className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <AlertTriangle className="size-5 text-sidebar-muted" aria-hidden />
-                <span className="text-sm font-medium text-sidebar-muted">Cover risk this week</span>
-              </div>
-              <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
-                {openGaps} open gap{openGaps === 1 ? "" : "s"}
-              </p>
-              <p className="mt-1 text-sm text-sidebar-muted">
-                Across {gapShiftCount} shift{gapShiftCount === 1 ? "" : "s"} — propose cover, then confirm to close the hole.
-              </p>
-            </div>
-            <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
-              <Link href={`/employer/roster?week=${weekMonday}${workplaceId ? `&workplaceId=${workplaceId}` : ""}&gaps=1`}>
-                Show gaps only
-                <ArrowRight />
-              </Link>
-            </Button>
-          </div>
-        </SidebarHero>
+      {shiftsThisWeek === 0 ? (
+        <ExceptionStrip>
+          <span className="font-medium">No shifts planned</span>
+          <span className="text-muted-foreground"> this week — create a shift or pick another week.</span>
+        </ExceptionStrip>
+      ) : unfilledShifts > 0 ? (
+        <ExceptionStrip href={gapsHref} linkLabel="Show gaps only">
+          <span className="font-medium">
+            {unfilledShifts} shift{unfilledShifts === 1 ? "" : "s"} short
+          </span>
+          <span className="text-muted-foreground">
+            {" "}
+            · {unfilledHeadcount} headcount · {formatUncoveredHours(uncoveredWorkerMinutes)}
+          </span>
+        </ExceptionStrip>
       ) : null}
 
-      <MetricTileGrid>
-        <MetricTile label="Shifts this week" value={shiftsThisWeek} sub="In the filtered week" />
-        <MetricTile
-          href={`/employer/roster?week=${weekMonday}${workplaceId ? `&workplaceId=${workplaceId}` : ""}&gaps=1`}
-          label="Open gaps"
-          value={openGaps}
-          sub={gapShiftCount ? `${gapShiftCount} shift${gapShiftCount === 1 ? "" : "s"} short` : "Fully covered"}
-          alert={openGaps > 0}
-        />
-        <MetricTile label="Pending leave" value={pendingLeave.length} sub="Awaiting a decision" alert={pendingLeave.length > 0} />
-        <MetricTile label="Extra hours" value={pendingExtra.length} sub="Pending requests" alert={pendingExtra.length > 0} />
-      </MetricTileGrid>
+      {(pendingLeave.length > 0 || pendingExtra.length > 0 || model.labor.estimatedCents > 0 || model.labor.missingRates > 0) ? (
+        <MetricTileGrid className="xl:grid-cols-3">
+          {pendingLeave.length > 0 || pendingExtra.length > 0 ? (
+            <>
+              <MetricTile label="Pending leave" value={pendingLeave.length} sub="Awaiting a decision" alert={pendingLeave.length > 0} />
+              <MetricTile label="Extra hours" value={pendingExtra.length} sub="Pending requests" alert={pendingExtra.length > 0} />
+            </>
+          ) : null}
+          <MetricTile
+            label="Est. week labor"
+            value={formatAud(model.labor.estimatedCents)}
+            sub={model.labor.missingRates > 0 ? `Incomplete: ${model.labor.missingRates} missing rate${model.labor.missingRates === 1 ? "" : "s"}` : "From known hourly rates"}
+            alert={model.labor.missingRates > 0}
+          />
+        </MetricTileGrid>
+      ) : null}
 
       <Suspense fallback={null}>
         <div className="mb-4">
-          <ScheduleWeekToolbar weekMonday={weekMonday} workplaces={workplaces} workplaceId={workplaceId} gapsOnly={gapsOnly} />
+          <ScheduleWeekToolbar
+            weekMonday={weekMonday}
+            workplaces={workplaces}
+            workplaceId={workplaceId}
+            gapsOnly={gapsOnly}
+            roles={roles}
+            role={roleFilter}
+            status={statusFilter}
+            q={qFilter}
+          />
         </div>
       </Suspense>
 
-      <div className="mb-6 overflow-x-auto rounded-xl border border-border bg-surface">
-        <div className="grid min-w-[720px] grid-cols-7 border-b border-border text-center text-xs font-medium text-muted-foreground">
-          {dayColumns.map((d) => (
-            <div key={d} className="border-r border-border px-2 py-2 last:border-r-0">
-              {d}
-            </div>
-          ))}
-        </div>
-        <div className="grid min-w-[720px] grid-cols-7">
-          {dayColumns.map((d) => {
-            const dayShifts = rows.filter(({ shift }) => {
-              const startDay = new Intl.DateTimeFormat("en-CA", { timeZone: shift.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(shift.startsAt));
-              return startDay === d;
-            });
-            return (
-              <div key={d} className="min-h-24 space-y-1.5 border-r border-border p-2 last:border-r-0">
-                {dayShifts.length === 0 ? <p className="text-[11px] text-muted-foreground/70">—</p> : null}
-                {dayShifts.map(({ shift, gaps }) => (
-                  <a
-                    key={shift.id}
-                    href={`#shift-${shift.id}`}
-                    className={`block rounded-md border px-1.5 py-1 text-left text-[11px] leading-snug transition-colors hover:border-primary ${
-                      focusShiftId === shift.id ? "border-primary bg-primary-soft" : "border-border bg-surface-subtle"
-                    }`}
-                  >
-                    <span className="font-medium text-foreground">{shift.roleTitle}</span>
-                    <span className="mt-0.5 block text-muted-foreground">{shift.workplaceLabel}</span>
-                    {gaps.length ? <span className="mt-0.5 block text-danger-fg">Gap</span> : <span className="mt-0.5 block text-positive-fg">Covered</span>}
-                  </a>
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <Suspense fallback={null}>
+        <ScheduleSecondaryActions
+          workplaces={workplaces}
+          canEdit={canEdit}
+          weekMonday={weekMonday}
+          weekEnd={weekEnd}
+          defaultDate={sp.date || selectedDay}
+          openCreate={openCreate}
+          templates={templates}
+          filterShiftIds={filterShiftIds}
+          swaps={openSwaps}
+          highlightSwapId={highlightSwapId}
+          openSwap={openSwap}
+          workplaceId={workplaceId}
+        />
+      </Suspense>
 
-      {ctx.can("roster:edit") ? (
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle>Create shift</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <CreateShiftForm workplaces={workplaces} />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {(pendingLeave.length > 0 || pendingExtra.length > 0) && ctx.can("roster:edit") ? (
-        <Card className="mb-6">
+      {(pendingLeave.length > 0 || pendingExtra.length > 0) && canEdit ? (
+        <Card className="mb-4">
           <CardHeader>
             <CardTitle>Pending requests</CardTitle>
             <p className="text-sm text-muted-foreground">Leave and extra-hours decisions affect schedule eligibility.</p>
@@ -209,114 +301,23 @@ export default async function RosterPage({
         </Card>
       ) : null}
 
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle>Draft roster builder</CardTitle>
-          <p className="text-sm text-muted-foreground">Builds proposals from demand, availability, leave and conditions. Confirmation stays separate.</p>
-        </CardHeader>
-        <CardContent>
-          <RosterDraftPanel canEdit={ctx.can("roster:edit")} />
-        </CardContent>
-      </Card>
-
-      {!rows.length ? (
+      {!rows.length && model.employees.length === 0 ? (
         <EmptyState title="No shifts this week" description="Create a shift or move to another week. Use workplace filter to focus one location." />
       ) : (
-        <div className="space-y-4">
-          {rows.map(({ shift, gaps, segments }) => {
-            const options = internalOptions(state, shift);
-            const shiftAssignments = (state.shiftAssignments ?? []).filter((a) => a.shiftId === shift.id && a.status !== "declined" && a.status !== "withdrawn");
-            const focused = focusShiftId === shift.id;
-            return (
-              <Card key={shift.id} id={`shift-${shift.id}`} className={focused ? "ring-2 ring-primary" : undefined}>
-                <CardHeader>
-                  <CardTitle className="flex flex-wrap items-center gap-2">
-                    {shift.roleTitle} · {shift.workplaceLabel}{" "}
-                    <Badge tone={shift.status === "published" ? "positive" : "neutral"}>{shift.status}</Badge>
-                    {gaps.length ? (
-                      <Badge tone="danger">
-                        {gaps.reduce((a, g) => a + g.missing, 0)} gap segment{gaps.length > 1 ? "s" : ""}
-                      </Badge>
-                    ) : (
-                      <Badge tone="positive">Fully covered</Badge>
-                    )}
-                  </CardTitle>
-                  <p className="text-sm text-muted-foreground">
-                    {fmt(shift.startsAt, shift.timezone)} – {fmt(shift.endsAt, shift.timezone)} ({shift.timezone}) · needs {shift.requiredHeadcount}
-                  </p>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <ul className="space-y-1 text-sm">
-                    {segments.map((s) => (
-                      <li key={s.startsAt}>
-                        {fmt(s.startsAt, shift.timezone)} – {fmt(s.endsAt, shift.timezone)}: {s.assigned}/{s.required} assigned{s.missing ? ` — missing ${s.missing}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                  {ctx.can("roster:edit") ? (
-                    <div className="flex flex-wrap items-start gap-2">
-                      <ShiftActions shiftId={shift.id} status={shift.status} revision={shift.revision} />
-                      <EditShiftForm shift={shift} workplaces={workplaces} />
-                    </div>
-                  ) : null}
-                  {shiftAssignments.length ? (
-                    <div>
-                      <p className="mb-2 text-sm font-semibold">Cover pipeline (only confirmed cover reduces the gap)</p>
-                      <ul className="space-y-1.5 text-sm">
-                        {shiftAssignments.map((a) => {
-                          const emp = (state.employees ?? []).find((e) => e.id === a.employeeId);
-                          return (
-                            <li key={a.id} className="flex flex-wrap items-center gap-2">
-                              <Link href={employerTeamHref({ employeeId: a.employeeId })} className="font-medium hover:underline">
-                                {emp?.fullName ?? a.employeeId}
-                              </Link>
-                              <Badge tone={a.status === "confirmed" ? "positive" : "warning"}>{a.status}</Badge>
-                              <span className="text-muted-foreground">
-                                {fmt(a.startsAt, shift.timezone)} – {fmt(a.endsAt, shift.timezone)}
-                              </span>
-                              {ctx.can("roster:edit") && a.status === "accepted" ? <ConfirmAssignmentButton assignmentId={a.id} version={a.version} /> : null}
-                              {a.status === "proposed" ? <span className="text-muted-foreground">waiting for the employee to respond</span> : null}
-                              {emp?.userId ? (
-                                <Link href={employerTeamMessagesHref({ employeeId: a.employeeId })} className="text-primary hover:underline">
-                                  Message
-                                </Link>
-                              ) : null}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  ) : null}
-                  {gaps.length ? <CoverPlanPanel shiftId={shift.id} /> : null}
-                  {gaps.length ? (
-                    <div>
-                      <p className="mb-2 text-sm font-semibold">Internal options (this shift only)</p>
-                      <ul className="space-y-1.5 text-sm">
-                        {options.map((o) => {
-                          const canPropose = o.status === "eligible_full" || o.status === "eligible_partial";
-                          return (
-                            <li key={o.employeeId} className="flex flex-wrap items-center gap-2">
-                              <Link href={employerTeamHref({ employeeId: o.employeeId })} className="font-medium hover:underline">
-                                {o.name}
-                              </Link>
-                              <Badge tone={o.status === "eligible_full" ? "positive" : o.status === "unavailable" ? "danger" : "warning"}>{o.status.replaceAll("_", " ")}</Badge>
-                              <span className="text-muted-foreground">
-                                {o.reasons.join("; ")}
-                                {o.costCentsEstimate ? ` · est. $${(o.costCentsEstimate / 100).toFixed(2)} (synthetic)` : ""}
-                              </span>
-                              {ctx.can("roster:edit") && canPropose ? <AssignButton shiftId={shift.id} employeeId={o.employeeId} label="Propose cover" /> : null}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  ) : null}
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+        <Suspense fallback={null}>
+          <ScheduleWeekGrid
+            model={model}
+            weekMonday={weekMonday}
+            workplaceId={workplaceId}
+            focusShiftId={focusShiftId}
+            selectedDay={selectedDay}
+          />
+        </Suspense>
       )}
-    </>
+
+      <Suspense fallback={null}>
+        <ScheduleShiftDrawer shift={drawerShift} workplaces={workplaces} canEdit={canEdit} weekMonday={weekMonday} />
+      </Suspense>
+    </ScheduleSelectionProvider>
   );
 }

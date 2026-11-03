@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { Search } from "lucide-react";
 import { env } from "@/config/env";
 import { MessagingDock } from "@/components/messaging/messaging-dock";
+import { EmployerGlobalSearch } from "@/components/shell/employer-global-search";
 import { EmployerMobileNav, EmployerSidebar, type BadgeKey, type NavKey } from "@/components/shell/employer-sidebar";
 import { NotificationsBell, OrgSwitcher, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
@@ -88,23 +88,14 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6">
           <OrgSwitcher current={{ id: ctx.org.id, name: ctx.org.name }} orgs={ctx.memberships.map((m) => ({ id: m.org.id, name: m.org.name, role: resolveAccess(m.member, sets).label }))} />
-          <form action="/employer/candidates" role="search" className="relative max-w-md flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <label htmlFor="global-search" className="sr-only">
-              Search candidates
-            </label>
-            <input
-              id="global-search"
-              name="q"
-              type="search"
-              placeholder="Search candidates by name, skill or job…"
-              className="h-9 w-full rounded-md border border-border bg-surface-subtle pr-3 pl-8 text-sm placeholder:text-muted-foreground focus-visible:border-primary focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-primary/30"
-            />
-          </form>
+          <Suspense fallback={<div className="max-w-md flex-1" aria-hidden />}>
+            <EmployerGlobalSearch />
+          </Suspense>
           <div className="ml-auto flex items-center gap-1">
             <ThemeToggle />
             <NotificationsBell items={notifications} inboxHref="/employer/notifications" />
             <UserMenu
+              userId={ctx.user.id}
               name={ctx.user.name}
               email={ctx.user.email}
               subtitle={`${ctx.access.label} · ${ctx.org.name}`}

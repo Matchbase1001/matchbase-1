@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
 import { demoLogin, logout, switchOrganisation } from "@/server/actions/auth";
 import { markAllNotificationsRead, markNotificationRead } from "@/server/actions/notifications";
+import { clearAttendanceQueueForUser } from "@/components/workforce/attendance-offline";
 import { relativeTime, cn } from "@/lib/utils";
 
 export interface NotificationItem {
@@ -99,6 +100,7 @@ export function UserMenu({
   profileHref,
   accountHref,
   avatarSrc,
+  userId,
 }: {
   name: string;
   email: string;
@@ -109,6 +111,8 @@ export function UserMenu({
   accountHref?: string;
   /** Profile photo for the account chip. Initials show when this is absent. */
   avatarSrc?: string;
+  /** Clears user-scoped offline attendance queues on shared devices. */
+  userId?: string;
 }) {
   return (
     <DropdownMenu>
@@ -163,7 +167,13 @@ export function UserMenu({
             </Link>
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem onSelect={() => void logout()}>
+        <DropdownMenuItem
+          onSelect={() => {
+            // Queue is keyed by userId+employmentId; clear on logout for shared devices.
+            if (userId) clearAttendanceQueueForUser(userId);
+            void logout();
+          }}
+        >
           <LogOut /> Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>

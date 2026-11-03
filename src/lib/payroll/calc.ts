@@ -1,5 +1,7 @@
 import type { PayLine, RulePack } from "@/lib/domain/workforce";
 import { nextLocalMidnight, zonedParts } from "@/lib/workforce/intervals";
+import type { CalculatePayWithPackOptions, PayEmploymentCategory, VersionedRulePack } from "@/lib/payroll/rule-packs/types";
+import { packForcesSyntheticPayRun } from "@/lib/payroll/rule-packs/types";
 
 /** Integer-cents payroll math (exact BigInt bps multiplication). Never floating-point currency, never browser-supplied net pay. */
 export const mulBps = (cents: number, bps: number): number => {
@@ -24,19 +26,30 @@ export interface CalcResult {
   superCents: number;
   netCents: number;
   payableMinutes: number;
+  /** True when the pack is not reviewed — pay runs must stay synthetic. */
+  forcesSynthetic?: boolean;
 }
 
 export class UnsupportedPayrollCase extends Error {}
 
-/**
- * Synthetic demonstration calculation. Fails closed when the rule pack does
- * not cover an entry date, the pack is not synthetic/reviewed, or entries are
- * invalid. A synthetic result can never be used for live payment (gated at export).
- */
-export function calculatePay(entries: CalcEntry[], rule: RulePack, hourlyRateCents: number = rule.baseHourlyCents): CalcResult {
+function assertPackStatus(rule: RulePack) {
+  if (rule.status !== "synthetic" && rule.status !== "pending_review" && rule.status !== "reviewed") {
+    throw new UnsupportedPayrollCase(`Rule pack ${rule.id} has unsupported status.`);
+  }
+}
+
+function effectiveHourlyCents(rule: RulePack, category: PayEmploymentCategory, hourlyRateCents: number): number {
+  if (category === "casual" && rule.casualLoadingBps) {
+    return mulBps(hourlyRateCents, 10_000 + rule.casualLoadingBps);
+  }
+  return hourlyRateCents;
+}
+
+function calculateHourlyPay(entries: CalcEntry[], rule: RulePack, hourlyRateCents: number, category: PayEmploymentCategory): CalcResult {
   if (!entries.length) throw new UnsupportedPayrollCase("No approved timesheets to calculate.");
   for (const e of entries) {
-    const start = new Date(e.startsAt).getTime(), end = new Date(e.endsAt).getTime();
+    const start = new Date(e.startsAt).getTime(),
+      end = new Date(e.endsAt).getTime();
     if (!(end > start)) throw new UnsupportedPayrollCase("Timesheet end must be after start.");
     if (end - start > 24 * 3_600_000) throw new UnsupportedPayrollCase("Timesheet exceeds 24 hours and needs review.");
     const paidMs = end - start - e.unpaidBreakMinutes * 60_000;
@@ -44,15 +57,13 @@ export function calculatePay(entries: CalcEntry[], rule: RulePack, hourlyRateCen
     const d = new Date(e.startsAt).toISOString().slice(0, 10);
     if (d < rule.effectiveFrom || (rule.effectiveTo && d > rule.effectiveTo)) throw new UnsupportedPayrollCase(`Rule pack ${rule.id} does not cover ${d}.`);
   }
-  // Ordinary vs overtime across the calculation window (weekly threshold approximation, documented in UI).
-  // Entries are split at local day boundaries so penalties follow the work date, not just the start.
+  const rate = effectiveHourlyCents(rule, category, hourlyRateCents);
   let ordinaryLeft = rule.weeklyOrdinaryMinutes;
   const buckets = new Map<string, { minutes: number; multiplierBps: number }>();
   let payableMinutes = 0;
   for (const e of [...entries].sort((a, b) => a.startsAt.localeCompare(b.startsAt))) {
     const totalMins = Math.round((new Date(e.endsAt).getTime() - new Date(e.startsAt).getTime()) / 60_000) - e.unpaidBreakMinutes;
     payableMinutes += totalMins;
-    // Split proportionally across local days.
     let cursor = new Date(e.startsAt).getTime();
     const endMs = new Date(e.endsAt).getTime();
     let remaining = totalMins;
@@ -75,18 +86,123 @@ export function calculatePay(entries: CalcEntry[], rule: RulePack, hourlyRateCen
       cursor = dayEnd;
     }
   }
+  const packLabel =
+    rule.status === "pending_review"
+      ? "provisional pack — pending Fair Work verification"
+      : rule.status === "reviewed"
+        ? "reviewed rule pack"
+        : "synthetic rule pack";
+  const loadingNote = category === "casual" && rule.casualLoadingBps ? `; casual loading ${(rule.casualLoadingBps / 100).toFixed(0)}%` : "";
   const lines: PayLine[] = [];
   let gross = 0;
   for (const [key, b] of buckets) {
-    const amount = mulBps(Math.round((b.minutes * hourlyRateCents) / 60), b.multiplierBps);
+    const amount = mulBps(Math.round((b.minutes * rate) / 60), b.multiplierBps);
     gross += amount;
-    lines.push({ code: key, label: key.startsWith("overtime") ? `Overtime @ ${(b.multiplierBps / 10_000).toFixed(2)}×` : `Ordinary @ ${(b.multiplierBps / 10_000).toFixed(2)}× (synthetic rule pack)`, kind: "earning", minutes: b.minutes, amountCents: amount });
+    lines.push({
+      code: key,
+      label: key.startsWith("overtime")
+        ? `Overtime @ ${(b.multiplierBps / 10_000).toFixed(2)}× (${packLabel}${loadingNote})`
+        : `Ordinary @ ${(b.multiplierBps / 10_000).toFixed(2)}× (${packLabel}${loadingNote})`,
+      kind: "earning",
+      minutes: b.minutes,
+      amountCents: amount,
+    });
   }
   const tax = mulBps(gross, rule.withholdingBps);
   const superCents = mulBps(gross, rule.superBps);
   if (tax) lines.push({ code: "withholding_synthetic", label: "Withholding (synthetic flat rate — not ATO-calculated)", kind: "tax", amountCents: -tax });
   if (superCents) lines.push({ code: "super_synthetic", label: "Super guarantee (synthetic — not paid or reported by this file)", kind: "super", amountCents: superCents });
-  return { lines, grossCents: gross, taxCents: tax, superCents, netCents: gross - tax, payableMinutes };
+  return {
+    lines,
+    grossCents: gross,
+    taxCents: tax,
+    superCents,
+    netCents: gross - tax,
+    payableMinutes,
+    forcesSynthetic: packForcesSyntheticPayRun(rule.status),
+  };
+}
+
+/**
+ * Synthetic / provisional calculation. Fails closed when the rule pack does
+ * not cover an entry date, the pack status is unknown, or entries are invalid.
+ * A non-reviewed result can never be used for live payment (gated at export/payment).
+ */
+export function calculatePay(entries: CalcEntry[], rule: RulePack, hourlyRateCents: number = rule.baseHourlyCents): CalcResult {
+  assertPackStatus(rule);
+  return calculateHourlyPay(entries, rule, hourlyRateCents, "part_time");
+}
+
+/**
+ * Pack-aware calculation with employment category (casual loading, salaried weekly).
+ * Explicitly rejects termination complexities, multi-pack backpay without snapshot, and cross-border work.
+ */
+export function calculatePayWithPack(
+  entries: CalcEntry[],
+  pack: VersionedRulePack | RulePack,
+  opts: CalculatePayWithPackOptions,
+): CalcResult {
+  assertPackStatus(pack);
+  if (opts.crossBorderWork) {
+    throw new UnsupportedPayrollCase("Cross-border work is outside launch scope (Australia only).");
+  }
+  if (opts.backpaySpansPackVersionsWithoutSnapshot) {
+    throw new UnsupportedPayrollCase("Backpay spanning multiple rule-pack versions without an input snapshot is unsupported.");
+  }
+  if (opts.terminationFinalPay) {
+    // Only an unused-leave estimate stub is allowed — never full termination calc.
+    const leave = opts.unusedLeaveEstimateCents ?? 0;
+    if (!Number.isSafeInteger(leave) || leave < 0) throw new UnsupportedPayrollCase("Unused leave estimate must be a non-negative integer cent amount.");
+    const lines: PayLine[] = [];
+    if (leave > 0) {
+      lines.push({
+        code: "termination_leave_estimate_stub",
+        label: "Unused leave estimate stub (not a full termination final pay calculation)",
+        kind: "leave",
+        amountCents: leave,
+      });
+    }
+    throw new UnsupportedPayrollCase(
+      "Termination final-pay complexities beyond an unused-leave estimate stub are unsupported at launch. Record the leave stub separately; do not run full termination through this calculator.",
+    );
+  }
+
+  const versioned = pack as VersionedRulePack;
+  if (versioned.supportedCategories && !versioned.supportedCategories.includes(opts.employmentCategory)) {
+    throw new UnsupportedPayrollCase(`Employment category “${opts.employmentCategory}” is not supported by pack ${pack.id}.`);
+  }
+
+  if (opts.employmentCategory === "salaried_weekly") {
+    const weekly = versioned.salariedWeeklyCents ?? pack.baseHourlyCents * (pack.weeklyOrdinaryMinutes / 60);
+    if (entries.length > 0) {
+      // Salaried: no forced clocking — ignore timesheet entries and pay the weekly amount.
+    }
+    const gross = Math.round(weekly);
+    const tax = mulBps(gross, pack.withholdingBps);
+    const superCents = mulBps(gross, pack.superBps);
+    const lines: PayLine[] = [
+      {
+        code: "salaried_weekly",
+        label: `Salaried weekly (no forced clocking; ${pack.status === "pending_review" ? "provisional" : pack.status})`,
+        kind: "earning",
+        amountCents: gross,
+      },
+    ];
+    if (tax) lines.push({ code: "withholding_synthetic", label: "Withholding (synthetic flat rate — not ATO-calculated)", kind: "tax", amountCents: -tax });
+    if (superCents) lines.push({ code: "super_synthetic", label: "Super guarantee (synthetic — not paid or reported by this file)", kind: "super", amountCents: superCents });
+    return {
+      lines,
+      grossCents: gross,
+      taxCents: tax,
+      superCents,
+      netCents: gross - tax,
+      payableMinutes: 0,
+      forcesSynthetic: packForcesSyntheticPayRun(pack.status),
+    };
+  }
+
+  const hourly = opts.hourlyRateCents ?? pack.baseHourlyCents;
+  return calculateHourlyPay(entries, pack, hourly, opts.employmentCategory);
 }
 
 export const SYNTHETIC_RULE_PACK: RulePack = {
@@ -103,3 +219,5 @@ export const SYNTHETIC_RULE_PACK: RulePack = {
   superBps: 1200,
   provenance: "Invented for product demonstration. No Fair Work/ATO source. See docs/PAYROLL_COMPLIANCE_REGISTER.md.",
 };
+
+export { packForcesSyntheticPayRun };

@@ -141,9 +141,22 @@ describe("roster drafting and confirmation hard rules (defects 5-6)", () => {
 describe("imported employee landing (defect 7)", () => {
   it("an employee-only user lands on My work, not signup", () => {
     const s = state();
-    s.users.push({ id: "usr_imported_only", name: "Imported Worker", email: "imported@x.demo" } as never);
+    // Unique email so consolidateDuplicateEmployees cannot absorb this card into
+    // earlier fixture rows that share the default emp() email.
+    if (!s.users.some((u) => u.id === "usr_imported_only")) {
+      s.users.push({ id: "usr_imported_only", name: "Imported Worker", email: "imported@x.demo" } as never);
+    }
     s.employees ??= [];
-    s.employees.push(emp({ id: "e_imp", orgId: "org_northwind", userId: "usr_imported_only" }));
+    s.employees = s.employees.filter((e) => e.userId !== "usr_imported_only" && e.id !== "e_imp");
+    s.employees.push(
+      emp({
+        id: "e_imp",
+        orgId: "org_northwind",
+        userId: "usr_imported_only",
+        email: "imported-only@x.demo",
+        status: "active",
+      }),
+    );
     const user = s.users.find((u) => u.id === "usr_imported_only")!;
     expect(homeFor(user as never)).toBe("/candidate/employee");
   });

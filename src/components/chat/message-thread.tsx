@@ -29,6 +29,8 @@ export function MessageThread({
   messages,
   forwardTargets,
   fill,
+  hasEarlier,
+  onLoadEarlier,
   onSend,
   onEdit,
   onUnsend,
@@ -40,6 +42,9 @@ export function MessageThread({
   forwardTargets: { id: string; label: string }[];
   /** Fill a fixed-height pane and scroll inside it. */
   fill?: boolean;
+  /** Older history exists beyond the currently loaded page. */
+  hasEarlier?: boolean;
+  onLoadEarlier?: () => Promise<Act>;
   onSend: (input: SendInput) => Promise<Act>;
   onEdit: (messageId: string, body: string) => Promise<Act>;
   onUnsend: (messageId: string) => Promise<Act>;
@@ -58,6 +63,7 @@ export function MessageThread({
   const [forwardingId, setForwardingId] = useState<string | null>(null);
   const [outgoing, setOutgoing] = useState<ThreadMessage[]>([]);
   const [busy, setBusy] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [now, setNow] = useState<number | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
   const endRef = useRef<HTMLLIElement>(null);
@@ -151,6 +157,22 @@ export function MessageThread({
   return (
     <div className={cn("flex flex-col gap-3", fill && "min-h-0 flex-1")}>
       <ol className={cn("flex flex-col gap-3 px-1", fill ? "min-h-0 flex-1 overflow-y-auto" : "min-h-72")} aria-label="Messages">
+        {hasEarlier && onLoadEarlier ? (
+          <li className="flex justify-center py-1">
+            <button
+              type="button"
+              disabled={loadingEarlier || busy}
+              className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground disabled:opacity-60"
+              onClick={async () => {
+                setLoadingEarlier(true);
+                await onLoadEarlier();
+                setLoadingEarlier(false);
+              }}
+            >
+              {loadingEarlier ? "Loading…" : "Load earlier messages"}
+            </button>
+          </li>
+        ) : null}
         {pinned.length ? (
           <li className="rounded-lg border border-border bg-surface-subtle px-3 py-2 text-xs">
             <p className="flex items-center gap-1.5 font-medium"><Pin className="size-3.5" aria-hidden /> Pinned</p>

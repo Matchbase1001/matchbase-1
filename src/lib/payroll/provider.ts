@@ -53,11 +53,14 @@ export const DemoSyntheticProvider: PayrollProvider = {
       case "payslip_finalised":
         return "Payslip issued (not paid)";
       case "paid":
-        return "Paid";
+        // Demo provider never confirms bank movement — callers must gate on canMarkPaid.
+        return "Payment not confirmed (demo)";
     }
   },
-  canMarkPaid(hasPaymentConfirmation) {
-    return hasPaymentConfirmation === true;
+  canMarkPaid(_hasPaymentConfirmation) {
+    // Demo synthetic adapter never treats amounts as bank-paid.
+    void _hasPaymentConfirmation;
+    return false;
   },
 };
 
@@ -89,13 +92,18 @@ export function payrollConnectionSummary(provider: PayrollProvider = getActivePa
   status: PayrollProviderConnectionStatus;
   headline: string;
   detail: string;
+  supportsStp: boolean;
+  supportsLiveAbaPayment: boolean;
 } {
   const { info } = provider;
   if (info.status === "demo") {
     return {
       status: "demo",
       headline: "Demo payroll provider",
-      detail: "Synthetic AU rates and status-only tax/bank/super. STP lodging and live bank payment are blocked until a real provider is connected. Payslips are never labelled paid without a payment confirmation.",
+      detail:
+        "Synthetic AU rates and status-only tax/bank/super. STP lodging and live bank payment are blocked until a real provider is connected. Finalising issues payslips only — it does not mark wages paid.",
+      supportsStp: info.supportsStp,
+      supportsLiveAbaPayment: info.supportsLiveAbaPayment,
     };
   }
   if (info.status === "connected") {
@@ -103,11 +111,30 @@ export function payrollConnectionSummary(provider: PayrollProvider = getActivePa
       status: "connected",
       headline: `${info.label} connected`,
       detail: "Live payroll actions use the connected provider.",
+      supportsStp: info.supportsStp,
+      supportsLiveAbaPayment: info.supportsLiveAbaPayment,
     };
   }
   return {
     status: "not_connected",
     headline: "No live payroll provider",
     detail: "Connect an AU payroll provider to enable STP and payment confirmation. Demo calculations remain available.",
+    supportsStp: info.supportsStp,
+    supportsLiveAbaPayment: info.supportsLiveAbaPayment,
   };
+}
+
+/** Honest wage-money label for UI. Never returns bare "Paid" without confirmation. */
+export function wageMoneyStatusLabel(
+  phase: PayrollMoneyPhase,
+  opts: { hasPaymentConfirmation?: boolean; provider?: PayrollProvider } = {},
+): string {
+  const provider = opts.provider ?? getActivePayrollProvider();
+  if (phase === "paid") {
+    if (!provider.canMarkPaid(opts.hasPaymentConfirmation === true)) {
+      return provider.moneyLabel("payslip_finalised");
+    }
+    return provider.moneyLabel("paid");
+  }
+  return provider.moneyLabel(phase);
 }

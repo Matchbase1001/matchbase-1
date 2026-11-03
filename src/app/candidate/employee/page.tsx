@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, CalendarClock, ClipboardList } from "lucide-react";
+import { ArrowRight, Banknote, CalendarClock, ClipboardList, Clock, MapPin, MessageSquare, Settings, UserRound } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { MetricTile, MetricTileGrid, SidebarHero, SurfaceSection } from "@/components/shell/app-page";
+import { SurfaceSection, WorkspaceLink } from "@/components/shell/app-page";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -13,23 +13,71 @@ import { wf } from "@/server/services/workforce";
 import { employmentsFor, resolveEmployment } from "@/server/auth/employee";
 import { employeeTodayTasks } from "@/server/services/today";
 import { AssignmentRespondButtons, ExtraHoursButtons, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import {
+  ScheduleRequestSwapButton,
+  ScheduleSwapRespondButtons,
+  ScheduleSwapWithdrawButton,
+} from "@/components/workforce/schedule-request-swap-button";
 import { AvailabilityView } from "@/components/matching/availability-view";
 import { TeamSection } from "@/components/workforce/team-section";
-import { gapQueue } from "@/server/services/workforce";
+import { gapQueue, internalOptions } from "@/server/services/workforce";
+import { schedulePeriodPreview } from "@/lib/payroll/settings-defaults";
+import {
+  employmentStatusLabel,
+  formatEmploymentPickerLabel,
+  isFormerEmployment,
+  isGettingStartedEmployment,
+  isOnApprovedLeave,
+  myJobLifecycleCopy,
+} from "@/lib/workforce/employment-lifecycle";
+import { deriveAttendanceState, employeeRequiresClocking } from "@/lib/workforce/attendance";
+import { AttendanceClockPanel } from "@/components/workforce/attendance-clock-panel";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "My Job" };
 
 const VIEWS = [
-  { id: "overview", label: "Overview" },
-  { id: "schedule", label: "My Schedule" },
-  { id: "timesheets", label: "My Timesheets" },
+  { id: "overview", label: "Home" },
+  { id: "schedule", label: "Schedule" },
+  { id: "pay", label: "Pay" },
+  { id: "more", label: "More" },
+  { id: "time", label: "Time" },
+  { id: "timesheets", label: "Timesheets" },
   { id: "requests", label: "Requests" },
   { id: "team", label: "Team & Messages" },
-  { id: "availability", label: "My Availability" },
-  { id: "employment", label: "My Employment" },
+  { id: "availability", label: "Availability" },
+  { id: "employment", label: "Employment" },
 ] as const;
 type WorkView = (typeof VIEWS)[number]["id"];
+
+const fmtShift = (iso: string, timeZone: string) =>
+  new Intl.DateTimeFormat("en-AU", {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+
+const fmtTime = (iso: string, timeZone: string) =>
+  new Intl.DateTimeFormat("en-AU", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+
+function payPeriodLine(args: {
+  scheduleLabel?: string;
+  preview?: { payPeriod: string; nextPayPeriod: string; nextPaymentDate: string };
+  openRun?: { periodStartsAt: string; periodEndsAt: string; status: string } | null;
+  slipsCount: number;
+}): string {
+  if (args.openRun) {
+    return `Pay period ${args.openRun.periodStartsAt.slice(0, 10)} – ${args.openRun.periodEndsAt.slice(0, 10)} · ${args.openRun.status.replaceAll("_", " ")}`;
+  }
+  if (args.preview && args.preview.nextPayPeriod !== "—") {
+    return `Next ${args.preview.payPeriod.toLowerCase()} period ${args.preview.nextPayPeriod} · pay ${args.preview.nextPaymentDate}`;
+  }
+  if (args.slipsCount) return `${args.slipsCount} payslip${args.slipsCount === 1 ? "" : "s"} on file (synthetic estimates)`;
+  return "No open pay period yet — approved hours appear here after your employer prepares pay.";
+}
 
 export default async function CandidateEmployeePage({
   searchParams,
@@ -61,225 +109,891 @@ export default async function CandidateEmployeePage({
   const employments = employmentsFor(state, user.id, candidate?.id);
   const sp = await searchParams;
   const { employment: requested, view: viewParam, shiftId, assignmentId, timesheetId, conversationId, highlight } = sp;
-  const LEGACY: Record<string, WorkView> = { pay: "employment", documents: "employment" };
+  // highlight may be a swap id when deep-linked from notifications
+  const LEGACY: Record<string, WorkView> = { documents: "employment" };
   const view: WorkView = VIEWS.some((v) => v.id === viewParam) ? (viewParam as WorkView) : (LEGACY[viewParam ?? ""] ?? "overview");
   const employee = resolveEmployment(state, user.id, candidate?.id, requested);
+  const employmentEnded = !!employee && isFormerEmployment(employee.status);
+  const employmentLive = !!employee && !employmentEnded;
   const tasks = employee ? (state.onboardingTasks ?? []).filter((t) => t.employeeId === employee.id) : [];
   const slips = employee ? (state.payslips ?? []).filter((p) => p.employeeId === employee.id) : [];
   const assignments = employee ? (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id) : [];
   const ownTimesheets = employee ? (state.timesheets ?? []).filter((t) => t.employeeId === employee.id).sort((a, b) => b.startsAt.localeCompare(a.startsAt)) : [];
-  const demandById = new Map<string, import("@/lib/domain/workforce").ShiftDemand>((state.shiftDemands ?? []).map((d) => [d.id, d]));
-  const nowMs = new Date().getTime();
-  const upcoming = assignments.filter((a) => a.status !== "declined" && new Date(a.endsAt).getTime() > nowMs).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  const nextShift = upcoming[0];
+  const demandById = new Map((state.shiftDemands ?? []).map((d) => [d.id, d]));
+  const nowMs = Date.now();
+  const upcoming = assignments
+    .filter((a) => a.status !== "declined" && new Date(a.endsAt).getTime() > nowMs)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const nextConfirmed = upcoming.find((a) => a.status === "confirmed") ?? upcoming.find((a) => a.status === "accepted" || a.status === "proposed");
+  const nextShift = nextConfirmed;
+  const nextDemand = nextShift ? demandById.get(nextShift.shiftId) : undefined;
+  const shiftTz = nextDemand?.timezone ?? "Australia/Sydney";
   const orgName = employee ? state.organisations.find((o) => o.id === employee.orgId)?.name ?? "Employer" : "";
   const empQuery = employee ? `employment=${employee.id}&` : "";
-  const gettingStarted = !!employee && employee.status !== "active";
-  const pendingTimesheets = ownTimesheets.filter((t) => t.status === "submitted" || t.status === "returned").length;
+  const onboardingOpen = tasks.filter((t) => t.status === "not_started" || t.status === "needs_changes");
+  const gettingStarted = !!employee && isGettingStartedEmployment(employee.status);
+  const onLeave = !!employee && employmentLive && isOnApprovedLeave(employee.leave);
+  const lifecycle = employee
+    ? myJobLifecycleCopy({
+        employee,
+        orgName,
+        openOnboardingTasks: onboardingOpen.length,
+        nextShiftLabel: nextShift ? fmtShift(nextShift.startsAt, shiftTz) : null,
+        nextShiftDetail: nextShift && nextDemand
+          ? `${fmtTime(nextShift.startsAt, shiftTz)} – ${fmtTime(nextShift.endsAt, shiftTz)} · ${nextDemand.workplaceLabel} · ${nextShift.status}`
+          : null,
+      })
+    : null;
   const pendingLeave = employee ? employee.leave.filter((l) => l.status === "pending").length : 0;
-  const overviewTasks = employee ? employeeTodayTasks(state, employee) : [];
+  const pendingExtra = employee
+    ? (state.extraHoursRequests ?? []).filter((r) => r.employeeId === employee.id && r.status === "pending").length
+    : 0;
+  // Next-shift and onboarding have their own blocks; attention is requests + proposals.
+  const attentionTasks = employee ? employeeTodayTasks(state, employee).filter((t) => t.kind === "shift_proposal") : [];
+  const requestAttention = pendingLeave + pendingExtra + attentionTasks.length;
+
+  const attendanceEvents = employee
+    ? (state.attendanceEvents ?? [])
+        .filter((e) => e.employeeId === employee.id && e.orgId === employee.orgId)
+        .sort((a, b) => a.deviceAt.localeCompare(b.deviceAt))
+    : [];
+  const attendanceCorrections = employee
+    ? (state.attendanceCorrections ?? [])
+        .filter((c) => c.employeeId === employee.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    : [];
+  const payrollProfile = employee ? (state.payrollProfiles ?? []).find((p) => p.employeeId === employee.id) : undefined;
+  const orgForEmp = employee ? state.organisations.find((o) => o.id === employee.orgId) : undefined;
+  const requiresClocking = employee
+    ? employeeRequiresClocking(
+        { employmentTypes: employee.employmentTypes, classification: payrollProfile?.classification },
+        { requireClocking: orgForEmp?.settings.requireClocking },
+      )
+    : false;
+  const attendanceState = deriveAttendanceState(attendanceEvents);
+  const clockWorkplaceId =
+    nextDemand?.workplaceId ??
+    (nextShift ? demandById.get(nextShift.shiftId)?.workplaceId : undefined) ??
+    employee?.workplaceIds[0];
+  const clockTz =
+    nextDemand?.timezone ??
+    (nextShift ? demandById.get(nextShift.shiftId)?.timezone : undefined) ??
+    orgForEmp?.settings.timezone ??
+    "Australia/Sydney";
+
+  const schedule = employee ? (state.paySchedules ?? []).find((s) => s.orgId === employee.orgId) : undefined;
+  const orgRuns = employee ? (state.payRuns ?? []).filter((r) => r.orgId === employee.orgId) : [];
+  const employeeId = employee?.id;
+  const openRun =
+    (employeeId
+      ? orgRuns.find(
+          (r) =>
+            ["draft", "calculated", "approved", "needs_recalculation"].includes(r.status) &&
+            r.linesByEmployee.some((l) => l.employeeId === employeeId),
+        )
+      : undefined) ??
+    orgRuns.find((r) => ["draft", "calculated", "approved", "needs_recalculation"].includes(r.status)) ??
+    null;
+  const payPreview = schedule ? schedulePeriodPreview(schedule, orgRuns) : undefined;
+  const payLine = payPeriodLine({
+    scheduleLabel: schedule?.label,
+    preview: payPreview,
+    openRun,
+    slipsCount: slips.length,
+  });
+
+  // Manager contact: shared-workplace team admin, else workplace/full-access org member.
+  let managerContact: { name: string; detail: string } | null = null;
+  if (employee && employmentLive) {
+    const teamAdmin = (state.employees ?? []).find(
+      (e) =>
+        e.orgId === employee.orgId &&
+        e.id !== employee.id &&
+        e.teamAccess === "admin" &&
+        e.status !== "ended" &&
+        e.status !== "inactive" &&
+        e.workplaceIds.some((w) => employee.workplaceIds.includes(w)),
+    );
+    if (teamAdmin) {
+      managerContact = { name: teamAdmin.fullName, detail: teamAdmin.email || teamAdmin.roleTitle };
+    } else {
+      const member = (state.members ?? [])
+        .filter((m) => m.orgId === employee.orgId)
+        .map((m) => {
+          const set = (state.permissionSets ?? []).find((p) => p.id === m.permissionSetId);
+          const u = state.users.find((x) => x.id === m.userId);
+          return { m, set, u };
+        })
+        .find((x) => x.m.role === "owner" || x.set?.builtIn === "workplace_manager" || x.set?.builtIn === "full_access");
+      if (member?.u) {
+        managerContact = {
+          name: member.u.name,
+          detail: member.m.title || member.u.email || "Workplace contact",
+        };
+      }
+    }
+  }
 
   return (
     <>
       <PageHeader
         eyebrow="My Job"
-        title={employee ? (gettingStarted ? "Get ready for day one" : `You're on at ${orgName}`) : "Your workplace"}
+        title={employee && lifecycle ? lifecycle.title : "Your workplace"}
         description={
-          employee
-            ? `${employee.roleTitle} · ${employee.status.replaceAll("_", " ")}`
+          employee && lifecycle
+            ? lifecycle.description
             : "Your workplace opens when you accept a company invitation."
         }
       />
       {!offers.length && !employee ? (
         <div className="space-y-3">
-          <EmptyState title="My Job unlocks when you accept an invitation" description="When an employer invites you to join their company and you accept, your workplace — schedule, timesheets, team messages and employment details — appears here. Applying for jobs never creates employment on its own." />
-          <p className="text-sm"><Link href="/candidate/invitations" className="font-medium text-primary hover:underline">Check your invitations</Link> · <Link href="/candidate/jobs" className="font-medium text-primary hover:underline">Keep searching jobs</Link></p>
+          <EmptyState
+            title="My Job unlocks when you accept an invitation"
+            description="When an employer invites you to join their company and you accept, your workplace — schedule, pay, team messages and employment details — appears here. Applying for jobs never creates employment on its own."
+          />
+          <p className="text-sm">
+            <Link href="/candidate/invitations" className="font-medium text-primary hover:underline">
+              Check your invitations
+            </Link>{" "}
+            ·{" "}
+            <Link href="/candidate/jobs" className="font-medium text-primary hover:underline">
+              Keep searching jobs
+            </Link>
+          </p>
         </div>
       ) : null}
       {employments.length > 1 ? (
-        <Card className="mb-4"><CardHeader><CardTitle>Your employers</CardTitle></CardHeader><CardContent>
-          <ul className="space-y-1 text-sm">{employments.map((e) => (
-            <li key={e.id}><a className="underline" href={`/candidate/employee?employment=${e.id}&view=${view}`}>{e.roleTitle} — {state.organisations.find((o) => o.id === e.orgId)?.name ?? "Employer"}</a>{employee?.id === e.id ? " (selected)" : ""}</li>
-          ))}</ul>
-          {!employee ? <p className="mt-2 text-sm text-muted-foreground">Choose which employment to view — shifts, time and pay are kept separate per employer.</p> : null}
-        </CardContent></Card>
+        <Card className="mb-4">
+          <CardHeader>
+            <CardTitle>Your employers</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-1 text-sm">
+              {employments.map((e) => {
+                const name = state.organisations.find((o) => o.id === e.orgId)?.name ?? "Employer";
+                return (
+                  <li key={e.id}>
+                    <a className="underline" href={`/candidate/employee?employment=${e.id}&view=${view}`}>
+                      {formatEmploymentPickerLabel({
+                        roleTitle: e.roleTitle,
+                        orgName: name,
+                        status: e.status,
+                        startDate: e.startDate,
+                        endDate: e.endDate,
+                      })}
+                    </a>
+                    {employee?.id === e.id ? " (selected)" : ""}
+                  </li>
+                );
+              })}
+            </ul>
+            {!employee ? (
+              <p className="mt-2 text-sm text-muted-foreground">Choose which employment to view — shifts, time and pay are kept separate per employer.</p>
+            ) : null}
+          </CardContent>
+        </Card>
       ) : null}
 
-      {employee || offers.length ? (
-        <nav aria-label="My Job views" className="relative mb-6 flex gap-1 overflow-x-auto rounded-xl border border-border/70 bg-surface/60 px-1.5 pt-1.5 backdrop-blur-sm md:hidden">
-          {VIEWS.map((v) => (
-            <Link
-              key={v.id}
-              href={`/candidate/employee?${empQuery}view=${v.id}`}
-              aria-current={view === v.id ? "page" : undefined}
-              className={cn(
-                "-mb-px shrink-0 rounded-lg border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors",
-                view === v.id
-                  ? "border-primary bg-primary-soft/60 text-foreground"
-                  : "border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
-              )}
-            >
-              {v.id === "overview" && gettingStarted ? "Getting started" : v.label}
-            </Link>
-          ))}
-        </nav>
+      {employmentEnded ? (
+        <div className="mb-4 rounded-xl border border-border bg-surface-subtle px-4 py-3 text-sm">
+          Employment ended{employee?.endDate ? ` on ${employee.endDate.slice(0, 10)}` : ""}. Historical pay and documents stay available; team chat, clock-in, and new shift actions are closed.
+        </div>
+      ) : null}
+      {onLeave && !employmentEnded ? (
+        <div className="mb-4 rounded-xl border border-border bg-surface-subtle px-4 py-3 text-sm">
+          You&apos;re on approved leave. When you&apos;re back, your next rostered shift will show under Schedule.
+        </div>
       ) : null}
 
       {view === "overview" ? (
         <>
-          {offers.filter((o) => o.status === "issued").map((o) => (
-            <Card key={o.id} className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">{o.roleTitle} <Badge>{o.status} · revision {o.revision}</Badge></CardTitle>
-              <p className="text-sm text-muted-foreground">{o.workplaceLabel} · {o.employmentTypes.join(", ")} · starts {o.startDate} · {o.hoursPerWeek} hrs/week{o.payRateCents ? ` · $${(o.payRateCents / 100).toFixed(2)}/hr (synthetic)` : ""} · expires {o.expiresAt.slice(0, 10)}</p></CardHeader>
-              <CardContent><OfferRespondButtons offerId={o.id} revision={o.revision} /></CardContent>
-            </Card>
-          ))}
+          {offers
+            .filter((o) => o.status === "issued")
+            .map((o) => (
+              <Card key={o.id} className="mb-4">
+                <CardHeader>
+                  <CardTitle className="flex flex-wrap gap-2">
+                    {o.roleTitle}{" "}
+                    <Badge>
+                      {o.status} · revision {o.revision}
+                    </Badge>
+                  </CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    {o.workplaceLabel} · {o.employmentTypes.join(", ")} · starts {o.startDate} · {o.hoursPerWeek} hrs/week
+                    {o.payRateCents ? ` · $${(o.payRateCents / 100).toFixed(2)}/hr (synthetic)` : ""} · expires {o.expiresAt.slice(0, 10)}
+                  </p>
+                </CardHeader>
+                <CardContent>
+                  <OfferRespondButtons offerId={o.id} revision={o.revision} />
+                </CardContent>
+              </Card>
+            ))}
           {employee ? (
-            <>
-              <SidebarHero>
-                <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.2fr_auto] lg:items-center">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {gettingStarted ? <ClipboardList className="size-5 text-sidebar-muted" aria-hidden /> : <CalendarClock className="size-5 text-sidebar-muted" aria-hidden />}
-                      <span className="text-sm font-medium text-sidebar-muted">{gettingStarted ? "Getting started" : "Next shift"}</span>
-                      <Badge tone="outline" className="border-white/20 bg-white/10 text-sidebar-foreground">
-                        {employee.status.replaceAll("_", " ")}
-                      </Badge>
-                    </div>
-                    <p className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-                      {gettingStarted
-                        ? "Finish setup before your first shift"
-                        : nextShift
-                          ? new Date(nextShift.startsAt).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
-                          : "No shift rostered yet"}
-                    </p>
-                    <p className="mt-2 text-sm text-sidebar-muted">
-                      {gettingStarted
-                        ? `${tasks.filter((t) => t.status === "not_started" || t.status === "needs_changes").length} onboarding task${tasks.filter((t) => t.status === "not_started" || t.status === "needs_changes").length === 1 ? "" : "s"} still open · ${orgName}`
-                        : nextShift
-                          ? `${new Date(nextShift.endsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })} · ${demandById.get(nextShift.shiftId)?.workplaceLabel ?? "Workplace"} · ${nextShift.status}`
-                          : "When your manager confirms a shift, it lands here."}
-                    </p>
-                    <div className="mt-6 flex flex-wrap gap-2">
-                      <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
-                        <Link href={`/candidate/employee?${empQuery}view=${gettingStarted ? "employment" : "schedule"}`}>
-                          {gettingStarted ? "Open onboarding" : "My Schedule"}
-                          <ArrowRight />
-                        </Link>
-                      </Button>
-                      <Button asChild variant="ghost" className="text-sidebar-foreground hover:bg-white/10 hover:text-sidebar-foreground">
-                        <Link href={`/candidate/employee?${empQuery}view=timesheets`}>Timesheets</Link>
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </SidebarHero>
-
-              <MetricTileGrid>
-                <MetricTile href={`/candidate/employee?${empQuery}view=schedule`} label="Upcoming shifts" value={upcoming.length} sub="On your roster" />
-                <MetricTile href={`/candidate/employee?${empQuery}view=timesheets`} label="Pending timesheets" value={pendingTimesheets} sub="Awaiting approval" alert={pendingTimesheets > 0} />
-                <MetricTile href={`/candidate/employee?${empQuery}view=requests`} label="Leave requests" value={pendingLeave} sub="Waiting on manager" alert={pendingLeave > 0} />
-                <MetricTile href={`/candidate/employee?${empQuery}view=employment`} label="Payslips" value={slips.length} sub="Synthetic estimates" />
-              </MetricTileGrid>
-
+            <div className="space-y-3">
               <SurfaceSection
-                className="mb-4"
-                title={gettingStarted ? "Getting started" : "Today"}
-                description="What needs you — proposals, onboarding and your next confirmed shift."
+                title={lifecycle?.former ? "Employment ended" : onLeave ? "On leave" : gettingStarted ? "Getting started" : "Next shift"}
+                description={
+                  lifecycle?.former
+                    ? "Historical roster only — new shift actions are closed."
+                    : onLeave
+                      ? "Approved leave is in effect."
+                      : undefined
+                }
               >
-                {overviewTasks.length ? (
+                {lifecycle?.former ? (
+                  <p className="text-sm text-muted-foreground">{lifecycle.heroDetail}</p>
+                ) : onLeave ? (
+                  <p className="text-sm text-muted-foreground">{lifecycle?.heroDetail}</p>
+                ) : nextShift && nextDemand ? (
+                  <div className="space-y-1.5">
+                    <p className="text-lg font-semibold tracking-tight text-navy">{fmtShift(nextShift.startsAt, shiftTz)}</p>
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                      <span>
+                        {fmtTime(nextShift.startsAt, shiftTz)} – {fmtTime(nextShift.endsAt, shiftTz)}
+                      </span>
+                      <span aria-hidden>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="size-3.5" aria-hidden />
+                        {nextDemand.workplaceLabel}
+                      </span>
+                      <span aria-hidden>·</span>
+                      <span>{shiftTz.replace(/_/g, " ")}</span>
+                      <span aria-hidden>·</span>
+                      <Badge tone="outline">{nextShift.status}</Badge>
+                    </p>
+                    {employmentLive ? (
+                      <p className="pt-2">
+                        <Link href={`/candidate/employee?${empQuery}view=schedule`} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+                          Open schedule <ArrowRight className="size-3.5" aria-hidden />
+                        </Link>
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {gettingStarted
+                      ? lifecycle?.heroDetail ?? "Finish setup before your first shift."
+                      : "No confirmed shift yet. When your manager confirms one, it lands here."}
+                  </p>
+                )}
+              </SurfaceSection>
+
+              {managerContact ? (
+                <SurfaceSection title="Manager">
+                  <p className="flex items-start gap-3 text-sm">
+                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                      <UserRound className="size-4" aria-hidden />
+                    </span>
+                    <span>
+                      <span className="block font-medium text-foreground">{managerContact.name}</span>
+                      <span className="block text-muted-foreground">{managerContact.detail}</span>
+                    </span>
+                  </p>
+                </SurfaceSection>
+              ) : null}
+
+              {employmentLive ? (
+                <SurfaceSection
+                  title="Clock & breaks"
+                  description={
+                    requiresClocking
+                      ? `Status: ${attendanceState.replaceAll("_", " ")}. Planned shifts are not worked time until punched and approved.`
+                      : "Optional for this employment type — not required for salaried full-time."
+                  }
+                >
+                  <AttendanceClockPanel
+                    userId={user.id}
+                    employmentId={employee.id}
+                    serverEvents={attendanceEvents.map((e) => ({ kind: e.kind, deviceAt: e.deviceAt }))}
+                    requiresClocking={requiresClocking}
+                    timezone={clockTz}
+                    assignmentId={nextShift?.id}
+                    workplaceId={clockWorkplaceId}
+                    timeViewHref={`/candidate/employee?${empQuery}view=time`}
+                    correctionsHref={`/candidate/employee?${empQuery}view=time`}
+                  />
+                </SurfaceSection>
+              ) : null}
+
+              <SurfaceSection title="Pay period">
+                <p className="flex items-start gap-3 text-sm">
+                  <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                    <Banknote className="size-4" aria-hidden />
+                  </span>
+                  <span>
+                    <span className="block text-foreground">{payLine}</span>
+                    <Link href={`/candidate/employee?${empQuery}view=pay`} className="mt-1 inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                      View pay <ArrowRight className="size-3.5" aria-hidden />
+                    </Link>
+                  </span>
+                </p>
+              </SurfaceSection>
+
+              {requestAttention > 0 || attentionTasks.length > 0 ? (
+                <SurfaceSection title="Needs attention" description="Requests and proposals waiting on you.">
                   <ul className="space-y-2 text-sm">
-                    {overviewTasks.map((x) => (
+                    {attentionTasks.map((x) => (
                       <li key={x.id}>
-                        <span className="font-medium">{x.title}</span> — {x.detail}
+                        <Link href={x.href} className="font-medium text-primary hover:underline">
+                          {x.title}
+                        </Link>
+                        <span className="text-muted-foreground"> — {x.detail}</span>
+                      </li>
+                    ))}
+                    {pendingLeave > 0 ? (
+                      <li>
+                        <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">
+                          {pendingLeave} leave request{pendingLeave === 1 ? "" : "s"} pending
+                        </Link>
+                      </li>
+                    ) : null}
+                    {pendingExtra > 0 ? (
+                      <li>
+                        <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">
+                          {pendingExtra} extra-hours request{pendingExtra === 1 ? "" : "s"} pending
+                        </Link>
+                      </li>
+                    ) : null}
+                  </ul>
+                </SurfaceSection>
+              ) : (
+                <SurfaceSection title="Needs attention">
+                  <p className="text-sm text-muted-foreground">Nothing needs your action right now.</p>
+                </SurfaceSection>
+              )}
+
+              {gettingStarted && onboardingOpen.length ? (
+                <SurfaceSection
+                  title="Onboarding"
+                  description="Finish these before your first shift / payroll readiness."
+                  action={
+                    <Button asChild size="sm" variant="secondary">
+                      <Link href={`/candidate/employee?${empQuery}view=employment`}>Open checklist</Link>
+                    </Button>
+                  }
+                >
+                  <ul className="space-y-1.5 text-sm">
+                    {onboardingOpen.map((t) => (
+                      <li key={t.id} className="flex flex-wrap items-center gap-2">
+                        <span className="flex-1">
+                          {t.label} — {t.status.replaceAll("_", " ")}
+                        </span>
+                        {t.status === "not_started" || t.status === "needs_changes" ? <TaskSubmitButton taskId={t.id} /> : null}
                       </li>
                     ))}
                   </ul>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Nothing needs your action right now.</p>
-                )}
-                <p className="mt-4 flex flex-wrap gap-3 text-sm">
-                  <Link href={`/candidate/employee?${empQuery}view=schedule`} className="font-medium text-primary hover:underline">My Schedule</Link>
-                  <Link href={`/candidate/employee?${empQuery}view=timesheets`} className="font-medium text-primary hover:underline">My Timesheets</Link>
-                  <Link href="/candidate/messages?view=team" className="font-medium text-primary hover:underline">Team messages</Link>
-                  <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">Requests</Link>
-                  <Link href={`/candidate/employee?${empQuery}view=employment`} className="font-medium text-primary hover:underline">My Employment</Link>
-                </p>
-              </SurfaceSection>
-            </>
+                </SurfaceSection>
+              ) : null}
+            </div>
           ) : null}
         </>
       ) : null}
 
+      {view === "time" && employee ? (
+        <div className="space-y-3">
+          {employmentLive ? (
+            <SurfaceSection title="Clock & breaks" description="Worked time is evidence from punches; pay still needs approval.">
+              <AttendanceClockPanel
+                userId={user.id}
+                employmentId={employee.id}
+                serverEvents={attendanceEvents.map((e) => ({ kind: e.kind, deviceAt: e.deviceAt }))}
+                requiresClocking={requiresClocking}
+                timezone={clockTz}
+                assignmentId={nextShift?.id}
+                workplaceId={clockWorkplaceId}
+                timeViewHref={`/candidate/employee?${empQuery}view=time`}
+                correctionsHref={`/candidate/employee?${empQuery}view=time`}
+              />
+            </SurfaceSection>
+          ) : null}
+          <SurfaceSection title="Planned vs actual" description="Rostered shifts compared with punched attendance and submitted timesheets.">
+            <ul className="space-y-2 text-sm">
+              {[...assignments]
+                .filter((a) => a.status === "confirmed" || a.status === "accepted")
+                .sort((a, b) => b.startsAt.localeCompare(a.startsAt))
+                .slice(0, 14)
+                .map((a) => {
+                  const d = demandById.get(a.shiftId);
+                  const tz = d?.timezone ?? clockTz;
+                  const sheet = ownTimesheets.find((t) => t.assignmentId === a.id || (t.startsAt >= a.startsAt && t.startsAt < a.endsAt));
+                  const punches = attendanceEvents.filter(
+                    (e) =>
+                      (e.assignmentId === a.id || e.shiftAssignmentId === a.id) ||
+                      (e.deviceAt >= a.startsAt && e.deviceAt <= a.endsAt),
+                  );
+                  return (
+                    <li key={a.id} className="rounded-lg border border-border px-3 py-2.5">
+                      <p className="font-medium">
+                        {fmtShift(a.startsAt, tz)} – {fmtTime(a.endsAt, tz)} · {d?.workplaceLabel ?? "Workplace"}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Planned · {a.status}
+                        {sheet ? ` · Timesheet ${sheet.status}${sheet.source === "attendance" ? " (from punches)" : ""}` : " · No timesheet yet"}
+                        {punches.length ? ` · ${punches.length} punch${punches.length === 1 ? "" : "es"}` : " · No punches"}
+                      </p>
+                    </li>
+                  );
+                })}
+              {!assignments.some((a) => a.status === "confirmed" || a.status === "accepted") ? (
+                <li className="text-muted-foreground">No confirmed shifts to compare yet.</li>
+              ) : null}
+            </ul>
+          </SurfaceSection>
+          <SurfaceSection title="Recent punches" description="Original evidence — corrections never rewrite these.">
+            {attendanceEvents.length ? (
+              <ul className="space-y-1.5 text-sm">
+                {[...attendanceEvents]
+                  .reverse()
+                  .slice(0, 20)
+                  .map((e) => (
+                    <li key={e.id} className="flex flex-wrap gap-2">
+                      <Badge tone="outline">{e.kind.replaceAll("_", " ")}</Badge>
+                      <span className="tabular-nums text-muted-foreground">{fmtShift(e.deviceAt, clockTz)}</span>
+                      {e.serverReceivedAt ? (
+                        <span className="text-xs text-muted-foreground">saved</span>
+                      ) : (
+                        <span className="text-xs text-warning-fg">awaiting server</span>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">No punches recorded yet.</p>
+            )}
+          </SurfaceSection>
+          <SurfaceSection title="Corrections" description="Separate from punches — managers review these before pay.">
+            {attendanceCorrections.length ? (
+              <ul className="space-y-2 text-sm">
+                {attendanceCorrections.map((c) => (
+                  <li key={c.id} className="rounded-lg border border-border px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={c.status === "approved" ? "positive" : c.status === "rejected" ? "danger" : "warning"}>{c.status}</Badge>
+                      <span>{c.reason}</span>
+                    </div>
+                    {c.proposedStartsAt && c.proposedEndsAt ? (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Proposed {fmtShift(c.proposedStartsAt, clockTz)} – {fmtTime(c.proposedEndsAt, clockTz)}
+                      </p>
+                    ) : null}
+                    {c.reviewReason ? <p className="mt-1 text-xs text-muted-foreground">Review: {c.reviewReason}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">No correction requests.</p>
+            )}
+          </SurfaceSection>
+        </div>
+      ) : null}
+
       {view === "schedule" && employee ? (
-        <Card className="mb-4"><CardHeader><CardTitle>My Schedule</CardTitle></CardHeader><CardContent>
-          <p className="mb-2 text-xs text-muted-foreground">These are rostered shifts your employer has assigned or proposed — different from your general availability. Cancelled or changed shifts are marked.</p>
-          {assignments.length ? <ul className="space-y-1.5 text-sm">{[...assignments].sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((a) => { const d = demandById.get(a.shiftId); const brk = d ? d.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0) : 0; const focused = (assignmentId && a.id === assignmentId) || (shiftId && a.shiftId === shiftId); return <li key={a.id} id={`assignment-${a.id}`} className={cn("flex flex-wrap items-center gap-2 rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}><span className={d?.status === "cancelled" ? "line-through" : undefined}>{new Date(a.startsAt).toLocaleString("en-AU")} – {new Date(a.endsAt).toLocaleString("en-AU")} · {d?.roleTitle ?? employee.roleTitle} · {d?.workplaceLabel ?? ""}{brk ? ` · ${brk}m unpaid break` : ""} · <span className="font-medium">{a.status}</span>{d?.status === "cancelled" ? " · shift cancelled by employer" : ""}</span>{a.status === "proposed" ? <AssignmentRespondButtons assignmentId={a.id} /> : null}{a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>}
-        </CardContent></Card>
+        <Card className="mb-4">
+          <CardHeader>
+            <CardTitle>Schedule</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Rostered shifts your employer has assigned or proposed — different from your general availability.
+              {employmentEnded ? " This employment has ended; responding to new proposals is closed." : " Cancelled or changed shifts are marked. Swap/cover requests are approved on Schedule, never in chat."}
+            </p>
+            {(() => {
+              const mySwaps = (state.shiftSwapRequests ?? []).filter(
+                (r) =>
+                  r.orgId === employee.orgId &&
+                  (r.fromEmployeeId === employee.id || r.toEmployeeId === employee.id) &&
+                  (r.status === "requested" || r.status === "accepted"),
+              );
+              return mySwaps.length ? (
+                <ul className="mb-3 space-y-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
+                  {mySwaps.map((r) => {
+                    const d = demandById.get(r.shiftId);
+                    const highlighted = highlight === r.id;
+                    return (
+                      <li key={r.id} id={`swap-${r.id}`} className={cn("flex flex-wrap items-center gap-2", highlighted && "rounded-md bg-primary-soft ring-1 ring-primary px-1 py-1")}>
+                        <Badge tone="warning">{r.status}</Badge>
+                        <span>
+                          {r.fromEmployeeId === employee.id ? "Your" : "Incoming"} swap/cover · {d?.roleTitle ?? "Shift"}
+                          {r.toEmployeeId === employee.id ? " (you were asked to cover)" : r.toEmployeeId ? "" : " (open cover)"}
+                        </span>
+                        {r.toEmployeeId === employee.id && r.status === "requested" && employmentLive ? (
+                          <ScheduleSwapRespondButtons swapId={r.id} />
+                        ) : null}
+                        {r.fromEmployeeId === employee.id && employmentLive ? <ScheduleSwapWithdrawButton swapId={r.id} /> : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null;
+            })()}
+            {assignments.length ? (
+              <ul className="space-y-1.5 text-sm">
+                {[...assignments]
+                  .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+                  .map((a) => {
+                    const d = demandById.get(a.shiftId);
+                    const brk = d
+                      ? d.breaks.reduce(
+                          (s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0),
+                          0,
+                        )
+                      : 0;
+                    const focused = (assignmentId && a.id === assignmentId) || (shiftId && a.shiftId === shiftId);
+                    const tz = d?.timezone ?? "Australia/Sydney";
+                    const canSwap =
+                      employmentLive &&
+                      (a.status === "confirmed" || a.status === "accepted" || a.status === "proposed") &&
+                      d &&
+                      d.status !== "cancelled" &&
+                      new Date(d.startsAt).getTime() > Date.now();
+                    const eligible = d
+                      ? internalOptions(state, d)
+                          .filter((o) => o.employeeId !== employee.id)
+                          .map((o) => ({ employeeId: o.employeeId, name: o.name, status: o.status }))
+                      : [];
+                    return (
+                      <li key={a.id} id={`assignment-${a.id}`} className={cn("flex flex-wrap items-center gap-2 rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}>
+                        <span className={d?.status === "cancelled" ? "line-through" : undefined}>
+                          {fmtShift(a.startsAt, tz)} – {fmtTime(a.endsAt, tz)} · {d?.roleTitle ?? employee.roleTitle} · {d?.workplaceLabel ?? ""}
+                          {d ? ` · ${tz.replace(/_/g, " ")}` : ""}
+                          {brk ? ` · ${brk}m unpaid break` : ""} · <span className="font-medium">{a.status}</span>
+                          {d?.status === "cancelled" ? " · shift cancelled by employer" : ""}
+                        </span>
+                        {a.status === "proposed" && employmentLive ? <AssignmentRespondButtons assignmentId={a.id} /> : null}
+                        {a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}
+                        {canSwap ? <ScheduleRequestSwapButton assignmentId={a.id} eligible={eligible} /> : null}
+                      </li>
+                    );
+                  })}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {view === "pay" && employee ? (
+        <div className="space-y-3">
+          <SurfaceSection title="Pay period status">
+            <p className="text-sm text-foreground">{payLine}</p>
+            {schedule ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Schedule: {schedule.label} · {schedule.frequency} · pay day {schedule.payDay}
+              </p>
+            ) : null}
+          </SurfaceSection>
+          <SurfaceSection title="Payslips" description="Synthetic estimates until verified calculation exists — no bank-arrival promise.">
+            {slips.length ? (
+              <ul className="space-y-2 text-sm">
+                {slips.map((s) => {
+                  const run = orgRuns.find((r) => r.id === s.payRunId);
+                  return (
+                    <li key={s.id} className="rounded-lg border border-border px-3 py-2.5">
+                      <p className="font-medium tabular-nums">
+                        Net ${(s.netCents / 100).toFixed(2)}
+                        {run ? (
+                          <span className="ml-2 text-xs font-normal text-muted-foreground">
+                            {run.periodStartsAt.slice(0, 10)} – {run.periodEndsAt.slice(0, 10)}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="mt-0.5 text-muted-foreground tabular-nums">
+                        Gross ${(s.grossCents / 100).toFixed(2)} · tax ${(s.taxCents / 100).toFixed(2)} · super ${(s.superCents / 100).toFixed(2)}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">No payslips yet. Approved timesheets appear here once your employer finalises a pay run.</p>
+            )}
+          </SurfaceSection>
+          {employmentLive ? (
+            <p className="text-sm">
+              <Link href={`/candidate/employee?${empQuery}view=timesheets`} className="font-medium text-primary hover:underline">
+                Review timesheets
+              </Link>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {view === "more" && employee ? (
+        <SurfaceSection title="More" description="Requests, availability, employment docs, and settings.">
+          <div className="grid gap-1 sm:grid-cols-2">
+            {employmentLive ? (
+              <WorkspaceLink href={`/candidate/employee?${empQuery}view=requests`} label="Requests" detail="Leave, absences, and extra hours" icon={ClipboardList} />
+            ) : null}
+            <WorkspaceLink href={`/candidate/employee?${empQuery}view=time`} label="Time & attendance" detail="Clock, punches, planned vs actual" icon={Clock} />
+            <WorkspaceLink href={`/candidate/employee?${empQuery}view=timesheets`} label="Timesheets" detail={employmentEnded ? "Historical hours" : "Hours from roster and exceptions"} icon={Clock} />
+            {employmentLive ? (
+              <WorkspaceLink href={`/candidate/employee?${empQuery}view=availability`} label="Availability" detail="What managers use when rostering" icon={CalendarClock} />
+            ) : null}
+            <WorkspaceLink href={`/candidate/employee?${empQuery}view=employment`} label="Employment & docs" detail="Role, onboarding, agreements, and historical pay" icon={ClipboardList} />
+            {employmentLive ? (
+              <WorkspaceLink href="/candidate/messages?view=team" label="Team messages" detail={`Workplace chat with ${orgName}`} icon={MessageSquare} />
+            ) : null}
+            <WorkspaceLink href="/candidate/settings" label="Settings" detail="Account and notification preferences" icon={Settings} />
+            <WorkspaceLink href="/candidate/dashboard" label="Job Search" detail="Switch to applications and Find work" icon={ArrowRight} />
+          </div>
+        </SurfaceSection>
       ) : null}
 
       {view === "timesheets" && employee ? (
         <>
-          <Card className="mb-4"><CardHeader><CardTitle>My Timesheets</CardTitle></CardHeader><CardContent>
-            <p className="mb-2 text-xs text-muted-foreground">Hours from confirmed roster shifts appear here automatically for pay. Manual submissions are only for unrostered or exceptional work and need manager approval.</p>
-            {ownTimesheets.length ? <ul className="space-y-1.5 text-sm">{ownTimesheets.map((t) => { const mins = Math.max(0, Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60000) - (t.unpaidBreakMinutes ?? t.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0))); const focused = timesheetId === t.id; return <li key={t.id} id={`timesheet-${t.id}`} className={cn("rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}>{new Date(t.startsAt).toLocaleDateString("en-AU")} · {t.roleTitle} · {t.workplaceLabel} · {(mins / 60).toFixed(2)} hrs · <span className="font-medium">{t.status}</span>{t.source === "roster" ? " · from roster" : ""}{t.status === "approved" ? " (ready for pay — not paid until your employer confirms payment)" : " (awaiting approval)"}{t.returnReason ? ` · returned: ${t.returnReason}` : ""}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No timesheets yet — confirmed shifts will show up here.</p>}
-          </CardContent></Card>
-          <Card className="mb-4"><CardHeader><CardTitle>Exception timesheet</CardTitle><p className="text-sm text-muted-foreground">Only if you worked hours that were not on the roster. You cannot re-enter hours already sent from a confirmed shift.</p></CardHeader><CardContent><TimesheetForm employeeId={employee.id} /></CardContent></Card>
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle>My Timesheets</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="mb-2 text-xs text-muted-foreground">
+                Hours from confirmed roster shifts appear here automatically for pay. Manual submissions are only for unrostered or exceptional work and need manager approval.
+              </p>
+              {ownTimesheets.length ? (
+                <ul className="space-y-1.5 text-sm">
+                  {ownTimesheets.map((t) => {
+                    const mins = Math.max(
+                      0,
+                      Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60000) -
+                        (t.unpaidBreakMinutes ??
+                          t.breaks.reduce(
+                            (s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0),
+                            0,
+                          )),
+                    );
+                    const focused = timesheetId === t.id;
+                    return (
+                      <li key={t.id} id={`timesheet-${t.id}`} className={cn("rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}>
+                        {new Date(t.startsAt).toLocaleDateString("en-AU")} · {t.roleTitle} · {t.workplaceLabel} · {(mins / 60).toFixed(2)} hrs ·{" "}
+                        <span className="font-medium">{t.status}</span>
+                        {t.source === "roster" ? " · from roster" : ""}
+                        {t.status === "approved" ? " (ready for pay — not paid until your employer confirms payment)" : " (awaiting approval)"}
+                        {t.returnReason ? ` · returned: ${t.returnReason}` : ""}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">No timesheets yet — confirmed shifts will show up here.</p>
+              )}
+            </CardContent>
+          </Card>
+          {employmentLive ? (
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle>Exception timesheet</CardTitle>
+                <p className="text-sm text-muted-foreground">Only if you worked hours that were not on the roster. You cannot re-enter hours already sent from a confirmed shift.</p>
+              </CardHeader>
+              <CardContent>
+                <TimesheetForm employeeId={employee.id} />
+              </CardContent>
+            </Card>
+          ) : null}
         </>
       ) : null}
 
-      {view === "team" && employee ? (
+      {view === "team" && employee && employmentLive ? (
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">Workplace conversations with {orgName} only — separate from hiring messages. Team chat opens once your employment is activated by your employer.</p>
+          <p className="text-sm text-muted-foreground">
+            Workplace conversations with {orgName} only — separate from hiring messages. Team chat opens once your employment is activated by your employer.
+          </p>
           <TeamSection userId={user.id} orgId={employee.orgId} conversationId={conversationId} />
         </div>
       ) : null}
+      {view === "team" && employee && employmentEnded ? (
+        <EmptyState
+          title="Team messaging closed"
+          description="Active team chat is not available after employment ends. Historical pay and documents remain under Employment & Pay."
+        />
+      ) : null}
 
       {view === "availability" && employee ? (
-        <Card className="mb-4"><CardHeader><CardTitle>My Availability</CardTitle></CardHeader><CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">This is your general availability from your Matchbase profile — what managers use when rostering. It is not a confirmed shift. Changes you save in your profile apply to your workplaces.</p>
-          {candidate ? <><AvailabilityView availability={candidate.availability} /><p><Link href="/candidate/availability" className="font-medium text-primary hover:underline">Update my availability</Link></p></> : employee.availability ? <AvailabilityView availability={employee.availability} /> : <p className="text-sm text-muted-foreground">No availability recorded yet — ask your manager how to set it.</p>}
-        </CardContent></Card>
+        <Card className="mb-4">
+          <CardHeader>
+            <CardTitle>My Availability</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              This is your general availability from your Matchbase profile — what managers use when rostering. It is not a confirmed shift. Changes you save in your profile apply to your workplaces.
+            </p>
+            {candidate ? (
+              <>
+                <AvailabilityView availability={candidate.availability} />
+                <p>
+                  <Link href="/candidate/availability" className="font-medium text-primary hover:underline">
+                    Update my availability
+                  </Link>
+                </p>
+              </>
+            ) : employee.availability ? (
+              <AvailabilityView availability={employee.availability} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No availability recorded yet — ask your manager how to set it.</p>
+            )}
+          </CardContent>
+        </Card>
       ) : null}
 
       {view === "employment" && employee ? (
         <>
-          <Card className="mb-4"><CardHeader><CardTitle className="flex flex-wrap gap-2">My Employment <Badge>{employee.status}</Badge></CardTitle></CardHeader><CardContent className="space-y-1 text-sm">
-            <p><span className="font-medium">Company:</span> {orgName}</p>
-            <p><span className="font-medium">Position:</span> {employee.roleTitle}</p>
-            <p><span className="font-medium">Employment type:</span> {employee.employmentTypes.join(", ")}</p>
-            <p><span className="font-medium">Start date:</span> {employee.startDate}</p>
-            <p><span className="font-medium">Workplaces:</span> {employee.workplaceIds.map((id) => state.organisations.find((o) => o.id === employee.orgId)?.workplaces?.find((w) => w.id === id)?.label ?? id).join(", ") || "—"}</p>
-            {employee.endDate ? <p><span className="font-medium">End date:</span> {employee.endDate.slice(0, 10)}</p> : null}
-          </CardContent></Card>
-          <Card className="mb-4"><CardHeader><CardTitle>Onboarding & setup</CardTitle></CardHeader><CardContent><ul className="space-y-1.5 text-sm">{tasks.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-2"><span className="flex-1">{t.label} — {t.status.replaceAll("_", " ")}</span>{t.status === "not_started" || t.status === "needs_changes" ? <TaskSubmitButton taskId={t.id} /> : null}</li>)}</ul>
-            <p className="mt-2 text-xs text-muted-foreground">Payroll setup in this demo records status only. Never enter a real TFN, bank account or super member number here.</p>
-          </CardContent></Card>
-          {contracts.length ? <Card className="mb-4"><CardHeader><CardTitle>Agreements</CardTitle></CardHeader><CardContent className="space-y-3">{contracts.map((c) => <div key={c.id} className="space-y-2"><p className="text-sm">Contract · {c.status} · {c.legalEntity} <Badge tone="warning">synthetic template</Badge></p>{c.status === "issued" ? <><pre className="whitespace-pre-wrap rounded-lg bg-surface-subtle p-3 text-xs">{c.content}</pre><SignContractForm contractId={c.id} /></> : null}{c.signatures.map((s, i) => <p key={i} className="text-xs text-muted-foreground">Signed by {s.signerName} at {s.signedAt} (synthetic)</p>)}</div>)}<p className="text-xs text-muted-foreground">Signing here is a synthetic demonstration only — it is not a live legally-binding signing service.</p></CardContent></Card> : null}
-          {slips.length ? <Card><CardHeader><CardTitle>My payslips (synthetic)</CardTitle></CardHeader><CardContent><ul className="space-y-1 text-sm">{slips.map((s) => <li key={s.id}>Gross ${(s.grossCents / 100).toFixed(2)} · tax ${(s.taxCents / 100).toFixed(2)} · super ${(s.superCents / 100).toFixed(2)} · net ${(s.netCents / 100).toFixed(2)} (SYNTHETIC — an estimate until verified calculation exists; no bank-arrival promise)</li>)}</ul></CardContent></Card> : <Card><CardHeader><CardTitle>Pay</CardTitle></CardHeader><CardContent><p className="text-sm text-muted-foreground">No payslips yet. Approved timesheets appear here once your employer finalises a pay run.</p></CardContent></Card>}
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle className="flex flex-wrap gap-2">
+                My Employment <Badge>{employmentStatusLabel(employee.status)}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-1 text-sm">
+              <p>
+                <span className="font-medium">Company:</span> {orgName}
+              </p>
+              <p>
+                <span className="font-medium">Position:</span> {employee.roleTitle}
+              </p>
+              <p>
+                <span className="font-medium">Employment type:</span> {employee.employmentTypes.join(", ")}
+              </p>
+              <p>
+                <span className="font-medium">Start date:</span> {employee.startDate}
+              </p>
+              <p>
+                <span className="font-medium">Workplaces:</span>{" "}
+                {employee.workplaceIds
+                  .map((id) => state.organisations.find((o) => o.id === employee.orgId)?.workplaces?.find((w) => w.id === id)?.label ?? id)
+                  .join(", ") || "—"}
+              </p>
+              {employee.endDate ? (
+                <p>
+                  <span className="font-medium">End date:</span> {employee.endDate.slice(0, 10)}
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
+          {!employmentEnded ? (
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle>Onboarding & setup</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-1.5 text-sm">
+                  {tasks.map((t) => (
+                    <li key={t.id} className="flex flex-wrap items-center gap-2">
+                      <span className="flex-1">
+                        {t.label} — {t.status.replaceAll("_", " ")}
+                      </span>
+                      {t.status === "not_started" || t.status === "needs_changes" ? <TaskSubmitButton taskId={t.id} /> : null}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs text-muted-foreground">Payroll setup in this demo records status only. Never enter a real TFN, bank account or super member number here.</p>
+              </CardContent>
+            </Card>
+          ) : null}
+          {contracts.length ? (
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle>Agreements</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {contracts.map((c) => (
+                  <div key={c.id} className="space-y-2">
+                    <p className="text-sm">
+                      Contract · {c.status} · {c.legalEntity} <Badge tone="warning">synthetic template</Badge>
+                    </p>
+                    {c.status === "issued" && !employmentEnded ? (
+                      <>
+                        <pre className="whitespace-pre-wrap rounded-lg bg-surface-subtle p-3 text-xs">{c.content}</pre>
+                        <SignContractForm contractId={c.id} />
+                      </>
+                    ) : null}
+                    {c.signatures.map((s, i) => (
+                      <p key={i} className="text-xs text-muted-foreground">
+                        Signed by {s.signerName} at {s.signedAt} (synthetic)
+                      </p>
+                    ))}
+                  </div>
+                ))}
+                <p className="text-xs text-muted-foreground">Signing here is a synthetic demonstration only — it is not a live legally-binding signing service.</p>
+              </CardContent>
+            </Card>
+          ) : null}
+          <p className="text-sm">
+            <Link href={`/candidate/employee?${empQuery}view=pay`} className="font-medium text-primary hover:underline">
+              View payslips & pay period
+            </Link>
+          </p>
         </>
       ) : null}
 
       {view === "requests" && employee ? (
-        <>
-          <Card className="mb-4"><CardHeader><CardTitle>Leave & absences</CardTitle></CardHeader><CardContent className="space-y-3">
-            <LeaveForm employmentId={employee.id} />
-            {employee.leave.length ? <ul className="space-y-1 text-sm">{employee.leave.map((l) => <li key={l.id} id={`leave-${l.id}`} className={cn("rounded-md px-1 py-0.5", highlight === l.id && "bg-primary-soft ring-1 ring-primary")}>{l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")} · <span className="font-medium">{l.status}</span>{l.reportedAbsence ? " (reported absence)" : ""}</li>)}</ul> : null}
-          </CardContent></Card>
-          <Card className="mb-4"><CardHeader><CardTitle>Extra hours</CardTitle></CardHeader><CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">Open shifts at your employer that still need people. Requesting never assigns you — your manager decides, then confirms on the roster. Your other employers&rsquo; shifts are never shown here.</p>
-            {(() => {
-              const myRequests = (state.extraHoursRequests ?? []).filter((r) => r.employeeId === employee.id);
-              const open = gapQueue(state, employee.orgId).filter((g) => new Date(g.startsAt) > new Date());
-              return <>
-                {open.length ? <ul className="space-y-1.5 text-sm">{open.map((g) => { const mine = myRequests.find((r) => r.shiftId === g.shiftId && r.status === "pending"); return <li key={g.key} className="flex flex-wrap items-center gap-2"><span>{g.roleTitle} · {new Date(g.startsAt).toLocaleString("en-AU")} – {new Date(g.endsAt).toLocaleString("en-AU")} · needs {g.missing} more</span>{mine ? <ExtraHoursButtons requestId={mine.id} status={mine.status} /> : <ExtraHoursButtons shiftId={g.shiftId} />}</li>; })}</ul> : <p className="text-sm text-muted-foreground">No open shifts right now.</p>}
-                {myRequests.length ? <ul className="space-y-1 text-sm">{myRequests.map((r) => <li key={r.id} id={`xhr-${r.id}`} className={cn("rounded-md px-1 py-0.5", highlight === r.id && "bg-primary-soft ring-1 ring-primary")}>Request · <span className="font-medium">{r.status}</span> · {new Date(r.createdAt).toLocaleDateString("en-AU")}</li>)}</ul> : null}
-              </>;
-            })()}
-          </CardContent></Card>
-        </>
+        employmentEnded ? (
+          <EmptyState title="Requests closed" description="This employment has ended — new leave and extra-hours requests cannot be submitted against it." />
+        ) : (
+          <>
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle>Leave & absences</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <LeaveForm employmentId={employee.id} />
+                {employee.leave.length ? (
+                  <ul className="space-y-1 text-sm">
+                    {employee.leave.map((l) => (
+                      <li key={l.id} id={`leave-${l.id}`} className={cn("rounded-md px-1 py-0.5", highlight === l.id && "bg-primary-soft ring-1 ring-primary")}>
+                        {l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")} · <span className="font-medium">{l.status}</span>
+                        {l.reportedAbsence ? " (reported absence)" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </CardContent>
+            </Card>
+            <Card className="mb-4">
+              <CardHeader>
+                <CardTitle>Extra hours</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  Open shifts at your employer that still need people. Requesting never assigns you — your manager decides, then confirms on the roster. Your other employers&rsquo; shifts are never shown here.
+                </p>
+                {(() => {
+                  const myRequests = (state.extraHoursRequests ?? []).filter((r) => r.employeeId === employee.id);
+                  const open = gapQueue(state, employee.orgId).filter((g) => new Date(g.startsAt) > new Date());
+                  return (
+                    <>
+                      {open.length ? (
+                        <ul className="space-y-1.5 text-sm">
+                          {open.map((g) => {
+                            const mine = myRequests.find((r) => r.shiftId === g.shiftId && r.status === "pending");
+                            return (
+                              <li key={g.key} className="flex flex-wrap items-center gap-2">
+                                <span>
+                                  {g.roleTitle} · {new Date(g.startsAt).toLocaleString("en-AU")} – {new Date(g.endsAt).toLocaleString("en-AU")} · needs {g.missing} more
+                                </span>
+                                {mine ? <ExtraHoursButtons requestId={mine.id} status={mine.status} /> : <ExtraHoursButtons shiftId={g.shiftId} />}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">No open shifts right now.</p>
+                      )}
+                      {myRequests.length ? (
+                        <ul className="space-y-1 text-sm">
+                          {myRequests.map((r) => (
+                            <li key={r.id} id={`xhr-${r.id}`} className={cn("rounded-md px-1 py-0.5", highlight === r.id && "bg-primary-soft ring-1 ring-primary")}>
+                              Request · <span className="font-medium">{r.status}</span> · {new Date(r.createdAt).toLocaleDateString("en-AU")}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          </>
+        )
       ) : null}
-
-{/* Offers awaiting a response stay actionable on Overview. */}
     </>
   );
 }

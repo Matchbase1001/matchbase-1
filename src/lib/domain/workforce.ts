@@ -20,7 +20,7 @@ export interface Employee {
   sourceInvitationId?: ID;
   fullName: string;
   email: string;
-  /** My Team list: user vs admin badge; archived comes from status ended/inactive. */
+  /** My Team list: user vs admin access badge; Former directory comes from status ended/inactive. */
   teamAccess?: "user" | "admin";
   /** When promoted to My Team Admin, previous OrgMember permissionSetId (restored on demotion). */
   oversightPreviousPermissionSetId?: string;
@@ -111,6 +111,9 @@ export type ExtraHoursStatus = "pending" | "approved" | "declined" | "withdrawn"
 
 export type EmploymentInvitationStatus = "pending" | "accepted" | "declined" | "expired" | "withdrawn";
 
+/** Email / provider delivery for an employment invitation — never invent "sent". */
+export type InvitationDeliveryStatus = "queued" | "accepted_by_provider" | "failed" | "not_configured";
+
 /**
  * An employer's invitation for a candidate to JOIN the company (distinct from
  * a marketplace invite-to-apply). Opening/clicking never grants access:
@@ -133,7 +136,87 @@ export interface EmploymentInvitation {
   respondedAt?: ISODate;
   /** Employment created on acceptance (exactly one per invitation). */
   employmentId?: ID;
+  /** Provider delivery — independent of invitation lifecycle status. */
+  deliveryStatus?: InvitationDeliveryStatus;
+  lastDeliveryAttemptAt?: ISODate;
+  deliveryError?: string;
   version: number;
+}
+
+/** Guided offboarding checklist steps (order matters for the wizard). */
+export const OFFBOARDING_STEP_KEYS = [
+  "effectiveEndDate",
+  "reason",
+  "futureShifts",
+  "pendingRequests",
+  "outstandingTime",
+  "documents",
+  "finalPayReview",
+  "accessRevocation",
+] as const;
+
+export type OffboardingStepKey = (typeof OFFBOARDING_STEP_KEYS)[number];
+
+export type OffboardingCaseStatus = "draft" | "ready" | "scheduled" | "executed" | "cancelled";
+
+export type FutureShiftsDisposition = "withdraw_future" | "keep_as_is";
+
+/**
+ * Guided end-of-employment case. Archive/hide is NOT termination —
+ * execute ends employment, withdraws future assignments, and revokes team chat
+ * eligibility while keeping historical payslips.
+ */
+export interface OffboardingCase {
+  id: ID;
+  orgId: ID;
+  employeeId: ID;
+  status: OffboardingCaseStatus;
+  effectiveEndDate: ISODate;
+  reason?: Employee["terminationReason"];
+  futureShiftsDisposition: FutureShiftsDisposition;
+  pendingRequestsNote?: string;
+  outstandingTimeNote?: string;
+  documentsNote?: string;
+  finalPayReviewNote?: string;
+  accessRevocationConfirmed?: boolean;
+  checklist: Partial<Record<OffboardingStepKey, { done: boolean; note?: string }>>;
+  startedBy: ID;
+  executedAt?: ISODate;
+  executedBy?: ID;
+  version: number;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+/** Per-row outcome stored on an employee CSV import batch. */
+export interface EmployeeImportRowResult {
+  row: number;
+  email?: string;
+  action: "created" | "updated" | "skipped" | "error";
+  employeeId?: ID;
+  message?: string;
+}
+
+/**
+ * Employee CSV import batch. Prefer all-or-nothing; when partial is allowed,
+ * per-row results are stored here.
+ */
+export interface EmployeeImportBatch {
+  id: ID;
+  orgId: ID;
+  fileName: string;
+  status: "previewed" | "committed" | "failed" | "rolled_back";
+  mode: "all_or_nothing" | "per_row";
+  updateExisting: boolean;
+  totalRows: number;
+  createdRows: number;
+  updatedRows: number;
+  skippedRows: number;
+  errorRows: number;
+  results: EmployeeImportRowResult[];
+  createdBy: ID;
+  createdAt: ISODate;
+  committedAt?: ISODate;
 }
 
 /** An employee asking for more work. A request never assigns anything by itself. */
@@ -201,6 +284,75 @@ export interface CoverageSegment {
   required: number;
   assigned: number;
   missing: number;
+}
+
+/** One repeating weekday slot inside a schedule template (0=Mon … 6=Sun). */
+export interface ScheduleTemplateSlot {
+  weekday: number;
+  startMinutes: number;
+  endMinutes: number;
+  /** When end is on the following local day (overnight). */
+  endsNextDay?: boolean;
+  workplaceId: ID;
+  workplaceLabel: string;
+  roleTitle: string;
+  requiredHeadcount: number;
+  requiredSkills: string[];
+  preferredSkills: string[];
+  requiredQualifications: string[];
+  timezone: string;
+  /** Break offsets from shift start, in minutes. */
+  breaks: { startOffsetMinutes: number; endOffsetMinutes: number; paid: boolean }[];
+}
+
+/** Saved week pattern — apply creates draft shift_demands only. */
+export interface ScheduleTemplate {
+  id: ID;
+  orgId: ID;
+  name: string;
+  description?: string;
+  slots: ScheduleTemplateSlot[];
+  sourceWeekMonday?: ISODate;
+  createdBy: ID;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+export type ShiftSwapStatus =
+  | "requested"
+  | "accepted"
+  | "declined"
+  | "approved"
+  | "rejected"
+  | "withdrawn"
+  | "expired";
+
+/**
+ * Employee-initiated swap or cover request.
+ * Chat never approves — deep-link to Schedule / My Job only.
+ * Manager approve atomically withdraws/reassigns with version checks.
+ */
+export interface ShiftSwapRequest {
+  id: ID;
+  orgId: ID;
+  assignmentId: ID;
+  shiftId: ID;
+  fromEmployeeId: ID;
+  /** When set, only this employee can respond; open cover when omitted. */
+  toEmployeeId?: ID;
+  note?: string;
+  status: ShiftSwapStatus;
+  /** Assignment version at request time — approve refuses on mismatch. */
+  fromAssignmentVersion: number;
+  respondedAt?: ISODate;
+  decidedBy?: ID;
+  decidedAt?: ISODate;
+  expiresAt?: ISODate;
+  /** Assignment created for the cover employee on approve (when reassigned). */
+  resultingAssignmentId?: ID;
+  version: number;
+  createdAt: ISODate;
+  updatedAt: ISODate;
 }
 
 export type RecruitmentRequestStatus = "draft" | "submitted" | "approved" | "rejected" | "recruiting" | "filled" | "closed" | "cancelled";
@@ -339,7 +491,13 @@ export interface PaySchedule {
   payDay: string;
 }
 
-export type RulePackStatus = "synthetic" | "reviewed";
+/**
+ * Rule-pack lifecycle for native payroll.
+ * - synthetic: invented demo numbers; never live.
+ * - pending_review: provisional instrument-style structures awaiting qualified sign-off.
+ * - reviewed: signed off in docs/PAYROLL_COMPLIANCE_REGISTER.md (none yet).
+ */
+export type RulePackStatus = "synthetic" | "pending_review" | "reviewed";
 
 export interface RulePack {
   id: string;
@@ -358,6 +516,8 @@ export interface RulePack {
   superBps: number;
   provenance: string;
   reviewedBy?: string;
+  /** Casual loading in bps on ordinary base before weekday penalties (optional). */
+  casualLoadingBps?: number;
 }
 
 export interface PayrollReadinessSnapshot {
@@ -377,7 +537,7 @@ export interface PayrollReadinessSnapshot {
 export type TimesheetStatus = "draft" | "submitted" | "approved" | "returned";
 
 /** How hours entered payroll. Roster-sourced entries are the system of record for scheduled work. */
-export type TimesheetSource = "roster" | "manual";
+export type TimesheetSource = "roster" | "manual" | "attendance";
 
 export interface Timesheet {
   id: ID;
@@ -386,7 +546,7 @@ export interface Timesheet {
   shiftId?: ID;
   /** Confirmed ShiftAssignment that produced this entry (roster → payroll). */
   assignmentId?: ID;
-  /** roster = auto from confirmed assignment; manual = employee/manager form (exceptions / unrostered). */
+  /** roster = auto from confirmed assignment; manual = employee/manager form (exceptions / unrostered). attendance = clock punches. */
   source?: TimesheetSource;
   /** Xero-style earnings rate label (Ordinary hours, Saturday, Part Time After 6pm, …). */
   earningsRate?: string;
@@ -410,7 +570,55 @@ export interface Timesheet {
   consumedByPayRunId?: ID;
   /** Linked correction: this entry corrects an earlier (possibly consumed) entry instead of duplicating the same work. */
   correctsTimesheetId?: ID;
+  /** Attendance evidence that produced this entry (planned ≠ worked ≠ approved). */
+  attendanceEventIds?: ID[];
   version: number;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+/** Punched attendance evidence. Corrections never mutate these rows. Idempotent per org via clientOpId. */
+export type AttendanceEventKind = "clock_in" | "clock_out" | "break_start" | "break_end";
+
+export interface AttendanceEvent {
+  id: ID;
+  orgId: ID;
+  employeeId: ID;
+  kind: AttendanceEventKind;
+  /** Client-generated idempotency key (offline queue / retries). Unique per org. */
+  clientOpId: string;
+  /** Device wall-clock when the punch was taken. */
+  deviceAt: ISODate;
+  /** Set when the server accepts the op. Never invent for queued offline ops. */
+  serverReceivedAt?: ISODate;
+  workplaceId?: ID;
+  assignmentId?: ID;
+  /** @deprecated Prefer assignmentId. Kept for older demo rows. */
+  shiftAssignmentId?: ID;
+  breakPaid?: boolean;
+  recordedBy?: ID;
+  metadata?: Record<string, unknown>;
+  createdAt: ISODate;
+}
+
+export type AttendanceSessionState = "not_started" | "clocked_in" | "on_break" | "clocked_out";
+
+export type AttendanceCorrectionStatus = "pending" | "approved" | "rejected";
+
+/** Proposed change to worked time; original AttendanceEvent rows stay untouched. */
+export interface AttendanceCorrection {
+  id: ID;
+  orgId: ID;
+  employeeId: ID;
+  reason: string;
+  proposedStartsAt?: ISODate;
+  proposedEndsAt?: ISODate;
+  relatedEventIds?: ID[];
+  relatedTimesheetId?: ID;
+  status: AttendanceCorrectionStatus;
+  requestedBy: ID;
+  reviewedBy?: ID;
+  reviewReason?: string;
   createdAt: ISODate;
   updatedAt: ISODate;
 }
@@ -490,6 +698,64 @@ export interface AbaExport {
   downloads: { at: ISODate; by: ID }[];
   /** Export never implies payment; external status is tracked separately. */
   externalStatus: "exported" | "uploaded_processing" | "confirmed_paid" | "rejected" | "reconciled";
+}
+
+/** Sandbox / future live payment submission. Never invents bank settlement for live channel. */
+export type PaymentSubmissionStatus = "queued" | "processing" | "settled" | "failed" | "timed_out";
+
+export type PayrollChannel = "sandbox" | "live";
+
+export interface PaymentSubmission {
+  id: ID;
+  orgId: ID;
+  payRunId: ID;
+  idempotencyKey: string;
+  channel: PayrollChannel;
+  status: PaymentSubmissionStatus;
+  amountCents: number;
+  providerRef?: string;
+  failureReason?: string;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+  settledAt?: ISODate;
+}
+
+/** STP Phase 2 sandbox lodging state. Production ATO acceptance is never invented. */
+export type StpSubmissionStatus = "queued" | "accepted" | "rejected" | "correction_accepted";
+
+export interface StpSubmission {
+  id: ID;
+  orgId: ID;
+  payRunId: ID;
+  idempotencyKey: string;
+  channel: PayrollChannel;
+  status: StpSubmissionStatus;
+  rejectionCode?: string;
+  rejectionReason?: string;
+  /** Prior rejected submission this correction supersedes. */
+  correctsSubmissionId?: string;
+  providerRef?: string;
+  label: string;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
+/** Sandbox super guarantee payment / reporting submission (separate from wage payment). */
+export type SuperSandboxSubmissionStatus = "queued" | "submitted" | "accepted" | "rejected";
+
+export interface SuperSandboxSubmission {
+  id: ID;
+  orgId: ID;
+  payRunId: ID;
+  idempotencyKey: string;
+  channel: PayrollChannel;
+  status: SuperSandboxSubmissionStatus;
+  amountCents: number;
+  rejectionReason?: string;
+  providerRef?: string;
+  label: string;
+  createdAt: ISODate;
+  updatedAt: ISODate;
 }
 
 /** Idempotent native payroll handoff acknowledgement for one readiness fingerprint. */

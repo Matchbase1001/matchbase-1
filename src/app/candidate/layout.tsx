@@ -45,10 +45,16 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   // Lifecycle stage: pipeline labels never grant workplace access — only an
   // accepted formal offer (Getting started) or an activated employment (My Job).
   const employments = (state.employees ?? []).filter((e) => e.userId === user.id || (candidate && e.candidateId === candidate.id));
+  const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
   const acceptedOffer = candidate
     ? (state.offers ?? []).some((o) => o.status === "accepted" && state.applications.some((a) => a.id === o.applicationId && a.candidateId === candidate.id))
     : false;
-  const stage: CandidateStage = employments.some((e) => e.status === "active") ? "working" : acceptedOffer || employments.length ? "getting_started" : "seeking";
+  // Ended-only employment does not keep the person in a workplace stage — they can still open My Job via the workspace switch for history.
+  const stage: CandidateStage = liveEmployments.some((e) => e.status === "active")
+    ? "working"
+    : acceptedOffer || liveEmployments.length
+      ? "getting_started"
+      : "seeking";
 
   const stageLabel = stage === "working" ? "Employee" : stage === "getting_started" ? "New starter" : "Candidate";
   return (
@@ -65,6 +71,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
               <ThemeToggle />
               <NotificationsBell items={notifications} inboxHref="/candidate/notifications" />
               <UserMenu
+                userId={user.id}
                 name={candidate?.fullName ?? user.name}
                 email={user.email}
                 subtitle={stageLabel}
@@ -89,7 +96,9 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
           <div className="relative">{children}</div>
         </main>
       </div>
-      <CandidateBottomBar badges={badges} stage={stage} />
+      <Suspense fallback={null}>
+        <CandidateBottomBar badges={badges} stage={stage} />
+      </Suspense>
     </div>
   );
 }

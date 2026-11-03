@@ -38,8 +38,13 @@ export function employerScheduleHref(p: WorkplaceHrefParams = {}): string {
     workplaceId: p.workplaceId,
     shiftId: p.shiftId,
     assignmentId: p.assignmentId,
+    employeeId: p.employeeId,
     date: p.date,
     week: p.week,
+    q: p.q,
+    tab: p.tab,
+    view: p.view,
+    highlight: p.highlight,
   })}`;
 }
 
@@ -109,12 +114,24 @@ export function employeeTimesheetsHref(p: WorkplaceHrefParams = {}): string {
   return employeeJobHref({ ...p, view: "timesheets" });
 }
 
+export function employeePayHref(p: WorkplaceHrefParams = {}): string {
+  return employeeJobHref({ ...p, view: "pay" });
+}
+
 export function employeeRequestsHref(p: WorkplaceHrefParams = {}): string {
   return employeeJobHref({ ...p, view: "requests" });
 }
 
 export function employeeTeamHref(p: WorkplaceHrefParams = {}): string {
   return employeeJobHref({ ...p, view: "team" });
+}
+
+export function employeeMoreHref(p: WorkplaceHrefParams = {}): string {
+  return employeeJobHref({ ...p, view: "more" });
+}
+
+export function employeeOverviewHref(p: WorkplaceHrefParams = {}): string {
+  return employeeJobHref({ ...p, view: "overview" });
 }
 
 /** Week Monday (YYYY-MM-DD) in a timezone for schedule query params. */

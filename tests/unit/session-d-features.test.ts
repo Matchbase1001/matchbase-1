@@ -83,6 +83,8 @@ function makeCoworkers(s: DemoState, orgId: string) {
   });
   const a = mk("emp_test_ana", "usr_test_ana", "Ana Test");
   const b = mk("emp_test_bo", "usr_test_bo", "Bo Test");
+  // Upsert so a prior test ending Bo (or duplicate pushes) cannot leave find() on an ended row.
+  s.employees = s.employees.filter((e) => e.id !== a.id && e.id !== b.id && e.userId !== a.userId && e.userId !== b.userId);
   s.employees.push(a as never, b as never);
   return [a, b] as const;
 }

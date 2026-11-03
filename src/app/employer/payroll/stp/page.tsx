@@ -6,6 +6,7 @@ import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { aud } from "@/lib/payroll/display";
 import { XeroGhostButton, XeroPageHeader, XeroPanel } from "@/components/payroll/payroll-chrome";
+import { StpSandboxActions } from "@/components/payroll/stp-sandbox-actions";
 
 export const metadata: Metadata = { title: "Single Touch Payroll · Payroll" };
 
@@ -18,20 +19,29 @@ export default async function PayrollStpPage() {
     const p = (state.payrollProfiles ?? []).find((x) => x.employeeId === e.id);
     return p && p.taxDeclarationStatus !== "missing";
   }).length;
+  const submissions = (state.stpSubmissions ?? [])
+    .filter((s) => s.orgId === ctx.org.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const latestByRun = new Map<string, (typeof submissions)[number]>();
+  for (const s of submissions) {
+    if (!latestByRun.has(s.payRunId)) latestByRun.set(s.payRunId, s);
+  }
 
   return (
     <>
       <XeroPageHeader title="Single Touch Payroll" actions={<XeroGhostButton href="/employer/payroll/settings">Payroll settings</XeroGhostButton>} />
       <div className="mb-4 rounded-lg border border-[#ff5630]/35 bg-white p-4 dark:border-danger-fg/40 dark:bg-surface">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="danger">Not configured</Badge>
-          <span className="font-semibold text-[#172b4d] dark:text-foreground">STP reporting is off</span>
+          <Badge tone="danger">Live lodging blocked</Badge>
+          <span className="font-semibold text-[#172b4d] dark:text-foreground">Production ATO channel is off</span>
         </div>
-        <p className="mt-2 text-[14px] text-[#6b7785]">Live STP needs ATO credentials and reviewed tax declarations. Nothing is lodged in this demo.</p>
+        <p className="mt-2 text-[14px] text-[#6b7785]">
+          Sandbox submit can return a simulated rejection that requires correction. Sandbox “accepted” is never inventing ATO acceptance for the live channel.
+        </p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <XeroPanel className="p-4">
-          <p className="text-[13px] text-[#6b7785]">Finalised runs (would lodge)</p>
+          <p className="text-[13px] text-[#6b7785]">Finalised runs (sandbox eligible)</p>
           <p className="mt-1 text-[24px] font-semibold tabular-nums">{runs.length}</p>
         </XeroPanel>
         <XeroPanel className="p-4">
@@ -48,6 +58,42 @@ export default async function PayrollStpPage() {
           </Link>
         </XeroPanel>
       </div>
+
+      <XeroPanel className="mb-4 p-4">
+        <h2 className="text-[15px] font-semibold text-[#172b4d] dark:text-foreground">Sandbox STP submissions</h2>
+        <p className="mt-1 text-[13px] text-[#6b7785]">Statuses below are demo-only. Live lodging credentials and sign-off are still required.</p>
+        {!runs.length ? (
+          <p className="mt-4 text-[14px] text-[#6b7785]">No finalised pay runs yet.</p>
+        ) : (
+          <ul className="mt-4 divide-y divide-[#ebecf0] dark:divide-border">
+            {runs.map((r) => {
+              const latest = latestByRun.get(r.id);
+              return (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="text-[14px] font-medium text-[#172b4d] dark:text-foreground">Pay date {r.payDate.slice(0, 10)}</p>
+                    <p className="text-[13px] text-[#6b7785]">
+                      {latest ? (
+                        <>
+                          {latest.label} · <span className="font-medium">{latest.status}</span>
+                          {latest.rejectionReason ? ` — ${latest.rejectionReason}` : ""}
+                        </>
+                      ) : (
+                        "No sandbox STP submission yet"
+                      )}
+                    </p>
+                  </div>
+                  <StpSandboxActions
+                    payRunId={r.id}
+                    latestStatus={latest?.status}
+                    latestProviderRef={latest?.providerRef}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </XeroPanel>
     </>
   );
 }

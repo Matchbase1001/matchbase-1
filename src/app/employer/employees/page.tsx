@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, MessageSquare, Users } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
-import { Button } from "@/components/ui/button";
-import { MetricTile, MetricTileGrid, SidebarHero, SurfaceSection } from "@/components/shell/app-page";
+import { ExceptionStrip, SurfaceSection } from "@/components/shell/app-page";
 import { MyTeamTable } from "@/components/workforce/my-team-table";
+import { EmployeeCsvImportButton } from "@/components/workforce/employee-csv-import";
 import { employeeInTeamTab } from "@/lib/workforce/team-list";
-import { employerTeamHref, employerTeamMessagesHref } from "@/lib/workforce/workplace-hrefs";
+import { employerTeamHref } from "@/lib/workforce/workplace-hrefs";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
@@ -19,66 +17,103 @@ export default async function EmployeesPage() {
   const state = wf(db());
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
   const counts = {
-    users: employees.filter((e) => employeeInTeamTab(e, "users")).length,
-    admins: employees.filter((e) => employeeInTeamTab(e, "admins")).length,
-    archived: employees.filter((e) => employeeInTeamTab(e, "archived")).length,
+    active: employees.filter((e) => employeeInTeamTab(e, "active")).length,
+    onboarding: employees.filter((e) => employeeInTeamTab(e, "onboarding")).length,
+    former: employees.filter((e) => employeeInTeamTab(e, "former")).length,
   };
-  const activeHeadcount = counts.users + counts.admins;
+  const openOnboardingByEmployee: Record<string, number> = {};
+  for (const t of state.onboardingTasks ?? []) {
+    if (t.orgId !== ctx.org.id) continue;
+    if (t.status === "reviewed") continue;
+    openOnboardingByEmployee[t.employeeId] = (openOnboardingByEmployee[t.employeeId] ?? 0) + 1;
+  }
+  const workplaces = ctx.org.workplaces?.length
+    ? ctx.org.workplaces.map((w) => ({ id: w.id, label: w.label }))
+    : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
+  const canFlags = {
+    manageAccess: ctx.can("employees:manage_access") || ctx.can("team:manage"),
+    offboard: ctx.can("employees:offboard"),
+    import: ctx.can("employees:edit") || ctx.can("import:run"),
+  };
+
+  const invitationsByEmployeeId: Record<
+    string,
+    {
+      id: string;
+      status: "pending" | "accepted" | "declined" | "expired" | "withdrawn";
+      roleTitle: string;
+      deliveryStatus?: "queued" | "accepted_by_provider" | "failed" | "not_configured";
+      deliveryError?: string;
+      lastDeliveryAttemptAt?: string;
+    }
+  > = {};
+  const invCreatedAt = new Map<string, string>();
+  for (const inv of state.employmentInvitations ?? []) {
+    if (inv.orgId !== ctx.org.id || !inv.employmentId) continue;
+    const prevAt = invCreatedAt.get(inv.employmentId);
+    if (prevAt && prevAt >= inv.createdAt) continue;
+    invCreatedAt.set(inv.employmentId, inv.createdAt);
+    invitationsByEmployeeId[inv.employmentId] = {
+      id: inv.id,
+      status: inv.status,
+      roleTitle: inv.roleTitle,
+      deliveryStatus: inv.deliveryStatus,
+      deliveryError: inv.deliveryError,
+      lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
+    };
+  }
+  for (const e of employees) {
+    if (invitationsByEmployeeId[e.id] || !e.sourceInvitationId) continue;
+    const inv = (state.employmentInvitations ?? []).find((i) => i.id === e.sourceInvitationId);
+    if (!inv) continue;
+    invitationsByEmployeeId[e.id] = {
+      id: inv.id,
+      status: inv.status,
+      roleTitle: inv.roleTitle,
+      deliveryStatus: inv.deliveryStatus,
+      deliveryError: inv.deliveryError,
+      lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
+    };
+  }
 
   return (
     <>
       <PageHeader
         eyebrow="Workplace"
-        title="Your people, one roster"
-        description="Users, admins, and archived teammates in one place — open a profile to message, schedule, or manage access."
+        title="My Team"
+        description="Active, onboarding, and former employees — import, invite, or guide offboarding from here."
       />
 
-      <SidebarHero>
-        <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Users className="size-5 text-sidebar-muted" aria-hidden />
-              <span className="text-sm font-medium text-sidebar-muted">Active headcount</span>
-            </div>
-            <p className="mt-3 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">{activeHeadcount}</p>
-            <p className="mt-2 text-sm text-sidebar-muted">
-              {activeHeadcount
-                ? `${counts.users} user${counts.users === 1 ? "" : "s"} · ${counts.admins} admin${counts.admins === 1 ? "" : "s"}${counts.archived ? ` · ${counts.archived} archived` : ""}`
-                : "Nobody on the team yet — they’ll land here when they join"}
-            </p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
-                <Link href={employerTeamHref({ tab: "users" })}>
-                  Open Users
-                  <ArrowRight />
-                </Link>
-              </Button>
-              <Button asChild variant="ghost" className="text-sidebar-foreground hover:bg-white/10 hover:text-sidebar-foreground">
-                <Link href={employerTeamMessagesHref()}>
-                  <MessageSquare className="size-4" aria-hidden />
-                  Message team
-                </Link>
-              </Button>
-            </div>
-          </div>
-          <p className="max-w-sm text-sm leading-relaxed text-sidebar-muted lg:justify-self-end">
-            Profiles hold roles, leave, and pay readiness. Start with Users for day-to-day teammates, or jump to Messages when cover needs a ping.
-          </p>
-        </div>
-      </SidebarHero>
-
-      <MetricTileGrid className="xl:grid-cols-3">
-        <MetricTile href={employerTeamHref({ tab: "users" })} label="Users" value={counts.users} sub="Day-to-day teammates" />
-        <MetricTile href={employerTeamHref({ tab: "admins" })} label="Admins" value={counts.admins} sub="Workplace access" />
-        <MetricTile href={employerTeamHref({ tab: "archived" })} label="Archived" value={counts.archived} sub="No longer active" />
-      </MetricTileGrid>
+      {counts.onboarding > 0 ? (
+        <ExceptionStrip href={employerTeamHref({ tab: "onboarding" })} linkLabel="Review starters">
+          <span className="font-medium">
+            {counts.onboarding} starter{counts.onboarding === 1 ? "" : "s"} still onboarding
+          </span>
+          <span className="text-muted-foreground">
+            {" "}
+            · {counts.active} active
+            {counts.former ? ` · ${counts.former} former` : ""}
+          </span>
+        </ExceptionStrip>
+      ) : null}
 
       {!employees.length ? (
-        <EmptyState title="No team members yet" description="When people join your workplace they will appear here." />
+        <EmptyState
+          title="No team members yet"
+          description="Import a CSV or invite people when they join your workplace."
+          action={canFlags.import ? <EmployeeCsvImportButton canImport /> : undefined}
+        />
       ) : (
-        <SurfaceSection title="Directory" description="Search, filter tabs, and move people between Users, Admins, and Archived.">
+        <SurfaceSection title="Directory" description="Filter by Active, Onboarding, or Former employees. Use End employment for guided offboarding; bulk end remains a power action.">
           <Suspense fallback={<p className="text-sm text-muted-foreground">Loading team…</p>}>
-            <MyTeamTable employees={employees} counts={counts} />
+            <MyTeamTable
+              employees={employees}
+              counts={counts}
+              workplaces={workplaces}
+              openOnboardingByEmployee={openOnboardingByEmployee}
+              canFlags={canFlags}
+              invitationsByEmployeeId={invitationsByEmployeeId}
+            />
           </Suspense>
         </SurfaceSection>
       )}

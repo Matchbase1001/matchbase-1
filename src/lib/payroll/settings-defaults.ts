@@ -1,3 +1,4 @@
+import type { PayrollOrgSettings } from "@/lib/domain/types";
 import type { PayRun, PaySchedule, PayrollProfile } from "@/lib/domain/workforce";
 import { EARNINGS_RATES } from "@/lib/payroll/timesheet-week";
 import { nextPaymentDate } from "@/lib/payroll/display";
@@ -153,3 +154,148 @@ export const DEMO_PAYROLL_BANK = {
   accountName: "ANZ AU 012299 811456391",
   bsbAccount: "012-299 811456391",
 };
+
+/** Default organisation payroll settings when none are saved yet. */
+export function defaultPayrollOrgSettings(): PayrollOrgSettings {
+  return {
+    bankAccount: GL_ACCOUNT_OPTIONS.bank[0]!,
+    payg: GL_ACCOUNT_OPTIONS.payg[0]!,
+    wagesExpense: GL_ACCOUNT_OPTIONS.wagesExpense[0]!,
+    wagesPayable: GL_ACCOUNT_OPTIONS.wagesPayable[0]!,
+    superLiability: GL_ACCOUNT_OPTIONS.superLiability[0]!,
+    superExpense: GL_ACCOUNT_OPTIONS.superExpense[0]!,
+    employeeGroups: "None",
+    timesheetCategories: "None",
+    showAnnualSalary: true,
+    showEmploymentBasis: false,
+    helpBannerHidden: false,
+    setupBannerHidden: false,
+    history: [],
+  };
+}
+
+export type PayrollOrgSettingsPatch = Partial<
+  Omit<PayrollOrgSettings, "history" | "updatedAt">
+>;
+
+const ACCOUNT_KEYS = [
+  "bankAccount",
+  "payg",
+  "wagesExpense",
+  "wagesPayable",
+  "superLiability",
+  "superExpense",
+] as const;
+
+const ACCOUNT_OPTION_LISTS: Record<(typeof ACCOUNT_KEYS)[number], readonly string[]> = {
+  bankAccount: GL_ACCOUNT_OPTIONS.bank,
+  payg: GL_ACCOUNT_OPTIONS.payg,
+  wagesExpense: GL_ACCOUNT_OPTIONS.wagesExpense,
+  wagesPayable: GL_ACCOUNT_OPTIONS.wagesPayable,
+  superLiability: GL_ACCOUNT_OPTIONS.superLiability,
+  superExpense: GL_ACCOUNT_OPTIONS.superExpense,
+};
+
+/** Resolves saved settings with defaults (missing keys filled). */
+export function resolvePayrollOrgSettings(saved: PayrollOrgSettings | undefined | null): PayrollOrgSettings {
+  const base = defaultPayrollOrgSettings();
+  if (!saved) return base;
+  return {
+    ...base,
+    ...saved,
+    history: Array.isArray(saved.history) ? saved.history : [],
+  };
+}
+
+export type PayrollOrgSettingsValidation =
+  | { ok: true; value: PayrollOrgSettingsPatch }
+  | { ok: false; error: string };
+
+/** Validates a patch against known GL / tracking options. */
+export function validatePayrollOrgSettingsPatch(input: PayrollOrgSettingsPatch): PayrollOrgSettingsValidation {
+  const value: PayrollOrgSettingsPatch = {};
+
+  for (const key of ACCOUNT_KEYS) {
+    const raw = input[key];
+    if (raw === undefined) continue;
+    if (typeof raw !== "string" || !ACCOUNT_OPTION_LISTS[key].includes(raw)) {
+      return { ok: false, error: `Invalid value for ${key}.` };
+    }
+    value[key] = raw;
+  }
+
+  if (input.employeeGroups !== undefined) {
+    if (input.employeeGroups !== "None") return { ok: false, error: "Invalid employee groups option." };
+    value.employeeGroups = input.employeeGroups;
+  }
+  if (input.timesheetCategories !== undefined) {
+    if (input.timesheetCategories !== "None") return { ok: false, error: "Invalid timesheet categories option." };
+    value.timesheetCategories = input.timesheetCategories;
+  }
+  if (input.showAnnualSalary !== undefined) {
+    if (typeof input.showAnnualSalary !== "boolean") return { ok: false, error: "Show annual salary must be true or false." };
+    value.showAnnualSalary = input.showAnnualSalary;
+  }
+  if (input.showEmploymentBasis !== undefined) {
+    if (typeof input.showEmploymentBasis !== "boolean") return { ok: false, error: "Show employment basis must be true or false." };
+    value.showEmploymentBasis = input.showEmploymentBasis;
+  }
+  if (input.helpBannerHidden !== undefined) {
+    if (typeof input.helpBannerHidden !== "boolean") return { ok: false, error: "Help banner state is invalid." };
+    value.helpBannerHidden = input.helpBannerHidden;
+  }
+  if (input.setupBannerHidden !== undefined) {
+    if (typeof input.setupBannerHidden !== "boolean") return { ok: false, error: "Setup banner state is invalid." };
+    value.setupBannerHidden = input.setupBannerHidden;
+  }
+
+  if (!Object.keys(value).length) return { ok: false, error: "No payroll settings changes to save." };
+  return { ok: true, value };
+}
+
+function describePatch(patch: PayrollOrgSettingsPatch): string {
+  const keys = Object.keys(patch);
+  if (!keys.length) return "no changes";
+  return keys.join(", ");
+}
+
+/**
+ * Pure merge used by the server action and unit tests.
+ * Returns the next settings object; does not mutate `current`.
+ */
+export function applyPayrollOrgSettings(args: {
+  current: PayrollOrgSettings | undefined | null;
+  patch: PayrollOrgSettingsPatch;
+  at: string;
+  byUserId: string;
+  byName: string;
+}): { settings: PayrollOrgSettings; changedKeys: string[] } {
+  const validated = validatePayrollOrgSettingsPatch(args.patch);
+  if (!validated.ok) throw new Error(validated.error);
+
+  const previous = resolvePayrollOrgSettings(args.current);
+  const changedKeys = (Object.keys(validated.value) as (keyof PayrollOrgSettingsPatch)[]).filter(
+    (k) => previous[k] !== validated.value[k],
+  );
+  if (!changedKeys.length) {
+    return { settings: previous, changedKeys: [] };
+  }
+
+  const next: PayrollOrgSettings = {
+    ...previous,
+    ...validated.value,
+    updatedAt: args.at,
+    history: [
+      {
+        at: args.at,
+        byUserId: args.byUserId,
+        byName: args.byName,
+        detail: describePatch(
+          Object.fromEntries(changedKeys.map((k) => [k, validated.value[k]])) as PayrollOrgSettingsPatch,
+        ),
+      },
+      ...previous.history,
+    ].slice(0, 40),
+  };
+  return { settings: next, changedKeys };
+}

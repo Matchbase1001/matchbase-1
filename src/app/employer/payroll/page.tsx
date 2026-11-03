@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
-  Banknote,
   CalendarClock,
   ClipboardList,
   FileSpreadsheet,
@@ -16,13 +15,13 @@ import {
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
-import { aud, employeePayrollTab, payRunStatusLabel, timesheetFilter } from "@/lib/payroll/display";
+import { aud, employeePayrollTab, PAYROLL_WORKFLOW_STEPS, payRunStatusLabel, timesheetFilter } from "@/lib/payroll/display";
 import { SYNTHETIC_RULE_PACK } from "@/lib/payroll/calc";
 import { getActivePayrollProvider, payrollConnectionSummary } from "@/lib/payroll/provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PayrollMenuDropdown } from "@/components/payroll/payroll-chrome";
-import { MetricTile, MetricTileGrid, PulseStep, SidebarHero, SurfaceSection, WorkspaceLink } from "@/components/shell/app-page";
+import { ExceptionStrip, MetricTile, MetricTileGrid, SurfaceSection, WorkspaceLink } from "@/components/shell/app-page";
 
 export const metadata: Metadata = { title: "Payroll overview" };
 
@@ -50,15 +49,10 @@ export default async function PayrollOverviewPage() {
   const draftRuns = runs
     .filter((r) => r.status === "draft" || r.status === "calculated" || r.status === "needs_recalculation")
     .sort((a, b) => b.payDate.localeCompare(a.payDate));
+  const needsRecalc = draftRuns.filter((r) => r.status === "needs_recalculation").length;
   const draftNet = draftRuns.reduce((s, r) => s + r.totals.netCents, 0);
+  const finalised = runs.filter((r) => r.status === "finalised").length;
   const connection = payrollConnectionSummary(getActivePayrollProvider());
-
-  const pulse = [
-    { label: "Hours", hint: pendingTs ? `${pendingTs} pending` : "Clear", done: pendingTs === 0 },
-    { label: "Prepare", hint: draftRuns.length ? `${draftRuns.length} open` : "Ready", done: draftRuns.length > 0 || approvedUnconsumed === 0 },
-    { label: "Finalise", hint: "Payslips", done: false },
-    { label: "Paid", hint: "Provider only", done: false },
-  ];
 
   return (
     <div>
@@ -66,12 +60,12 @@ export default async function PayrollOverviewPage() {
         <PayrollMenuDropdown />
       </div>
 
-      <header className="relative mb-8 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+      <header className="relative mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-2xl">
           <p className="text-sm font-medium tracking-wide text-primary">Payroll</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Move money with confidence</h1>
-          <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-muted-foreground">
-            Approved hours become pay runs. Finalising issues payslips — payment only after a provider confirms it.
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-navy">Payroll overview</h1>
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
+            {PAYROLL_WORKFLOW_STEPS.join(" → ")}. Finalise issues payslips; payment, STP, and super stay separate.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -80,53 +74,51 @@ export default async function PayrollOverviewPage() {
           </Button>
           <Button asChild>
             <Link href="/employer/payroll/pay-runs">
-              Pay employees
+              Open pay runs
               <ArrowRight />
             </Link>
           </Button>
         </div>
       </header>
 
-      <SidebarHero>
-        <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Banknote className="size-5 text-sidebar-muted" aria-hidden />
-              <span className="text-sm font-medium text-sidebar-muted">Open pay liability</span>
-              <Badge tone="outline" className="border-white/20 bg-white/10 text-sidebar-foreground">
-                Demo · not paid
-              </Badge>
-            </div>
-            <p className="mt-3 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
-              {draftRuns.length ? aud(draftNet) : aud(0)}
-            </p>
-            <p className="mt-2 text-sm text-sidebar-muted">
-              {draftRuns.length
-                ? `${draftRuns.length} open run${draftRuns.length === 1 ? "" : "s"} · ${approvedUnconsumed} approved timesheet${approvedUnconsumed === 1 ? "" : "s"} waiting`
-                : pendingTs
-                  ? `${pendingTs} timesheet${pendingTs === 1 ? "" : "s"} still need approval before you can prepare a run`
-                  : "Nothing queued — approve hours or prepare a new run when ready"}
-            </p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              <Button asChild className="bg-white text-[#14213d] hover:bg-white/90">
-                <Link href="/employer/payroll/pay-runs">
-                  {draftRuns.length ? "Continue pay run" : "Start a pay run"}
-                  <ArrowRight />
-                </Link>
-              </Button>
-              <Button asChild variant="ghost" className="text-sidebar-foreground hover:bg-white/10 hover:text-sidebar-foreground">
-                <Link href="/employer/payroll/settings">Provider & settings</Link>
-              </Button>
-            </div>
-          </div>
+      <ol className="mb-5 flex flex-wrap gap-1.5 text-[12px]" aria-label="Payroll workflow">
+        {PAYROLL_WORKFLOW_STEPS.map((step, i) => (
+          <li
+            key={step}
+            className="inline-flex items-center rounded-md border border-border bg-surface-subtle px-2 py-1 text-muted-foreground"
+          >
+            <span className="mr-1.5 tabular-nums text-foreground/70">{i + 1}</span>
+            {step}
+          </li>
+        ))}
+      </ol>
 
-          <ol className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
-            {pulse.map((step, i) => (
-              <PulseStep key={step.label} index={i + 1} label={step.label} hint={step.hint} done={step.done} />
-            ))}
-          </ol>
-        </div>
-      </SidebarHero>
+      {pendingTs > 0 || needsRecalc > 0 || draftRuns.length > 0 ? (
+        <ExceptionStrip
+          href={needsRecalc || draftRuns.length ? "/employer/payroll/pay-runs?view=draft" : "/employer/payroll/timesheets?status=pending"}
+          linkLabel={needsRecalc ? "Recalculate" : draftRuns.length ? "Continue pay run" : "Review hours"}
+        >
+          <span className="font-medium">
+            {needsRecalc
+              ? `${needsRecalc} run${needsRecalc === 1 ? "" : "s"} need recalculation`
+              : pendingTs
+                ? `${pendingTs} pending timesheet${pendingTs === 1 ? "" : "s"}`
+                : `${aud(draftNet)} open`}
+          </span>
+          <span className="text-muted-foreground">
+            {" "}
+            ·{" "}
+            {needsRecalc
+              ? "Inputs changed — numbers are stale until recalculated"
+              : pendingTs
+                ? "Approve hours before calculate"
+                : `${draftRuns.length} draft · ${approvedUnconsumed} approved timesheet${approvedUnconsumed === 1 ? "" : "s"} ready`}
+          </span>
+          <Badge tone="outline" className="ml-2 align-middle">
+            Demo · not paid
+          </Badge>
+        </ExceptionStrip>
+      ) : null}
 
       <MetricTileGrid>
         <MetricTile href="/employer/payroll/employees?tab=current" label="On payroll" value={current} sub="Current employees" />
@@ -136,15 +128,15 @@ export default async function PayrollOverviewPage() {
           href="/employer/payroll/pay-runs?view=draft"
           label="Open runs"
           value={draftRuns.length}
-          sub="Prepared drafts"
-          alert={draftRuns.some((r) => r.status === "needs_recalculation")}
+          sub={needsRecalc ? `${needsRecalc} need recalc` : `${finalised} finalised (not paid)`}
+          alert={needsRecalc > 0}
         />
       </MetricTileGrid>
 
       <div className="relative mb-8 grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <SurfaceSection
           title="Open pay runs"
-          description="Drafts reserve approved hours until you finalise or cancel."
+          description="Drafts reserve approved hours until you finalise or cancel. Finalise ≠ paid."
           action={
             <Link href="/employer/payroll/pay-runs" className="text-sm font-medium text-primary hover:underline">
               View all
@@ -177,9 +169,9 @@ export default async function PayrollOverviewPage() {
           ) : (
             <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center">
               <p className="font-medium text-foreground">No open pay runs</p>
-              <p className="mt-1 text-sm text-muted-foreground">When timesheets are approved, prepare a run from Pay employees.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Choose a period on Pay runs after timesheets are approved.</p>
               <Button asChild className="mt-4" size="sm">
-                <Link href="/employer/payroll/pay-runs">Pay employees</Link>
+                <Link href="/employer/payroll/pay-runs">Open pay runs</Link>
               </Button>
             </div>
           )}
@@ -199,7 +191,8 @@ export default async function PayrollOverviewPage() {
       <p className="relative text-xs leading-relaxed text-muted-foreground">
         <span className="font-medium text-foreground/80">{connection.headline}</span>
         {" · "}
-        {connection.detail} Rule pack: {SYNTHETIC_RULE_PACK.label}.
+        {connection.detail} STP: {connection.supportsStp ? "supported" : "blocked"}. Bank payment:{" "}
+        {connection.supportsLiveAbaPayment ? "supported" : "blocked"}. Rule pack: {SYNTHETIC_RULE_PACK.label}.
       </p>
     </div>
   );

@@ -1,5 +1,7 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
+import type { Permission } from "@/lib/access/permissions";
+import { resolveAccess } from "@/lib/access/member-access";
 import type { AuditLog, Notification } from "@/lib/domain/types";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { employerNotificationSection } from "@/lib/chat/employer-notifications";
@@ -40,14 +42,35 @@ export function notify(entry: Omit<Notification, "id" | "createdAt" | "section">
   }
 }
 
-/** Notify every organisation member (optional exclude). Used for hiring/workplace alerts. */
+export type NotifyOrgMembersOpts = {
+  exceptUserId?: string;
+  /**
+   * When set, only members whose resolved permission set includes this key
+   * receive `entry` as-is. Others are skipped unless `redactedBody` is provided.
+   */
+  requirePermission?: Permission;
+  /** Body for members who lack `requirePermission` (e.g. payroll amounts stripped). */
+  redactedBody?: string;
+};
+
+/** Notify organisation members (optional exclude / permission gate). Used for hiring/workplace alerts. */
 export function notifyOrgMembers(
   orgId: string,
   entry: Omit<Parameters<typeof notify>[0], "userId">,
-  opts?: { exceptUserId?: string },
+  opts?: NotifyOrgMembersOpts,
 ) {
-  for (const m of db().members.filter((x) => x.orgId === orgId)) {
+  const state = db();
+  for (const m of state.members.filter((x) => x.orgId === orgId)) {
     if (opts?.exceptUserId && m.userId === opts.exceptUserId) continue;
+    if (opts?.requirePermission) {
+      const access = resolveAccess(m, state.permissionSets);
+      const allowed = access.permissions.includes(opts.requirePermission);
+      if (!allowed) {
+        if (opts.redactedBody === undefined) continue;
+        notify({ ...entry, body: opts.redactedBody, userId: m.userId });
+        continue;
+      }
+    }
     notify({ ...entry, userId: m.userId });
   }
 }

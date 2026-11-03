@@ -14,10 +14,11 @@ export const metadata: Metadata = { title: "Leave · Payroll" };
 export default async function PayrollLeavePage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; q?: string }>;
+  searchParams: Promise<{ tab?: string; q?: string; highlight?: string; leaveId?: string; employeeId?: string }>;
 }) {
   const ctx = await requireEmployer("payroll:view");
-  const { tab: tabParam, q } = await searchParams;
+  const { tab: tabParam, q, highlight, leaveId, employeeId } = await searchParams;
+  const focusLeaveId = highlight || leaveId;
   const tab = tabParam === "history" ? "history" : "current";
   const query = (q ?? "").trim().toLowerCase();
   const state = wf(db());
@@ -27,9 +28,18 @@ export default async function PayrollLeavePage({
   const allRows = employees
     .flatMap((e) => e.leave.map((l) => ({ e, l })))
     .filter(({ e, l }) => !query || e.fullName.toLowerCase().includes(query) || l.kind.toLowerCase().includes(query))
-    .sort((a, b) => b.l.startsAt.localeCompare(a.l.startsAt));
+    .filter(({ e }) => !employeeId || e.id === employeeId)
+    .sort((a, b) => {
+      if (focusLeaveId) {
+        const af = a.l.id === focusLeaveId ? 0 : 1;
+        const bf = b.l.id === focusLeaveId ? 0 : 1;
+        if (af !== bf) return af - bf;
+      }
+      return b.l.startsAt.localeCompare(a.l.startsAt);
+    });
 
   const rows = allRows.filter(({ l }) => {
+    if (focusLeaveId && l.id === focusLeaveId) return true;
     const end = new Date(l.endsAt).getTime();
     if (tab === "history") return l.status === "declined" || (l.status !== "pending" && end < now);
     // Current: pending, or approved leave that hasn't ended yet
@@ -106,7 +116,12 @@ export default async function PayrollLeavePage({
               </thead>
               <tbody>
                 {rows.map(({ e, l }) => (
-                  <tr key={l.id} className="border-b border-[#ebecf0] last:border-0 dark:border-border">
+                  <tr
+                    key={l.id}
+                    id={`leave-${l.id}`}
+                    data-focus={l.id === focusLeaveId ? "true" : undefined}
+                    className={`border-b border-[#ebecf0] last:border-0 dark:border-border ${l.id === focusLeaveId ? "bg-[#deebff]/60 dark:bg-primary/10" : ""}`}
+                  >
                     <td className="px-4 py-3">
                       <Link
                         href={`/employer/payroll/employees/${e.id}`}

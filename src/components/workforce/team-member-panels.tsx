@@ -16,6 +16,7 @@ export function EmploymentPanel({
   endDate,
   maxWeeklyHours,
   hourlyRateCents,
+  canViewPayroll = false,
 }: {
   employmentType: string;
   roleTitle: string;
@@ -23,6 +24,7 @@ export function EmploymentPanel({
   endDate?: string;
   maxWeeklyHours?: number;
   hourlyRateCents?: number;
+  canViewPayroll?: boolean;
 }) {
   return (
     <Card>
@@ -49,72 +51,100 @@ export function EmploymentPanel({
         <Field label="Standard hours" htmlFor="hours" hint="Per week">
           <Input id="hours" defaultValue={maxWeeklyHours != null ? String(maxWeeklyHours) : ""} readOnly />
         </Field>
-        <Field label="Hourly rate" htmlFor="rate">
-          <Input id="rate" defaultValue={hourlyRateCents != null ? aud(hourlyRateCents) : "—"} readOnly />
-        </Field>
+        {canViewPayroll ? (
+          <Field label="Hourly rate" htmlFor="rate">
+            <Input id="rate" defaultValue={hourlyRateCents != null ? aud(hourlyRateCents) : "—"} readOnly />
+          </Field>
+        ) : null}
       </CardContent>
     </Card>
   );
 }
 
-export function ActivityPanel({
+export function HistoryPanel({
   lastLoginAt,
   assignments,
+  events,
 }: {
   lastLoginAt?: string;
   assignments: { id: string; shiftId?: string; shiftLabel: string; startsAt: string; endsAt: string; status: string }[];
+  events: { id: string; label: string; at: string; detail?: string }[];
 }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Employment timeline</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!events.length ? (
+            <p className="text-sm text-muted-foreground">Key employment milestones will appear here.</p>
+          ) : (
+            <ol className="relative space-y-4 border-l border-border pl-5">
+              {events.map((e) => (
+                <li key={e.id} className="relative">
+                  <span className="absolute top-1.5 -left-[1.4rem] size-2.5 rounded-full bg-primary" aria-hidden />
+                  <p className="text-sm font-medium">{e.label}</p>
+                  {e.detail ? <p className="text-sm text-muted-foreground">{e.detail}</p> : null}
+                  <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{safeDateLabel(e.at)}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Recent activity</CardTitle>
         </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">
-          Last login: <span className="text-foreground tabular-nums">{formatTeamDate(lastLoginAt)}</span>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Last login: <span className="text-foreground tabular-nums">{formatTeamDate(lastLoginAt)}</span>
+          </p>
+          {assignments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No recent shifts yet.</p>
+          ) : (
+            <div className="rounded-xl border border-border bg-surface">
+              <Table>
+                <THead>
+                  <TR>
+                    <TH>Shift</TH>
+                    <TH>Starts</TH>
+                    <TH>Ends</TH>
+                    <TH>Status</TH>
+                  </TR>
+                </THead>
+                <TBody>
+                  {assignments.map((a) => (
+                    <TR key={a.id}>
+                      <TD>
+                        {a.shiftId ? (
+                          <Link
+                            href={employerScheduleHref({ shiftId: a.shiftId, assignmentId: a.id, week: weekMondayParam(a.startsAt) })}
+                            className="font-medium text-primary hover:underline"
+                          >
+                            {a.shiftLabel}
+                          </Link>
+                        ) : (
+                          a.shiftLabel
+                        )}
+                      </TD>
+                      <TD className="tabular-nums text-muted-foreground">{safeDateLabel(a.startsAt)}</TD>
+                      <TD className="tabular-nums text-muted-foreground">{safeDateLabel(a.endsAt)}</TD>
+                      <TD>
+                        <Badge tone="outline" className="capitalize">
+                          {a.status}
+                        </Badge>
+                      </TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </Table>
+            </div>
+          )}
         </CardContent>
       </Card>
-      {assignments.length === 0 ? (
-        <EmptyState title="No recent shifts" description="Rostered shifts for this person will show up here." />
-      ) : (
-        <div className="rounded-xl border border-border bg-surface">
-          <Table>
-            <THead>
-              <TR>
-                <TH>Shift</TH>
-                <TH>Starts</TH>
-                <TH>Ends</TH>
-                <TH>Status</TH>
-              </TR>
-            </THead>
-            <TBody>
-              {assignments.map((a) => (
-                <TR key={a.id}>
-                  <TD>
-                    {a.shiftId ? (
-                      <Link
-                        href={employerScheduleHref({ shiftId: a.shiftId, assignmentId: a.id, week: weekMondayParam(a.startsAt) })}
-                        className="font-medium text-primary hover:underline"
-                      >
-                        {a.shiftLabel}
-                      </Link>
-                    ) : (
-                      a.shiftLabel
-                    )}
-                  </TD>
-                  <TD className="tabular-nums text-muted-foreground">{safeDateLabel(a.startsAt)}</TD>
-                  <TD className="tabular-nums text-muted-foreground">{safeDateLabel(a.endsAt)}</TD>
-                  <TD>
-                    <Badge tone="outline" className="capitalize">
-                      {a.status}
-                    </Badge>
-                  </TD>
-                </TR>
-              ))}
-            </TBody>
-          </Table>
-        </div>
-      )}
     </div>
   );
 }
@@ -194,28 +224,6 @@ export function FormsPanel({ files }: { files: { id: string; name: string; uploa
         </TBody>
       </Table>
     </div>
-  );
-}
-
-export function TimelinePanel({
-  events,
-}: {
-  events: { id: string; label: string; at: string; detail?: string }[];
-}) {
-  if (!events.length) {
-    return <EmptyState title="No timeline events" description="Key employment milestones will appear here." />;
-  }
-  return (
-    <ol className="relative space-y-4 border-l border-border pl-5">
-      {events.map((e) => (
-        <li key={e.id} className="relative">
-          <span className="absolute top-1.5 -left-[1.4rem] size-2.5 rounded-full bg-primary" aria-hidden />
-          <p className="text-sm font-medium">{e.label}</p>
-          {e.detail ? <p className="text-sm text-muted-foreground">{e.detail}</p> : null}
-          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{safeDateLabel(e.at)}</p>
-        </li>
-      ))}
-    </ol>
   );
 }
 

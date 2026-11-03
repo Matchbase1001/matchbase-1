@@ -93,11 +93,21 @@ export function actionRequiredForEmployee(
 }
 
 export function payRunStatusLabel(status: PayRun["status"]): string {
-  if (status === "finalised") return "Posted";
-  if (status === "calculated") return "Draft";
+  if (status === "finalised") return "Finalised (not paid)";
+  if (status === "calculated") return "Calculated";
   if (status === "approved") return "Approved";
   if (status === "needs_recalculation") return "Needs recalc";
   if (status === "cancelled") return "Cancelled";
   if (status === "reversed") return "Reversed";
   return "Draft";
 }
+
+/** High-level native payroll workflow steps (payment / STP / super stay separate). */
+export const PAYROLL_WORKFLOW_STEPS = [
+  "Choose period",
+  "Exceptions",
+  "Calculate",
+  "Review",
+  "Finalise",
+  "Payment / reporting",
+] as const;

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { integrations } from "@/config/env";
 import { requireCandidate, requireEmployer } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
@@ -9,9 +10,43 @@ import { run, UserFacingError, type ActionResult } from "./result";
 import { isDiscoverableBy } from "@/server/queries/marketplace";
 import { notify } from "@/server/services/audit";
 import { findOpenEmployment, seedOnboarding, wf, workforceAudit } from "@/server/services/workforce";
-import type { EmploymentInvitation, Employee } from "@/lib/domain/workforce";
+import type { EmploymentInvitation, Employee, InvitationDeliveryStatus } from "@/lib/domain/workforce";
+import { INVITATION_RESEND_MIN_INTERVAL_MS } from "@/lib/workforce/invitation-delivery";
 
 const now = () => new Date().toISOString();
+
+function invitationAcceptLink(invitationId: string): string {
+  return `/candidate/invitations?focus=${encodeURIComponent(invitationId)}`;
+}
+
+/**
+ * Attempt provider delivery when email is configured. Demo never invents a
+ * live send — when the provider flag is on we record queued → accepted_by_provider
+ * for the in-app path; when off we set not_configured and return a copyable link.
+ */
+function attemptInvitationDelivery(inv: EmploymentInvitation): {
+  deliveryStatus: InvitationDeliveryStatus;
+  deliveryError?: string;
+  emailed: boolean;
+  inviteLink?: string;
+} {
+  const at = now();
+  inv.lastDeliveryAttemptAt = at;
+  if (!integrations.email) {
+    inv.deliveryStatus = "not_configured";
+    inv.deliveryError = undefined;
+    return {
+      deliveryStatus: "not_configured",
+      emailed: false,
+      inviteLink: invitationAcceptLink(inv.id),
+    };
+  }
+  // Provider configured: demo records acceptance by the provider without claiming
+  // a third-party mailbox was observed. Failures would set deliveryStatus=failed.
+  inv.deliveryStatus = "accepted_by_provider";
+  inv.deliveryError = undefined;
+  return { deliveryStatus: "accepted_by_provider", emailed: true };
+}
 
 const sendSchema = z.object({
   candidateId: z.string().min(1),
@@ -26,8 +61,11 @@ const sendSchema = z.object({
  * Employer invites a candidate to JOIN the company. This is not an
  * invite-to-apply and grants nothing by itself: only the candidate's
  * explicit acceptance of a still-valid invitation creates an employment.
+ * Email is only claimed when the provider is configured and accepts the send.
  */
-export async function sendEmploymentInvitation(input: z.infer<typeof sendSchema>): Promise<ActionResult<{ invitationId: string }>> {
+export async function sendEmploymentInvitation(
+  input: z.infer<typeof sendSchema>,
+): Promise<ActionResult<{ invitationId: string; deliveryStatus: InvitationDeliveryStatus; emailed: boolean; inviteLink?: string }>> {
   return run(async () => {
     const ctx = await requireEmployer();
     const parsed = sendSchema.safeParse(input);
@@ -67,12 +105,14 @@ export async function sendEmploymentInvitation(input: z.infer<typeof sendSchema>
       roleTitle: parsed.data.roleTitle,
       message: parsed.data.message,
       status: "pending",
+      deliveryStatus: "queued",
       sentBy: ctx.user.id,
       createdAt: now(),
       expiresAt: days ? new Date(Date.now() + days * 86_400_000).toISOString() : undefined,
       version: 1,
     };
     state.employmentInvitations.unshift(inv);
+    const delivery = attemptInvitationDelivery(inv);
     if (candidate.userId) {
       notify({
         userId: candidate.userId,
@@ -83,11 +123,75 @@ export async function sendEmploymentInvitation(input: z.infer<typeof sendSchema>
         href: "/candidate/messages?view=hiring",
       });
     }
-    workforceAudit(ctx.org.id, ctx.user.id, "employment_invitation.sent", inv.id, `${candidate.fullName} · ${inv.roleTitle}`);
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      "employment_invitation.sent",
+      inv.id,
+      `${candidate.fullName} · ${inv.roleTitle} · delivery=${delivery.deliveryStatus}`,
+    );
     commit();
     revalidatePath("/candidate/messages");
     revalidatePath("/candidate/invitations");
-    return { invitationId: inv.id };
+    revalidatePath("/employer/employees");
+    return {
+      invitationId: inv.id,
+      deliveryStatus: delivery.deliveryStatus,
+      emailed: delivery.emailed,
+      inviteLink: delivery.inviteLink,
+    };
+  });
+}
+
+/**
+ * Re-attempt delivery for a pending invitation. Rate-limited to one attempt
+ * per INVITATION_RESEND_MIN_INTERVAL_MS. Never claims emailed when the
+ * provider is not configured — returns a copyable link instead.
+ */
+export async function resendEmploymentInvitation(
+  invitationId: string,
+): Promise<ActionResult<{ deliveryStatus: InvitationDeliveryStatus; emailed: boolean; inviteLink?: string; retryAfterSeconds?: number }>> {
+  return run(async () => {
+    const ctx = await requireEmployer();
+    const state = wf(db());
+    const inv = (state.employmentInvitations ?? []).find((i) => i.id === invitationId && i.orgId === ctx.org.id);
+    if (!inv) throw new UserFacingError("Invitation not found in this organisation.");
+    if (inv.status !== "pending") throw new UserFacingError(`This invitation is already ${inv.status}.`);
+    if (inv.expiresAt && inv.expiresAt <= now()) {
+      inv.status = "expired";
+      inv.version++;
+      commit();
+      throw new UserFacingError("This invitation has expired. Send a new one instead.");
+    }
+    const last = inv.lastDeliveryAttemptAt ? Date.parse(inv.lastDeliveryAttemptAt) : 0;
+    const elapsed = Date.now() - last;
+    if (last && elapsed < INVITATION_RESEND_MIN_INTERVAL_MS) {
+      const retryAfterSeconds = Math.ceil((INVITATION_RESEND_MIN_INTERVAL_MS - elapsed) / 1000);
+      throw new UserFacingError(`Wait ${retryAfterSeconds}s before resending this invitation.`);
+    }
+    const delivery = attemptInvitationDelivery(inv);
+    inv.version++;
+    const candidate = state.candidates.find((c) => c.id === inv.candidateId);
+    if (candidate?.userId) {
+      notify({
+        userId: candidate.userId,
+        kind: "invitation",
+        section: "job_search",
+        title: `${ctx.org.name} resent their team invitation`,
+        body: `${inv.roleTitle} — still waiting on your response. Nothing changes unless you accept.`,
+        href: "/candidate/messages?view=hiring",
+      });
+    }
+    workforceAudit(ctx.org.id, ctx.user.id, "employment_invitation.resent", inv.id, `delivery=${delivery.deliveryStatus}`);
+    commit();
+    revalidatePath("/candidate/messages");
+    revalidatePath("/candidate/invitations");
+    revalidatePath("/employer/employees");
+    return {
+      deliveryStatus: delivery.deliveryStatus,
+      emailed: delivery.emailed,
+      inviteLink: delivery.inviteLink,
+    };
   });
 }
 

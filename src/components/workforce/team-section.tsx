@@ -1,7 +1,7 @@
 import { buildThreadMessage, everyoneElseReadAt } from "@/lib/chat/message";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
-import { canUseTeamChat, teamPeople, unreadTeamCount, visibleTeamConversations } from "@/server/services/team-chat";
+import { canUseTeamChat, sliceTeamMessages, teamPeople, unreadTeamCount, visibleTeamConversations } from "@/server/services/team-chat";
 import { TeamChatPanel, type TeamConvoProp, type TeamPersonProp, type TeamWorkplaceProp } from "./team-chat-panel";
 
 /** Server-built Team tab content for Messages (used from both employer and employee sides). */
@@ -22,23 +22,27 @@ export function TeamSection({
   const targetEmployee = employeeId ? (state.employees ?? []).find((e) => e.id === employeeId) : undefined;
   const preferPeerUserId = targetEmployee?.userId;
   const nameOf = (id: string) => state.users.find((u) => u.id === id)?.name ?? (state.employees ?? []).find((e) => e.userId === id)?.fullName ?? "Teammate";
-  const conversations: TeamConvoProp[] = convos.map((c) => ({
-    id: c.id, orgId: c.orgId, kind: c.kind,
-    title: c.kind === "workplace" ? (c.title ?? "Workplace") : nameOf(c.memberUserIds.find((m) => m !== userId) ?? userId),
-    unread: unreadTeamCount(c, userId),
-    messages: c.messages.slice(-50).map((m) =>
-      buildThreadMessage({
-        message: m,
-        all: c.messages,
-        viewerId: userId,
-        side: m.senderUserId === userId ? "right" : "left",
-        senderName: nameOf(m.senderUserId),
-        nameOf,
-        conversationId: c.id,
-        peerReadAt: everyoneElseReadAt(c.memberUserIds, c.lastReadBy, userId),
-      }),
-    ),
-  }));
+  const conversations: TeamConvoProp[] = convos.map((c) => {
+    const { page, hasEarlier } = sliceTeamMessages(c.messages);
+    return {
+      id: c.id, orgId: c.orgId, kind: c.kind,
+      title: c.kind === "workplace" ? (c.title ?? "Workplace") : nameOf(c.memberUserIds.find((m) => m !== userId) ?? userId),
+      unread: unreadTeamCount(c, userId),
+      hasEarlier,
+      messages: page.map((m) =>
+        buildThreadMessage({
+          message: m,
+          all: c.messages,
+          viewerId: userId,
+          side: m.senderUserId === userId ? "right" : "left",
+          senderName: nameOf(m.senderUserId),
+          nameOf,
+          conversationId: c.id,
+          peerReadAt: everyoneElseReadAt(c.memberUserIds, c.lastReadBy, userId),
+        }),
+      ),
+    };
+  });
   const orgIds = new Set<string>();
   for (const e of state.employees ?? []) if (e.userId === userId && e.status === "active") orgIds.add(e.orgId);
   for (const m of state.members ?? []) if (m.userId === userId) orgIds.add(m.orgId);

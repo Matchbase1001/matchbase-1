@@ -6,12 +6,16 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Field } from "@/components/ui/form-controls";
 import { Checkbox } from "@/components/ui/primitives";
-import { sendEmploymentInvitation, withdrawEmploymentInvitation } from "@/server/actions/employment-invitations";
+import { sendEmploymentInvitation } from "@/server/actions/employment-invitations";
+import { EmploymentInvitationStatusChip, type InvitationStatusProp } from "@/components/workforce/employment-invitation-status";
 
 export interface ExistingInvitationProp {
   id: string;
   status: "pending" | "accepted" | "declined" | "expired" | "withdrawn";
   roleTitle: string;
+  deliveryStatus?: InvitationStatusProp["deliveryStatus"];
+  deliveryError?: string;
+  lastDeliveryAttemptAt?: string;
 }
 
 /**
@@ -43,25 +47,16 @@ export function InviteToCompany({
 
   if (existing?.status === "pending") {
     return (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-warning-bg px-2 py-0.5 text-[11px] font-medium text-warning-fg">Invitation pending · {existing.roleTitle}</span>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={pending}
-          onClick={() =>
-            start(async () => {
-              const res = await withdrawEmploymentInvitation(existing.id);
-              if (res.ok) {
-                toast.success("Invitation withdrawn.");
-                router.refresh();
-              } else toast.error(res.error);
-            })
-          }
-        >
-          Withdraw
-        </Button>
-      </span>
+      <EmploymentInvitationStatusChip
+        invitation={{
+          id: existing.id,
+          status: existing.status,
+          roleTitle: existing.roleTitle,
+          deliveryStatus: existing.deliveryStatus,
+          deliveryError: existing.deliveryError,
+          lastDeliveryAttemptAt: existing.lastDeliveryAttemptAt,
+        }}
+      />
     );
   }
   if (existing?.status === "accepted") {
@@ -93,7 +88,23 @@ export function InviteToCompany({
             expiresInDays: includeExpiry ? days : null,
           });
           if (res.ok) {
-            toast.success(`Invitation sent to ${candidateName}. They choose whether to accept — nothing is granted yet.`);
+            if (res.data!.emailed) {
+              toast.success(`Invitation emailed to ${candidateName}. They choose whether to accept — nothing is granted yet.`);
+            } else if (res.data!.inviteLink) {
+              const link = res.data!.inviteLink.startsWith("http")
+                ? res.data!.inviteLink
+                : `${window.location.origin}${res.data!.inviteLink}`;
+              try {
+                await navigator.clipboard.writeText(link);
+              } catch {
+                /* ignore */
+              }
+              toast.success(
+                `Invitation created for ${candidateName}. Email isn’t configured — link copied. Nothing was emailed.`,
+              );
+            } else {
+              toast.success(`Invitation created for ${candidateName}. Email isn’t configured — share via Matchbase inbox.`);
+            }
             setOpen(false);
             router.refresh();
           } else toast.error(res.error);

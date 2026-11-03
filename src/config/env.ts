@@ -3,8 +3,9 @@ import { z } from "zod";
 
 /**
  * Server environment, validated once at import time. Optional integrations
- * (Supabase, Stripe, AI, email) fall back to clearly labelled demo adapters
- * when their credentials are absent.
+ * (Stripe, AI, email) fall back to clearly labelled demo adapters when their
+ * credentials are absent. APP_DATA_MODE=supabase never falls back to demo:
+ * missing Supabase credentials fail boot with the exact variable names.
  */
 const optionalString = z
   .string()
@@ -53,9 +54,17 @@ if (!parsed.success) {
 const raw = parsed.data;
 
 if (raw.APP_DATA_MODE === "supabase") {
-  throw new Error(
-    "APP_DATA_MODE=supabase is not wired into the runtime yet. The schema, RLS policies and seed live in supabase/; the app currently serves data through the demo adapter only. Use APP_DATA_MODE=demo.",
-  );
+  const required = [
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+  ] as const;
+  const missing = required.filter((key) => !raw[key]);
+  if (missing.length > 0) {
+    throw new Error(
+      `APP_DATA_MODE=supabase requires: ${missing.join(", ")}. Set these environment variables, or use APP_DATA_MODE=demo.`,
+    );
+  }
 }
 
 // `next build` imports route modules to collect page data; the secret is only required once the server runs.

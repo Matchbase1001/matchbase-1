@@ -39,12 +39,12 @@ export default async function SuperBatchDetailPage({
   const status = batchStatus(run);
   const paidLabel =
     status === "Paid"
-      ? "Payment paid"
+      ? "Lodged in demo (not a live fund payment)"
       : status === "Awaiting approval"
         ? "Awaiting authorisation"
         : status === "Unpaid"
-          ? "Payment unpaid"
-          : "Payment draft";
+          ? "Unlodged (demo)"
+          : "Draft batch";
 
   return (
     <>
@@ -100,7 +100,7 @@ export default async function SuperBatchDetailPage({
             <div>
               <dt className="text-[12px] text-[#6b7785]">
                 <span className="inline-flex items-center gap-1">
-                  Paid date
+                  Lodged date (demo)
                   <Info className="size-3.5 text-[#6b7785]" aria-hidden />
                 </span>
               </dt>

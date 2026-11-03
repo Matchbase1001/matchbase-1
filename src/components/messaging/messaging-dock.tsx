@@ -17,7 +17,6 @@ import {
 import { toast } from "sonner";
 import { MessageThread } from "@/components/chat/message-thread";
 import { editChatMessage, forwardChatMessage, markConversationRead, markConversationUnread, sendChatMessage, toggleChatReaction, toggleConversationStarred, togglePinChatMessage, unsendChatMessage } from "@/server/actions/chat";
-import { editTeamMessage, forwardTeamMessage, markTeamRead, sendTeamComposer, togglePinTeamMessage, toggleTeamReaction, unsendTeamMessage } from "@/server/actions/team-chat";
 import type { DockConversation, DockSide } from "@/lib/chat/messaging-dock";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
@@ -85,20 +84,31 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
     return map;
   }, [hiring, workplace]);
 
+  // Dock composer is hiring-only; workplace ids deep-link to Team messages.
+  const hiringIds = useMemo(() => new Set(hiring.map((c) => c.id)), [hiring]);
   const list = (side === "hiring" ? hiring : workplace).filter((c) => !archived.has(c.id));
   const unreadSide = list.filter((c) => c.unread && !muted.has(c.id)).length;
-  const active = activeId ? byId.get(activeId) : undefined;
-  const openTabs = openIds.map((id) => byId.get(id)).filter(Boolean) as DockConversation[];
+  const active = activeId && hiringIds.has(activeId) ? byId.get(activeId) : undefined;
+  const openTabs = openIds
+    .filter((id) => hiringIds.has(id))
+    .map((id) => byId.get(id))
+    .filter(Boolean) as DockConversation[];
 
   const openChat = (c: DockConversation) => {
+    // Workplace team chat lives on the Messages page — dock only deep-links so
+    // we do not run a second competing workplace composer.
+    if (c.side === "workplace") {
+      setListOpen(false);
+      router.push(c.href);
+      return;
+    }
     setSide(c.side);
     setOpenIds((ids) => (ids.includes(c.id) ? ids : [...ids, c.id].slice(-4)));
     setActiveId(c.id);
     setChatExpanded(false);
     setListOpen(false);
     start(async () => {
-      if (c.side === "hiring") await markConversationRead(c.id);
-      else await markTeamRead(c.id);
+      await markConversationRead(c.id);
       router.refresh();
     });
   };
@@ -252,54 +262,40 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
             <MessageThread
               fill
               messages={active.messages}
-              forwardTargets={(active.side === "hiring" ? hiring : workplace)
-                .filter((c) => c.id !== active.id)
-                .map((c) => ({ id: c.id, label: c.title }))}
-              onSend={async ({ body, replyToId, files, clientId }) => {
-                if (active.side === "hiring") {
-                  const form = new FormData();
-                  form.set("conversationId", active.id);
-                  form.set("body", body);
-                  if (replyToId) form.set("replyToId", replyToId);
-                  for (const file of files) form.append("file", file);
-                  const res = await sendChatMessage(form);
-                  if (!res.ok) return { ok: false, error: res.error };
-                  router.refresh();
-                  return { ok: true };
-                }
+              forwardTargets={hiring.filter((c) => c.id !== active.id).map((c) => ({ id: c.id, label: c.title }))}
+              onSend={async ({ body, replyToId, files }) => {
                 const form = new FormData();
                 form.set("conversationId", active.id);
                 form.set("body", body);
-                form.set("clientId", clientId);
                 if (replyToId) form.set("replyToId", replyToId);
                 for (const file of files) form.append("file", file);
-                const res = await sendTeamComposer(form);
+                const res = await sendChatMessage(form);
                 if (!res.ok) return { ok: false, error: res.error };
                 router.refresh();
                 return { ok: true };
               }}
               onEdit={async (messageId, body) => {
-                const res = active.side === "hiring" ? await editChatMessage(active.id, messageId, body) : await editTeamMessage(active.id, messageId, body);
+                const res = await editChatMessage(active.id, messageId, body);
                 if (res.ok) router.refresh();
                 return res.ok ? { ok: true } : { ok: false, error: res.error };
               }}
               onUnsend={async (messageId) => {
-                const res = active.side === "hiring" ? await unsendChatMessage(active.id, messageId) : await unsendTeamMessage(active.id, messageId);
+                const res = await unsendChatMessage(active.id, messageId);
                 if (res.ok) router.refresh();
                 return res.ok ? { ok: true } : { ok: false, error: res.error };
               }}
               onPin={async (messageId) => {
-                const res = active.side === "hiring" ? await togglePinChatMessage(active.id, messageId) : await togglePinTeamMessage(active.id, messageId);
+                const res = await togglePinChatMessage(active.id, messageId);
                 if (res.ok) router.refresh();
                 return res.ok ? { ok: true } : { ok: false, error: res.error };
               }}
               onReact={async (messageId, emoji) => {
-                const res = active.side === "hiring" ? await toggleChatReaction(active.id, messageId, emoji) : await toggleTeamReaction(active.id, messageId, emoji);
+                const res = await toggleChatReaction(active.id, messageId, emoji);
                 if (res.ok) router.refresh();
                 return res.ok ? { ok: true } : { ok: false, error: res.error };
               }}
               onForward={async (messageId, targetId) => {
-                const res = active.side === "hiring" ? await forwardChatMessage(active.id, messageId, targetId) : await forwardTeamMessage(active.id, messageId, targetId);
+                const res = await forwardChatMessage(active.id, messageId, targetId);
                 if (res.ok) router.refresh();
                 return res.ok ? { ok: true } : { ok: false, error: res.error };
               }}
@@ -348,6 +344,38 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
                 <li className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {side === "hiring" ? "No hiring chats yet. Message a candidate from their application." : "No workplace chats yet."}
                 </li>
+              ) : side === "workplace" ? (
+                <>
+                  <li className="border-b border-border px-3 py-2 text-[12px] text-muted-foreground">
+                    Opens Team messages — the dock does not duplicate workplace chat.
+                  </li>
+                  {list.map((c) => (
+                    <li key={c.id}>
+                      <Link
+                        href={c.href}
+                        onClick={() => setListOpen(false)}
+                        className="flex w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-surface-subtle"
+                      >
+                        <span className="relative shrink-0">
+                          <Avatar name={c.title} src={c.avatarUrl} className="size-10" />
+                          {c.unread ? <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-positive-fg ring-2 ring-surface" /> : null}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className={cn("block truncate text-sm", c.unread ? "font-semibold" : "font-medium")}>{c.title}</span>
+                          <span className="block truncate text-[12px] text-muted-foreground">{c.subtitle}</span>
+                          <span className={cn("mt-0.5 block truncate text-[13px]", c.unread ? "font-medium text-foreground" : "text-muted-foreground")}>
+                            {c.preview}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                  <li className="border-t border-border px-3 py-2">
+                    <Link href="/employer/messages/team" className="text-sm font-medium text-primary hover:underline" onClick={() => setListOpen(false)}>
+                      Open Team messages
+                    </Link>
+                  </li>
+                </>
               ) : (
                 list.map((c) => (
                   <li key={c.id}>

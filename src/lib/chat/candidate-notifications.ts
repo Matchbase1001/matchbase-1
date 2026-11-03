@@ -25,6 +25,8 @@ export function candidateNotificationSection(
     href.includes("view=team") ||
     href.includes("view=schedule") ||
     href.includes("view=timesheets") ||
+    href.includes("view=pay") ||
+    href.includes("view=more") ||
     href.includes("view=employment")
   ) {
     // Offers live under My Job routes but are recruitment — callers should set section.

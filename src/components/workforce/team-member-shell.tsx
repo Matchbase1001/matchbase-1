@@ -4,13 +4,18 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/misc";
 import { Badge } from "@/components/ui/badge";
-import { TEAM_DETAIL_TABS, type TeamDetailTabId } from "@/lib/workforce/team-list";
+import { visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
 import { TeamMemberProfileForm } from "@/components/workforce/team-member-profile-form";
+import { OffboardingWizardTrigger } from "@/components/workforce/offboarding-wizard";
+import { EmploymentInvitationStatusChip, type InvitationStatusProp } from "@/components/workforce/employment-invitation-status";
 
 export function TeamMemberShell({
   employee,
   workplaces,
   tab,
+  canViewPayroll = false,
+  canOffboard = false,
+  invitation,
   children,
 }: {
   employee: {
@@ -28,8 +33,13 @@ export function TeamMemberShell({
   };
   workplaces: { id: string; label: string }[];
   tab: TeamDetailTabId;
+  canViewPayroll?: boolean;
+  canOffboard?: boolean;
+  invitation?: InvitationStatusProp | null;
   children: React.ReactNode;
 }) {
+  const tabs = visibleTeamDetailTabs(canViewPayroll);
+  const canEnd = canOffboard && employee.status !== "ended" && employee.status !== "inactive";
   return (
     <div data-testid="team-member-detail">
       <p className="text-[13px] text-muted-foreground">
@@ -49,17 +59,27 @@ export function TeamMemberShell({
               <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">{employee.fullName}</h1>
               {employee.teamAccess === "admin" ? <Badge tone="primary">Admin</Badge> : null}
               {employee.status === "onboarding" ? <Badge tone="warning">Onboarding</Badge> : null}
-              {employee.status === "ended" || employee.status === "inactive" ? <Badge tone="neutral">Archived</Badge> : null}
+              {employee.status === "ended" || employee.status === "inactive" ? <Badge tone="neutral">Former</Badge> : null}
             </div>
             <p className="mt-1 text-[15px] text-muted-foreground">{employee.roleTitle || "Team member"}</p>
+            {invitation ? (
+              <div className="mt-2">
+                <EmploymentInvitationStatusChip invitation={invitation} />
+              </div>
+            ) : null}
           </div>
         </div>
+        {canEnd ? <OffboardingWizardTrigger employeeId={employee.id} employeeName={employee.fullName} canOffboard /> : null}
       </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
         <aside className="space-y-4 rounded-xl border border-border bg-surface/80 p-4 backdrop-blur-sm">
           <h2 className="text-sm font-semibold text-foreground">Personal details</h2>
-          <TeamMemberProfileForm employee={employee} workplaces={workplaces} canMessage={!!employee.userId} />
+          <TeamMemberProfileForm
+            employee={employee}
+            workplaces={workplaces}
+            canMessage={!!employee.userId && employee.status !== "ended" && employee.status !== "inactive"}
+          />
         </aside>
 
         <div className="min-w-0">
@@ -67,7 +87,7 @@ export function TeamMemberShell({
             aria-label="Team member sections"
             className="relative flex gap-1 overflow-x-auto rounded-xl border border-border/70 bg-surface/60 px-1.5 pt-1.5 backdrop-blur-sm"
           >
-            {TEAM_DETAIL_TABS.map((t) => {
+            {tabs.map((t) => {
               const active = t.id === tab;
               return (
                 <Link

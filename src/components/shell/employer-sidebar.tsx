@@ -139,7 +139,7 @@ function WorkspaceSwitch({ active, choose, collapsed }: { active: Workspace; cho
   );
 }
 const ADMIN: NavItem[] = [
-  { key: "team", label: "Team", icon: ShieldUser },
+  { key: "team", label: "Access & permissions", icon: ShieldUser },
   { key: "billing", label: "Billing", icon: CreditCard },
   { key: "settings", label: "Settings", icon: Settings },
 ];

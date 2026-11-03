@@ -6,7 +6,15 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 import type { Employee } from "@/lib/domain/workforce";
-import { filterTeamEmployees, formatTeamDate, splitEmployeeName, tenureLabel, type TeamListTab } from "@/lib/workforce/team-list";
+import { employmentStatusLabel, teamMemberNextAction } from "@/lib/workforce/employment-lifecycle";
+import {
+  employmentTypeLabel,
+  filterTeamEmployees,
+  parseTeamListTab,
+  workplaceLabelsForEmployee,
+  type TeamListTab,
+  type TeamMoveDestination,
+} from "@/lib/workforce/team-list";
 import { moveTeamMembers } from "@/server/actions/workforce";
 import { Avatar } from "@/components/ui/misc";
 import { Badge } from "@/components/ui/badge";
@@ -15,37 +23,47 @@ import { Input } from "@/components/ui/form-controls";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import { EmployeeCsvImportButton } from "@/components/workforce/employee-csv-import";
+import { OffboardingFromSelection } from "@/components/workforce/offboarding-wizard";
+import { EmploymentInvitationStatusChip, type InvitationStatusProp } from "@/components/workforce/employment-invitation-status";
 
-const MOVE_LABELS: Record<TeamListTab, string> = {
-  users: "Users",
-  admins: "Admins",
-  archived: "Archived",
+const TAB_LABELS: Record<TeamListTab, string> = {
+  active: "Active",
+  onboarding: "Onboarding",
+  former: "Former",
 };
 
 export function MyTeamTable({
   employees,
   counts,
+  workplaces,
+  openOnboardingByEmployee = {},
+  canFlags,
+  invitationsByEmployeeId = {},
 }: {
   employees: Employee[];
-  counts: { users: number; admins: number; archived: number };
+  counts: { active: number; onboarding: number; former: number };
+  workplaces: { id: string; label: string }[];
+  openOnboardingByEmployee?: Record<string, number>;
+  canFlags: { manageAccess: boolean; offboard: boolean; import: boolean };
+  invitationsByEmployeeId?: Record<string, InvitationStatusProp>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const tabParam = sp.get("tab");
-  const tab: TeamListTab = tabParam === "admins" || tabParam === "archived" ? tabParam : "users";
+  const tab = parseTeamListTab(sp.get("tab"));
   const q = sp.get("q") ?? "";
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [pending, start] = useTransition();
+  const [adminDetails, setAdminDetails] = useState(false);
 
   const rows = useMemo(() => filterTeamEmployees(employees, tab, q), [employees, tab, q]);
   const selectedIds = rows.filter((r) => selected[r.id]).map((r) => r.id);
   const allSelected = rows.length > 0 && rows.every((r) => selected[r.id]);
-  const destinations = (["users", "admins", "archived"] as TeamListTab[]).filter((d) => d !== tab);
 
   function setTab(next: TeamListTab) {
     const params = new URLSearchParams(sp.toString());
-    if (next === "users") params.delete("tab");
+    if (next === "active") params.delete("tab");
     else params.set("tab", next);
     setSelected({});
     router.replace(`${pathname}?${params.toString()}`);
@@ -58,7 +76,7 @@ export function MyTeamTable({
     router.replace(`${pathname}?${params.toString()}`);
   }
 
-  function moveSelected(destination: TeamListTab) {
+  function moveSelected(destination: TeamMoveDestination, successLabel: string) {
     if (!selectedIds.length) return;
     start(async () => {
       const res = await moveTeamMembers({ employeeIds: selectedIds, destination });
@@ -66,17 +84,19 @@ export function MyTeamTable({
         toast.error(res.error);
         return;
       }
-      toast.success(`Moved ${res.data?.moved ?? selectedIds.length} to ${MOVE_LABELS[destination]}`);
+      toast.success(`${successLabel} · ${res.data?.moved ?? selectedIds.length} people`);
       setSelected({});
       router.refresh();
     });
   }
 
   const tabs: { id: TeamListTab; label: string; count: number }[] = [
-    { id: "users", label: "Users", count: counts.users },
-    { id: "admins", label: "Admins", count: counts.admins },
-    { id: "archived", label: "Archived", count: counts.archived },
+    { id: "active", label: TAB_LABELS.active, count: counts.active },
+    { id: "onboarding", label: TAB_LABELS.onboarding, count: counts.onboarding },
+    { id: "former", label: TAB_LABELS.former, count: counts.former },
   ];
+
+  const showBulk = selectedIds.length > 0 && (canFlags.offboard || canFlags.manageAccess);
 
   return (
     <div className="space-y-4" data-testid="my-team-table">
@@ -113,20 +133,63 @@ export function MyTeamTable({
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        {selectedIds.length > 0 ? (
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Checkbox checked={adminDetails} onCheckedChange={(c) => setAdminDetails(c === true)} aria-label="Show admin details" />
+          Admin details
+        </label>
+        <EmployeeCsvImportButton canImport={canFlags.import} />
+        {canFlags.offboard && tab !== "former" && selectedIds.length === 1 ? (
+          <OffboardingFromSelection
+            employeeId={selectedIds[0]!}
+            employeeName={rows.find((r) => r.id === selectedIds[0])?.fullName ?? "Team member"}
+            canOffboard
+          />
+        ) : null}
+        {showBulk ? (
           <div className="flex flex-wrap items-center gap-2" data-testid="my-team-bulk-actions">
             <span className="text-sm text-muted-foreground">{selectedIds.length} selected</span>
-            {destinations.map((d) => (
-              <Button key={d} type="button" variant="secondary" size="sm" disabled={pending} onClick={() => moveSelected(d)}>
-                Move to {MOVE_LABELS[d]}
+            {canFlags.offboard && tab !== "former" && selectedIds.length > 1 ? (
+              <Button
+                key="end"
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={pending}
+                onClick={() => moveSelected("archived", "Employment ended — moved to Former employees")}
+                title="Power action: ends employment for all selected without the guided wizard"
+              >
+                Bulk end employment
               </Button>
-            ))}
+            ) : null}
+            {canFlags.offboard && tab === "former" ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={pending}
+                onClick={() => moveSelected("users", "Reactivated as active")}
+              >
+                Reactivate
+              </Button>
+            ) : null}
+            {canFlags.manageAccess && tab !== "former" ? (
+              <>
+                <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => moveSelected("admins", "Granted admin access")}>
+                  Grant admin access
+                </Button>
+                <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => moveSelected("users", "Set as user access")}>
+                  Set as user
+                </Button>
+              </>
+            ) : null}
           </div>
         ) : null}
       </div>
 
       {rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border bg-surface/60 px-4 py-10 text-center text-sm text-muted-foreground backdrop-blur-sm">No people in this list.</p>
+        <p className="rounded-xl border border-dashed border-border bg-surface/60 px-4 py-10 text-center text-sm text-muted-foreground backdrop-blur-sm">
+          No people in this list.
+        </p>
       ) : (
         <div className="rounded-xl border border-border bg-surface/80 backdrop-blur-sm">
           <Table>
@@ -146,21 +209,27 @@ export function MyTeamTable({
                     aria-label="Select all"
                   />
                 </TH>
-                <TH>First name</TH>
-                <TH>Last name</TH>
-                <TH>Last login</TH>
-                <TH>Employment start</TH>
-                <TH>Title</TH>
-                <TH>Kiosk code</TH>
-                <TH>Date added</TH>
-                <TH>Added by</TH>
+                <TH>Name</TH>
+                <TH>Role</TH>
+                <TH>Location</TH>
+                <TH>Employment type</TH>
+                <TH>Status</TH>
+                <TH>Invitation</TH>
+                <TH>Hours / next action</TH>
+                {adminDetails ? (
+                  <>
+                    <TH>Last login</TH>
+                    <TH>Kiosk code</TH>
+                    <TH>Added by</TH>
+                  </>
+                ) : null}
               </TR>
             </THead>
             <TBody>
               {rows.map((e) => {
-                const { firstName, lastName } = splitEmployeeName(e.fullName);
-                const tenure = tenureLabel(e.startDate);
                 const href = `/employer/employees/${e.id}`;
+                const status = employmentStatusLabel(e.status);
+                const next = teamMemberNextAction(e, openOnboardingByEmployee[e.id] ?? 0);
                 return (
                   <TR key={e.id} data-state={selected[e.id] ? "selected" : undefined}>
                     <TD>
@@ -174,8 +243,8 @@ export function MyTeamTable({
                       <Link href={href} className="flex items-center gap-2 font-medium text-foreground hover:text-primary hover:underline">
                         <Avatar name={e.fullName} className="size-7 text-[10px]" tone={e.teamAccess === "admin" ? "primary" : "neutral"} />
                         <span className="flex items-center gap-1.5">
-                          {firstName}
-                          {e.teamAccess === "admin" && tab === "admins" ? (
+                          {e.fullName}
+                          {e.teamAccess === "admin" ? (
                             <Badge tone="primary" className="px-1.5 py-0 text-[10px]">
                               Admin
                             </Badge>
@@ -185,27 +254,42 @@ export function MyTeamTable({
                     </TD>
                     <TD>
                       <Link href={href} className="hover:text-primary hover:underline">
-                        {lastName || "—"}
+                        {e.roleTitle || "—"}
                       </Link>
                     </TD>
-                    <TD className="tabular-nums text-muted-foreground">{formatTeamDate(e.lastLoginAt)}</TD>
-                    <TD className="text-muted-foreground">
-                      <span className="tabular-nums">{formatTeamDate(e.startDate)}</span>
-                      {tenure ? <span className="text-muted-foreground/80"> · {tenure}</span> : null}
-                    </TD>
-                    <TD>{e.roleTitle || "—"}</TD>
-                    <TD className="font-mono tabular-nums">{e.kioskCode ?? "—"}</TD>
-                    <TD className="tabular-nums text-muted-foreground">{formatTeamDate(e.createdAt)}</TD>
+                    <TD className="text-muted-foreground">{workplaceLabelsForEmployee(e.workplaceIds, workplaces)}</TD>
+                    <TD className="capitalize">{employmentTypeLabel(e.employmentTypes)}</TD>
                     <TD>
-                      {e.addedByName ? (
-                        <span className="flex items-center gap-2">
-                          <Avatar name={e.addedByName} className="size-6 text-[9px]" />
-                          <span className="truncate">{e.addedByName}</span>
-                        </span>
+                      <Badge tone={e.status === "onboarding" || e.status === "pending" ? "warning" : e.status === "ended" || e.status === "inactive" ? "neutral" : "outline"} className="capitalize">
+                        {status}
+                      </Badge>
+                    </TD>
+                    <TD>
+                      {invitationsByEmployeeId[e.id] ? (
+                        <EmploymentInvitationStatusChip invitation={invitationsByEmployeeId[e.id]!} />
+                      ) : e.status === "pending" || e.status === "onboarding" ? (
+                        <span className="text-xs text-muted-foreground">—</span>
                       ) : (
-                        "—"
+                        <span className="text-xs text-muted-foreground">—</span>
                       )}
                     </TD>
+                    <TD className="text-muted-foreground">{next}</TD>
+                    {adminDetails ? (
+                      <>
+                        <TD className="tabular-nums text-muted-foreground">{e.lastLoginAt ? new Date(e.lastLoginAt).toLocaleDateString("en-AU") : "—"}</TD>
+                        <TD className="font-mono tabular-nums">{e.kioskCode ?? "—"}</TD>
+                        <TD>
+                          {e.addedByName ? (
+                            <span className="flex items-center gap-2">
+                              <Avatar name={e.addedByName} className="size-6 text-[9px]" />
+                              <span className="truncate">{e.addedByName}</span>
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </TD>
+                      </>
+                    ) : null}
                   </TR>
                 );
               })}

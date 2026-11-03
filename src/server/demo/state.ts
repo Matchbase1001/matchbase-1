@@ -27,7 +27,7 @@ import type {
   UsageEvent,
   User,
 } from "@/lib/domain/types";
-import type { AbaExport, Contract, Employee, Offer, OnboardingTask, OutboxEvent, PayRun, PayrollHandoff, PayrollProfile, PaySchedule, Payslip, RecruitmentRequest, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
+import type { AbaExport, AttendanceCorrection, AttendanceEvent, Contract, Employee, EmployeeImportBatch, Offer, OffboardingCase, OnboardingTask, OutboxEvent, PayRun, PayrollHandoff, PayrollProfile, PaySchedule, Payslip, RecruitmentRequest, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
 
 export const DEMO_STATE_VERSION = 11;
 
@@ -100,6 +100,8 @@ export interface DemoState {
   employees?: Employee[];
   shiftDemands?: ShiftDemand[];
   shiftAssignments?: ShiftAssignment[];
+  scheduleTemplates?: import("@/lib/domain/workforce").ScheduleTemplate[];
+  shiftSwapRequests?: import("@/lib/domain/workforce").ShiftSwapRequest[];
   extraHoursRequests?: import("@/lib/domain/workforce").ExtraHoursRequest[];
   recruitmentRequests?: RecruitmentRequest[];
   offers?: Offer[];
@@ -109,9 +111,19 @@ export interface DemoState {
   paySchedules?: PaySchedule[];
   payrollHandoffs?: PayrollHandoff[];
   timesheets?: Timesheet[];
+  /** Clock / break punches for attendance → timesheet flows. */
+  attendanceEvents?: AttendanceEvent[];
+  /** Proposed worked-time changes; never mutate AttendanceEvent evidence. */
+  attendanceCorrections?: AttendanceCorrection[];
   payRuns?: PayRun[];
   payslips?: Payslip[];
   abaExports?: AbaExport[];
+  /** Sandbox payment submissions (never real money). */
+  paymentSubmissions?: import("@/lib/domain/workforce").PaymentSubmission[];
+  /** STP sandbox lodging records (never real ATO acceptance for live). */
+  stpSubmissions?: import("@/lib/domain/workforce").StpSubmission[];
+  /** Super sandbox submissions (separate from wage payment). */
+  superSandboxSubmissions?: import("@/lib/domain/workforce").SuperSandboxSubmission[];
   outboxEvents?: OutboxEvent[];
   /** Workplace team messaging (employment-authorised; separate from hiring conversations). */
   teamConversations?: import("@/lib/domain/workforce").TeamConversation[];
@@ -121,6 +133,10 @@ export interface DemoState {
   autoApplyQueue?: import("@/lib/domain/workforce").AutoApplyQueueItem[];
   /** Employer invitations to join a company (acceptance creates the employment). */
   employmentInvitations?: import("@/lib/domain/workforce").EmploymentInvitation[];
+  /** Employee CSV import batches with per-row results. */
+  employeeImportBatches?: EmployeeImportBatch[];
+  /** Guided offboarding cases (distinct from archive/hide). */
+  offboardingCases?: OffboardingCase[];
   /** Bumps when My Team demo staff layout needs a one-time reset (moves still persist after). */
   teamDemoRevision?: number;
 }

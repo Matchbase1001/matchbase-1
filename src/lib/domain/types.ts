@@ -181,6 +181,24 @@ export interface VerificationSubmission {
   note?: string;
 }
 
+/** Native payroll GL / payslip preferences persisted on the org (demo store). */
+export interface PayrollOrgSettings {
+  bankAccount: string;
+  payg: string;
+  wagesExpense: string;
+  wagesPayable: string;
+  superLiability: string;
+  superExpense: string;
+  employeeGroups: string;
+  timesheetCategories: string;
+  showAnnualSalary: boolean;
+  showEmploymentBasis: boolean;
+  helpBannerHidden: boolean;
+  setupBannerHidden: boolean;
+  updatedAt?: ISODate;
+  history: { at: ISODate; byUserId: ID; byName: string; detail: string }[];
+}
+
 export interface OrganisationSettings {
   defaultCurrency: string;
   timezone: string;
@@ -188,6 +206,15 @@ export interface OrganisationSettings {
   clarificationResponseDays: number;
   clarificationMaxReminders: number;
   pipelineStages: PipelineStageDef[];
+  /** Optional native payroll organisation settings (demo persistence). */
+  payroll?: PayrollOrgSettings;
+  /**
+   * Attendance clocking policy.
+   * - unset / "casual_part_time_only" (default): casual & part_time must clock
+   * - true: everyone who is not salaried full-time must clock
+   * - false: clocking optional for all (salaried full-time never forced)
+   */
+  requireClocking?: boolean | "casual_part_time_only";
 }
 
 export type PermissionLevel = "standard" | "enhanced" | "full";

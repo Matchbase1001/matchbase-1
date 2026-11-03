@@ -173,6 +173,8 @@ export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoS
   state.employees ??= [];
   state.shiftDemands ??= [];
   state.shiftAssignments ??= [];
+  state.scheduleTemplates ??= [];
+  state.shiftSwapRequests ??= [];
   state.recruitmentRequests ??= [];
   state.offers ??= [];
   state.contracts ??= [];
@@ -181,11 +183,18 @@ export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoS
   state.paySchedules ??= [];
   state.payrollHandoffs ??= [];
   state.timesheets ??= [];
+  state.attendanceEvents ??= [];
+  state.attendanceCorrections ??= [];
   state.payRuns ??= [];
   state.payslips ??= [];
   state.abaExports ??= [];
+  state.paymentSubmissions ??= [];
+  state.stpSubmissions ??= [];
+  state.superSandboxSubmissions ??= [];
   state.outboxEvents ??= [];
   state.employmentInvitations ??= [];
+  state.employeeImportBatches ??= [];
+  state.offboardingCases ??= [];
 
   consolidateDuplicateEmployees(state);
   // Call after collections exist; function is declared below (hoisted).
