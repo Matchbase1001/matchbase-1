@@ -98,6 +98,17 @@ describe("no silent demo fallback", () => {
     }
   });
 
+  it("demo store db() is forbidden in supabase mode (no silent fallback)", async () => {
+    mutableEnv.APP_DATA_MODE = "supabase";
+    const { db } = await import("@/server/demo/store");
+    expect(() => db()).toThrow(StorageError);
+    try {
+      db();
+    } catch (err) {
+      expect((err as StorageError).code).toBe("forbidden");
+    }
+  });
+
   it("demo repo version conflicts surface as StorageError(conflict), not a silent overwrite", async () => {
     mutableEnv.APP_DATA_MODE = "demo";
     const repo = getWorkforceRepo();

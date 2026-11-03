@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useTransition } from "react";
+import { useSyncExternalStore, useTransition } from "react";
 import { Bell, Check, ChevronDown, KeyRound, LogOut, Repeat, Building, UserRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,17 @@ import { Avatar } from "@/components/ui/misc";
 import { demoLogin, logout, switchOrganisation } from "@/server/actions/auth";
 import { markAllNotificationsRead, markNotificationRead } from "@/server/actions/notifications";
 import { clearAttendanceQueueForUser } from "@/components/workforce/attendance-offline";
-import { relativeTime, cn } from "@/lib/utils";
+import { formatDate, relativeTime, cn } from "@/lib/utils";
+
+/** Stable on the server; relative after hydrate (avoids clock-skew hydration warnings). */
+function NotificationTime({ iso }: { iso: string }) {
+  const label = useSyncExternalStore(
+    () => () => {},
+    () => relativeTime(iso),
+    () => formatDate(iso),
+  );
+  return <p className="mt-0.5 text-xs text-muted-foreground">{label}</p>;
+}
 
 export interface NotificationItem {
   id: string;
@@ -60,7 +70,7 @@ export function NotificationsBell({ items, inboxHref }: { items: NotificationIte
                 <div className="min-w-0">
                   <p className="text-sm font-medium">{n.title}</p>
                   <p className="line-clamp-2 text-[13px] text-muted-foreground">{n.body}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{relativeTime(n.createdAt)}</p>
+                  <NotificationTime iso={n.createdAt} />
                 </div>
               </div>
             );

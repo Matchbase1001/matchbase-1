@@ -7,25 +7,29 @@ import { EmployeeCsvImportButton } from "@/components/workforce/employee-csv-imp
 import { employeeInTeamTab } from "@/lib/workforce/team-list";
 import { employerTeamHref } from "@/lib/workforce/workplace-hrefs";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { wf } from "@/server/services/workforce";
 
 export const metadata: Metadata = { title: "My Team" };
 
 export default async function EmployeesPage() {
   const ctx = await requireEmployer("employees:view");
-  const state = wf(db());
-  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
+  const workforce = await loadOrgWorkforce(ctx.org.id);
+  const employees = workforce.employees;
   const counts = {
     active: employees.filter((e) => employeeInTeamTab(e, "active")).length,
     onboarding: employees.filter((e) => employeeInTeamTab(e, "onboarding")).length,
     former: employees.filter((e) => employeeInTeamTab(e, "former")).length,
   };
   const openOnboardingByEmployee: Record<string, number> = {};
-  for (const t of state.onboardingTasks ?? []) {
-    if (t.orgId !== ctx.org.id) continue;
-    if (t.status === "reviewed") continue;
-    openOnboardingByEmployee[t.employeeId] = (openOnboardingByEmployee[t.employeeId] ?? 0) + 1;
+  if (dataMode() === "demo") {
+    for (const t of wf(db()).onboardingTasks ?? []) {
+      if (t.orgId !== ctx.org.id) continue;
+      if (t.status === "reviewed") continue;
+      openOnboardingByEmployee[t.employeeId] = (openOnboardingByEmployee[t.employeeId] ?? 0) + 1;
+    }
   }
   const workplaces = ctx.org.workplaces?.length
     ? ctx.org.workplaces.map((w) => ({ id: w.id, label: w.label }))
@@ -47,33 +51,36 @@ export default async function EmployeesPage() {
       lastDeliveryAttemptAt?: string;
     }
   > = {};
-  const invCreatedAt = new Map<string, string>();
-  for (const inv of state.employmentInvitations ?? []) {
-    if (inv.orgId !== ctx.org.id || !inv.employmentId) continue;
-    const prevAt = invCreatedAt.get(inv.employmentId);
-    if (prevAt && prevAt >= inv.createdAt) continue;
-    invCreatedAt.set(inv.employmentId, inv.createdAt);
-    invitationsByEmployeeId[inv.employmentId] = {
-      id: inv.id,
-      status: inv.status,
-      roleTitle: inv.roleTitle,
-      deliveryStatus: inv.deliveryStatus,
-      deliveryError: inv.deliveryError,
-      lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
-    };
-  }
-  for (const e of employees) {
-    if (invitationsByEmployeeId[e.id] || !e.sourceInvitationId) continue;
-    const inv = (state.employmentInvitations ?? []).find((i) => i.id === e.sourceInvitationId);
-    if (!inv) continue;
-    invitationsByEmployeeId[e.id] = {
-      id: inv.id,
-      status: inv.status,
-      roleTitle: inv.roleTitle,
-      deliveryStatus: inv.deliveryStatus,
-      deliveryError: inv.deliveryError,
-      lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
-    };
+  if (dataMode() === "demo") {
+    const state = wf(db());
+    const invCreatedAt = new Map<string, string>();
+    for (const inv of state.employmentInvitations ?? []) {
+      if (inv.orgId !== ctx.org.id || !inv.employmentId) continue;
+      const prevAt = invCreatedAt.get(inv.employmentId);
+      if (prevAt && prevAt >= inv.createdAt) continue;
+      invCreatedAt.set(inv.employmentId, inv.createdAt);
+      invitationsByEmployeeId[inv.employmentId] = {
+        id: inv.id,
+        status: inv.status,
+        roleTitle: inv.roleTitle,
+        deliveryStatus: inv.deliveryStatus,
+        deliveryError: inv.deliveryError,
+        lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
+      };
+    }
+    for (const e of employees) {
+      if (invitationsByEmployeeId[e.id] || !e.sourceInvitationId) continue;
+      const inv = (state.employmentInvitations ?? []).find((i) => i.id === e.sourceInvitationId);
+      if (!inv) continue;
+      invitationsByEmployeeId[e.id] = {
+        id: inv.id,
+        status: inv.status,
+        roleTitle: inv.roleTitle,
+        deliveryStatus: inv.deliveryStatus,
+        deliveryError: inv.deliveryError,
+        lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
+      };
+    }
   }
 
   return (

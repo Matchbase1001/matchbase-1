@@ -138,19 +138,7 @@ export interface DemoState {
   /** Guided offboarding cases (distinct from archive/hide). */
   offboardingCases?: OffboardingCase[];
   /** Durable retryable jobs (e.g. future-dated offboarding execution). */
-  scheduledWorkforceJobs?: {
-    id: string;
-    orgId: string;
-    kind: "offboarding_execute";
-    payload: { caseId: string; employeeId: string };
-    runAfter: string;
-    status: "pending" | "running" | "succeeded" | "failed" | "cancelled";
-    attempts: number;
-    lastError?: string;
-    idempotencyKey: string;
-    createdAt: string;
-    updatedAt: string;
-  }[];
+  scheduledWorkforceJobs?: import("@/lib/domain/workforce").ScheduledWorkforceJob[];
   /** Bumps when My Team demo staff layout needs a one-time reset (moves still persist after). */
   teamDemoRevision?: number;
 }

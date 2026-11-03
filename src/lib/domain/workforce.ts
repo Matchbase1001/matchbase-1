@@ -209,6 +209,25 @@ export interface OffboardingCase {
   updatedAt: ISODate;
 }
 
+export type ScheduledWorkforceJobStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled";
+
+/** Durable retryable workforce job (e.g. future-dated offboarding execution). */
+export interface ScheduledWorkforceJob {
+  id: ID;
+  orgId: ID;
+  kind: "offboarding_execute";
+  payload: { caseId: ID; employeeId: ID };
+  runAfter: ISODate;
+  status: ScheduledWorkforceJobStatus;
+  attempts: number;
+  lastError?: string;
+  /** When set, job is not claimable until this time (retry backoff). */
+  nextAttemptAt?: ISODate;
+  idempotencyKey: string;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+}
+
 /** Per-row outcome stored on an employee CSV import batch. */
 export interface EmployeeImportRowResult {
   row: number;
@@ -581,6 +600,19 @@ export interface Timesheet {
   revision: number;
   submittedBy: ID;
   approvedBy?: ID;
+  /**
+   * Prior approval retained when payable inputs change and status returns to submitted.
+   * Historical evidence only — does not grant current approved status.
+   */
+  lastApprovalSnapshot?: {
+    approvedBy: ID;
+    revision: number;
+    startsAt: ISODate;
+    endsAt: ISODate;
+    unpaidBreakMinutes?: number;
+    earningsRate?: string;
+    revokedAt: ISODate;
+  };
   returnReason?: string;
   /** Unpaid-break total when only minutes are known; no break position is invented. */
   unpaidBreakMinutes?: number;

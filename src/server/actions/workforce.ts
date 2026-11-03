@@ -1689,44 +1689,41 @@ export async function createSyntheticPayRun(input: { payScheduleId?: string; per
         continue;
       }
       try {
+        const arrangement = employee ? resolvePayArrangement(employee) : undefined;
+        if (arrangement === "salary_and_overtime") {
+          throw new UnsupportedPayrollCase(
+            `${employee?.fullName ?? employeeId}: salary_and_overtime is not supported at launch — set payArrangement to salaried or hourly.`,
+          );
+        }
+        if (category === "salaried_weekly" && !schedule) {
+          throw new UnsupportedPayrollCase(
+            `${employee?.fullName ?? employeeId}: salaried employees require an assigned pay schedule for period calculation.`,
+          );
+        }
         const calc = calculatePayWithPack(
           sheets.map((s) => ({ startsAt: s.startsAt, endsAt: s.endsAt, unpaidBreakMinutes: unpaidMinutes(s), timezone: s.timezone })),
           pack,
           {
             employmentCategory: category,
             hourlyRateCents: employee?.hourlyRateCents ?? pack.baseHourlyCents,
-            ...(employee?.salaryCentsWeekly != null ? {} : {}),
+            salaryCentsWeekly: employee?.salaryCentsWeekly,
+            payFrequency: schedule?.frequency,
+            periodStart,
+            periodEnd,
+            commenceDate: employee?.startDate,
+            terminateDate: employee?.endDate,
+            // Rejected above when requested; never silently calculate overtime-on-salary.
+            salaryAndOvertimeRequested: false,
           },
         );
-        // Prefer employee.salaryCentsWeekly when pack allows salaried — override line amount if set.
-        if (category === "salaried_weekly" && employee?.salaryCentsWeekly != null && employee.salaryCentsWeekly > 0) {
-          const weekly = employee.salaryCentsWeekly;
-          const tax = Math.round((weekly * pack.withholdingBps) / 10_000);
-          const superCents = Math.round((weekly * pack.superBps) / 10_000);
-          linesByEmployee.push({
-            employeeId,
-            lines: [
-              {
-                code: "salaried_weekly",
-                label: "Salaried weekly (employment payArrangement)",
-                kind: "earning" as const,
-                amountCents: weekly,
-              },
-              ...(tax
-                ? [{ code: "withholding_synthetic", label: "Withholding (synthetic)", kind: "tax" as const, amountCents: -tax }]
-                : []),
-              ...(superCents
-                ? [{ code: "super_synthetic", label: "Super (synthetic)", kind: "super" as const, amountCents: superCents }]
-                : []),
-            ],
-            grossCents: weekly,
-            taxCents: tax,
-            superCents,
-            netCents: weekly - tax,
-          });
-        } else {
-          linesByEmployee.push({ employeeId, lines: calc.lines, grossCents: calc.grossCents, taxCents: calc.taxCents, superCents: calc.superCents, netCents: calc.netCents });
-        }
+        linesByEmployee.push({
+          employeeId,
+          lines: calc.lines,
+          grossCents: calc.grossCents,
+          taxCents: calc.taxCents,
+          superCents: calc.superCents,
+          netCents: calc.netCents,
+        });
       } catch (e) {
         if (e instanceof UnsupportedPayrollCase) throw new UserFacingError(e.message);
         throw e;

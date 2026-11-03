@@ -53,6 +53,20 @@ export interface ResolvePackInput {
 export interface CalculatePayWithPackOptions {
   employmentCategory: PayEmploymentCategory;
   hourlyRateCents?: number;
+  /** Explicit weekly salary cents — required for salaried_weekly (never infer from missing hourly). */
+  salaryCentsWeekly?: number;
+  /** Pay schedule frequency for salaried period amount. */
+  payFrequency?: "weekly" | "fortnightly" | "monthly";
+  /** Inclusive period dates YYYY-MM-DD for salaried calculation. */
+  periodStart?: string;
+  periodEnd?: string;
+  commenceDate?: string;
+  terminateDate?: string;
+  /**
+   * salary_and_overtime is rejected until overtime-on-salary rules are verified.
+   * Pass true only when arrangement is exactly salaried (no OT).
+   */
+  salaryAndOvertimeRequested?: boolean;
   /** When true, only unused-leave stub is allowed — full termination calc is rejected. */
   terminationFinalPay?: boolean;
   /** True when caller attempts backpay across pack versions without a frozen snapshot. */

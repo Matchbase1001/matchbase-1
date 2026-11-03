@@ -110,10 +110,29 @@ export function workspaceForPath(pathname: string, search = ""): Workspace | nul
 }
 
 const WS_KEY = "mf-workspace";
+
+function readStoredWorkspace(): Workspace | null {
+  try {
+    const v = window.localStorage.getItem(WS_KEY);
+    return v === "hiring" || v === "workplace" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 function useWorkspace(pathname: string, search = ""): [Workspace, (w: Workspace) => void] {
   const fromRoute = workspaceForPath(pathname, search);
-  const stored = (typeof window !== "undefined" && window.localStorage.getItem(WS_KEY)) as Workspace | null;
-  const active: Workspace = fromRoute ?? (stored === "hiring" || stored === "workplace" ? stored : "workplace");
+  // Never read localStorage during SSR render — useSyncExternalStore keeps
+  // server/client markup aligned, then applies the stored preference after hydrate.
+  const stored = useSyncExternalStore(
+    (onStoreChange) => {
+      window.addEventListener("storage", onStoreChange);
+      return () => window.removeEventListener("storage", onStoreChange);
+    },
+    readStoredWorkspace,
+    () => null,
+  );
+  const active: Workspace = fromRoute ?? stored ?? "workplace";
   const choose = (w: Workspace) => {
     window.localStorage.setItem(WS_KEY, w);
     window.location.href = WORKSPACE_HOME[w];

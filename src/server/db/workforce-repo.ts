@@ -4,6 +4,7 @@ import type {
   Employee,
   OffboardingCase,
   OffboardingCaseStatus,
+  ScheduledWorkforceJob,
   ShiftAssignment,
   ShiftDemand,
   Timesheet,
@@ -79,4 +80,20 @@ export interface WorkforceRepo {
    * Returns whether a membership row was removed. Does not touch employment history.
    */
   revokeOrgMembership(orgId: string, userId: string): Promise<{ revoked: boolean }>;
+
+  /** Insert or update a durable scheduled workforce job (unique on idempotencyKey). */
+  upsertScheduledJob(job: ScheduledWorkforceJob): Promise<ScheduledWorkforceJob>;
+  getScheduledJob(orgId: string, id: string): Promise<ScheduledWorkforceJob | null>;
+  getScheduledJobByIdempotencyKey(idempotencyKey: string): Promise<ScheduledWorkforceJob | null>;
+  /**
+   * Pending jobs of `kind` whose effective due time (nextAttemptAt ?? runAfter) is <= asOf.
+   * Does not claim them.
+   */
+  listDueScheduledJobs(kind: ScheduledWorkforceJob["kind"], asOf: Date): Promise<ScheduledWorkforceJob[]>;
+  /**
+   * Atomic claim: pending → running where status is still pending and due.
+   * Returns the claimed job, or null if another worker won the race / not due.
+   */
+  claimScheduledJob(id: string, asOf: Date): Promise<ScheduledWorkforceJob | null>;
+  updateScheduledJob(job: ScheduledWorkforceJob): Promise<ScheduledWorkforceJob>;
 }

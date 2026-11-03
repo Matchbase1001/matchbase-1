@@ -49,7 +49,12 @@ describe("provisional fixtures (pending Fair Work verification — not award com
   });
 
   it("provisional expectation S1: salaried weekly (no forced clocking) matches FIXTURES.md", () => {
-    const r = calculatePayWithPack([], RETAIL_PROVISIONAL_V1, { employmentCategory: "salaried_weekly" });
+    const r = calculatePayWithPack([], RETAIL_PROVISIONAL_V1, {
+      employmentCategory: "salaried_weekly",
+      payFrequency: "weekly",
+      periodStart: "2026-11-02",
+      periodEnd: "2026-11-08",
+    });
     expect(r.grossCents).toBe(100_700);
     expect(r.taxCents).toBe(15_105);
     expect(r.superCents).toBe(12_084);

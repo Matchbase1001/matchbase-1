@@ -36,6 +36,10 @@ const schema = z.object({
 
   ABR_GUID: optionalString,
 
+  /** Bearer/secret for POST /api/internal/offboarding/run. Falls back to CRON_SECRET. */
+  OFFBOARDING_JOB_SECRET: optionalString,
+  CRON_SECRET: optionalString,
+
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
   APPLE_CLIENT_ID: optionalString,

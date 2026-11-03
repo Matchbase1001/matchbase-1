@@ -57,6 +57,7 @@ Timezone for dated examples: `Australia/Sydney`.
 **Pack:** `au_retail_provisional_v1`  
 **Category:** `salaried_weekly`  
 **Entries:** none required  
-**Pack:** `salariedWeeklyCents=100700`
+**Pack:** `salariedWeeklyCents=100700`  
+**Period:** `payFrequency=weekly`, `periodStart`/`periodEnd` spanning one full supported week (e.g. 2026-11-02 → 2026-11-08)
 
 **Provisional expected:** gross **100700**; tax `mulBps(100700, 1500)` = **15105**; super `mulBps(100700, 1200)` = **12084**; net **85595**.

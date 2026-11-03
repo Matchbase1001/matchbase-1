@@ -2,12 +2,19 @@
 
 import { Search } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useSyncExternalStore } from "react";
 import { workspaceForPath } from "@/components/shell/employer-sidebar";
 
 /** Context-aware topbar search: Hiring → candidates; Workplace → people/shifts/requests. */
 export function EmployerGlobalSearch() {
   const pathname = usePathname() || "/employer";
-  const search = useSearchParams()?.toString() ?? "";
+  const searchParams = useSearchParams();
+  // Defer query-string-dependent label until after hydration to avoid mismatch.
+  const search = useSyncExternalStore(
+    () => () => {},
+    () => searchParams?.toString() ?? "",
+    () => "",
+  );
   const workspace = workspaceForPath(pathname, search) ?? "hiring";
   const workplace = workspace === "workplace";
 

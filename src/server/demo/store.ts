@@ -2,6 +2,8 @@ import "server-only";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { env } from "@/config/env";
+import { dataMode } from "@/server/db/mode";
+import { StorageError } from "@/server/db/errors";
 import { ensureAccessModel } from "./access-backfill";
 import { ensureJobEmploymentTypes, needsJobEmploymentTypes } from "./job-backfill";
 import { ensureOrgVerification, needsOrgVerification } from "./org-backfill";
@@ -17,7 +19,38 @@ import { DEMO_STATE_VERSION, type DemoState } from "./state";
  * services. It is single-process only: on serverless platforms each instance
  * holds its own copy. Production deployments use the Supabase adapter and the
  * migrations in supabase/migrations.
+ *
+ * When APP_DATA_MODE=supabase, reading or writing this store throws
+ * StorageError — production never silently falls back to demo state.
  */
+
+/** Narrow escape hatch for isolated demo tooling / unit tests only. */
+let demoStoreEscapeDepth = 0;
+
+function assertDemoStoreAllowed(op: string) {
+  if (dataMode() !== "supabase") return;
+  if (demoStoreEscapeDepth > 0 && env.NODE_ENV === "test") return;
+  throw new StorageError(
+    `Demo store ${op} is forbidden when APP_DATA_MODE=supabase. Use getWorkforceRepo() / Supabase clients.`,
+    "forbidden",
+  );
+}
+
+/**
+ * Allows `db()` / `commit()` inside `fn` while APP_DATA_MODE=supabase.
+ * Only available in NODE_ENV=test for isolated tooling — never for production requests.
+ */
+export function __withDemoStoreAccessForTests<T>(fn: () => T): T {
+  if (env.NODE_ENV !== "test") {
+    throw new StorageError("Demo store escape hatch is only available in tests.", "forbidden");
+  }
+  demoStoreEscapeDepth++;
+  try {
+    return fn();
+  } finally {
+    demoStoreEscapeDepth--;
+  }
+}
 
 interface Holder {
   state: DemoState | null;
@@ -69,6 +102,7 @@ function writeNow(state: DemoState) {
 }
 
 export function db(): DemoState {
+  assertDemoStoreAllowed("read");
   if (!holder.state) {
     holder.state = load();
     // Persist backfill + People-card dedupe applied during load.
@@ -92,6 +126,7 @@ export function db(): DemoState {
 
 /** Call after every mutation. Persists asynchronously (debounced). */
 export function commit(changedJobIds: string[] = []) {
+  assertDemoStoreAllowed("write");
   holder.revision++;
   for (const jobId of changedJobIds) holder.jobEpochs.set(jobId, (holder.jobEpochs.get(jobId) ?? 0) + 1);
   if (holder.writeTimer) clearTimeout(holder.writeTimer);
@@ -103,10 +138,12 @@ export function commit(changedJobIds: string[] = []) {
 
 /** Epochs never repeat across resets, so cached match results from a previous dataset can't be served. */
 export function jobEpoch(jobId: string): number {
+  assertDemoStoreAllowed("read");
   return holder.generation * 1_000_000 + (holder.jobEpochs.get(jobId) ?? 0);
 }
 
 export function resetDemoState(): DemoState {
+  assertDemoStoreAllowed("write");
   if (holder.writeTimer) clearTimeout(holder.writeTimer);
   holder.writeTimer = null;
   holder.state = seedDemoState();
@@ -119,6 +156,7 @@ export function resetDemoState(): DemoState {
 
 /** Test helper: replace state in memory without touching disk. */
 export function __setStateForTests(state: DemoState) {
+  assertDemoStoreAllowed("write");
   holder.state = state;
   holder.jobEpochs.clear();
   holder.generation++;

@@ -7,7 +7,10 @@ import { ExceptionStrip, MetricTile, MetricTileGrid } from "@/components/shell/a
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db";
+import type { DemoState } from "@/server/demo/state";
 import { db } from "@/server/demo/store";
+import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { internalOptions, shiftGaps, wf } from "@/server/services/workforce";
 import {
   ExtraHoursEmployerActions,
@@ -55,7 +58,18 @@ export default async function RosterPage({
 }) {
   const ctx = await requireEmployer("roster:view");
   const sp = await searchParams;
-  const state = wf(db());
+  // Demo keeps full store (templates/swaps/extra hours). Supabase uses repo slices only.
+  let state: DemoState;
+  if (dataMode() === "demo") {
+    state = wf(db());
+  } else {
+    const workforce = await loadOrgWorkforce(ctx.org.id);
+    state = {
+      employees: workforce.employees,
+      shiftDemands: workforce.shiftDemands,
+      shiftAssignments: workforce.shiftAssignments,
+    } as DemoState;
+  }
   const tz = ctx.org.settings?.timezone || "Australia/Sydney";
   const weekMonday = sp.week || (sp.date ? weekMondayParam(`${sp.date}T12:00:00Z`, tz) : weekMondayParam(new Date().toISOString(), tz));
   const weekEnd = addDaysToDate(weekMonday, 6);

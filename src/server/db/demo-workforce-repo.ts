@@ -1,8 +1,13 @@
 import "server-only";
+import type { ScheduledWorkforceJob } from "@/lib/domain/workforce";
 import { commit, db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { StorageError } from "./errors";
 import type { ListOffboardingCasesOpts, WorkforceRepo } from "./workforce-repo";
+
+function jobDueAt(job: ScheduledWorkforceJob): number {
+  return new Date(job.nextAttemptAt ?? job.runAfter).getTime();
+}
 
 function assertVersion(actual: number, expected: number | undefined, label: string) {
   if (expected !== undefined && actual !== expected) {
@@ -196,6 +201,66 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       const revoked = state.members.length < before;
       if (revoked) commit();
       return { revoked };
+    },
+
+    async upsertScheduledJob(job) {
+      const state = wf();
+      state.scheduledWorkforceJobs ??= [];
+      const byId = state.scheduledWorkforceJobs.findIndex((j) => j.id === job.id);
+      if (byId >= 0) {
+        state.scheduledWorkforceJobs[byId] = job;
+      } else {
+        const byKey = state.scheduledWorkforceJobs.findIndex((j) => j.idempotencyKey === job.idempotencyKey);
+        if (byKey >= 0) state.scheduledWorkforceJobs[byKey] = job;
+        else state.scheduledWorkforceJobs.unshift(job);
+      }
+      commit();
+      return job;
+    },
+
+    async getScheduledJob(orgId, id) {
+      const state = wf();
+      return (state.scheduledWorkforceJobs ?? []).find((j) => j.id === id && j.orgId === orgId) ?? null;
+    },
+
+    async getScheduledJobByIdempotencyKey(idempotencyKey) {
+      const state = wf();
+      return (state.scheduledWorkforceJobs ?? []).find((j) => j.idempotencyKey === idempotencyKey) ?? null;
+    },
+
+    async listDueScheduledJobs(kind, asOf) {
+      const state = wf();
+      const asOfMs = asOf.getTime();
+      return (state.scheduledWorkforceJobs ?? []).filter(
+        (j) => j.kind === kind && j.status === "pending" && jobDueAt(j) <= asOfMs,
+      );
+    },
+
+    async claimScheduledJob(id, asOf) {
+      const state = wf();
+      state.scheduledWorkforceJobs ??= [];
+      const job = state.scheduledWorkforceJobs.find((j) => j.id === id);
+      if (!job || job.status !== "pending") return null;
+      if (jobDueAt(job) > asOf.getTime()) return null;
+      const at = new Date().toISOString();
+      job.status = "running";
+      job.attempts += 1;
+      job.updatedAt = at;
+      commit();
+      return { ...job };
+    },
+
+    async updateScheduledJob(job) {
+      const state = wf();
+      state.scheduledWorkforceJobs ??= [];
+      const idx = state.scheduledWorkforceJobs.findIndex((j) => j.id === job.id);
+      if (idx < 0) {
+        state.scheduledWorkforceJobs.unshift(job);
+      } else {
+        state.scheduledWorkforceJobs[idx] = job;
+      }
+      commit();
+      return job;
     },
   };
 }

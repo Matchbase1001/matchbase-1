@@ -4,6 +4,7 @@ import type {
   AttendanceEvent,
   Employee,
   OffboardingCase,
+  ScheduledWorkforceJob,
   ShiftAssignment,
   ShiftDemand,
   Timesheet,
@@ -170,6 +171,7 @@ const OFFBOARDING_COLUMNS = [
   "documentsNote",
   "finalPayReviewNote",
   "accessRevocationConfirmed",
+  "retainOrgMembership",
   "checklist",
   "startedBy",
   "executedAt",
@@ -178,6 +180,38 @@ const OFFBOARDING_COLUMNS = [
   "createdAt",
   "updatedAt",
 ] as const;
+
+const SCHEDULED_JOB_COLUMNS = [
+  "id",
+  "orgId",
+  "kind",
+  "payload",
+  "runAfter",
+  "status",
+  "attempts",
+  "lastError",
+  "nextAttemptAt",
+  "idempotencyKey",
+  "createdAt",
+  "updatedAt",
+] as const;
+
+function scheduledJobFromRow(row: Record<string, unknown>): ScheduledWorkforceJob {
+  return rowToCamel<ScheduledWorkforceJob>(row);
+}
+
+/** Job runner / post-auth trusted writes — table has no authenticated write policies. */
+function jobsClient(): SupabaseClient {
+  try {
+    return serviceClient();
+  } catch (err) {
+    throw new StorageError(
+      err instanceof Error ? err.message : "Supabase service client is unavailable",
+      "unavailable",
+      { cause: err },
+    );
+  }
+}
 
 /** Domain assignmentId ↔ DB shift_assignment_id; breakPaid/recordedBy as columns (+ metadata fallback). */
 function attendanceToRow(event: AttendanceEvent): Record<string, unknown> {
@@ -474,6 +508,77 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
         .select("id");
       if (error) throwFromPostgrest(error, "revoke org membership");
       return { revoked: (data?.length ?? 0) > 0 };
+    },
+
+    async upsertScheduledJob(job) {
+      const sb = jobsClient();
+      const row = pickSnake(job as unknown as Record<string, unknown>, SCHEDULED_JOB_COLUMNS);
+      const { data, error } = await sb.from("scheduled_workforce_jobs").upsert(row, { onConflict: "id" }).select("*").single();
+      if (error) throwFromPostgrest(error, "upsert scheduled_workforce_jobs");
+      return scheduledJobFromRow(data as Record<string, unknown>);
+    },
+
+    async getScheduledJob(orgId, id) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("scheduled_workforce_jobs")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("id", id)
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "get scheduled_workforce_jobs");
+      return data ? scheduledJobFromRow(data as Record<string, unknown>) : null;
+    },
+
+    async getScheduledJobByIdempotencyKey(idempotencyKey) {
+      const sb = jobsClient();
+      const { data, error } = await sb
+        .from("scheduled_workforce_jobs")
+        .select("*")
+        .eq("idempotency_key", idempotencyKey)
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "get scheduled_workforce_jobs by key");
+      return data ? scheduledJobFromRow(data as Record<string, unknown>) : null;
+    },
+
+    async listDueScheduledJobs(kind, asOf) {
+      const sb = jobsClient();
+      const { data, error } = await sb
+        .from("scheduled_workforce_jobs")
+        .select("*")
+        .eq("kind", kind)
+        .eq("status", "pending");
+      if (error) throwFromPostgrest(error, "list due scheduled_workforce_jobs");
+      const asOfMs = asOf.getTime();
+      return (data ?? [])
+        .map((row) => scheduledJobFromRow(row as Record<string, unknown>))
+        .filter((j) => new Date(j.nextAttemptAt ?? j.runAfter).getTime() <= asOfMs);
+    },
+
+    async claimScheduledJob(id, asOf) {
+      const sb = jobsClient();
+      const { data, error } = await sb.rpc("claim_scheduled_workforce_job", {
+        p_id: id,
+        p_as_of: asOf.toISOString(),
+      });
+      if (error) throwFromPostgrest(error, "claim scheduled_workforce_jobs");
+      if (!data) return null;
+      // rpc may return a row object or a one-element array depending on PostgREST version.
+      const row = Array.isArray(data) ? data[0] : data;
+      return row ? scheduledJobFromRow(row as Record<string, unknown>) : null;
+    },
+
+    async updateScheduledJob(job) {
+      const sb = jobsClient();
+      const row = pickSnake(job as unknown as Record<string, unknown>, SCHEDULED_JOB_COLUMNS);
+      const { data, error } = await sb
+        .from("scheduled_workforce_jobs")
+        .update(row)
+        .eq("id", job.id)
+        .select("*")
+        .single();
+      if (error) throwFromPostgrest(error, "update scheduled_workforce_jobs");
+      return scheduledJobFromRow(data as Record<string, unknown>);
     },
   };
 }

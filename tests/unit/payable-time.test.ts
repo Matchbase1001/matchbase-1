@@ -4,6 +4,7 @@ import {
   findOpenTimesheetForAssignment,
   isSalariedArrangement,
   mergeAttendanceOntoTimesheet,
+  payableInputsEqual,
   resolvePayArrangement,
 } from "@/lib/workforce/payable-time";
 
@@ -57,11 +58,128 @@ describe("payable time canonical model", () => {
       now: "2026-11-03T17:03:00.000Z",
       source: "attendance",
     });
-    expect(merged.id).toBe("t1");
-    expect(merged.source).toBe("roster");
-    expect(merged.status).toBe("submitted");
-    expect(merged.attendanceEventIds).toEqual(["att_1", "att_2"]);
-    expect(merged.startsAt).toBe("2026-11-03T09:05:00.000Z");
+    expect(merged.outcome).toBe("updated");
+    expect(merged.timesheet.id).toBe("t1");
+    expect(merged.timesheet.source).toBe("roster");
+    expect(merged.timesheet.status).toBe("submitted");
+    expect(merged.timesheet.attendanceEventIds).toEqual(["att_1", "att_2"]);
+    expect(merged.timesheet.startsAt).toBe("2026-11-03T09:05:00.000Z");
+  });
+
+  it("revokes approval when finish time changes on an approved unfinalised timesheet", () => {
+    const approved = sheet({
+      id: "t1",
+      assignmentId: "asg_1",
+      source: "roster",
+      status: "approved",
+      approvedBy: "usr_manager",
+      endsAt: "2026-11-03T17:00:00.000Z",
+    });
+    const merged = mergeAttendanceOntoTimesheet(approved, {
+      startsAt: approved.startsAt,
+      endsAt: "2026-11-03T19:00:00.000Z",
+      breaks: [],
+      attendanceEventIds: ["att_in", "att_out"],
+      actorId: "usr_a",
+      now: "2026-11-03T19:01:00.000Z",
+    });
+    expect(merged.outcome).toBe("approval_revoked");
+    expect(merged.timesheet.status).toBe("submitted");
+    expect(merged.timesheet.approvedBy).toBeUndefined();
+    expect(merged.timesheet.endsAt).toBe("2026-11-03T19:00:00.000Z");
+    expect(merged.timesheet.lastApprovalSnapshot?.approvedBy).toBe("usr_manager");
+    expect(merged.timesheet.lastApprovalSnapshot?.endsAt).toBe("2026-11-03T17:00:00.000Z");
+  });
+
+  it("revokes approval when unpaid breaks change", () => {
+    const approved = sheet({
+      id: "t1",
+      assignmentId: "asg_1",
+      source: "attendance",
+      status: "approved",
+      approvedBy: "usr_manager",
+      unpaidBreakMinutes: 30,
+    });
+    const merged = mergeAttendanceOntoTimesheet(approved, {
+      startsAt: approved.startsAt,
+      endsAt: approved.endsAt,
+      breaks: [],
+      unpaidBreakMinutes: 60,
+      attendanceEventIds: ["a1"],
+      actorId: "usr_a",
+      now: "2026-11-03T18:00:00.000Z",
+    });
+    expect(merged.outcome).toBe("approval_revoked");
+    expect(merged.timesheet.unpaidBreakMinutes).toBe(60);
+  });
+
+  it("does not revoke approval when only attendance evidence ids are attached", () => {
+    const approved = sheet({
+      id: "t1",
+      assignmentId: "asg_1",
+      source: "roster",
+      status: "approved",
+      approvedBy: "usr_manager",
+      attendanceEventIds: ["att_in"],
+    });
+    const merged = mergeAttendanceOntoTimesheet(approved, {
+      startsAt: approved.startsAt,
+      endsAt: approved.endsAt,
+      breaks: approved.breaks,
+      unpaidBreakMinutes: approved.unpaidBreakMinutes,
+      attendanceEventIds: ["att_in", "att_out"],
+      actorId: "usr_a",
+      now: "2026-11-03T18:00:00.000Z",
+    });
+    expect(merged.outcome).toBe("unchanged_evidence");
+    expect(merged.timesheet.status).toBe("approved");
+    expect(merged.timesheet.approvedBy).toBe("usr_manager");
+    expect(payableInputsEqual(approved, merged.timesheet)).toBe(true);
+  });
+
+  it("blocks mutation of consumed/finalised timesheets", () => {
+    const consumed = sheet({
+      id: "t1",
+      assignmentId: "asg_1",
+      source: "attendance",
+      status: "approved",
+      consumedByPayRunId: "pay_1",
+      approvedBy: "usr_manager",
+    });
+    const merged = mergeAttendanceOntoTimesheet(consumed, {
+      startsAt: consumed.startsAt,
+      endsAt: "2026-11-03T19:00:00.000Z",
+      breaks: [],
+      attendanceEventIds: ["x"],
+      actorId: "usr_a",
+      now: "2026-11-03T19:01:00.000Z",
+    });
+    expect(merged.outcome).toBe("blocked_consumed");
+    expect(merged.timesheet.endsAt).toBe(consumed.endsAt);
+    expect(merged.timesheet.status).toBe("approved");
+  });
+
+  it("applies changes to reserved timesheets and clears reservation for draft invalidation", () => {
+    const reserved = sheet({
+      id: "t1",
+      assignmentId: "asg_1",
+      source: "roster",
+      status: "approved",
+      approvedBy: "usr_manager",
+      reservedByPayRunId: "pay_draft",
+    });
+    const merged = mergeAttendanceOntoTimesheet(reserved, {
+      startsAt: reserved.startsAt,
+      endsAt: "2026-11-03T19:00:00.000Z",
+      breaks: [],
+      attendanceEventIds: ["a"],
+      actorId: "usr_a",
+      now: "2026-11-03T19:01:00.000Z",
+    });
+    expect(merged.outcome).toBe("approval_revoked");
+    expect(merged.invalidatedPayRunId).toBe("pay_draft");
+    expect(merged.timesheet.reservedByPayRunId).toBeUndefined();
+    expect(merged.timesheet.status).toBe("submitted");
   });
 });
 

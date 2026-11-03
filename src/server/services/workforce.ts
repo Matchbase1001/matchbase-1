@@ -11,8 +11,9 @@ import type { Employee, PayrollReadinessSnapshot, ShiftAssignment, ShiftDemand, 
 import { audit, notify } from "./audit";
 import { newId } from "@/server/util/ids";
 
-export function wf(state: DemoState = db()) {
-  return ensureWorkforce(state);
+export function wf(state?: DemoState) {
+  // Defaulting to db() throws StorageError when APP_DATA_MODE=supabase.
+  return ensureWorkforce(state ?? db());
 }
 
 export { findOpenEmployment, consolidateDuplicateEmployees } from "@/server/demo/employee-dedupe";
@@ -21,8 +22,7 @@ export function contentHash(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
 }
 
-export function shiftGaps(state: DemoState, orgId: string) {
-  wf(state);
+export function shiftGaps(state: Pick<DemoState, "shiftDemands" | "shiftAssignments">, orgId: string) {
   return (state.shiftDemands ?? [])
     .filter((s) => s.orgId === orgId && s.status !== "cancelled")
     .map((shift) => {

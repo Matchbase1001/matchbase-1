@@ -9,9 +9,11 @@ import { resolveAccess } from "@/lib/access/member-access";
 import { employerNotificationSection, isEmployerInboxNotification } from "@/lib/chat/employer-notifications";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { canSeeJob, requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
 import { messagingDockFor } from "@/server/queries/messaging-dock";
+import { listNotificationsForUser } from "@/server/queries/workplace";
 import { listConversations } from "@/server/services/chat";
 import { unreadTeamCount, visibleTeamConversations } from "@/server/services/team-chat";
 
@@ -23,7 +25,7 @@ const PERSONA_BY_USER: Record<string, string> = {
 
 export default async function EmployerLayout({ children }: LayoutProps<"/employer">) {
   const ctx = await requireEmployer();
-  const state = db();
+  const mode = dataMode();
   const locked: NavKey[] = [];
   if (!ctx.hasFeature("marketplace_discovery")) locked.push("talent-pool");
   const hidden: NavKey[] = [];
@@ -32,17 +34,16 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   if (!ctx.can("settings:manage")) hidden.push("settings");
   if (!ctx.can("marketplace:search")) hidden.push("talent-pool");
   if (!ctx.can("analytics:view")) hidden.push("analytics");
-  // Messages appears in both workspaces with different content; each page
-  // enforces its own access (hiring chats need applications:view, team chat
-  // needs active employment/membership), so the item is not hidden here.
   if (!ctx.can("roster:view")) hidden.push("roster");
   if (!ctx.can("requests:submit") && !ctx.can("requests:approve")) hidden.push("requests");
   if (!ctx.can("employees:view")) hidden.push("employees");
   if (!ctx.can("timesheets:approve")) hidden.push("timesheets");
   if (!ctx.can("payroll:view")) hidden.push("payroll");
-  const sets = state.permissionSets;
 
-  const inboxNotifications = state.notifications.filter((n) => n.userId === ctx.user.id && isEmployerInboxNotification(n));
+  // Production never reads the demo store for shell chrome.
+  const allNotifications =
+    mode === "demo" ? db().notifications.filter((n) => n.userId === ctx.user.id) : await listNotificationsForUser(ctx.user.id);
+  const inboxNotifications = allNotifications.filter((n) => isEmployerInboxNotification(n));
   const notifications = inboxNotifications
     .slice(0, 20)
     .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
@@ -58,27 +59,35 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
     { hiring: 0, workplace: 0 },
   );
 
-  const orgMemberIds = new Set(state.members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
-  const unreadMessages = ctx.can("applications:view")
-    ? listConversations().filter((c) => {
-        if (c.orgId !== ctx.org.id) return false;
-        const app = state.applications
-          .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-        if (!app || !canSeeJob(ctx, state.jobs.find((j) => j.id === app.jobId))) return false;
-        return isConversationUnreadForEmployer(c, orgMemberIds);
-      }).length
-    : 0;
-  const unreadTeam = visibleTeamConversations(state, ctx.user.id)
-    .filter((c) => c.orgId === ctx.org.id)
-    .reduce((sum, c) => sum + unreadTeamCount(c, ctx.user.id), 0);
+  let unreadMessages = 0;
+  let unreadTeam = 0;
+  let sets: import("@/lib/domain/types").PermissionSet[] = [];
+  if (mode === "demo") {
+    const state = db();
+    sets = state.permissionSets ?? [];
+    const orgMemberIds = new Set(state.members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
+    unreadMessages = ctx.can("applications:view")
+      ? listConversations().filter((c) => {
+          if (c.orgId !== ctx.org.id) return false;
+          const app = state.applications
+            .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+          if (!app || !canSeeJob(ctx, state.jobs.find((j) => j.id === app.jobId))) return false;
+          return isConversationUnreadForEmployer(c, orgMemberIds);
+        }).length
+      : 0;
+    unreadTeam = visibleTeamConversations(state, ctx.user.id)
+      .filter((c) => c.orgId === ctx.org.id)
+      .reduce((sum, c) => sum + unreadTeamCount(c, ctx.user.id), 0);
+  }
+
   const badges: Partial<Record<BadgeKey, number>> = {
     ...(unreadMessages ? { messages: unreadMessages } : {}),
     ...(unreadTeam ? { teamMessages: unreadTeam } : {}),
     ...(unreadBySection.hiring ? { hiringNotifications: unreadBySection.hiring } : {}),
     ...(unreadBySection.workplace ? { workplaceNotifications: unreadBySection.workplace } : {}),
   };
-  const dock = messagingDockFor(ctx);
+  const dock = mode === "demo" ? messagingDockFor(ctx) : { selfName: ctx.user.name, hiring: [], workplace: [] };
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -87,7 +96,14 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6">
-          <OrgSwitcher current={{ id: ctx.org.id, name: ctx.org.name }} orgs={ctx.memberships.map((m) => ({ id: m.org.id, name: m.org.name, role: resolveAccess(m.member, sets).label }))} />
+          <OrgSwitcher
+            current={{ id: ctx.org.id, name: ctx.org.name }}
+            orgs={ctx.memberships.map((m) => ({
+              id: m.org.id,
+              name: m.org.name,
+              role: resolveAccess(m.member, sets).label,
+            }))}
+          />
           <Suspense fallback={<div className="max-w-md flex-1" aria-hidden />}>
             <EmployerGlobalSearch />
           </Suspense>

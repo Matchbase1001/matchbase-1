@@ -4,18 +4,28 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { env } from "@/config/env";
 import type { Candidate, Job, OrgMember, Organisation, Subscription, SubscriptionPlan, User } from "@/lib/domain/types";
-import { getPlan, hasFeature, subscriptionGrantsAccess } from "@/lib/billing/plans";
+import { DEFAULT_PLANS, getPlan, hasFeature, subscriptionGrantsAccess } from "@/lib/billing/plans";
 import type { FeatureKey } from "@/lib/domain/types";
 import { memberSeesJob, resolveAccess, type MemberAccess } from "@/lib/access/member-access";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { SESSION_COOKIE, UNLOCK_COOKIE } from "./cookie-name";
 import type { Permission } from "./permissions";
+import {
+  loadSupabaseCandidate,
+  loadSupabaseEmployerMemberships,
+  loadSupabaseSessionUser,
+  signOutSupabaseAuth,
+  supabaseUserHasEmployment,
+  supabaseUserHasOrgMembership,
+} from "./supabase-context";
 
 /**
- * Session handling for demo mode: an HMAC-signed, httpOnly cookie carrying
- * the user id and active organisation. In Supabase mode this module is backed
- * by Supabase Auth (see docs/ARCHITECTURE.md); the context helpers below keep
- * the same shape so pages and actions do not change.
+ * Session handling:
+ * - demo mode: HMAC-signed httpOnly cookie carrying user id + active organisation.
+ * - supabase mode: identity from Supabase Auth (`userClient` + profiles); the
+ *   Matchbase cookie only stores active-org preference and never authorises alone.
+ * Context helpers keep the same shape so pages and actions do not change.
  */
 
 interface SessionPayload {
@@ -72,9 +82,21 @@ export async function endSession() {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
   jar.delete(UNLOCK_COOKIE);
+  if (dataMode() === "supabase") {
+    await signOutSupabaseAuth();
+  }
 }
 
 export async function getSessionUser(): Promise<{ user: User; activeOrgId?: string; authTime?: number } | null> {
+  if (dataMode() === "supabase") {
+    const session = await loadSupabaseSessionUser();
+    if (!session) return null;
+    // Active org preference only — cookie uid must match the authenticated user.
+    const preference = decodeSession((await cookies()).get(SESSION_COOKIE)?.value);
+    const activeOrgId = preference?.uid === session.user.id ? preference.org : undefined;
+    return { user: session.user, activeOrgId, authTime: session.authTime };
+  }
+
   const payload = decodeSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!payload) return null;
   const user = db().users.find((u) => u.id === payload.uid);
@@ -106,9 +128,62 @@ export interface EmployerContext {
   hasFeature: (f: FeatureKey) => boolean;
 }
 
+function buildEmployerContext(args: {
+  user: User;
+  activeOrgId?: string;
+  memberships: { org: Organisation; member: OrgMember }[];
+  permissionSets: import("@/lib/domain/types").PermissionSet[];
+  subscription: Subscription | undefined;
+  plans?: SubscriptionPlan[];
+}): EmployerContext | null {
+  const { user, activeOrgId, memberships, permissionSets, subscription, plans = DEFAULT_PLANS } = args;
+  if (memberships.length === 0) return null;
+  const active = memberships.find((m) => m.org.id === activeOrgId) ?? memberships[0];
+  const sub =
+    subscription ??
+    ({
+      id: `sub_missing_${active.org.id}`,
+      orgId: active.org.id,
+      planId: "free",
+      status: "canceled",
+      provider: "stripe",
+      currentPeriodStart: new Date(0).toISOString(),
+      currentPeriodEnd: new Date(0).toISOString(),
+      cancelAtPeriodEnd: false,
+    } satisfies Subscription);
+  const lapsed = sub.provider === "mock" && sub.cancelAtPeriodEnd && Date.parse(sub.currentPeriodEnd) < Date.now();
+  const effectivePlanId = !lapsed && subscriptionGrantsAccess(sub.status) ? sub.planId : "free";
+  const plan = getPlan(plans, effectivePlanId);
+  const access = resolveAccess(active.member, permissionSets);
+  return {
+    user,
+    org: active.org,
+    member: active.member,
+    memberships,
+    plan,
+    subscription: sub,
+    access,
+    can: (p) => access.permissions.includes(p),
+    hasFeature: (f) => hasFeature(plan, f, plans).allowed,
+  };
+}
+
 export async function getEmployerContext(): Promise<EmployerContext | null> {
   const session = await getSessionUser();
   if (!session) return null;
+
+  if (dataMode() === "supabase") {
+    const { memberships, permissionSets, subscriptionsByOrg } = await loadSupabaseEmployerMemberships(session.user.id);
+    const active = memberships.find((m) => m.org.id === session.activeOrgId) ?? memberships[0];
+    return buildEmployerContext({
+      user: session.user,
+      activeOrgId: session.activeOrgId,
+      memberships,
+      permissionSets,
+      subscription: active ? subscriptionsByOrg.get(active.org.id) : undefined,
+    });
+  }
+
   const state = db();
   const memberships = state.members
     .filter((m) => m.userId === session.user.id)
@@ -117,29 +192,21 @@ export async function getEmployerContext(): Promise<EmployerContext | null> {
   if (memberships.length === 0) return null;
   const active = memberships.find((m) => m.org.id === session.activeOrgId) ?? memberships[0];
   const subscription = state.subscriptions.find((s) => s.orgId === active.org.id)!;
-  // Entitlements come from the server-side subscription record, never the client.
-  const lapsed = subscription?.provider === "mock" && subscription.cancelAtPeriodEnd && Date.parse(subscription.currentPeriodEnd) < Date.now();
-  const effectivePlanId = subscription && !lapsed && subscriptionGrantsAccess(subscription.status) ? subscription.planId : "free";
-  const plan = getPlan(state.plans, effectivePlanId);
-  const access = resolveAccess(active.member, state.permissionSets);
-  return {
+  return buildEmployerContext({
     user: session.user,
-    org: active.org,
-    member: active.member,
+    activeOrgId: session.activeOrgId,
     memberships,
-    plan,
+    permissionSets: state.permissionSets ?? [],
     subscription,
-    access,
-    can: (p) => access.permissions.includes(p),
-    hasFeature: (f) => hasFeature(plan, f, state.plans).allowed,
-  };
+    plans: state.plans,
+  });
 }
 
 export async function requireEmployer(permission?: Permission): Promise<EmployerContext> {
   const ctx = await getEmployerContext();
   if (!ctx) {
     const session = await getSessionUser();
-    redirect(session ? homeFor(session.user) : "/employers/login");
+    redirect(session ? await homeForAsync(session.user) : "/employers/login");
   }
   if (permission && !ctx.can(permission)) {
     throw new AuthorizationError(`Your access (${ctx.access.label}) doesn't include permission: ${permission}`);
@@ -166,6 +233,7 @@ export function assertJobAccess(ctx: EmployerContext, job: Job | undefined): Job
 }
 
 export function visibleJobs(ctx: EmployerContext): Job[] {
+  // Demo-store path only. Supabase pages must load jobs via RLS-scoped queries.
   return db().jobs.filter((j) => canSeeJob(ctx, j));
 }
 
@@ -181,6 +249,13 @@ export interface CandidateContext {
 export async function requireCandidate(): Promise<CandidateContext> {
   const session = await getSessionUser();
   if (!session) redirect("/login");
+
+  if (dataMode() === "supabase") {
+    const candidate = await loadSupabaseCandidate(session.user.id, session.user.candidateId);
+    if (!candidate) redirect(await homeForAsync(session.user));
+    return { user: session.user, candidate };
+  }
+
   const candidate = db().candidates.find((c) => c.id === session.user.candidateId);
   if (!candidate) redirect(homeFor(session.user));
   return { user: session.user, candidate };
@@ -193,12 +268,29 @@ export async function requirePlatformAdmin(): Promise<User> {
   return session.user;
 }
 
+/** Sync home routing for demo mode (and callers that already know membership). */
 export function homeFor(user: User): string {
+  if (dataMode() === "supabase") {
+    // Prefer flags on the user record; membership/employment checked asynchronously via homeForAsync.
+    if (user.platformRole === "platform_admin") return "/admin";
+    if (user.candidateId) return "/candidate/dashboard";
+    return "/employer/dashboard";
+  }
   if (user.platformRole === "platform_admin") return "/admin";
   if (db().members.some((m) => m.userId === user.id)) return "/employer/dashboard";
   if (user.candidateId) return "/candidate/dashboard";
   // Imported employees may have no applicant profile at all: their home is
   // My Job, never the signup page.
   if ((db().employees ?? []).some((e) => e.userId === user.id)) return "/candidate/employee";
+  return "/signup";
+}
+
+/** Async home routing that checks memberships/employment under Supabase RLS. */
+export async function homeForAsync(user: User): Promise<string> {
+  if (dataMode() !== "supabase") return homeFor(user);
+  if (user.platformRole === "platform_admin") return "/admin";
+  if (await supabaseUserHasOrgMembership(user.id)) return "/employer/dashboard";
+  if (user.candidateId) return "/candidate/dashboard";
+  if (await supabaseUserHasEmployment(user.id)) return "/candidate/employee";
   return "/signup";
 }

@@ -8,7 +8,7 @@ import {
   type EmployerNotificationSection,
 } from "@/lib/chat/employer-notifications";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
+import { listNotificationsForUser } from "@/server/queries/workplace";
 
 export const metadata: Metadata = { title: "Notifications" };
 
@@ -21,8 +21,8 @@ export default async function EmployerNotificationsPage({
   const params = await searchParams;
   const requested = params.section === "hiring" || params.section === "workplace" ? params.section : undefined;
 
-  const items = db()
-    .notifications.filter((n) => n.userId === ctx.user.id && isEmployerInboxNotification(n))
+  const items = (await listNotificationsForUser(ctx.user.id))
+    .filter((n) => isEmployerInboxNotification(n))
     .map((n) => ({
       id: n.id,
       kind: n.kind,

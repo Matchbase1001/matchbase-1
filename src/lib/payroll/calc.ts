@@ -2,6 +2,7 @@ import type { PayLine, RulePack } from "@/lib/domain/workforce";
 import { nextLocalMidnight, zonedParts } from "@/lib/workforce/intervals";
 import type { CalculatePayWithPackOptions, PayEmploymentCategory, VersionedRulePack } from "@/lib/payroll/rule-packs/types";
 import { packForcesSyntheticPayRun } from "@/lib/payroll/rule-packs/types";
+import { calculateSalaryForPeriod } from "@/lib/payroll/salary-period";
 
 /** Integer-cents payroll math (exact BigInt bps multiplication). Never floating-point currency, never browser-supplied net pay. */
 export const mulBps = (cents: number, bps: number): number => {
@@ -173,17 +174,46 @@ export function calculatePayWithPack(
   }
 
   if (opts.employmentCategory === "salaried_weekly") {
-    const weekly = versioned.salariedWeeklyCents ?? pack.baseHourlyCents * (pack.weeklyOrdinaryMinutes / 60);
-    if (entries.length > 0) {
-      // Salaried: no forced clocking — ignore timesheet entries and pay the weekly amount.
+    if (opts.salaryAndOvertimeRequested) {
+      throw new UnsupportedPayrollCase(
+        "salary_and_overtime is not supported in the launch calculator — configure salaried (no overtime) or hourly, or wait for verified overtime-on-salary rules.",
+      );
     }
-    const gross = Math.round(weekly);
+    const weekly =
+      opts.salaryCentsWeekly ??
+      versioned.salariedWeeklyCents ??
+      null;
+    if (weekly == null || weekly <= 0) {
+      throw new UnsupportedPayrollCase(
+        "Salaried employees require an explicit salaryCentsWeekly (or a pack salariedWeeklyCents). Missing hourly rate does not imply salary.",
+      );
+    }
+    if (!opts.payFrequency || !opts.periodStart || !opts.periodEnd) {
+      throw new UnsupportedPayrollCase(
+        "Salaried calculation requires payFrequency and periodStart/periodEnd for the selected pay schedule.",
+      );
+    }
+    let period;
+    try {
+      period = calculateSalaryForPeriod({
+        weeklyCents: weekly,
+        frequency: opts.payFrequency,
+        periodStart: opts.periodStart,
+        periodEnd: opts.periodEnd,
+        commenceDate: opts.commenceDate,
+        terminateDate: opts.terminateDate,
+      });
+    } catch (e) {
+      throw new UnsupportedPayrollCase(e instanceof Error ? e.message : "Unsupported salary period.");
+    }
+    // Salaried: no forced clocking — timesheet entries are ignored for ordinary salary.
+    const gross = period.amountCents;
     const tax = mulBps(gross, pack.withholdingBps);
     const superCents = mulBps(gross, pack.superBps);
     const lines: PayLine[] = [
       {
-        code: "salaried_weekly",
-        label: `Salaried weekly (no forced clocking; ${pack.status === "pending_review" ? "provisional" : pack.status})`,
+        code: "salaried_period",
+        label: `Salaried ${opts.payFrequency} (${period.explanation}; ${pack.status === "pending_review" ? "provisional" : pack.status})`,
         kind: "earning",
         amountCents: gross,
       },

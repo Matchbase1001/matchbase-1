@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronDown, Info, MoreVertical } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { TimesheetEmployerActions } from "@/components/workforce/actions";
 import { CreateTimesheetButton } from "@/components/payroll/create-timesheet-dialog";
 import {
@@ -51,10 +50,10 @@ export default async function PayrollTimesheetsPage({
   const ctx = await requireEmployer("timesheets:approve");
   const { status: statusParam } = await searchParams;
   const filter: TimesheetFilter = FILTERS.some((f) => f.id === statusParam) ? (statusParam as TimesheetFilter) : "all";
-  const state = wf(db());
+  const workforce = await loadOrgWorkforce(ctx.org.id);
   const tz = ctx.org.settings.timezone || "Australia/Sydney";
-  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status !== "ended");
-  const rows = (state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id);
+  const employees = workforce.employees.filter((e) => e.status !== "ended");
+  const rows = workforce.timesheets;
   const counts = FILTERS.reduce(
     (acc, f) => {
       acc[f.id] = f.id === "all" ? rows.length : f.id === "missing" ? 0 : rows.filter((t) => timesheetFilter(t) === f.id).length;
@@ -73,9 +72,9 @@ export default async function PayrollTimesheetsPage({
   const attendanceExceptions = buildAttendanceExceptions({
     orgId: ctx.org.id,
     employees: employees.map((e) => ({ id: e.id, fullName: e.fullName, orgId: e.orgId })),
-    events: state.attendanceEvents ?? [],
-    corrections: state.attendanceCorrections ?? [],
-    assignments: state.shiftAssignments ?? [],
+    events: workforce.attendanceEvents,
+    corrections: [],
+    assignments: workforce.shiftAssignments,
     timesheets: rows,
   });
 
@@ -141,7 +140,7 @@ export default async function PayrollTimesheetsPage({
         ) : (
           <ul className="divide-y divide-[#ebecf0] dark:divide-border">
             {visible.map((t) => {
-              const emp = employees.find((e) => e.id === t.employeeId) ?? (state.employees ?? []).find((e) => e.id === t.employeeId);
+              const emp = employees.find((e) => e.id === t.employeeId) ?? workforce.employees.find((e) => e.id === t.employeeId);
               const bucket = timesheetFilter(t);
               const statusLabel =
                 bucket === "processed"

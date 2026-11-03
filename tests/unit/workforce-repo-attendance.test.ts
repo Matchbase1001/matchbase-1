@@ -323,11 +323,64 @@ describe("recordAttendanceEvent via getWorkforceRepo (demo)", () => {
 });
 
 describe("WorkforceRepo payroll + offboarding helpers (demo)", () => {
-  it("listActiveEmployeesForPayroll returns only active employees", async () => {
+  it("listActiveEmployeesForPayroll returns active (and ended-with-endDate) org employees", async () => {
     const repo = getWorkforceRepo();
     const active = await repo.listActiveEmployeesForPayroll("org_northwind");
     expect(active.length).toBeGreaterThan(0);
-    expect(active.every((e) => e.status === "active" && e.orgId === "org_northwind")).toBe(true);
+    expect(
+      active.every(
+        (e) => e.orgId === "org_northwind" && (e.status === "active" || (e.status === "ended" && !!e.endDate)),
+      ),
+    ).toBe(true);
+  });
+
+  it("clock-out retry completes timesheet when event already exists", async () => {
+    const emp = ensureAttendanceEmployee();
+    signInAs(emp.userId!);
+    const s = state();
+    s.attendanceEvents = (s.attendanceEvents ?? []).filter((e) => e.employeeId !== emp.id);
+    s.timesheets = (s.timesheets ?? []).filter((t) => t.employeeId !== emp.id);
+
+    await recordAttendanceEvent({
+      clientOpId: "op-retry-in",
+      kind: "clock_in",
+      deviceAt: "2026-11-04T09:00:00.000Z",
+      employmentId: emp.id,
+    });
+
+    // Simulate: clock_out event persisted but timesheet step never completed.
+    const outOp = "op-retry-out-incomplete";
+    const at = "2026-11-04T17:00:00.000Z";
+    s.attendanceEvents!.unshift({
+      id: "att_retry_out",
+      orgId: emp.orgId,
+      employeeId: emp.id,
+      kind: "clock_out",
+      clientOpId: outOp,
+      deviceAt: at,
+      serverReceivedAt: at,
+      createdAt: at,
+    });
+
+    const beforeSheets = (s.timesheets ?? []).filter((t) => t.employeeId === emp.id).length;
+    expect(beforeSheets).toBe(0);
+
+    const retry = await recordAttendanceEvent({
+      clientOpId: outOp,
+      kind: "clock_out",
+      deviceAt: at,
+      employmentId: emp.id,
+    });
+    expect(retry.ok).toBe(true);
+    if (!retry.ok || !retry.data) return;
+    expect(retry.data.idempotent).toBe(true);
+    expect(retry.data.timesheetId).toBeTruthy();
+    expect(retry.data.eventId).toBe("att_retry_out");
+
+    const events = (s.attendanceEvents ?? []).filter((e) => e.clientOpId === outOp);
+    expect(events).toHaveLength(1);
+    const sheets = await getWorkforceRepo().listTimesheets(emp.orgId, { employeeId: emp.id });
+    expect(sheets.some((t) => t.id === retry.data!.timesheetId)).toBe(true);
   });
 
   it("offboarding case CRUD and revokeOrgMembership round-trip", async () => {

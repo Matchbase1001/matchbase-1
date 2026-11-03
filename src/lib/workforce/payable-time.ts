@@ -1,4 +1,4 @@
-import type { Timesheet, TimesheetSource } from "@/lib/domain/workforce";
+import type { ShiftBreak, Timesheet, TimesheetSource } from "@/lib/domain/workforce";
 
 /**
  * Canonical payable work-record selection.
@@ -28,9 +28,58 @@ export function findOpenTimesheetForAssignment(
   );
 }
 
+function normalizeBreaks(breaks: readonly ShiftBreak[] | undefined): string {
+  const list = [...(breaks ?? [])]
+    .map((b) => ({
+      startsAt: b.startsAt,
+      endsAt: b.endsAt,
+      paid: !!b.paid,
+    }))
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.endsAt.localeCompare(b.endsAt));
+  return JSON.stringify(list);
+}
+
+/** Calculation-relevant payable inputs (not mere evidence attachment). */
+export function payableInputsFingerprint(
+  t: Pick<Timesheet, "startsAt" | "endsAt" | "breaks" | "unpaidBreakMinutes" | "earningsRate">,
+): string {
+  return [
+    t.startsAt,
+    t.endsAt,
+    String(t.unpaidBreakMinutes ?? 0),
+    t.earningsRate ?? "",
+    normalizeBreaks(t.breaks),
+  ].join("|");
+}
+
+export function payableInputsEqual(
+  a: Pick<Timesheet, "startsAt" | "endsAt" | "breaks" | "unpaidBreakMinutes" | "earningsRate">,
+  b: Pick<Timesheet, "startsAt" | "endsAt" | "breaks" | "unpaidBreakMinutes" | "earningsRate">,
+): boolean {
+  return payableInputsFingerprint(a) === payableInputsFingerprint(b);
+}
+
+export type MergeAttendanceOutcome =
+  | "updated"
+  | "unchanged_evidence"
+  | "approval_revoked"
+  | "blocked_consumed"
+  | "blocked_reserved_applied";
+
+export type MergeAttendanceResult = {
+  timesheet: Timesheet;
+  outcome: MergeAttendanceOutcome;
+  /** Draft pay run that must be marked needs_recalculation (reservation cleared). */
+  invalidatedPayRunId?: string;
+};
+
 /**
  * When attendance evidence arrives for a rostered shift, attach it to the
  * roster/manual row rather than creating a second payable entry.
+ *
+ * Approved + calculation-relevant change → submitted (approval snapshot retained).
+ * Consumed/finalised → unchanged (caller must use a linked correction).
+ * Reserved draft → apply change, clear reservation, invalidate draft.
  */
 export function mergeAttendanceOntoTimesheet(
   existing: Timesheet,
@@ -43,27 +92,92 @@ export function mergeAttendanceOntoTimesheet(
     actorId: string;
     now: string;
     source?: TimesheetSource;
+    earningsRate?: string;
   },
-): Timesheet {
-  if (existing.reservedByPayRunId || existing.consumedByPayRunId) {
-    return existing;
+): MergeAttendanceResult {
+  if (existing.consumedByPayRunId) {
+    return { timesheet: existing, outcome: "blocked_consumed" };
   }
-  return {
+
+  const nextInputs = {
+    startsAt: patch.startsAt,
+    endsAt: patch.endsAt,
+    breaks: patch.breaks,
+    unpaidBreakMinutes: patch.unpaidBreakMinutes,
+    earningsRate: patch.earningsRate ?? existing.earningsRate,
+  };
+  const inputsChanged = !payableInputsEqual(existing, nextInputs);
+  const eventIds = [...new Set([...(existing.attendanceEventIds ?? []), ...patch.attendanceEventIds])];
+  const evidenceOnly = !inputsChanged;
+
+  if (evidenceOnly) {
+    const sameEvents =
+      eventIds.length === (existing.attendanceEventIds ?? []).length &&
+      eventIds.every((id) => (existing.attendanceEventIds ?? []).includes(id));
+    if (sameEvents) {
+      return { timesheet: existing, outcome: "unchanged_evidence" };
+    }
+    return {
+      timesheet: {
+        ...existing,
+        attendanceEventIds: eventIds,
+        updatedAt: patch.now,
+        version: existing.version + 1,
+      },
+      outcome: "unchanged_evidence",
+    };
+  }
+
+  const wasApproved = existing.status === "approved";
+  const reservedId = existing.reservedByPayRunId;
+  const source: TimesheetSource | undefined =
+    existing.source === "roster" ? "roster" : patch.source ?? existing.source ?? "attendance";
+
+  const timesheet: Timesheet = {
     ...existing,
     startsAt: patch.startsAt,
     endsAt: patch.endsAt,
     breaks: patch.breaks,
     unpaidBreakMinutes: patch.unpaidBreakMinutes,
-    attendanceEventIds: patch.attendanceEventIds,
-    // Keep roster provenance when the row started from confirmation; mark attendance once punches exist.
-    source: existing.source === "roster" ? "roster" : patch.source ?? existing.source ?? "attendance",
-    status: existing.status === "approved" ? "approved" : "submitted",
+    earningsRate: nextInputs.earningsRate,
+    attendanceEventIds: eventIds,
+    source,
+    status: "submitted",
     submittedBy: patch.actorId,
+    approvedBy: undefined,
+    lastApprovalSnapshot: wasApproved
+      ? {
+          approvedBy: existing.approvedBy ?? existing.submittedBy,
+          revision: existing.revision,
+          startsAt: existing.startsAt,
+          endsAt: existing.endsAt,
+          unpaidBreakMinutes: existing.unpaidBreakMinutes,
+          earningsRate: existing.earningsRate,
+          revokedAt: patch.now,
+        }
+      : existing.lastApprovalSnapshot,
+    reservedByPayRunId: undefined,
     revision: existing.revision + 1,
     version: existing.version + 1,
     updatedAt: patch.now,
     unrostered: false,
   };
+
+  if (wasApproved) {
+    return {
+      timesheet,
+      outcome: "approval_revoked",
+      invalidatedPayRunId: reservedId,
+    };
+  }
+  if (reservedId) {
+    return {
+      timesheet,
+      outcome: "blocked_reserved_applied",
+      invalidatedPayRunId: reservedId,
+    };
+  }
+  return { timesheet, outcome: "updated" };
 }
 
 export type PayArrangement = "hourly" | "salaried" | "salary_and_overtime";

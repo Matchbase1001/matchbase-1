@@ -16,6 +16,7 @@ src/
     candidate/         Candidate app
     admin/             Platform admin (aggregates only)
     api/stripe/webhook Stripe webhook
+    api/internal/offboarding/run  Cron worker (OFFBOARDING_JOB_SECRET)
   components/          UI. `ui/` holds the design-system primitives; feature folders hold composed components.
   lib/                 Pure domain logic, no I/O. Safe to unit test and to import from client code.
     matching/          evaluate.ts (two-stage engine), two-way.ts, clarification.ts, units.ts
@@ -51,7 +52,11 @@ Marketing pages are static. Everything else is dynamically rendered per request 
 
 ## Data adapters
 
-`APP_DATA_MODE` selects the storage backend (`demo` by default, or `supabase`). The factory lives in `src/server/db/` (`getWorkforceRepo()`, `dataMode()`, `assertProductionStorageConfigured()`). **Demo never receives production writes:** when mode is `supabase`, failures throw `StorageError` (`not_configured` | `unavailable` | `conflict` | `forbidden`) and must not fall back to the demo store.
+`APP_DATA_MODE` selects the storage backend (`demo` by default, or `supabase`). The factory lives in `src/server/db/` (`getWorkforceRepo()`, `dataMode()`, `assertProductionStorageConfigured()`). **Demo never receives production writes:** when mode is `supabase`, failures throw `StorageError` (`not_configured` | `unavailable` | `conflict` | `forbidden`) and must not fall back to the demo store. Calling `db()` / `commit()` under `APP_DATA_MODE=supabase` throws `StorageError(forbidden)` (test-only escape hatch: `__withDemoStoreAccessForTests`).
+
+**Auth:** demo mode uses the HMAC session cookie as identity. Supabase mode loads identity from Supabase Auth (`userClient` + `profiles`); the Matchbase cookie only stores active-org preference and never authorises alone (`src/server/auth/supabase-context.ts`).
+
+**Scheduled offboarding:** durable jobs on `scheduled_workforce_jobs` with atomic `claim_scheduled_workforce_job`. Execution is via `src/server/jobs/offboarding-runner.ts` and `POST /api/internal/offboarding/run` (Bearer `OFFBOARDING_JOB_SECRET` or `CRON_SECRET`). The former server action `processDueOffboardingJobs` refuses to process jobs.
 
 ### Demo adapter (default)
 
@@ -77,12 +82,13 @@ Uploaded documents are stored under `.data/uploads` and only served through acce
 
 ### Still to migrate onto the repo
 
-Most actions still read/write the demo store directly. Wire schedule / attendance / employees / timesheets through `getWorkforceRepo()` incrementally. Remaining production cutover work:
+Attendance, offboarding cases/jobs, and core workforce list/upsert paths use `getWorkforceRepo()`. Employer Schedule / My Team / Timesheets / Payroll overview / Notifications layout reads go through `loadOrgWorkforce` / `listNotificationsForUser` (mode-aware). Remaining production cutover work:
 
-1. Replace remaining query/action data access with the repo / Supabase clients.
-2. Replace the demo session with Supabase Auth (the `EmployerContext` / candidate context shape stays the same, so pages don't change).
+1. Replace remaining query/action data access (messaging, pay runs, invitations, employee portal) with the repo / Supabase clients.
+2. Seed and verify live Supabase Auth orgs/memberships/employment for Workplace journeys.
 3. Move document storage to the `application-documents` bucket.
 4. Move the rate limiter and Stripe webhook de-duplication to Postgres (`stripe_events` table exists).
+5. See `docs/PAYROLL_DEPENDENCIES.md` for payroll/STP/super/payment buckets.
 
 ## Matching pipeline
 

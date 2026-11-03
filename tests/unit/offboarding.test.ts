@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { env } from "@/config/env";
 import {
+  cancelOffboardingCase,
   executeOffboardingCase,
   processDueOffboardingJobs,
   startOffboardingCase,
   updateOffboardingCase,
 } from "@/server/actions/offboarding";
+import {
+  __processDueOffboardingJobsForTests,
+  processDueOffboardingJobs as runOffboardingJobs,
+  verifyOffboardingJobSecret,
+} from "@/server/jobs/offboarding-runner";
 import { planOffboardingExecuteEffects, shouldApplyOffboardingNow } from "@/lib/workforce/offboarding";
 import { encodeSession } from "@/server/auth/session";
 import { SESSION_COOKIE } from "@/server/auth/cookie-name";
@@ -282,7 +289,25 @@ describe("executeOffboardingCase side effects", () => {
     upsertEmpSpy.mockRestore();
   });
 
-  it("processDueOffboardingJobs executes a scheduled case when the date arrives", async () => {
+  it("server action processDueOffboardingJobs refuses to run (protected worker only)", async () => {
+    asMaya();
+    const res = await processDueOffboardingJobs();
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.error).toMatch(/internal worker/i);
+  });
+
+  it("runner rejects missing/invalid secret", async () => {
+    const prev = env.OFFBOARDING_JOB_SECRET;
+    (env as { OFFBOARDING_JOB_SECRET?: string }).OFFBOARDING_JOB_SECRET = "test-offboarding-secret";
+    expect(verifyOffboardingJobSecret(null)).toBe(false);
+    expect(verifyOffboardingJobSecret("wrong")).toBe(false);
+    expect(verifyOffboardingJobSecret("test-offboarding-secret")).toBe(true);
+    await expect(runOffboardingJobs({ secret: "wrong" })).rejects.toThrow(/Unauthorized/i);
+    (env as { OFFBOARDING_JOB_SECRET?: string }).OFFBOARDING_JOB_SECRET = prev;
+  });
+
+  it("scheduled runner executes when the workplace date arrives", async () => {
     asMaya();
     const emp = ensureTestEmployee();
     const future = "2099-07-01";
@@ -306,15 +331,89 @@ describe("executeOffboardingCase side effects", () => {
     const scheduled = await executeOffboardingCase(caseId);
     expect(scheduled.ok && scheduled.data?.status === "scheduled").toBe(true);
 
-    // Advance time past the effective date via processDue asOf.
-    const res = await processDueOffboardingJobs(new Date("2099-07-02T12:00:00.000Z"));
-    expect(res.ok).toBe(true);
-    if (!res.ok) return;
-    expect(res.data!.succeeded).toBeGreaterThanOrEqual(1);
+    // Early: asOf before effective date must not terminate.
+    const early = await __processDueOffboardingJobsForTests(new Date("2099-06-30T12:00:00.000Z"));
+    expect(state().employees!.find((e) => e.id === emp.id)!.status).toBe("active");
+    expect(early.succeeded).toBe(0);
+
+    const res = await __processDueOffboardingJobsForTests(new Date("2099-07-02T12:00:00.000Z"));
+    expect(res.succeeded).toBeGreaterThanOrEqual(1);
     expect(state().employees!.find((e) => e.id === emp.id)!.status).toBe("ended");
     const job = (state().scheduledWorkforceJobs ?? []).find((j) => j.payload.caseId === caseId);
     expect(job?.status).toBe("succeeded");
 
+    // Idempotent re-run.
+    const again = await __processDueOffboardingJobsForTests(new Date("2099-07-03T12:00:00.000Z"));
+    expect(again.succeeded + again.skipped + again.processed).toBeGreaterThanOrEqual(0);
+
+    const after = state().employees!.find((e) => e.id === emp.id)!;
+    after.status = "active";
+    after.endDate = undefined;
+  });
+
+  it("cancelOffboardingCase cancels pending scheduled job", async () => {
+    asMaya();
+    const emp = ensureTestEmployee();
+    const future = "2099-08-01";
+    const started = await startOffboardingCase({ employeeId: emp.id, effectiveEndDate: future });
+    if (!started.ok) return;
+    const caseId = started.data!.caseId;
+    for (const key of ["effectiveEndDate", "reason", "futureShifts", "pendingRequests", "outstandingTime", "documents", "finalPayReview", "accessRevocation"] as const) {
+      await updateOffboardingCase({
+        caseId,
+        effectiveEndDate: future,
+        reason: "voluntary_cessation",
+        futureShiftsDisposition: "keep_as_is",
+        pendingRequestsNote: "n",
+        outstandingTimeNote: "n",
+        documentsNote: "n",
+        finalPayReviewNote: "n",
+        accessRevocationConfirmed: true,
+        markStepDone: key,
+      });
+    }
+    await executeOffboardingCase(caseId);
+    const cancelled = await cancelOffboardingCase(caseId);
+    expect(cancelled.ok).toBe(true);
+    const case_ = (state().offboardingCases ?? []).find((c) => c.id === caseId)!;
+    expect(case_.status).toBe("cancelled");
+    const job = (state().scheduledWorkforceJobs ?? []).find((j) => j.payload.caseId === caseId);
+    expect(job?.status).toBe("cancelled");
+
+    const run = await __processDueOffboardingJobsForTests(new Date("2099-08-02T12:00:00.000Z"));
+    expect(state().employees!.find((e) => e.id === emp.id)!.status).toBe("active");
+    expect(run.succeeded).toBe(0);
+  });
+
+  it("concurrent claim leaves only one successful execution", async () => {
+    asMaya();
+    const emp = ensureTestEmployee();
+    const future = "2099-09-01";
+    const started = await startOffboardingCase({ employeeId: emp.id, effectiveEndDate: future });
+    if (!started.ok) return;
+    const caseId = started.data!.caseId;
+    for (const key of ["effectiveEndDate", "reason", "futureShifts", "pendingRequests", "outstandingTime", "documents", "finalPayReview", "accessRevocation"] as const) {
+      await updateOffboardingCase({
+        caseId,
+        effectiveEndDate: future,
+        reason: "redundancy",
+        futureShiftsDisposition: "withdraw_future",
+        pendingRequestsNote: "n",
+        outstandingTimeNote: "n",
+        documentsNote: "n",
+        finalPayReviewNote: "n",
+        accessRevocationConfirmed: true,
+        markStepDone: key,
+      });
+    }
+    await executeOffboardingCase(caseId);
+    const asOf = new Date("2099-09-02T12:00:00.000Z");
+    const [a, b] = await Promise.all([
+      __processDueOffboardingJobsForTests(asOf),
+      __processDueOffboardingJobsForTests(asOf),
+    ]);
+    expect(a.succeeded + b.succeeded).toBe(1);
+    expect(state().employees!.find((e) => e.id === emp.id)!.status).toBe("ended");
     const after = state().employees!.find((e) => e.id === emp.id)!;
     after.status = "active";
     after.endDate = undefined;

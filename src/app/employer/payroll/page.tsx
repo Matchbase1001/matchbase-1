@@ -13,7 +13,9 @@ import {
   Wallet,
 } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { wf } from "@/server/services/workforce";
 import { aud, employeePayrollTab, PAYROLL_WORKFLOW_STEPS, payRunStatusLabel, timesheetFilter } from "@/lib/payroll/display";
 import { SYNTHETIC_RULE_PACK } from "@/lib/payroll/calc";
@@ -38,14 +40,15 @@ const DESTINATIONS = [
 
 export default async function PayrollOverviewPage() {
   const ctx = await requireEmployer("payroll:view");
-  const state = wf(db());
-  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
+  const workforce = await loadOrgWorkforce(ctx.org.id);
+  const employees = workforce.employees;
   const current = employees.filter((e) => employeePayrollTab(e) === "current").length;
   const onboarding = employees.filter((e) => employeePayrollTab(e) === "onboarding").length;
-  const timesheets = (state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id);
+  const timesheets = workforce.timesheets;
   const pendingTs = timesheets.filter((t) => timesheetFilter(t) === "pending").length;
   const approvedUnconsumed = timesheets.filter((t) => t.status === "approved" && !t.consumedByPayRunId).length;
-  const runs = (state.payRuns ?? []).filter((p) => p.orgId === ctx.org.id);
+  const runs =
+    dataMode() === "demo" ? (wf(db()).payRuns ?? []).filter((p) => p.orgId === ctx.org.id) : [];
   const draftRuns = runs
     .filter((r) => r.status === "draft" || r.status === "calculated" || r.status === "needs_recalculation")
     .sort((a, b) => b.payDate.localeCompare(a.payDate));

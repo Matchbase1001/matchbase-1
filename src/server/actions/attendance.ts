@@ -21,6 +21,15 @@ import { employerTimesheetsHref, weekMondayParam } from "@/lib/workforce/workpla
 
 const now = () => new Date().toISOString();
 
+type ClockOutTimesheetResult = {
+  timesheet: Timesheet | null;
+  /** True when this call created/changed a payable row that should notify managers. */
+  notifySubmission: boolean;
+  invalidatedPayRunId?: string;
+  /** Consumed payroll — need a linked correction instead of mutating. */
+  requiresCorrection?: boolean;
+};
+
 const isoInstant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid time.");
 
 const eventInput = z.object({
@@ -75,16 +84,27 @@ function findEmployeeForActor(args: {
   return employee;
 }
 
+function invalidateReservedPayRun(orgId: string, payRunId: string | undefined, at: string) {
+  if (!payRunId) return;
+  const state = wf();
+  const runRec = (state.payRuns ?? []).find((p) => p.id === payRunId && p.orgId === orgId);
+  if (runRec && (runRec.status === "calculated" || runRec.status === "approved" || runRec.status === "draft")) {
+    runRec.status = "needs_recalculation";
+    runRec.updatedAt = at;
+    runRec.version++;
+  }
+}
+
 async function buildSubmittedTimesheetFromClockOut(args: {
   employee: Employee;
   events: AttendanceEvent[];
   actorId: string;
   assignmentId?: string;
   workplaceId?: string;
-}): Promise<Timesheet | null> {
+}): Promise<ClockOutTimesheetResult> {
   const repo = getWorkforceRepo();
   const interval = completedIntervalFromEvents(args.events);
-  if (!interval) return null;
+  if (!interval) return { timesheet: null, notifySubmission: false };
 
   const assignments = await repo.listShiftAssignments(args.employee.orgId, { employeeId: args.employee.id });
   const assignment =
@@ -124,16 +144,12 @@ async function buildSubmittedTimesheetFromClockOut(args: {
       (t) =>
         t.source === "attendance" &&
         !t.consumedByPayRunId &&
-        t.status !== "approved" &&
         t.status !== "returned" &&
         Math.abs(new Date(t.startsAt).getTime() - new Date(interval.startsAt).getTime()) < 60_000,
     );
 
+  const at = now();
   if (existing) {
-    if (existing.reservedByPayRunId || existing.consumedByPayRunId) {
-      // Preserve reserved/consumed evidence — correction path only.
-      return existing;
-    }
     const merged = mergeAttendanceOntoTimesheet(existing, {
       startsAt: interval.startsAt,
       endsAt: interval.endsAt,
@@ -141,17 +157,47 @@ async function buildSubmittedTimesheetFromClockOut(args: {
       unpaidBreakMinutes: unpaidBreakMinutes || undefined,
       attendanceEventIds: interval.eventIds,
       actorId: args.actorId,
-      now: now(),
+      now: at,
       source: "attendance",
     });
+    if (merged.outcome === "blocked_consumed") {
+      return { timesheet: existing, notifySubmission: false, requiresCorrection: true };
+    }
     const updated: Timesheet = {
-      ...merged,
-      assignmentId: assignment?.id ?? merged.assignmentId,
-      shiftId: assignment?.shiftId ?? merged.shiftId,
+      ...merged.timesheet,
+      assignmentId: assignment?.id ?? merged.timesheet.assignmentId,
+      shiftId: assignment?.shiftId ?? merged.timesheet.shiftId,
       workplaceLabel,
       timezone,
     };
-    return repo.upsertTimesheet(updated, { expectedVersion: existing.version });
+    if (merged.outcome === "unchanged_evidence" && updated.version === existing.version) {
+      return { timesheet: existing, notifySubmission: false };
+    }
+    const saved = await repo.upsertTimesheet(updated, { expectedVersion: existing.version });
+    if (merged.invalidatedPayRunId) {
+      invalidateReservedPayRun(args.employee.orgId, merged.invalidatedPayRunId, at);
+      workforceAudit(
+        args.employee.orgId,
+        args.actorId,
+        "payrun.needs_recalculation",
+        merged.invalidatedPayRunId,
+        `timesheet ${saved.id} payable inputs changed after reservation`,
+      );
+    }
+    if (merged.outcome === "approval_revoked") {
+      workforceAudit(
+        args.employee.orgId,
+        args.actorId,
+        "timesheet.approval_revoked",
+        saved.id,
+        `payable inputs changed; prior approval retained as snapshot`,
+      );
+    }
+    const notifySubmission =
+      merged.outcome === "updated" ||
+      merged.outcome === "approval_revoked" ||
+      merged.outcome === "blocked_reserved_applied";
+    return { timesheet: saved, notifySubmission, invalidatedPayRunId: merged.invalidatedPayRunId };
   }
 
   const ts: Timesheet = {
@@ -174,10 +220,62 @@ async function buildSubmittedTimesheetFromClockOut(args: {
     revision: 1,
     submittedBy: args.actorId,
     version: 1,
-    createdAt: now(),
-    updatedAt: now(),
+    createdAt: at,
+    updatedAt: at,
   };
-  return repo.upsertTimesheet(ts);
+  const saved = await repo.upsertTimesheet(ts);
+  return { timesheet: saved, notifySubmission: true };
+}
+
+/** Ensure clock-out has a payable timesheet — used on first write and idempotent retry. */
+async function ensureClockOutTimesheet(args: {
+  employee: Employee;
+  events: AttendanceEvent[];
+  actorId: string;
+  assignmentId?: string;
+  workplaceId?: string;
+  asManager: boolean;
+  owned: boolean;
+  /** Skip duplicate audit/notify when retrying an already-reconciled sheet. */
+  quiet?: boolean;
+}): Promise<{ timesheetId?: string; requiresCorrection?: boolean }> {
+  const result = await buildSubmittedTimesheetFromClockOut(args);
+  if (result.requiresCorrection) {
+    throw new UserFacingError(
+      "This shift’s hours are already in a finalised pay run. Submit an attendance correction linked to that timesheet instead of changing the original.",
+    );
+  }
+  if (!result.timesheet) {
+    throw new UserFacingError("Clock-out saved, but payable hours could not be built from the punch pair. Retry when online.");
+  }
+  if (result.notifySubmission && !args.quiet) {
+    workforceAudit(
+      args.employee.orgId,
+      args.actorId,
+      "timesheet.submitted",
+      result.timesheet.id,
+      `${args.employee.fullName} via attendance`,
+    );
+    if (!args.asManager || args.owned) {
+      notifyOrgMembers(
+        args.employee.orgId,
+        {
+          kind: "payroll",
+          section: "workplace",
+          title: `Timesheet submitted: ${args.employee.fullName}`,
+          body: `${result.timesheet.workplaceLabel} · ${result.timesheet.startsAt.slice(0, 10)} · from clock punches (not yet approved)`,
+          href: employerTimesheetsHref({
+            employeeId: args.employee.id,
+            timesheetId: result.timesheet.id,
+            week: weekMondayParam(result.timesheet.startsAt),
+          }),
+          actionRequired: true,
+        },
+        { exceptUserId: args.actorId },
+      );
+    }
+  }
+  return { timesheetId: result.timesheet.id, requiresCorrection: result.requiresCorrection };
 }
 
 /**
@@ -220,9 +318,33 @@ export async function recordAttendanceEvent(
     const repo = getWorkforceRepo();
     const prior = await repo.listAttendanceEvents(employee.orgId, { employeeId: employee.id });
     const existing = prior.find((e) => e.clientOpId === v.clientOpId);
+
+    // Idempotent retry: event may already exist while timesheet reconciliation failed earlier.
+    // Resume missing steps with the same clientOpId — never claim success without payable completion on clock_out.
     if (existing) {
+      let timesheetId: string | undefined;
+      if (v.kind === "clock_out") {
+        const all = prior;
+        const completed = lastCompletedSessionEvents(all);
+        const assignmentHint = v.assignmentId ?? existing.assignmentId ?? completed.map(assignmentIdOf).find(Boolean);
+        const ensured = await ensureClockOutTimesheet({
+          employee,
+          events: all,
+          actorId: session.user.id,
+          assignmentId: assignmentHint,
+          workplaceId: v.workplaceId ?? existing.workplaceId,
+          asManager,
+          owned: !!owned,
+          quiet: true,
+        });
+        timesheetId = ensured.timesheetId;
+      }
+      if (dataMode() === "demo") commit();
+      revalidatePath("/candidate/employee");
+      revalidatePath("/employer/payroll/timesheets");
+      revalidatePath("/employer/roster");
       const sessionState = deriveAttendanceState(prior);
-      return { eventId: existing.id, sessionState, idempotent: true };
+      return { eventId: existing.id, sessionState, timesheetId, idempotent: true };
     }
 
     const stateNow = deriveAttendanceState(prior);
@@ -251,30 +373,22 @@ export async function recordAttendanceEvent(
       const all = [...prior, saved];
       const completed = lastCompletedSessionEvents(all);
       const assignmentHint = v.assignmentId ?? completed.map(assignmentIdOf).find(Boolean);
-      const ts = await buildSubmittedTimesheetFromClockOut({
-        employee,
-        events: all,
-        actorId: session.user.id,
-        assignmentId: assignmentHint,
-        workplaceId: v.workplaceId,
-      });
-      if (ts) {
-        timesheetId = ts.id;
-        workforceAudit(employee.orgId, session.user.id, "timesheet.submitted", ts.id, `${employee.fullName} via attendance`);
-        if (!asManager || owned) {
-          notifyOrgMembers(
-            employee.orgId,
-            {
-              kind: "payroll",
-              section: "workplace",
-              title: `Timesheet submitted: ${employee.fullName}`,
-              body: `${ts.workplaceLabel} · ${ts.startsAt.slice(0, 10)} · from clock punches (not yet approved)`,
-              href: employerTimesheetsHref({ employeeId: employee.id, timesheetId: ts.id, week: weekMondayParam(ts.startsAt) }),
-              actionRequired: true,
-            },
-            { exceptUserId: session.user.id },
-          );
-        }
+      try {
+        const ensured = await ensureClockOutTimesheet({
+          employee,
+          events: all,
+          actorId: session.user.id,
+          assignmentId: assignmentHint,
+          workplaceId: v.workplaceId,
+          asManager,
+          owned: !!owned,
+        });
+        timesheetId = ensured.timesheetId;
+      } catch (err) {
+        // Attendance evidence is already durable. Surface failure so the client retries
+        // reconciliation with the same clientOpId rather than reporting full success.
+        if (dataMode() === "demo") commit();
+        throw err;
       }
     }
 
