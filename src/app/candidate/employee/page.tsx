@@ -19,14 +19,22 @@ import {
   type OrganisationBrief,
 } from "@/server/queries/workplace";
 import { employeeTodayTasks } from "@/server/services/today";
-import { AssignmentRespondButtons, ExtraHoursButtons, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import { AssignmentRespondButtons, ExtraHoursButtons, LeaveEmployeeActions, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
 import {
   ScheduleRequestSwapButton,
   ScheduleSwapRespondButtons,
   ScheduleSwapWithdrawButton,
 } from "@/components/workforce/schedule-request-swap-button";
+import { RequestTrackerList } from "@/components/workforce/request-tracker-list";
+import {
+  assembleRequestTracker,
+  presentExtraHoursRequest,
+  presentLeaveRequest,
+  presentSwapRequest,
+} from "@/lib/workforce/request-tracker";
 import { AvailabilityView } from "@/components/matching/availability-view";
 import { TeamSection } from "@/components/workforce/team-section";
+import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { gapQueue, internalOptions, wf } from "@/server/services/workforce";
 import { schedulePeriodPreview } from "@/lib/payroll/settings-defaults";
 import {
@@ -39,6 +47,9 @@ import {
 } from "@/lib/workforce/employment-lifecycle";
 import { deriveAttendanceState, employeeRequiresClocking } from "@/lib/workforce/attendance";
 import { AttendanceClockPanel } from "@/components/workforce/attendance-clock-panel";
+import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
+import { questionRecordHref } from "@/lib/workforce/workplace-hrefs";
+import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
 import { cn } from "@/lib/utils";
 import type { Candidate } from "@/lib/domain/types";
 import type {
@@ -116,6 +127,8 @@ export default async function CandidateEmployeePage({
     timesheetId?: string;
     conversationId?: string;
     highlight?: string;
+    about?: string;
+    aboutId?: string;
   }>;
 }) {
   // Work portal access comes from an EMPLOYMENT record. An applicant/candidate
@@ -126,7 +139,17 @@ export default async function CandidateEmployeePage({
   const user = session.user;
   const mode = dataMode();
   const sp = await searchParams;
-  const { employment: requested, view: viewParam, shiftId, assignmentId, timesheetId, conversationId, highlight } = sp;
+  const {
+    employment: requested,
+    view: viewParam,
+    shiftId,
+    assignmentId,
+    timesheetId,
+    conversationId,
+    highlight,
+    about: aboutParam,
+    aboutId: aboutIdParam,
+  } = sp;
   // highlight may be a swap id when deep-linked from notifications
   const LEGACY: Record<string, WorkView> = { documents: "employment" };
   const view: WorkView = VIEWS.some((v) => v.id === viewParam) ? (viewParam as WorkView) : (LEGACY[viewParam ?? ""] ?? "overview");
@@ -252,8 +275,14 @@ export default async function CandidateEmployeePage({
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       orgBrief = await loadOrganisationBrief(employee.orgId);
       if (orgBrief) orgNamesById.set(orgBrief.id, orgBrief.name);
-      // Hiring offers/contracts, pay runs, onboarding tasks, swaps, messaging:
-      // still demo-only adapters — empty lists rather than db().
+      extraHoursRequests = workforce.extraHoursRequests.filter((r) => r.employeeId === employee!.id);
+      shiftSwapRequests = workforce.shiftSwapRequests.filter(
+        (r) =>
+          r.fromEmployeeId === employee!.id ||
+          r.toEmployeeId === employee!.id,
+      );
+      // Hiring offers/contracts, pay runs, onboarding tasks, messaging:
+      // still demo-only adapters — empty lists rather than fictional db() fallback.
     }
     for (const e of employments) {
       if (!orgNamesById.has(e.orgId)) {
@@ -330,6 +359,21 @@ export default async function CandidateEmployeePage({
     openRun,
     slipsCount: slips.length,
   });
+
+  const wantsEnquiry = !!(aboutParam && aboutIdParam);
+  const enquiry =
+    wantsEnquiry && employee
+      ? loadAuthorisedRecordEnquiry({
+          actorUserId: user.id,
+          side: "employee",
+          orgId: employee.orgId,
+          permissions: [],
+          isOrgMember: false,
+          about: aboutParam,
+          aboutId: aboutIdParam,
+          employmentId: employee.id,
+        })
+      : null;
 
   return (
     <>
@@ -673,6 +717,22 @@ export default async function CandidateEmployeePage({
                       </p>
                     ) : null}
                     {c.reviewReason ? <p className="mt-1 text-xs text-muted-foreground">Review: {c.reviewReason}</p> : null}
+                    {employmentLive ? (
+                      <p className="mt-1.5">
+                        <Link
+                          href={questionRecordHref({
+                            side: "employee",
+                            about: "correction",
+                            aboutId: c.id,
+                            employment: employee.id,
+                            employeeId: employee.id,
+                          })}
+                          className="text-xs font-medium text-primary hover:underline"
+                        >
+                          Question this record
+                        </Link>
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -792,6 +852,22 @@ export default async function CandidateEmployeePage({
                       <p className="mt-0.5 text-muted-foreground tabular-nums">
                         Gross ${(s.grossCents / 100).toFixed(2)} · tax ${(s.taxCents / 100).toFixed(2)} · super ${(s.superCents / 100).toFixed(2)}
                       </p>
+                      {employmentLive ? (
+                        <p className="mt-1.5">
+                          <Link
+                            href={questionRecordHref({
+                              side: "employee",
+                              about: "payslip",
+                              aboutId: s.id,
+                              employment: employee.id,
+                              employeeId: employee.id,
+                            })}
+                            className="text-xs font-medium text-primary hover:underline"
+                          >
+                            Question this record
+                          </Link>
+                        </p>
+                      ) : null}
                     </li>
                   );
                 })}
@@ -861,6 +937,23 @@ export default async function CandidateEmployeePage({
                         {t.source === "roster" ? " · from roster" : ""}
                         {t.status === "approved" ? " (ready for pay — not paid until your employer confirms payment)" : " (awaiting approval)"}
                         {t.returnReason ? ` · returned: ${t.returnReason}` : ""}
+                        {employmentLive ? (
+                          <>
+                            {" · "}
+                            <Link
+                              href={questionRecordHref({
+                                side: "employee",
+                                about: "timesheet",
+                                aboutId: t.id,
+                                employment: employee.id,
+                                employeeId: employee.id,
+                              })}
+                              className="font-medium text-primary hover:underline"
+                            >
+                              Question this record
+                            </Link>
+                          </>
+                        ) : null}
                       </li>
                     );
                   })}
@@ -889,8 +982,24 @@ export default async function CandidateEmployeePage({
           <p className="text-sm text-muted-foreground">
             Workplace conversations with {orgName} only — separate from hiring messages. Team chat opens once your employment is activated by your employer.
           </p>
+          {enquiry?.ok ? (
+            <RecordEnquiryCard card={enquiry.card} recipientName={enquiry.recipient?.name} />
+          ) : wantsEnquiry ? (
+            <RecordEnquiryUnavailable
+              aboutLabel={
+                aboutParam && aboutParam in ENQUIRY_ABOUT_LABEL
+                  ? ENQUIRY_ABOUT_LABEL[aboutParam as keyof typeof ENQUIRY_ABOUT_LABEL]
+                  : undefined
+              }
+            />
+          ) : null}
           {mode === "demo" ? (
-            <TeamSection userId={user.id} orgId={employee.orgId} conversationId={conversationId} />
+            <TeamSection
+              userId={user.id}
+              orgId={employee.orgId}
+              conversationId={conversationId}
+              preferOpenUserId={enquiry?.ok ? enquiry.preferOpenUserId : undefined}
+            />
           ) : (
             <EmptyState
               title="Team messaging coming soon"
@@ -1030,20 +1139,54 @@ export default async function CandidateEmployeePage({
           <>
             <Card className="mb-4">
               <CardHeader>
+                <CardTitle>Your requests</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Same fields as the employer tracker — status, next action, and withdraw where allowed. Decisions still happen on each source record.
+                </p>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <RequestTrackerList
+                  compact
+                  highlightId={highlight}
+                  rows={[
+                    ...employee.leave.map((l) => presentLeaveRequest(l, employee, {}, { side: "employee" })),
+                    ...shiftSwapRequests.map((r) => presentSwapRequest(r)),
+                    ...extraHoursRequests.map((r) => presentExtraHoursRequest(r)),
+                    ...assembleRequestTracker({
+                      orgId: employee.orgId,
+                      corrections: attendanceCorrections,
+                      kinds: ["attendance_correction"],
+                      openOnly: false,
+                    }),
+                  ].sort((a, b) => b.sortAt.localeCompare(a.sortAt))}
+                  actionsById={Object.fromEntries([
+                    ...employee.leave
+                      .filter((l) => l.status === "pending")
+                      .map(
+                        (l) =>
+                          [
+                            l.id,
+                            <LeaveEmployeeActions key={l.id} leaveId={l.id} startsAt={l.startsAt} endsAt={l.endsAt} note={l.note} />,
+                          ] as const,
+                      ),
+                    ...extraHoursRequests
+                      .filter((r) => r.status === "pending")
+                      .map((r) => [r.id, <ExtraHoursButtons key={r.id} requestId={r.id} status={r.status} />] as const),
+                    ...shiftSwapRequests
+                      .filter((r) => r.status === "requested" || r.status === "accepted")
+                      .map((r) => [r.id, <ScheduleSwapWithdrawButton key={r.id} swapId={r.id} />] as const),
+                  ])}
+                  emptyTitle="No requests yet"
+                  emptyDescription="Leave, swaps, extra hours, and corrections you raise will list here."
+                />
+              </CardContent>
+            </Card>
+            <Card className="mb-4">
+              <CardHeader>
                 <CardTitle>Leave & absences</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <LeaveForm employmentId={employee.id} />
-                {employee.leave.length ? (
-                  <ul className="space-y-1 text-sm">
-                    {employee.leave.map((l) => (
-                      <li key={l.id} id={`leave-${l.id}`} className={cn("rounded-md px-1 py-0.5", highlight === l.id && "bg-primary-soft ring-1 ring-primary")}>
-                        {l.kind} · {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")} · <span className="font-medium">{l.status}</span>
-                        {l.reportedAbsence ? " (reported absence)" : ""}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
               </CardContent>
             </Card>
             <Card className="mb-4">
@@ -1060,37 +1203,24 @@ export default async function CandidateEmployeePage({
                     demoState != null
                       ? gapQueue(demoState, employee.orgId).filter((g) => new Date(g.startsAt) > new Date())
                       : [];
-                  return (
-                    <>
-                      {open.length ? (
-                        <ul className="space-y-1.5 text-sm">
-                          {open.map((g) => {
-                            const mine = myRequests.find((r) => r.shiftId === g.shiftId && r.status === "pending");
-                            return (
-                              <li key={g.key} className="flex flex-wrap items-center gap-2">
-                                <span>
-                                  {g.roleTitle} · {new Date(g.startsAt).toLocaleString("en-AU")} – {new Date(g.endsAt).toLocaleString("en-AU")} · needs {g.missing} more
-                                </span>
-                                {mine ? <ExtraHoursButtons requestId={mine.id} status={mine.status} /> : <ExtraHoursButtons shiftId={g.shiftId} />}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      ) : (
-                        <p className="text-sm text-muted-foreground">
-                          {mode === "demo" ? "No open shifts right now." : "Open shifts are not available in production storage yet."}
-                        </p>
-                      )}
-                      {myRequests.length ? (
-                        <ul className="space-y-1 text-sm">
-                          {myRequests.map((r) => (
-                            <li key={r.id} id={`xhr-${r.id}`} className={cn("rounded-md px-1 py-0.5", highlight === r.id && "bg-primary-soft ring-1 ring-primary")}>
-                              Request · <span className="font-medium">{r.status}</span> · {new Date(r.createdAt).toLocaleDateString("en-AU")}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                    </>
+                  return open.length ? (
+                    <ul className="space-y-1.5 text-sm">
+                      {open.map((g) => {
+                        const mine = myRequests.find((r) => r.shiftId === g.shiftId && r.status === "pending");
+                        return (
+                          <li key={g.key} className="flex flex-wrap items-center gap-2">
+                            <span>
+                              {g.roleTitle} · {new Date(g.startsAt).toLocaleString("en-AU")} – {new Date(g.endsAt).toLocaleString("en-AU")} · needs {g.missing} more
+                            </span>
+                            {mine ? <ExtraHoursButtons requestId={mine.id} status={mine.status} /> : <ExtraHoursButtons shiftId={g.shiftId} />}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {mode === "demo" ? "No open shifts right now." : "Open shifts are not available in production storage yet."}
+                    </p>
                   );
                 })()}
               </CardContent>

@@ -96,8 +96,10 @@ export function employerTeamMessagesHref(p: WorkplaceHrefParams = {}): string {
 }
 
 /**
- * Open a private enquiry about a workplace record (timesheet/shift/payslip).
- * Routes to Messages with subject params; formal approval stays on the record screen.
+ * Open a private enquiry about a workplace record (timesheet/shift/payslip/correction).
+ * Routes to Messages with subject params; the messages page resolves the record,
+ * verifies access, attaches a compact card, and opens a DM with the permitted
+ * recipient when possible. Formal approval stays on the record screen.
  */
 export function questionRecordHref(p: {
   side: "employer" | "employee";

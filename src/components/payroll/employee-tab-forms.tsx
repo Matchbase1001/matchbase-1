@@ -740,12 +740,18 @@ export function LeaveTabPanel({
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const current = leave.filter((l) => {
+      if (l.status === "withdrawn" || l.status === "declined") return false;
       const end = new Date(l.endsAt).getTime();
       return l.status === "pending" || Number.isNaN(end) || end >= now;
     });
     const history = leave.filter((l) => {
       const end = new Date(l.endsAt).getTime();
-      return l.status === "declined" || (!Number.isNaN(end) && end < now) || (l.status === "approved" && !Number.isNaN(end) && end < now);
+      return (
+        l.status === "declined" ||
+        l.status === "withdrawn" ||
+        (!Number.isNaN(end) && end < now) ||
+        (l.status === "approved" && !Number.isNaN(end) && end < now)
+      );
     });
     const base = view === "current" ? current : history;
     if (!needle) return base;

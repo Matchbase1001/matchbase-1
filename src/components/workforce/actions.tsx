@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Field } from "@/components/ui/form-controls";
 import {
   acceptPayrollHandoff, activateEmployee, applyRosterDraft, approveCoverPlan, approvePayRun, assignInternal, cancelPayRun, confirmAssignment, convertRequestToJob, createRecruitmentRequest,
-  createShift, createSyntheticPayRun, createTimesheet, decideExtraHours, decideLeave, decideRecruitmentRequest, decideTimesheet, getCoverPlan, previewRosterDraft, requestExtraHours, requestLeave, withdrawExtraHours,
+  createShift, createSyntheticPayRun, createTimesheet, decideExtraHours, decideRecruitmentRequest, decideTimesheet, getCoverPlan, previewRosterDraft, requestExtraHours, requestLeave, withdrawExtraHours,
   issueContract, issueOffer, markSyntheticPayrollSetup, recalculatePayRun, respondAssignment, respondOffer, setOnboardingTask, setShiftStatus, signContract, startOnboarding, updateShift,
 } from "@/server/actions/workforce";
 import { submitSandboxPayment } from "@/server/actions/payroll-sandbox";
@@ -425,14 +425,7 @@ export function RosterDraftPanel({
   );
 }
 
-export function LeaveEmployerActions({ leaveId }: { leaveId: string }) {
-  return (
-    <span className="flex gap-1.5">
-      <ActButton label="Approve" successMessage="Leave recorded — coverage and gaps recomputed" action={() => decideLeave(leaveId, true)} />
-      <ActButton label="Decline" variant="ghost" successMessage="Leave declined" action={() => decideLeave(leaveId, false)} />
-    </span>
-  );
-}
+export { LeaveEmployerActions, LeaveEmployeeActions } from "@/components/workforce/leave-decision-actions";
 
 export function ExtraHoursEmployerActions({ requestId }: { requestId: string }) {
   return (

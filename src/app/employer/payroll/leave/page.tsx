@@ -41,7 +41,9 @@ export default async function PayrollLeavePage({
   const rows = allRows.filter(({ l }) => {
     if (focusLeaveId && l.id === focusLeaveId) return true;
     const end = new Date(l.endsAt).getTime();
-    if (tab === "history") return l.status === "declined" || (l.status !== "pending" && end < now);
+    if (tab === "history") {
+      return l.status === "declined" || l.status === "withdrawn" || (l.status !== "pending" && end < now);
+    }
     // Current: pending, or approved leave that hasn't ended yet
     return l.status === "pending" || (l.status === "approved" && end >= now);
   });

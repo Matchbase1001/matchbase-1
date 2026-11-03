@@ -7,7 +7,7 @@ Honest status of payroll / pay-adjacent integrations. A local simulator is **not
 | Native hours → gross calculator (`lib/payroll/calc.ts`) | **C** | Implemented; live wages gated | Salaried period path via `salary-period.ts`. Provisional packs `pending_review`. |
 | Award / rule packs | **C** | Fixtures exist | Independent Fair Work / payroll specialist sign-off required (`docs/payroll-validation/`). |
 | PAYG withholding | **D / C** | Synthetic tables only | Not ATO-certified schedules. Do not treat as production PAYG. |
-| Sensitive TFN / bank capture | **D** | UI may collect labels | Encrypted vault + retention policy required before live capture. |
+| Sensitive TFN / bank capture | **D** (vault eng **A**/unit; live capture gated) | Vault schema/API/masks shipped; UI capture off | Production KMS (**B**) + independent review (**C**) before live capture. See `docs/SENSITIVE_DATA_VAULT.md`. |
 | Bank payment / ABA | **B** | Sandbox adapter + payload mapping | Needs bank/ABA acceptance credentials. No live settlement in app. |
 | STP (Single Touch Payroll) | **B** | Sandbox payload + durable submission shape | Needs SSP credentials + webhook/callback verification. |
 | Super lodging | **B** | Demo authorisation + sandbox | Needs clearing-house credentials. Demo codes are not lodging. |

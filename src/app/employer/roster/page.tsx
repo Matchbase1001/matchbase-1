@@ -5,7 +5,6 @@ import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { SectionSubnav } from "@/components/shell/section-subnav";
 import { ExceptionStrip, MetricTile, MetricTileGrid } from "@/components/shell/app-page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
 import type { DemoState } from "@/server/demo/state";
@@ -16,6 +15,8 @@ import {
   ExtraHoursEmployerActions,
   LeaveEmployerActions,
 } from "@/components/workforce/actions";
+import { RequestTrackerList } from "@/components/workforce/request-tracker-list";
+import { assembleRequestTracker } from "@/lib/workforce/request-tracker";
 import { ScheduleWeekToolbar } from "@/components/workforce/schedule-week-toolbar";
 import { ScheduleWeekGrid } from "@/components/workforce/schedule-week-grid";
 import { ScheduleShiftDrawer, type ScheduleDrawerShift } from "@/components/workforce/schedule-shift-drawer";
@@ -23,7 +24,7 @@ import { ScheduleSecondaryActions } from "@/components/workforce/schedule-second
 import { ScheduleSelectionProvider } from "@/components/workforce/schedule-selection";
 import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@/lib/workforce/schedule-week";
 import { addDaysToDate } from "@/lib/workforce/intervals";
-import { employerTeamHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
+import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 
 export const metadata: Metadata = { title: "Schedule" };
 
@@ -58,7 +59,7 @@ export default async function RosterPage({
 }) {
   const ctx = await requireEmployer("roster:view");
   const sp = await searchParams;
-  // Demo keeps full store (templates/swaps/extra hours). Supabase uses repo slices only.
+  // Demo keeps full store (templates). Supabase uses WorkforceRepo slices including swaps/extra hours.
   let state: DemoState;
   if (dataMode() === "demo") {
     state = wf(db());
@@ -68,6 +69,9 @@ export default async function RosterPage({
       employees: workforce.employees,
       shiftDemands: workforce.shiftDemands,
       shiftAssignments: workforce.shiftAssignments,
+      shiftSwapRequests: workforce.shiftSwapRequests,
+      extraHoursRequests: workforce.extraHoursRequests,
+      timesheets: workforce.timesheets,
     } as DemoState;
   }
   const tz = ctx.org.settings?.timezone || "Australia/Sydney";
@@ -284,33 +288,34 @@ export default async function RosterPage({
         <Card className="mb-4">
           <CardHeader>
             <CardTitle>Pending requests</CardTitle>
-            <p className="text-sm text-muted-foreground">Leave and extra-hours decisions affect schedule eligibility.</p>
+            <p className="text-sm text-muted-foreground">
+              Leave and extra-hours decisions affect schedule eligibility. Full tracker:{" "}
+              <Link href="/employer/requests?tab=workplace" className="text-primary hover:underline">
+                Requests
+              </Link>
+              .
+            </p>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {pendingLeave.map(({ employee, leave }) => (
-              <div key={leave.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge tone="warning">Leave</Badge>
-                <Link href={employerTeamHref({ employeeId: employee.id, tab: "time_off" })} className="font-medium hover:underline">
-                  {employee.fullName}
-                </Link>
-                <span className="text-muted-foreground">
-                  {leave.kind} · {leave.startsAt.slice(0, 10)} – {leave.endsAt.slice(0, 10)}
-                </span>
-                <LeaveEmployerActions leaveId={leave.id} />
-              </div>
-            ))}
-            {pendingExtra.map((r) => {
-              const emp = (state.employees ?? []).find((e) => e.id === r.employeeId);
-              const shift = (state.shiftDemands ?? []).find((s) => s.id === r.shiftId);
-              return (
-                <div key={r.id} className="flex flex-wrap items-center gap-2 text-sm">
-                  <Badge tone="warning">Extra hours</Badge>
-                  <span className="font-medium">{emp?.fullName ?? r.employeeId}</span>
-                  <span className="text-muted-foreground">{shift?.roleTitle ?? r.shiftId}</span>
-                  <ExtraHoursEmployerActions requestId={r.id} />
-                </div>
-              );
-            })}
+          <CardContent>
+            <RequestTrackerList
+              compact
+              rows={assembleRequestTracker({
+                orgId: ctx.org.id,
+                employees: state.employees ?? [],
+                extraHours: state.extraHoursRequests ?? [],
+                shifts: state.shiftDemands ?? [],
+                kinds: ["leave", "absence", "extra_hours"],
+                openOnly: true,
+                maps: {
+                  employeeName: (id) => (state.employees ?? []).find((e) => e.id === id)?.fullName,
+                  userName: (id) => (state.users ?? []).find((u) => u.id === id)?.name,
+                },
+              })}
+              actionsById={Object.fromEntries([
+                ...pendingLeave.map(({ leave }) => [leave.id, <LeaveEmployerActions key={leave.id} leaveId={leave.id} />] as const),
+                ...pendingExtra.map((r) => [r.id, <ExtraHoursEmployerActions key={r.id} requestId={r.id} />] as const),
+              ])}
+            />
           </CardContent>
         </Card>
       ) : null}

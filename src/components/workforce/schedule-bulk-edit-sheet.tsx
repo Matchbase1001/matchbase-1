@@ -8,6 +8,8 @@ import { Field, Input, Select } from "@/components/ui/form-controls";
 import { Sheet, SheetContent } from "@/components/ui/overlay";
 import { applyBulkShiftEdit, previewBulkShiftEdit } from "@/server/actions/schedule-ops";
 import type { BulkShiftEditOp } from "@/lib/workforce/bulk-shift-edit";
+import type { WhatChangesPreview } from "@/lib/workforce/what-changes";
+import { WhatChangesPanel } from "@/components/workforce/what-changes-panel";
 import { useScheduleSelection } from "@/components/workforce/schedule-selection";
 
 type OpKind = "set_times" | "set_role" | "cancel" | "publish_drafts";
@@ -31,6 +33,8 @@ export function ScheduleBulkEditSheet({
   const [endMinutes, setEndMinutes] = useState(17 * 60);
   const [atomic, setAtomic] = useState(true);
   const [previewLines, setPreviewLines] = useState<string[]>([]);
+  const [whatChanges, setWhatChanges] = useState<WhatChangesPreview | null>(null);
+  const [diverged, setDiverged] = useState<string[] | undefined>(undefined);
 
   const scopeIds = useMemo(() => {
     if (selectedCount > 0) return [...selectedShiftIds];
@@ -63,7 +67,11 @@ export function ScheduleBulkEditSheet({
       return;
     }
     start(async () => {
-      const res = await previewBulkShiftEdit({ shiftIds: scopeIds, op });
+      const res = await previewBulkShiftEdit({
+        shiftIds: scopeIds,
+        op,
+        plannedFingerprint: whatChanges?.plannedFingerprint,
+      });
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -73,6 +81,13 @@ export function ScheduleBulkEditSheet({
         `${d.wouldSucceed} would succeed · ${d.wouldFail} would fail`,
         ...d.items.filter((i) => !i.ok).slice(0, 8).map((i) => `${i.shiftId}: ${i.error}`),
       ]);
+      if (d.whatChanges) {
+        setWhatChanges(d.whatChanges);
+        setDiverged(d.whatChangesStillValid === false ? d.whatChangesDiverged : undefined);
+      } else {
+        setWhatChanges(null);
+        setDiverged(undefined);
+      }
     });
   }
 
@@ -87,6 +102,25 @@ export function ScheduleBulkEditSheet({
       return;
     }
     start(async () => {
+      if (op.kind === "publish_drafts") {
+        const check = await previewBulkShiftEdit({
+          shiftIds: scopeIds,
+          op,
+          plannedFingerprint: whatChanges?.plannedFingerprint,
+        });
+        if (!check.ok) {
+          toast.error(check.error);
+          return;
+        }
+        if (check.data?.whatChanges) {
+          setWhatChanges(check.data.whatChanges);
+          if (whatChanges && check.data.whatChangesStillValid === false) {
+            setDiverged(check.data.whatChangesDiverged);
+            toast.error("What changes? drifted — review the updated preview, then confirm again.");
+            return;
+          }
+        }
+      }
       const res = await applyBulkShiftEdit({ shiftIds: scopeIds, op, atomic });
       if (res.ok && res.data) {
         toast.success(
@@ -95,6 +129,9 @@ export function ScheduleBulkEditSheet({
             : `Updated ${res.data.succeeded}, failed ${res.data.failed}`,
         );
         clear();
+        setWhatChanges(null);
+        setDiverged(undefined);
+        setPreviewLines([]);
         onOpenChange(false);
         router.refresh();
       } else if (!res.ok) toast.error(res.error);
@@ -122,7 +159,16 @@ export function ScheduleBulkEditSheet({
           </div>
 
           <Field label="Action" htmlFor="bulk-kind">
-            <Select id="bulk-kind" value={kind} onChange={(e) => setKind(e.target.value as OpKind)}>
+            <Select
+              id="bulk-kind"
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value as OpKind);
+                setWhatChanges(null);
+                setDiverged(undefined);
+                setPreviewLines([]);
+              }}
+            >
               <option value="set_role">Change role title</option>
               <option value="set_times">Change times</option>
               <option value="publish_drafts">Publish drafts</option>
@@ -147,7 +193,12 @@ export function ScheduleBulkEditSheet({
                 />
               </Field>
               <Field label="End (minutes from midnight)" htmlFor="bulk-end">
-                <Input id="bulk-end" type="number" value={endMinutes} onChange={(e) => setEndMinutes(Number(e.target.value))} />
+                <Input
+                  id="bulk-end"
+                  type="number"
+                  value={endMinutes}
+                  onChange={(e) => setEndMinutes(Number(e.target.value))}
+                />
               </Field>
             </div>
           ) : null}
@@ -157,6 +208,12 @@ export function ScheduleBulkEditSheet({
             Atomic (all-or-nothing)
           </label>
 
+          {kind === "publish_drafts" ? (
+            <p className="text-xs text-muted-foreground">
+              Preview shows What changes? — people, shifts, overlapping requests, draft pay, and notifications — then rechecks before confirm.
+            </p>
+          ) : null}
+
           {previewLines.length ? (
             <ul className="space-y-1 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
               {previewLines.map((line) => (
@@ -165,12 +222,14 @@ export function ScheduleBulkEditSheet({
             </ul>
           ) : null}
 
+          {whatChanges ? <WhatChangesPanel preview={whatChanges} diverged={diverged} /> : null}
+
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="secondary" disabled={pending} onClick={runPreview}>
-              Preview
+              {kind === "publish_drafts" ? "Preview What changes?" : "Preview"}
             </Button>
             <Button type="button" disabled={pending || !scopeIds.length} onClick={apply}>
-              Confirm bulk edit
+              {kind === "publish_drafts" ? "Confirm publish" : "Confirm bulk edit"}
             </Button>
           </div>
         </div>

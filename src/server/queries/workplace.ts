@@ -4,8 +4,10 @@ import type {
   AttendanceCorrection,
   AttendanceEvent,
   Employee,
+  ExtraHoursRequest,
   ShiftAssignment,
   ShiftDemand,
+  ShiftSwapRequest,
   Timesheet,
 } from "@/lib/domain/workforce";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
@@ -23,6 +25,8 @@ export type OrgWorkforceBundle = {
   timesheets: Timesheet[];
   attendanceEvents: AttendanceEvent[];
   attendanceCorrections: AttendanceCorrection[];
+  shiftSwapRequests: ShiftSwapRequest[];
+  extraHoursRequests: ExtraHoursRequest[];
 };
 
 export type OrganisationBrief = {
@@ -56,19 +60,31 @@ export async function loadOrgWorkforce(orgId: string): Promise<OrgWorkforceBundl
       timesheets: (state.timesheets ?? []).filter((t) => t.orgId === orgId),
       attendanceEvents: (state.attendanceEvents ?? []).filter((e) => e.orgId === orgId),
       attendanceCorrections: (state.attendanceCorrections ?? []).filter((c) => c.orgId === orgId),
+      shiftSwapRequests: (state.shiftSwapRequests ?? []).filter((r) => r.orgId === orgId),
+      extraHoursRequests: (state.extraHoursRequests ?? []).filter((r) => r.orgId === orgId),
     };
   }
 
   const repo = getWorkforceRepo();
-  const [employees, shiftDemands, shiftAssignments, timesheets, attendanceEvents, attendanceCorrections] =
-    await Promise.all([
-      repo.listEmployees(orgId),
-      repo.listShiftDemands(orgId),
-      repo.listShiftAssignments(orgId),
-      repo.listTimesheets(orgId),
-      repo.listAttendanceEvents(orgId),
-      repo.listAttendanceCorrections(orgId),
-    ]);
+  const [
+    employees,
+    shiftDemands,
+    shiftAssignments,
+    timesheets,
+    attendanceEvents,
+    attendanceCorrections,
+    shiftSwapRequests,
+    extraHoursRequests,
+  ] = await Promise.all([
+    repo.listEmployees(orgId),
+    repo.listShiftDemands(orgId),
+    repo.listShiftAssignments(orgId),
+    repo.listTimesheets(orgId),
+    repo.listAttendanceEvents(orgId),
+    repo.listAttendanceCorrections(orgId),
+    repo.listShiftSwapRequests(orgId),
+    repo.listExtraHoursRequests(orgId),
+  ]);
   return {
     employees,
     shiftDemands,
@@ -76,6 +92,8 @@ export async function loadOrgWorkforce(orgId: string): Promise<OrgWorkforceBundl
     timesheets,
     attendanceEvents,
     attendanceCorrections,
+    shiftSwapRequests,
+    extraHoursRequests,
   };
 }
 

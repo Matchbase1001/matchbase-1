@@ -135,7 +135,7 @@ describe("reconcileBuiltInPermissionSets", () => {
       builtInSetId: id,
     });
     const item = result.reviewItems.find((r) => r.status === "pending_owner_review")!;
-    const applied = applyAccessReviewDecision(sets, item, "accepted_proposed");
+    const applied = applyAccessReviewDecision(sets, item, { kind: "accepted_proposed" });
     const recruiter = applied.sets.find((s) => s.builtIn === "recruiter")!;
     expect(recruiter.permissions).not.toContain("roster:edit");
     expect(applied.item.status).toBe("accepted_proposed");

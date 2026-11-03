@@ -46,6 +46,19 @@ const schema = z.object({
   APPLE_TEAM_ID: optionalString,
   APPLE_KEY_ID: optionalString,
   APPLE_PRIVATE_KEY: optionalString,
+
+  /**
+   * Sensitive-data vault KEK boundary. Default `none` fails encrypt/decrypt
+   * clearly — never invent production keys. `env` is for local/test only;
+   * `aws_kms` is a stub until real credentials exist (bucket B).
+   */
+  VAULT_KEK_PROVIDER: z.enum(["none", "env", "aws_kms"]).default("none"),
+  VAULT_KEK_BASE64: optionalString,
+  VAULT_KEK_SECRET: optionalString,
+  VAULT_KEK_VERSION: optionalString,
+  VAULT_AWS_KMS_KEY_ID: optionalString,
+  /** Must be "enabled" AND capture-gate constant true before live UI capture. */
+  VAULT_LIVE_CAPTURE: optionalString,
 });
 
 const parsed = schema.safeParse(process.env);

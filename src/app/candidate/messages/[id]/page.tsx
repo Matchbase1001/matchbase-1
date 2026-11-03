@@ -7,26 +7,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { buildThreadMessage } from "@/lib/chat/message";
 import { markConversationRead } from "@/server/actions/chat";
 import { requireCandidate } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
-import { userName } from "@/server/queries/employer";
+import { loadHiringChatContext, loadOrgName } from "@/server/queries/messaging-auth";
 
 export const metadata: Metadata = { title: "Chat" };
 
 export default async function CandidateChatPage({ params }: PageProps<"/candidate/messages/[id]">) {
   const { id } = await params;
   const { user, candidate } = await requireCandidate();
-  const conversation = listConversations().find((c) => c.id === id && c.candidateId === candidate.id);
+  const allChats = await listConversations({ candidateId: candidate.id });
+  const conversation = allChats.find((c) => c.id === id);
   if (!conversation) notFound();
   await markConversationRead(conversation.id);
 
-  const state = db();
-  const org = state.organisations.find((o) => o.id === conversation.orgId);
-  const app = state.applications
-    .filter((a) => a.orgId === conversation.orgId && a.candidateId === conversation.candidateId)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-  const jobTitle = app ? state.jobs.find((j) => j.id === app.jobId)?.title : undefined;
-  const orgName = org?.name ?? "Employer";
+  const chatCtx = await loadHiringChatContext(conversation.orgId, conversation.candidateId);
+  const orgName = chatCtx?.org.name ?? (await loadOrgName(conversation.orgId));
+  const jobTitle = chatCtx?.job?.title;
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -44,12 +40,14 @@ export default async function CandidateChatPage({ params }: PageProps<"/candidat
         <CardContent>
           <ChatRoom
             conversationId={conversation.id}
-            forwardTargets={listConversations()
-              .filter((c) => c.candidateId === candidate.id && c.id !== conversation.id)
-              .map((c) => ({ id: c.id, label: state.organisations.find((o) => o.id === c.orgId)?.name ?? "Chat" }))}
+            forwardTargets={await Promise.all(
+              allChats
+                .filter((c) => c.id !== conversation.id)
+                .map(async (c) => ({ id: c.id, label: await loadOrgName(c.orgId) })),
+            )}
             messages={conversation.messages.map((m) => {
               const mine = m.senderUserId === user.id;
-              const nameOf = (id: string) => (id === user.id ? candidate.fullName : `${userName(id)} · ${orgName}`);
+              const nameOf = (senderId: string) => (senderId === user.id ? candidate.fullName : `Teammate · ${orgName}`);
               return buildThreadMessage({
                 message: m,
                 all: conversation.messages,

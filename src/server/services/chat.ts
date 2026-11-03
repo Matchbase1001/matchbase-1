@@ -1,23 +1,23 @@
 import "server-only";
 import type { Conversation } from "@/lib/domain/types";
-import { db } from "@/server/demo/store";
-import { newId } from "@/server/util/ids";
+import { getMessagingRepo } from "@/server/db";
 
-export function listConversations(): Conversation[] {
-  const state = db();
-  state.conversations ??= [];
-  return state.conversations;
+export async function listConversations(opts?: {
+  orgId?: string;
+  candidateId?: string;
+}): Promise<Conversation[]> {
+  return getMessagingRepo().listHiringConversations(opts);
 }
 
-export function conversationBetween(orgId: string, candidateId: string): Conversation | undefined {
-  return listConversations().find((c) => c.orgId === orgId && c.candidateId === candidateId);
+export async function conversationBetween(orgId: string, candidateId: string): Promise<Conversation | undefined> {
+  const list = await listConversations({ orgId, candidateId });
+  return list[0];
 }
 
-export function ensureConversation(orgId: string, candidateId: string): Conversation {
-  const existing = conversationBetween(orgId, candidateId);
-  if (existing) return existing;
-  const now = new Date().toISOString();
-  const created: Conversation = { id: newId("chat"), orgId, candidateId, messages: [], createdAt: now, updatedAt: now };
-  listConversations().unshift(created);
-  return created;
+export async function ensureConversation(orgId: string, candidateId: string): Promise<Conversation> {
+  return getMessagingRepo().ensureHiringConversation(orgId, candidateId);
+}
+
+export async function getConversation(id: string): Promise<Conversation | null> {
+  return getMessagingRepo().getHiringConversation(id);
 }

@@ -109,7 +109,7 @@ export interface LeaveRecord {
   /** Instants (ISO timestamps). Partial days are start/end times, not whole-day flags. */
   startsAt: ISODate;
   endsAt: ISODate;
-  status: "pending" | "approved" | "declined";
+  status: "pending" | "approved" | "declined" | "withdrawn";
   note?: string;
   /** True when this reports an unexpected absence (sick/carer's) rather than requesting future leave. Handling differs; neither invents a paid balance. */
   reportedAbsence?: boolean;

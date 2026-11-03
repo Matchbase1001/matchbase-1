@@ -3,7 +3,13 @@ import type { ScheduledWorkforceJob } from "@/lib/domain/workforce";
 import { commit, db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { StorageError } from "./errors";
-import type { ListAttendanceCorrectionsOpts, ListOffboardingCasesOpts, WorkforceRepo } from "./workforce-repo";
+import type {
+  ListAttendanceCorrectionsOpts,
+  ListExtraHoursRequestsOpts,
+  ListOffboardingCasesOpts,
+  ListShiftSwapRequestsOpts,
+  WorkforceRepo,
+} from "./workforce-repo";
 
 function jobDueAt(job: ScheduledWorkforceJob): number {
   return new Date(job.nextAttemptAt ?? job.runAfter).getTime();
@@ -17,7 +23,11 @@ function assertVersion(actual: number, expected: number | undefined, label: stri
 
 function statusMatches(
   status: string,
-  filter: ListOffboardingCasesOpts["status"] | ListAttendanceCorrectionsOpts["status"],
+  filter:
+    | ListOffboardingCasesOpts["status"]
+    | ListAttendanceCorrectionsOpts["status"]
+    | ListShiftSwapRequestsOpts["status"]
+    | ListExtraHoursRequestsOpts["status"],
 ): boolean {
   if (!filter) return true;
   if (Array.isArray(filter)) return filter.includes(status as never);
@@ -242,6 +252,147 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       }
       commit();
       return case_;
+    },
+
+    async listShiftSwapRequests(orgId, opts) {
+      const state = wf();
+      return (state.shiftSwapRequests ?? []).filter((r) => {
+        if (r.orgId !== orgId) return false;
+        if (opts?.assignmentId && r.assignmentId !== opts.assignmentId) return false;
+        if (opts?.shiftId && r.shiftId !== opts.shiftId) return false;
+        if (opts?.employeeId && r.fromEmployeeId !== opts.employeeId) return false;
+        if (
+          opts?.partyEmployeeId &&
+          r.fromEmployeeId !== opts.partyEmployeeId &&
+          r.toEmployeeId !== opts.partyEmployeeId
+        ) {
+          return false;
+        }
+        if (!statusMatches(r.status, opts?.status)) return false;
+        return true;
+      });
+    },
+
+    async getShiftSwapRequest(orgId, id) {
+      const state = wf();
+      return (state.shiftSwapRequests ?? []).find((r) => r.id === id && r.orgId === orgId) ?? null;
+    },
+
+    async insertShiftSwapRequest(swap) {
+      const state = wf();
+      state.shiftSwapRequests ??= [];
+      const existing = state.shiftSwapRequests.find((r) => r.id === swap.id && r.orgId === swap.orgId);
+      if (existing) return existing;
+      state.shiftSwapRequests.unshift(swap);
+      commit();
+      return swap;
+    },
+
+    async upsertShiftSwapRequest(swap, opts) {
+      const state = wf();
+      state.shiftSwapRequests ??= [];
+      const idx = state.shiftSwapRequests.findIndex((r) => r.id === swap.id && r.orgId === swap.orgId);
+      if (idx >= 0) {
+        assertVersion(state.shiftSwapRequests[idx]!.version, opts?.expectedVersion, "Swap request");
+        state.shiftSwapRequests[idx] = swap;
+      } else {
+        state.shiftSwapRequests.unshift(swap);
+      }
+      commit();
+      return swap;
+    },
+
+    async commitShiftSwapApproval(input) {
+      const state = wf();
+      state.shiftSwapRequests ??= [];
+      state.shiftAssignments ??= [];
+      const live = state.shiftSwapRequests.find((r) => r.id === input.swap.id && r.orgId === input.swap.orgId);
+      if (!live) throw new StorageError("Swap request not found.", "unavailable");
+      if (live.status === "approved") {
+        const withdrawn =
+          state.shiftAssignments.find((a) => a.id === live.assignmentId) ?? input.withdrawnAssignment;
+        const created = live.resultingAssignmentId
+          ? (state.shiftAssignments.find((a) => a.id === live.resultingAssignmentId) ?? input.newAssignment)
+          : null;
+        return { swap: live, withdrawnAssignment: withdrawn, newAssignment: created, idempotent: true };
+      }
+      assertVersion(live.version, input.expectedSwapVersion, "Swap request");
+      const asn = state.shiftAssignments.find((a) => a.id === input.withdrawnAssignment.id && a.orgId === input.swap.orgId);
+      if (!asn) throw new StorageError("Assignment not found.", "unavailable");
+      assertVersion(asn.version, input.expectedAssignmentVersion, "Assignment");
+
+      Object.assign(asn, input.withdrawnAssignment);
+      if (input.newAssignment) {
+        const existingIdx = state.shiftAssignments.findIndex((a) => a.id === input.newAssignment!.id);
+        if (existingIdx >= 0) state.shiftAssignments[existingIdx] = input.newAssignment;
+        else state.shiftAssignments.unshift(input.newAssignment);
+      }
+      Object.assign(live, input.swap);
+      commit();
+      return {
+        swap: live,
+        withdrawnAssignment: asn,
+        newAssignment: input.newAssignment,
+        idempotent: false,
+      };
+    },
+
+    async listExtraHoursRequests(orgId, opts) {
+      const state = wf();
+      return (state.extraHoursRequests ?? []).filter((r) => {
+        if (r.orgId !== orgId) return false;
+        if (opts?.employeeId && r.employeeId !== opts.employeeId) return false;
+        if (opts?.shiftId && r.shiftId !== opts.shiftId) return false;
+        if (!statusMatches(r.status, opts?.status)) return false;
+        return true;
+      });
+    },
+
+    async getExtraHoursRequest(orgId, id) {
+      const state = wf();
+      return (state.extraHoursRequests ?? []).find((r) => r.id === id && r.orgId === orgId) ?? null;
+    },
+
+    async insertExtraHoursRequest(request) {
+      const state = wf();
+      state.extraHoursRequests ??= [];
+      const existing = state.extraHoursRequests.find((r) => r.id === request.id && r.orgId === request.orgId);
+      if (existing) return existing;
+      state.extraHoursRequests.unshift(request);
+      commit();
+      return request;
+    },
+
+    async upsertExtraHoursRequest(request) {
+      const state = wf();
+      state.extraHoursRequests ??= [];
+      const idx = state.extraHoursRequests.findIndex((r) => r.id === request.id && r.orgId === request.orgId);
+      if (idx >= 0) state.extraHoursRequests[idx] = request;
+      else state.extraHoursRequests.unshift(request);
+      commit();
+      return request;
+    },
+
+    async commitExtraHoursDecision(input) {
+      const state = wf();
+      state.extraHoursRequests ??= [];
+      state.shiftAssignments ??= [];
+      const live = state.extraHoursRequests.find((r) => r.id === input.request.id && r.orgId === input.request.orgId);
+      if (!live) throw new StorageError("Extra hours request not found.", "unavailable");
+      const target = input.approve ? "approved" : "declined";
+      if (live.status === target) {
+        return { request: live, newAssignment: input.newAssignment, idempotent: true };
+      }
+      if (live.status !== "pending" && live.status !== input.request.status) {
+        throw new StorageError("This request has already been decided.", "conflict");
+      }
+      if (input.newAssignment) {
+        const exists = state.shiftAssignments.some((a) => a.id === input.newAssignment!.id);
+        if (!exists) state.shiftAssignments.unshift(input.newAssignment);
+      }
+      Object.assign(live, input.request);
+      commit();
+      return { request: live, newAssignment: input.newAssignment, idempotent: false };
     },
 
     async revokeOrgMembership(orgId, userId) {

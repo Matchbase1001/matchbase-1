@@ -11,47 +11,79 @@ import { messagePreview } from "@/lib/chat/message";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
 import { redirect } from "next/navigation";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
 import { TeamSection } from "@/components/workforce/team-section";
+import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { EmploymentInvitationCard } from "@/components/candidate/employment-invitation-card";
+import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
 import { candidateInvitationProps } from "@/server/services/employment-invitations";
-import { userName } from "@/server/queries/employer";
+import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
+import { loadHiringChatContext, loadOrgName } from "@/server/queries/messaging-auth";
+import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 
 export const metadata: Metadata = { title: "Messages" };
 
 const STATUS_TEXT = { answered: "Answered", declined: "Not answered", expired: "Expired", cancelled: "Withdrawn by employer", pending: "Waiting" } as const;
 
-export default async function MessagesPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+export default async function MessagesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string; about?: string; aboutId?: string; conversationId?: string }>;
+}) {
   // A candidate record is NOT required: imported employees use Team messages
   // here without any applicant profile. Hiring sections render only when an
   // applicant profile exists.
   const session = await getSessionUser();
   if (!session) redirect("/login");
   const user = session.user;
-  const state = db();
-  const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
-  const view = (await searchParams).view === "team" ? "team" : "hiring";
-  const mine = candidate ? state.clarifications.filter((c) => c.candidateId === candidate.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
+  const mode = dataMode();
+  const state = mode === "demo" ? db() : null;
+  const candidate =
+    mode === "demo"
+      ? user.candidateId
+        ? state!.candidates.find((c) => c.id === user.candidateId)
+        : undefined
+      : user.candidateId
+        ? await loadSupabaseCandidate(user.id, user.candidateId)
+        : null;
+  const sp = await searchParams;
+  const view = sp.view === "team" || sp.about ? "team" : "hiring";
+  const wantsEnquiry = !!(sp.about && sp.aboutId);
+  const enquiry = wantsEnquiry
+    ? loadAuthorisedRecordEnquiry({
+        actorUserId: user.id,
+        side: "employee",
+        permissions: [],
+        isOrgMember: false,
+        about: sp.about,
+        aboutId: sp.aboutId,
+      })
+    : null;
+  const mine =
+    mode === "demo" && candidate
+      ? state!.clarifications.filter((c) => c.candidateId === candidate.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      : [];
   const pending = mine.filter((c) => c.status === "pending");
   const history = mine.filter((c) => c.status !== "pending").slice(0, 30);
-  const org = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "Employer";
-  const job = (id: string) => state.jobs.find((j) => j.id === id)?.title ?? "Role";
-  const notifications = state.notifications.filter((n) => n.userId === user.id).slice(0, 15);
+  const org = (id: string) => (mode === "demo" ? state!.organisations.find((o) => o.id === id)?.name ?? "Employer" : "Employer");
+  const job = (id: string) => (mode === "demo" ? state!.jobs.find((j) => j.id === id)?.title ?? "Role" : "Role");
+  const notifications =
+    mode === "demo" ? state!.notifications.filter((n) => n.userId === user.id).slice(0, 15) : [];
   const chats = candidate
-    ? listConversations().filter((c) => c.candidateId === candidate.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    ? (await listConversations({ candidateId: candidate.id })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     : [];
 
-  const inbox: InboxChat[] = chats.map((c) => {
+  const inbox: InboxChat[] = [];
+  for (const c of chats) {
     const last = c.messages[c.messages.length - 1];
-    const app = state.applications
-      .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-    const jobTitle = app ? (state.jobs.find((j) => j.id === app.jobId)?.title ?? "Application") : "General enquiry";
-    const orgName = org(c.orgId);
+    const chatCtx = await loadHiringChatContext(c.orgId, c.candidateId);
+    const jobTitle = chatCtx?.job?.title ?? "General enquiry";
+    const orgName = chatCtx?.org.name ?? (await loadOrgName(c.orgId));
     const unread = isConversationUnread(c, user.id);
     const lastFromThem = last && last.senderUserId !== user.id;
-    return {
+    inbox.push({
       id: c.id,
       title: orgName,
       subtitle: jobTitle,
@@ -61,11 +93,11 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
       unread,
       starred: !!c.candidateStarred,
       hasMessages: c.messages.length > 0,
-      lastSenderName: lastFromThem ? `${userName(last.senderUserId)} · ${orgName}` : last ? "You" : undefined,
-    };
-  });
+      lastSenderName: lastFromThem ? `Teammate · ${orgName}` : last ? "You" : undefined,
+    });
+  }
 
-  const invitations = candidate ? candidateInvitationProps(state, candidate.id) : [];
+  const invitations = mode === "demo" && candidate ? candidateInvitationProps(state!, candidate.id) : [];
   const showTeam = view === "team" || !candidate;
   const showHiring = view === "hiring" && !!candidate;
   return (
@@ -82,7 +114,22 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
       {showTeam ? (
         <section className="mb-6 space-y-3" aria-labelledby="team-h">
           <h2 id="team-h" className="sr-only">Team</h2>
-          <TeamSection userId={user.id} />
+          {enquiry?.ok ? (
+            <RecordEnquiryCard card={enquiry.card} recipientName={enquiry.recipient?.name} />
+          ) : wantsEnquiry ? (
+            <RecordEnquiryUnavailable
+              aboutLabel={
+                sp.about && sp.about in ENQUIRY_ABOUT_LABEL
+                  ? ENQUIRY_ABOUT_LABEL[sp.about as keyof typeof ENQUIRY_ABOUT_LABEL]
+                  : undefined
+              }
+            />
+          ) : null}
+          <TeamSection
+            userId={user.id}
+            conversationId={sp.conversationId}
+            preferOpenUserId={enquiry?.ok ? enquiry.preferOpenUserId : undefined}
+          />
         </section>
       ) : null}
       {showHiring ? (
@@ -124,7 +171,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              Employers can ask at most {candidate!.notificationPrefs.maxClarificationsPerWeek} questions per week.{" "}
+              Employers can ask at most {candidate?.notificationPrefs?.maxClarificationsPerWeek ?? 5} questions per week.{" "}
               <Link href="/candidate/settings" className="text-primary hover:underline">
                 Change this limit
               </Link>

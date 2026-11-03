@@ -10,6 +10,12 @@ import {
   planOffboardingExecuteEffects,
   shouldApplyOffboardingNow,
 } from "@/lib/workforce/offboarding";
+import {
+  compareWhatChangesFingerprint,
+  previewOffboardingChanges,
+  STALE_WHAT_CHANGES_MESSAGE,
+  type WhatChangesPreview,
+} from "@/lib/workforce/what-changes";
 import { requireEmployer } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
 import { dataMode, getWorkforceRepo } from "@/server/db";
@@ -202,8 +208,68 @@ export async function cancelOffboardingCase(caseId: string): Promise<ActionResul
   });
 }
 
+async function buildOffboardingWhatChanges(orgId: string, case_: OffboardingCase, employee: Employee): Promise<WhatChangesPreview> {
+  const repo = getWorkforceRepo();
+  const assignments = await repo.listShiftAssignments(orgId, { employeeId: employee.id });
+  // Extra hours / swaps / pay runs remain demo-store until supabase adapters land — preview still works for assignments + leave + access.
+  const state = dataMode() === "demo" ? wf() : null;
+  const draftPayRuns = (state?.payRuns ?? []).filter(
+    (p) => p.orgId === orgId && (p.status === "draft" || p.status === "calculated"),
+  );
+  const pendingExtraHours = (state?.extraHoursRequests ?? []).filter(
+    (r) => r.orgId === orgId && r.employeeId === employee.id && r.status === "pending",
+  );
+  const pendingSwaps = (state?.shiftSwapRequests ?? []).filter(
+    (r) =>
+      r.orgId === orgId &&
+      (r.fromEmployeeId === employee.id || r.toEmployeeId === employee.id) &&
+      (r.status === "requested" || r.status === "accepted"),
+  );
+  return previewOffboardingChanges({
+    orgId,
+    employee,
+    case_,
+    assignments,
+    pendingLeave: employee.leave?.filter((l) => l.status === "pending"),
+    pendingExtraHours,
+    pendingSwaps,
+    draftPayRuns,
+  });
+}
+
+/** Preview What changes? for offboarding execute/schedule — does not run execute. */
+export async function previewOffboardingCase(
+  caseId: string,
+  plannedFingerprint?: string,
+): Promise<
+  ActionResult<{
+    whatChanges: WhatChangesPreview;
+    whatChangesStillValid: boolean;
+    whatChangesDiverged: string[];
+  }>
+> {
+  return run(async () => {
+    const ctx = await requireEmployer("employees:offboard");
+    const case_ = await loadCase(ctx.org.id, caseId);
+    if (!case_) throw new UserFacingError("Offboarding case not found.");
+    if (case_.status === "executed" || case_.status === "cancelled") {
+      throw new UserFacingError(`This offboarding case is already ${case_.status}.`);
+    }
+    const employee = await loadEmployee(ctx.org.id, case_.employeeId);
+    if (!employee) throw new UserFacingError("Employee not found.");
+    const whatChanges = await buildOffboardingWhatChanges(ctx.org.id, case_, employee);
+    const check = compareWhatChangesFingerprint(plannedFingerprint, whatChanges);
+    return {
+      whatChanges,
+      whatChangesStillValid: check.stillValid,
+      whatChangesDiverged: check.diverged,
+    };
+  });
+}
+
 export async function executeOffboardingCase(
   caseId: string,
+  plannedFingerprint?: string,
 ): Promise<
   ActionResult<{
     status: OffboardingCase["status"];
@@ -230,6 +296,13 @@ export async function executeOffboardingCase(
     const employee = await loadEmployee(ctx.org.id, case_.employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
     if (employee.status === "ended") throw new UserFacingError("Employment has already ended.");
+
+    // Revalidate What changes? before durable execute/schedule — never skip lease/progress recovery path.
+    if (plannedFingerprint) {
+      const whatChanges = await buildOffboardingWhatChanges(ctx.org.id, case_, employee);
+      const check = compareWhatChangesFingerprint(plannedFingerprint, whatChanges);
+      if (!check.stillValid) throw new UserFacingError(STALE_WHAT_CHANGES_MESSAGE);
+    }
 
     const effects = planOffboardingExecuteEffects(case_.futureShiftsDisposition, case_.effectiveEndDate, new Date(), {
       retainOrgMembership: case_.retainOrgMembership === true,

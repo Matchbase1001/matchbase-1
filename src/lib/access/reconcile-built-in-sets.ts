@@ -8,9 +8,49 @@ import {
 import {
   BUILT_IN_DEFAULTS_VERSION,
   fingerprintsEqual,
+  permissionFingerprint,
   HISTORICAL_BUILT_IN_PERMISSIONS_V1,
   HISTORICAL_WORKPLACE_MANAGER_WITH_REQUESTS,
 } from "./permission-set-history";
+
+export function permissionDiff(current: readonly string[], proposed: readonly string[]): {
+  added: Permission[];
+  removed: Permission[];
+} {
+  const cur = new Set(normalisePermissions(current));
+  const prop = new Set(normalisePermissions(proposed));
+  const added = [...prop].filter((p) => !cur.has(p));
+  const removed = [...cur].filter((p) => !prop.has(p));
+  return { added, removed };
+}
+
+const SENSITIVE: Permission[] = [
+  "billing:manage",
+  "team:manage",
+  "employees:manage_access",
+  "employees:offboard",
+  "payroll:approve",
+  "payroll:export_aba",
+  "payroll:manage_data",
+  "applications:move_sensitive",
+];
+
+export function sensitivePermissionDiff(current: readonly string[], proposed: readonly string[]) {
+  const { added, removed } = permissionDiff(current, proposed);
+  return {
+    addedSensitive: added.filter((p) => SENSITIVE.includes(p)),
+    removedSensitive: removed.filter((p) => SENSITIVE.includes(p)),
+    added,
+    removed,
+  };
+}
+
+export type AccessReviewStatus =
+  | "pending_owner_review"
+  | "accepted_proposed"
+  | "kept_custom"
+  | "reassigned"
+  | "dismissed";
 
 export type AccessReviewItem = {
   id: string;
@@ -18,7 +58,7 @@ export type AccessReviewItem = {
   setId: string;
   setName: string;
   builtIn: BuiltInSetKey;
-  status: "pending_owner_review" | "accepted_proposed" | "kept_custom";
+  status: AccessReviewStatus;
   currentPermissions: Permission[];
   proposedPermissions: Permission[];
   currentAssignedJobsOnly: boolean;
@@ -26,6 +66,17 @@ export type AccessReviewItem = {
   reason: string;
   createdAt: string;
   resolvedAt?: string;
+  /** Reviewer user id when resolved. */
+  resolvedBy?: string;
+  /** Required free-text when keeping custom, reassigning, or dismissing. */
+  resolutionNote?: string;
+  /** When reassigned: members/invitations moved to this set id. */
+  alternativeSetId?: string;
+  /**
+   * Fingerprint of permissions at review creation — resolve fails if the live
+   * set no longer matches (stale review).
+   */
+  expectedFingerprint?: string;
 };
 
 export type ReconcileResult = {
@@ -155,6 +206,7 @@ export function reconcileBuiltInPermissionSets(opts: ReconcileOpts): {
           proposedPermissions: proposed,
           currentAssignedJobsOnly: set.assignedJobsOnly,
           proposedAssignedJobsOnly: def.assignedJobsOnly,
+          expectedFingerprint: permissionFingerprint(current),
           reason:
             "Built-in set marked migrated but permissions differ from catalog — likely deliberate customisation. Owner must accept proposed defaults or keep custom.",
           createdAt: now,
@@ -192,6 +244,7 @@ export function reconcileBuiltInPermissionSets(opts: ReconcileOpts): {
         proposedPermissions: proposed,
         currentAssignedJobsOnly: set.assignedJobsOnly,
         proposedAssignedJobsOnly: def.assignedJobsOnly,
+        expectedFingerprint: permissionFingerprint(current),
         reason:
           "Built-in set does not match known historical or current defaults. Not auto-migrated — owner must review.",
         createdAt: now,
@@ -207,21 +260,41 @@ export function reconcileBuiltInPermissionSets(opts: ReconcileOpts): {
   };
 }
 
-/** Apply an owner decision on a review item; updates the set when accepting proposed. */
+export type AccessReviewDecision =
+  | { kind: "accepted_proposed" }
+  | { kind: "kept_custom"; note: string }
+  | { kind: "reassigned"; alternativeSetId: string; note: string }
+  | { kind: "dismissed"; note: string };
+
+/**
+ * Apply an owner decision on a review item.
+ * Callers must re-check live set fingerprint against `expectedFingerprint` first.
+ */
 export function applyAccessReviewDecision(
   sets: PermissionSet[],
   item: AccessReviewItem,
-  decision: "accepted_proposed" | "kept_custom",
-  now = new Date().toISOString(),
-): { sets: PermissionSet[]; item: AccessReviewItem } {
+  decision: AccessReviewDecision,
+  opts: { now?: string; resolvedBy?: string } = {},
+): { sets: PermissionSet[]; item: AccessReviewItem; reassignMemberFromSetId?: string } {
+  const now = opts.now ?? new Date().toISOString();
   const nextSets = sets.map((s) => ({ ...s, permissions: [...s.permissions] }));
   const set = nextSets.find((s) => s.id === item.setId);
   const nextItem: AccessReviewItem = {
     ...item,
-    status: decision,
+    status:
+      decision.kind === "accepted_proposed"
+        ? "accepted_proposed"
+        : decision.kind === "kept_custom"
+          ? "kept_custom"
+          : decision.kind === "reassigned"
+            ? "reassigned"
+            : "dismissed",
     resolvedAt: now,
+    resolvedBy: opts.resolvedBy,
+    resolutionNote: "note" in decision ? decision.note : undefined,
+    alternativeSetId: decision.kind === "reassigned" ? decision.alternativeSetId : undefined,
   };
-  if (decision === "accepted_proposed" && set) {
+  if (decision.kind === "accepted_proposed" && set) {
     set.permissions = [...item.proposedPermissions];
     set.assignedJobsOnly = item.proposedAssignedJobsOnly;
     set.defaultsVersion = BUILT_IN_DEFAULTS_VERSION;
@@ -231,9 +304,14 @@ export function applyAccessReviewDecision(
       set.description = def.description;
       set.level = def.level;
     }
-  } else if (decision === "kept_custom" && set) {
-    // Stamp version so we do not re-queue, but keep custom permissions.
+  } else if (decision.kind === "kept_custom" && set) {
+    set.defaultsVersion = BUILT_IN_DEFAULTS_VERSION;
+  } else if (decision.kind === "dismissed" && set) {
     set.defaultsVersion = BUILT_IN_DEFAULTS_VERSION;
   }
-  return { sets: nextSets, item: nextItem };
+  return {
+    sets: nextSets,
+    item: nextItem,
+    reassignMemberFromSetId: decision.kind === "reassigned" ? item.setId : undefined,
+  };
 }

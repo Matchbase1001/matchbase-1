@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { getSessionUser, requireEmployer } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
+import { dataMode, getWorkforceRepo, isStorageError } from "@/server/db";
+import { listEmploymentsForUser } from "@/server/queries/workplace";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import {
-  internalOptions,
   queueGapAlerts,
   syncTimesheetFromConfirmedAssignment,
   voidRosterTimesheetsForShift,
@@ -14,7 +15,8 @@ import {
   workforceAudit,
 } from "@/server/services/workforce";
 import { notify, notifyOrgMembers } from "@/server/services/audit";
-import type { Employee, ScheduleTemplate, ShiftSwapRequest } from "@/lib/domain/workforce";
+import type { Employee, ScheduleTemplate, ShiftAssignment, ShiftDemand, ShiftSwapRequest } from "@/lib/domain/workforce";
+import { internalOption } from "@/lib/workforce/coverage";
 import {
   applyScheduleTemplateDrafts,
   previewApplyScheduleTemplate as previewTemplateApply,
@@ -33,6 +35,12 @@ import {
   validateSwapRequestCreate,
   withdrawShiftSwapRequest,
 } from "@/lib/workforce/shift-swap";
+import { assertWorkplaceRosterScope } from "@/lib/workforce/workplace-scope";
+import {
+  previewRosterPublishChanges,
+  revalidateWhatChanges,
+  type WhatChangesPreview,
+} from "@/lib/workforce/what-changes";
 import { addDaysToDate, zonedParts } from "@/lib/workforce/intervals";
 import {
   employeeScheduleHref,
@@ -42,22 +50,37 @@ import {
 
 const now = () => new Date().toISOString();
 
+/** Demo-store audit/notify helpers still call db() — never invoke under supabase. */
+function demoSideEffect(fn: () => void) {
+  if (dataMode() === "demo") fn();
+}
+
 function notifyEmployee(employee: Employee, entry: Omit<Parameters<typeof notify>[0], "userId">) {
-  const state = wf();
-  const userId =
-    employee.userId ??
-    (employee.candidateId ? state.candidates.find((c) => c.id === employee.candidateId)?.userId : undefined);
-  if (!userId) return;
+  const userId = employee.userId;
+  if (!userId) {
+    if (dataMode() !== "demo") return;
+    const state = wf();
+    const resolved =
+      employee.candidateId ? state.candidates.find((c) => c.id === employee.candidateId)?.userId : undefined;
+    if (!resolved) return;
+    notify({ ...entry, userId: resolved, section: entry.section ?? "my_job" });
+    return;
+  }
   notify({ ...entry, userId, section: entry.section ?? "my_job" });
 }
 
-function findOwnedEmployment(sessionUserId: string, candidateId: string | undefined, employeeId: string) {
-  const state = wf();
-  const employee = (state.employees ?? []).find((e) => e.id === employeeId);
-  if (!employee) return null;
-  if (employee.userId === sessionUserId) return employee;
-  if (candidateId && employee.candidateId === candidateId) return employee;
-  return null;
+function coverageOptions(employees: Employee[], assignments: ShiftAssignment[], shift: ShiftDemand) {
+  const orgAssignments = assignments.filter((a) => a.orgId === shift.orgId);
+  return employees.filter((e) => e.orgId === shift.orgId).map((e) => internalOption(e, shift, orgAssignments));
+}
+
+function mapStorageUserError(err: unknown, fallback: string): never {
+  if (isStorageError(err)) {
+    if (err.code === "conflict") throw new UserFacingError(err.message);
+    if (err.code === "forbidden") throw new UserFacingError("You do not have permission for this action.");
+    if (err.code === "not_configured") throw new UserFacingError(err.message);
+  }
+  throw err instanceof UserFacingError ? err : new UserFacingError(fallback);
 }
 
 // ---------------------------------------------------------------- Schedule templates
@@ -209,26 +232,64 @@ export async function applyScheduleTemplate(input: {
 export async function previewBulkShiftEdit(input: {
   shiftIds: string[];
   op: BulkShiftEditOp;
+  /** When re-checking publish, pass the fingerprint from the earlier What changes? preview. */
+  plannedFingerprint?: string;
 }): Promise<
   ActionResult<{
     wouldSucceed: number;
     wouldFail: number;
     items: { shiftId: string; ok: boolean; error?: string }[];
+    whatChanges?: WhatChangesPreview;
+    whatChangesStillValid?: boolean;
+    whatChangesDiverged?: string[];
   }>
 > {
   return run(async () => {
-    const ctx = await requireEmployer("roster:edit");
+    const ctx = await requireEmployer(input.op.kind === "publish_drafts" ? "roster:publish" : "roster:edit");
     if (!input.shiftIds.length) throw new UserFacingError("Select at least one shift.");
+    const state = wf();
     const preview = previewBulkEdit({
-      shifts: wf().shiftDemands ?? [],
+      shifts: state.shiftDemands ?? [],
       shiftIds: input.shiftIds,
       orgId: ctx.org.id,
       op: input.op,
     });
+    let whatChanges: WhatChangesPreview | undefined;
+    let whatChangesStillValid: boolean | undefined;
+    let whatChangesDiverged: string[] | undefined;
+    if (input.op.kind === "publish_drafts") {
+      const okIds = new Set(preview.items.filter((i) => i.ok).map((i) => i.shiftId));
+      const draftShifts = (state.shiftDemands ?? []).filter((s) => okIds.has(s.id));
+      whatChanges = previewRosterPublishChanges({
+        orgId: ctx.org.id,
+        draftShifts,
+        assignments: state.shiftAssignments ?? [],
+        employees: state.employees ?? [],
+        swaps: state.shiftSwapRequests ?? [],
+        extraHours: state.extraHoursRequests ?? [],
+        timesheets: state.timesheets ?? [],
+        payRuns: state.payRuns ?? [],
+      });
+      if (input.plannedFingerprint) {
+        whatChangesStillValid = input.plannedFingerprint === whatChanges.plannedFingerprint;
+        if (!whatChangesStillValid) {
+          const check = revalidateWhatChanges(
+            { plannedFingerprint: input.plannedFingerprint, items: [] },
+            whatChanges,
+          );
+          whatChangesDiverged = check.diverged.length ? check.diverged : ["fingerprint changed"];
+        } else {
+          whatChangesDiverged = [];
+        }
+      }
+    }
     return {
       wouldSucceed: preview.wouldSucceed,
       wouldFail: preview.wouldFail,
       items: preview.items.map((i) => ({ shiftId: i.shiftId, ok: i.ok, error: i.error })),
+      whatChanges,
+      whatChangesStillValid,
+      whatChangesDiverged,
     };
   });
 }
@@ -296,23 +357,51 @@ export async function requestShiftSwap(input: {
   assignmentId: string;
   toEmployeeId?: string;
   note?: string;
+  /** Stable client id for exactly-once retries. */
+  clientRequestId?: string;
 }): Promise<ActionResult<{ swapId: string }>> {
   return run(async () => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
-    const state = wf();
-    state.shiftSwapRequests ??= [];
-    const assignment = (state.shiftAssignments ?? []).find((a) => a.id === input.assignmentId);
-    if (!assignment) throw new UserFacingError("Assignment not found.");
-    const employee = findOwnedEmployment(session.user.id, session.user.candidateId, assignment.employeeId);
-    if (!employee) throw new UserFacingError("This assignment is not yours.");
+    const repo = getWorkforceRepo();
+
+    // Resolve assignment via org-scoped employee list (works demo + supabase).
+    const mine = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
+    let assignment: ShiftAssignment | null = null;
+    let employee: Employee | null = null;
+    for (const emp of mine) {
+      const found = await repo.getShiftAssignment(emp.orgId, input.assignmentId);
+      if (found && found.employeeId === emp.id) {
+        assignment = found;
+        employee = emp;
+        break;
+      }
+    }
+    if (!assignment || !employee) throw new UserFacingError("This assignment is not yours.");
     if (employee.status !== "active" && employee.status !== "onboarding" && employee.status !== "pending") {
       throw new UserFacingError("Employment is not active for swap requests.");
     }
-    const shift = (state.shiftDemands ?? []).find((s) => s.id === assignment.shiftId);
+    const shift = await repo.getShiftDemand(assignment.orgId, assignment.shiftId);
     if (!shift) throw new UserFacingError("Shift not found.");
+
+    const clientId = input.clientRequestId?.trim();
+    if (clientId) {
+      const existingById = await repo.getShiftSwapRequest(assignment.orgId, clientId);
+      if (existingById && existingById.fromEmployeeId === employee.id) {
+        return { swapId: existingById.id };
+      }
+    }
+
+    const [employees, assignments, existingOpen] = await Promise.all([
+      repo.listEmployees(assignment.orgId),
+      repo.listShiftAssignments(assignment.orgId, { shiftId: shift.id }),
+      repo.listShiftSwapRequests(assignment.orgId, {
+        assignmentId: assignment.id,
+        status: ["requested", "accepted"],
+      }),
+    ]);
     const toOption = input.toEmployeeId
-      ? internalOptions(state, shift).find((o) => o.employeeId === input.toEmployeeId)
+      ? coverageOptions(employees, assignments, shift).find((o) => o.employeeId === input.toEmployeeId)
       : undefined;
     const err = validateSwapRequestCreate({
       assignment,
@@ -320,14 +409,14 @@ export async function requestShiftSwap(input: {
       fromEmployeeId: employee.id,
       toEmployeeId: input.toEmployeeId,
       toOption,
-      existingOpen: state.shiftSwapRequests.filter((r) => r.orgId === assignment.orgId),
+      existingOpen,
     });
     if (err) throw new UserFacingError(err);
 
     const at = now();
     const expiresAt = new Date(new Date(shift.startsAt).getTime() - 60_000).toISOString();
     const req: ShiftSwapRequest = {
-      id: newId("swp"),
+      id: clientId || newId("swp"),
       orgId: assignment.orgId,
       assignmentId: assignment.id,
       shiftId: assignment.shiftId,
@@ -341,38 +430,56 @@ export async function requestShiftSwap(input: {
       createdAt: at,
       updatedAt: at,
     };
-    state.shiftSwapRequests.unshift(req);
-    workforceAudit(assignment.orgId, session.user.id, "roster.swap_requested", req.id, `${employee.fullName} → ${input.toEmployeeId ?? "open cover"}`);
-
-    const week = weekMondayParam(shift.startsAt, shift.timezone);
-    notifyOrgMembers(
-      assignment.orgId,
-      {
-        kind: "roster",
-        section: "workplace",
-        title: `${employee.fullName} requested a shift ${input.toEmployeeId ? "swap" : "cover"}`,
-        body: `${shift.roleTitle} · ${shift.workplaceLabel} — review on Schedule (chat cannot approve).`,
-        href: employerScheduleHref({ shiftId: shift.id, assignmentId: assignment.id, week, view: "swap", highlight: req.id }),
-        actionRequired: true,
-      },
-      { exceptUserId: session.user.id },
-    );
-    if (input.toEmployeeId) {
-      const toEmp = (state.employees ?? []).find((e) => e.id === input.toEmployeeId);
-      if (toEmp) {
-        notifyEmployee(toEmp, {
-          kind: "shift",
-          title: `Cover request: ${shift.roleTitle}`,
-          body: `${employee.fullName} asked you to cover · accept or decline in My Job (not in chat).`,
-          href: employeeScheduleHref({ employment: toEmp.id, shiftId: shift.id, assignmentId: assignment.id, highlight: req.id }),
-          section: "my_job",
-        });
+    const saved = await repo.insertShiftSwapRequest(req);
+    demoSideEffect(() => {
+      workforceAudit(
+        assignment!.orgId,
+        session.user.id,
+        "roster.swap_requested",
+        saved.id,
+        `${employee!.fullName} → ${input.toEmployeeId ?? "open cover"}`,
+      );
+      const week = weekMondayParam(shift!.startsAt, shift!.timezone);
+      notifyOrgMembers(
+        assignment!.orgId,
+        {
+          kind: "roster",
+          section: "workplace",
+          title: `${employee!.fullName} requested a shift ${input.toEmployeeId ? "swap" : "cover"}`,
+          body: `${shift!.roleTitle} · ${shift!.workplaceLabel} — review on Schedule (chat cannot approve).`,
+          href: employerScheduleHref({
+            shiftId: shift!.id,
+            assignmentId: assignment!.id,
+            week,
+            view: "swap",
+            highlight: saved.id,
+          }),
+          actionRequired: true,
+        },
+        { exceptUserId: session.user.id },
+      );
+      if (input.toEmployeeId) {
+        const toEmp = employees.find((e) => e.id === input.toEmployeeId);
+        if (toEmp) {
+          notifyEmployee(toEmp, {
+            kind: "shift",
+            title: `Cover request: ${shift!.roleTitle}`,
+            body: `${employee!.fullName} asked you to cover · accept or decline in My Job (not in chat).`,
+            href: employeeScheduleHref({
+              employment: toEmp.id,
+              shiftId: shift!.id,
+              assignmentId: assignment!.id,
+              highlight: saved.id,
+            }),
+            section: "my_job",
+          });
+        }
       }
-    }
-    commit();
+    });
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/roster");
-    return { swapId: req.id };
+    revalidatePath("/employer/requests");
+    return { swapId: saved.id };
   });
 }
 
@@ -380,152 +487,212 @@ export async function respondShiftSwap(swapId: string, response: "accept" | "dec
   return run(async (): Promise<undefined> => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
-    const state = wf();
-    state.shiftSwapRequests ??= [];
-    const req = state.shiftSwapRequests.find((r) => r.id === swapId);
-    if (!req) throw new UserFacingError("Swap request not found.");
+    const repo = getWorkforceRepo();
+    const mine = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
+    let req: ShiftSwapRequest | null = null;
+    let employee: Employee | null = null;
+    for (const emp of mine) {
+      const found = await repo.getShiftSwapRequest(emp.orgId, swapId);
+      if (found && found.toEmployeeId === emp.id) {
+        req = found;
+        employee = emp;
+        break;
+      }
+    }
+    if (!req || !employee) throw new UserFacingError("This swap was not offered to you.");
     if (!req.toEmployeeId) throw new UserFacingError("This is an open cover request — a manager decides.");
-    const employee = findOwnedEmployment(session.user.id, session.user.candidateId, req.toEmployeeId);
-    if (!employee) throw new UserFacingError("This swap was not offered to you.");
-    const shift = (state.shiftDemands ?? []).find((s) => s.id === req.shiftId);
+
+    const shift = await repo.getShiftDemand(req.orgId, req.shiftId);
     const at = now();
-    if (maybeExpireSwapRequest(req, shift, at)) {
-      commit();
+    const working = { ...req };
+    if (maybeExpireSwapRequest(working, shift ?? undefined, at)) {
+      await repo.upsertShiftSwapRequest(working, { expectedVersion: req.version });
       throw new UserFacingError("This swap request has expired.");
     }
-    const result = respondToShiftSwap({ req, responderEmployeeId: employee.id, response, now: at });
+    const result = respondToShiftSwap({ req: working, responderEmployeeId: employee.id, response, now: at });
     if (!result.ok) throw new UserFacingError(result.error);
-    workforceAudit(req.orgId, session.user.id, response === "accept" ? "roster.swap_accepted" : "roster.swap_declined", req.id, employee.fullName);
-    const fromEmp = (state.employees ?? []).find((e) => e.id === req.fromEmployeeId);
-    if (fromEmp) {
-      notifyEmployee(fromEmp, {
-        kind: "shift",
-        title: response === "accept" ? "Cover accepted — awaiting manager approval" : "Cover declined",
-        body: `${employee.fullName} ${response === "accept" ? "accepted" : "declined"} your swap request.`,
-        href: employeeScheduleHref({ employment: fromEmp.id, shiftId: req.shiftId, highlight: req.id }),
-        section: "my_job",
-      });
+    try {
+      await repo.upsertShiftSwapRequest(working, { expectedVersion: req.version });
+    } catch (err) {
+      mapStorageUserError(err, "Could not save swap response.");
     }
-    notifyOrgMembers(
-      req.orgId,
-      {
-        kind: "roster",
-        section: "workplace",
-        title: response === "accept" ? "Swap accepted — approval needed" : "Swap declined by cover person",
-        body: `${employee.fullName} · open Schedule to decide (chat cannot approve).`,
-        href: employerScheduleHref({
-          shiftId: req.shiftId,
-          assignmentId: req.assignmentId,
-          week: weekMondayParam(shift?.startsAt ?? at, shift?.timezone),
-          view: "swap",
-          highlight: req.id,
-        }),
-        actionRequired: response === "accept",
-      },
-      { exceptUserId: session.user.id },
-    );
-    commit();
+
+    const fromEmp = await repo.getEmployee(req.orgId, req.fromEmployeeId);
+    demoSideEffect(() => {
+      workforceAudit(
+        req.orgId,
+        session.user.id,
+        response === "accept" ? "roster.swap_accepted" : "roster.swap_declined",
+        req.id,
+        employee.fullName,
+      );
+      if (fromEmp) {
+        notifyEmployee(fromEmp, {
+          kind: "shift",
+          title: response === "accept" ? "Cover accepted — awaiting manager approval" : "Cover declined",
+          body: `${employee.fullName} ${response === "accept" ? "accepted" : "declined"} your swap request.`,
+          href: employeeScheduleHref({ employment: fromEmp.id, shiftId: req.shiftId, highlight: req.id }),
+          section: "my_job",
+        });
+      }
+      notifyOrgMembers(
+        req.orgId,
+        {
+          kind: "roster",
+          section: "workplace",
+          title: response === "accept" ? "Swap accepted — approval needed" : "Swap declined by cover person",
+          body: `${employee.fullName} · open Schedule to decide (chat cannot approve).`,
+          href: employerScheduleHref({
+            shiftId: req.shiftId,
+            assignmentId: req.assignmentId,
+            week: weekMondayParam(shift?.startsAt ?? at, shift?.timezone),
+            view: "swap",
+            highlight: req.id,
+          }),
+          actionRequired: response === "accept",
+        },
+        { exceptUserId: session.user.id },
+      );
+    });
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/roster");
+    revalidatePath("/employer/requests");
   });
 }
 
 export async function decideShiftSwap(swapId: string, decision: "approve" | "reject"): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("roster:edit");
-    const state = wf();
-    state.shiftSwapRequests ??= [];
-    state.shiftAssignments ??= [];
-    const req = state.shiftSwapRequests.find((r) => r.id === swapId && r.orgId === ctx.org.id);
+    const repo = getWorkforceRepo();
+    const req = await repo.getShiftSwapRequest(ctx.org.id, swapId);
     if (!req) throw new UserFacingError("Swap request not found.");
-    const shift = (state.shiftDemands ?? []).find((s) => s.id === req.shiftId && s.orgId === ctx.org.id);
-    const assignment = state.shiftAssignments.find((a) => a.id === req.assignmentId && a.orgId === ctx.org.id);
+    const shift = await repo.getShiftDemand(ctx.org.id, req.shiftId);
+    const assignment = await repo.getShiftAssignment(ctx.org.id, req.assignmentId);
+    if (shift) {
+      const scopeErr = assertWorkplaceRosterScope(ctx.access.locations, {
+        id: shift.workplaceId,
+        label: shift.workplaceLabel,
+      });
+      if (scopeErr) throw new UserFacingError(scopeErr);
+    }
+
     const at = now();
-    if (maybeExpireSwapRequest(req, shift, at)) {
-      commit();
+    const working = { ...req };
+
+    if (maybeExpireSwapRequest(working, shift ?? undefined, at)) {
+      await repo.upsertShiftSwapRequest(working, { expectedVersion: req.version });
       throw new UserFacingError("This swap request has expired.");
     }
 
     if (decision === "reject") {
-      const rejected = rejectShiftSwap({ req, actorId: ctx.user.id, now: at });
+      // Idempotent reject retry.
+      if (working.status === "rejected") return;
+      const rejected = rejectShiftSwap({ req: working, actorId: ctx.user.id, now: at });
       if (!rejected.ok) throw new UserFacingError(rejected.error);
-      workforceAudit(ctx.org.id, ctx.user.id, "roster.swap_rejected", req.id, "");
-      for (const empId of [req.fromEmployeeId, req.toEmployeeId].filter(Boolean) as string[]) {
-        const emp = (state.employees ?? []).find((e) => e.id === empId);
-        if (emp) {
-          notifyEmployee(emp, {
-            kind: "shift",
-            title: "Swap request rejected",
-            body: shift ? `${shift.roleTitle} · ${shift.workplaceLabel}` : "Your manager rejected the swap.",
-            href: employeeScheduleHref({ employment: emp.id, shiftId: req.shiftId, highlight: req.id }),
-            section: "my_job",
-          });
-        }
+      try {
+        await repo.upsertShiftSwapRequest(working, { expectedVersion: req.version });
+      } catch (err) {
+        mapStorageUserError(err, "Could not reject swap.");
       }
-      commit();
+      demoSideEffect(() => {
+        workforceAudit(ctx.org.id, ctx.user.id, "roster.swap_rejected", req.id, "");
+      });
       revalidatePath("/employer/roster");
+      revalidatePath("/employer/requests");
       revalidatePath("/candidate/employee");
       return;
     }
 
+    // Idempotent approve retry (source record already resolved).
+    if (working.status === "approved") return;
+
     if (!assignment || !shift) throw new UserFacingError("Assignment or shift not found.");
+    const [employees, assignments] = await Promise.all([
+      repo.listEmployees(ctx.org.id),
+      repo.listShiftAssignments(ctx.org.id, { shiftId: shift.id }),
+    ]);
     const toOption = req.toEmployeeId
-      ? internalOptions(state, shift).find((o) => o.employeeId === req.toEmployeeId)
+      ? coverageOptions(employees, assignments, shift).find((o) => o.employeeId === req.toEmployeeId)
       : undefined;
+
+    const asnWorking = { ...assignment };
+    const assignmentsWorking = assignments.map((a) => (a.id === asnWorking.id ? asnWorking : { ...a }));
+    const expectedSwapVersion = req.version;
+    const expectedAssignmentVersion = assignment.version;
     const approved = approveShiftSwapAtomic({
-      req,
-      assignment,
+      req: working,
+      assignment: asnWorking,
       shift,
       toOption,
-      assignments: state.shiftAssignments,
+      assignments: assignmentsWorking,
       now: at,
       actorId: ctx.user.id,
       newId,
     });
     if (!approved.ok) throw new UserFacingError(approved.error);
 
-    if (approved.newAssignment?.status === "confirmed") {
-      syncTimesheetFromConfirmedAssignment(state, approved.newAssignment, shift, ctx.user.id);
+    try {
+      await repo.commitShiftSwapApproval({
+        swap: working,
+        withdrawnAssignment: asnWorking,
+        newAssignment: approved.newAssignment,
+        expectedSwapVersion,
+        expectedAssignmentVersion,
+        actorId: ctx.user.id,
+      });
+    } catch (err) {
+      mapStorageUserError(err, "Could not approve swap.");
     }
-    queueGapAlerts(state, ctx.org.id);
-    workforceAudit(
-      ctx.org.id,
-      ctx.user.id,
-      "roster.swap_approved",
-      req.id,
-      approved.newAssignment
-        ? `reassigned → ${approved.newAssignment.employeeId}`
-        : "open cover — assignment withdrawn",
-    );
 
-    const fromEmp = (state.employees ?? []).find((e) => e.id === req.fromEmployeeId);
-    const toEmp = req.toEmployeeId ? (state.employees ?? []).find((e) => e.id === req.toEmployeeId) : undefined;
-    if (fromEmp) {
-      notifyEmployee(fromEmp, {
-        kind: "shift",
-        title: "Swap approved — you are off this shift",
-        body: shift.roleTitle,
-        href: employeeScheduleHref({ employment: fromEmp.id, shiftId: shift.id, highlight: req.id }),
-        section: "my_job",
-      });
+    if (dataMode() === "demo" && approved.newAssignment?.status === "confirmed") {
+      const state = wf();
+      syncTimesheetFromConfirmedAssignment(state, approved.newAssignment, shift, ctx.user.id);
+      queueGapAlerts(state, ctx.org.id);
+      commit();
     }
-    if (toEmp && approved.newAssignment) {
-      notifyEmployee(toEmp, {
-        kind: "shift",
-        title: approved.newAssignment.status === "confirmed" ? "Cover confirmed on your roster" : "Cover assigned — waiting for confirmation path",
-        body: `${shift.roleTitle} · ${shift.workplaceLabel}`,
-        href: employeeScheduleHref({
-          employment: toEmp.id,
-          shiftId: shift.id,
-          assignmentId: approved.newAssignment.id,
-          highlight: req.id,
-        }),
-        section: "my_job",
-      });
-    }
-    commit();
+
+    demoSideEffect(() => {
+      workforceAudit(
+        ctx.org.id,
+        ctx.user.id,
+        "roster.swap_approved",
+        req.id,
+        approved.newAssignment
+          ? `reassigned → ${approved.newAssignment.employeeId}`
+          : "open cover — assignment withdrawn",
+      );
+      const fromEmp = employees.find((e) => e.id === req.fromEmployeeId);
+      const toEmp = req.toEmployeeId ? employees.find((e) => e.id === req.toEmployeeId) : undefined;
+      if (fromEmp) {
+        notifyEmployee(fromEmp, {
+          kind: "shift",
+          title: "Swap approved — you are off this shift",
+          body: shift.roleTitle,
+          href: employeeScheduleHref({ employment: fromEmp.id, shiftId: shift.id, highlight: req.id }),
+          section: "my_job",
+        });
+      }
+      if (toEmp && approved.newAssignment) {
+        notifyEmployee(toEmp, {
+          kind: "shift",
+          title:
+            approved.newAssignment.status === "confirmed"
+              ? "Cover confirmed on your roster"
+              : "Cover assigned — waiting for confirmation path",
+          body: `${shift.roleTitle} · ${shift.workplaceLabel}`,
+          href: employeeScheduleHref({
+            employment: toEmp.id,
+            shiftId: shift.id,
+            assignmentId: approved.newAssignment.id,
+            highlight: req.id,
+          }),
+          section: "my_job",
+        });
+      }
+    });
     revalidatePath("/employer/roster");
     revalidatePath("/employer/payroll/timesheets");
+    revalidatePath("/employer/requests");
     revalidatePath("/candidate/employee");
   });
 }
@@ -534,42 +701,66 @@ export async function withdrawShiftSwap(swapId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
-    const state = wf();
-    state.shiftSwapRequests ??= [];
-    const req = state.shiftSwapRequests.find((r) => r.id === swapId);
-    if (!req) throw new UserFacingError("Swap request not found.");
-    const employee = findOwnedEmployment(session.user.id, session.user.candidateId, req.fromEmployeeId);
-    if (!employee) throw new UserFacingError("Only the requester can withdraw this swap.");
-    const result = withdrawShiftSwapRequest({ req, actorEmployeeId: employee.id, now: now() });
+    const repo = getWorkforceRepo();
+    const mine = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
+    let req: ShiftSwapRequest | null = null;
+    let employee: Employee | null = null;
+    for (const emp of mine) {
+      const found = await repo.getShiftSwapRequest(emp.orgId, swapId);
+      if (found && found.fromEmployeeId === emp.id) {
+        req = found;
+        employee = emp;
+        break;
+      }
+    }
+    if (!req || !employee) throw new UserFacingError("Only the requester can withdraw this swap.");
+    const working = { ...req };
+    const result = withdrawShiftSwapRequest({ req: working, actorEmployeeId: employee.id, now: now() });
     if (!result.ok) throw new UserFacingError(result.error);
-    workforceAudit(req.orgId, session.user.id, "roster.swap_withdrawn", req.id, "");
-    commit();
+    try {
+      await repo.upsertShiftSwapRequest(working, { expectedVersion: req.version });
+    } catch (err) {
+      mapStorageUserError(err, "Could not withdraw swap.");
+    }
+    demoSideEffect(() => workforceAudit(req!.orgId, session.user.id, "roster.swap_withdrawn", req!.id, ""));
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/roster");
+    revalidatePath("/employer/requests");
   });
 }
 
 export async function expireShiftSwap(swapId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("roster:edit");
-    const state = wf();
-    state.shiftSwapRequests ??= [];
-    const req = state.shiftSwapRequests.find((r) => r.id === swapId && r.orgId === ctx.org.id);
+    const repo = getWorkforceRepo();
+    const req = await repo.getShiftSwapRequest(ctx.org.id, swapId);
     if (!req) throw new UserFacingError("Swap request not found.");
-    const shift = (state.shiftDemands ?? []).find((s) => s.id === req.shiftId);
+    const shift = await repo.getShiftDemand(ctx.org.id, req.shiftId);
+    if (shift) {
+      const scopeErr = assertWorkplaceRosterScope(ctx.access.locations, {
+        id: shift.workplaceId,
+        label: shift.workplaceLabel,
+      });
+      if (scopeErr) throw new UserFacingError(scopeErr);
+    }
     const at = now();
-    if (!maybeExpireSwapRequest(req, shift, at)) {
-      // Force-expire open requests.
+    const working = { ...req };
+    if (!maybeExpireSwapRequest(working, shift ?? undefined, at)) {
       if (req.status !== "requested" && req.status !== "accepted") {
         throw new UserFacingError("Only an open swap can be expired.");
       }
-      req.status = "expired";
-      req.updatedAt = at;
-      req.version++;
+      working.status = "expired";
+      working.updatedAt = at;
+      working.version++;
     }
-    workforceAudit(ctx.org.id, ctx.user.id, "roster.swap_expired", req.id, "");
-    commit();
+    try {
+      await repo.upsertShiftSwapRequest(working, { expectedVersion: req.version });
+    } catch (err) {
+      mapStorageUserError(err, "Could not expire swap.");
+    }
+    demoSideEffect(() => workforceAudit(ctx.org.id, ctx.user.id, "roster.swap_expired", req.id, ""));
     revalidatePath("/employer/roster");
+    revalidatePath("/employer/requests");
     revalidatePath("/candidate/employee");
   });
 }

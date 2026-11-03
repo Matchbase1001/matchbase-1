@@ -10,6 +10,7 @@ import {
   ChartColumn,
   ChevronsLeft,
   ChevronsRight,
+  ClipboardList,
   CreditCard,
   LayoutDashboard,
   Lock,
@@ -81,6 +82,7 @@ const ITEMS: Record<Workspace, NavItem[]> = {
   ],
   workplace: [
     { key: "roster", label: "Schedule", icon: CalendarDays },
+    { key: "requests", label: "Requests", icon: ClipboardList, href: "/employer/requests?tab=workplace" },
     { key: "employees", label: "My Team", icon: UsersRound },
     { key: "payroll", label: "Payroll", icon: CreditCard, activePrefixes: ["/employer/payroll", "/employer/timesheets"] },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages/team", badgeKey: "teamMessages" },
@@ -104,7 +106,10 @@ export function workspaceForPath(pathname: string, search = ""): Workspace | nul
   if (pathname.startsWith("/employer/notifications")) {
     return new URLSearchParams(search.replace(/^\?/, "")).get("section") === "workplace" ? "workplace" : "hiring";
   }
-  if (/^\/(employer)\/(hiring|dashboard|jobs|candidates|talent-pool|interviews|requests|messages)(\/|$)/.test(pathname)) return "hiring";
+  if (pathname.startsWith("/employer/requests")) {
+    return new URLSearchParams(search.replace(/^\?/, "")).get("tab") === "hiring" ? "hiring" : "workplace";
+  }
+  if (/^\/(employer)\/(hiring|dashboard|jobs|candidates|talent-pool|interviews|messages)(\/|$)/.test(pathname)) return "hiring";
   if (/^\/(employer)\/(roster|employees|timesheets|payroll)(\/|$)/.test(pathname)) return "workplace";
   return null;
 }

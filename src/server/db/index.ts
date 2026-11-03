@@ -1,7 +1,10 @@
 import "server-only";
+import { demoMessagingRepo } from "./demo-messaging-repo";
 import { demoWorkforceRepo } from "./demo-workforce-repo";
 import { assertProductionStorageConfigured, dataMode, type DataMode } from "./mode";
+import { createSupabaseMessagingRepo } from "./supabase-messaging-repo";
 import { createSupabaseWorkforceRepo } from "./supabase-workforce-repo";
+import type { MessagingRepo } from "./messaging-repo";
 import type { WorkforceRepo } from "./workforce-repo";
 
 export { StorageError, isStorageError, type StorageErrorCode } from "./errors";
@@ -14,11 +17,15 @@ export {
   type SupabaseEnvCredentials,
 } from "./mode";
 export type { WorkforceRepo } from "./workforce-repo";
+export type { MessagingRepo, AppendMessageResult, HiringConversationMeta } from "./messaging-repo";
 export { createDemoWorkforceRepo, demoWorkforceRepo, ensureDemoWorkforceSeeded } from "./demo-workforce-repo";
+export { createDemoMessagingRepo, demoMessagingRepo } from "./demo-messaging-repo";
 export { createSupabaseWorkforceRepo } from "./supabase-workforce-repo";
+export { createSupabaseMessagingRepo } from "./supabase-messaging-repo";
 
 let cached: { mode: DataMode; repo: WorkforceRepo } | null = null;
 let cachedJobs: { mode: DataMode; repo: WorkforceRepo } | null = null;
+let cachedMessaging: { mode: DataMode; repo: MessagingRepo } | null = null;
 
 /**
  * Returns the workforce repository for the active data mode.
@@ -64,8 +71,27 @@ export function getJobsWorkforceRepo(): WorkforceRepo {
   return cachedJobs.repo;
 }
 
+/**
+ * Returns the messaging repository for the active data mode.
+ * supabase → never falls back to the demo store.
+ */
+export function getMessagingRepo(): MessagingRepo {
+  const mode = dataMode();
+  if (cachedMessaging?.mode === mode) return cachedMessaging.repo;
+
+  if (mode === "demo") {
+    cachedMessaging = { mode, repo: demoMessagingRepo };
+    return cachedMessaging.repo;
+  }
+
+  assertProductionStorageConfigured();
+  cachedMessaging = { mode, repo: createSupabaseMessagingRepo() };
+  return cachedMessaging.repo;
+}
+
 /** Test helper: clear the factory cache between mode switches. */
 export function __resetWorkforceRepoCacheForTests() {
   cached = null;
   cachedJobs = null;
+  cachedMessaging = null;
 }

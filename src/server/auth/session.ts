@@ -222,12 +222,14 @@ export class AuthorizationError extends Error {
 }
 
 /** Whether the member can see this job: tenant isolation, job assignment and locations. */
-export function canSeeJob(ctx: EmployerContext, job: Job | undefined): job is Job {
+export type JobAccessSubject = Pick<Job, "id" | "orgId" | "location">;
+
+export function canSeeJob(ctx: EmployerContext, job: JobAccessSubject | undefined): job is JobAccessSubject {
   return !!job && job.orgId === ctx.org.id && memberSeesJob(ctx.access, ctx.member, job);
 }
 
 /** Job-level access. 404s rather than leaking existence. */
-export function assertJobAccess(ctx: EmployerContext, job: Job | undefined): Job {
+export function assertJobAccess<T extends JobAccessSubject>(ctx: EmployerContext, job: T | undefined): T {
   if (!canSeeJob(ctx, job)) notFound();
   return job;
 }

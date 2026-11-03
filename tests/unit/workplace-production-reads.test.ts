@@ -125,6 +125,8 @@ vi.mock("@/server/db", async () => {
       listTimesheets: vi.fn(async () => []),
       listAttendanceEvents: vi.fn(async () => []),
       listAttendanceCorrections,
+      listShiftSwapRequests: vi.fn(async () => []),
+      listExtraHoursRequests: vi.fn(async () => []),
       getEmployee: vi.fn(async () => null),
       insertAttendanceCorrection,
       markPayRunNeedsRecalculation,

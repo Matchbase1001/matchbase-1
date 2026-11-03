@@ -4,11 +4,15 @@ import type {
   AttendanceCorrectionStatus,
   AttendanceEvent,
   Employee,
+  ExtraHoursRequest,
+  ExtraHoursStatus,
   OffboardingCase,
   OffboardingCaseStatus,
   ScheduledWorkforceJob,
   ShiftAssignment,
   ShiftDemand,
+  ShiftSwapRequest,
+  ShiftSwapStatus,
   Timesheet,
 } from "@/lib/domain/workforce";
 
@@ -41,10 +45,43 @@ export interface ListOffboardingCasesOpts {
   status?: OffboardingCaseStatus | OffboardingCaseStatus[];
 }
 
+export interface ListShiftSwapRequestsOpts {
+  employeeId?: string;
+  /** Match fromEmployeeId or toEmployeeId. */
+  partyEmployeeId?: string;
+  assignmentId?: string;
+  shiftId?: string;
+  status?: ShiftSwapStatus | ShiftSwapStatus[];
+}
+
+export interface ListExtraHoursRequestsOpts {
+  employeeId?: string;
+  shiftId?: string;
+  status?: ExtraHoursStatus | ExtraHoursStatus[];
+}
+
 export interface VersionedWriteOpts {
   /** When set, update fails with StorageError(conflict) if the stored version/revision differs. */
   expectedVersion?: number;
 }
+
+export type ApproveShiftSwapCommit = {
+  swap: ShiftSwapRequest;
+  withdrawnAssignment: ShiftAssignment;
+  newAssignment: ShiftAssignment | null;
+  /** Swap.version loaded before domain mutation. */
+  expectedSwapVersion: number;
+  /** Assignment.version loaded before domain mutation. */
+  expectedAssignmentVersion: number;
+  actorId: string;
+};
+
+export type DecideExtraHoursCommit = {
+  request: ExtraHoursRequest;
+  approve: boolean;
+  newAssignment: ShiftAssignment | null;
+  actorId: string;
+};
 
 /**
  * Core workforce reads/writes used by schedule, employees, timesheets,
@@ -98,6 +135,40 @@ export interface WorkforceRepo {
   listOffboardingCases(orgId: string, opts?: ListOffboardingCasesOpts): Promise<OffboardingCase[]>;
   getOffboardingCase(orgId: string, id: string): Promise<OffboardingCase | null>;
   upsertOffboardingCase(case_: OffboardingCase, opts?: VersionedWriteOpts): Promise<OffboardingCase>;
+
+  listShiftSwapRequests(orgId: string, opts?: ListShiftSwapRequestsOpts): Promise<ShiftSwapRequest[]>;
+  getShiftSwapRequest(orgId: string, id: string): Promise<ShiftSwapRequest | null>;
+  /**
+   * Exactly-once create: inserts or returns the existing row when `swap.id` already exists.
+   * Callers should pass a stable client id on retries.
+   */
+  insertShiftSwapRequest(swap: ShiftSwapRequest): Promise<ShiftSwapRequest>;
+  upsertShiftSwapRequest(swap: ShiftSwapRequest, opts?: VersionedWriteOpts): Promise<ShiftSwapRequest>;
+  /**
+   * Transactional approve: withdraw from-assignment + optional cover assignment + mark swap approved.
+   * Idempotent when the swap is already approved. Throws StorageError(conflict) on version mismatch.
+   */
+  commitShiftSwapApproval(input: ApproveShiftSwapCommit): Promise<{
+    swap: ShiftSwapRequest;
+    withdrawnAssignment: ShiftAssignment;
+    newAssignment: ShiftAssignment | null;
+    idempotent: boolean;
+  }>;
+
+  listExtraHoursRequests(orgId: string, opts?: ListExtraHoursRequestsOpts): Promise<ExtraHoursRequest[]>;
+  getExtraHoursRequest(orgId: string, id: string): Promise<ExtraHoursRequest | null>;
+  /** Exactly-once create by id. */
+  insertExtraHoursRequest(request: ExtraHoursRequest): Promise<ExtraHoursRequest>;
+  upsertExtraHoursRequest(request: ExtraHoursRequest): Promise<ExtraHoursRequest>;
+  /**
+   * Transactional decide: status CAS + optional assignment insert.
+   * Idempotent when the request already has the target status.
+   */
+  commitExtraHoursDecision(input: DecideExtraHoursCommit): Promise<{
+    request: ExtraHoursRequest;
+    newAssignment: ShiftAssignment | null;
+    idempotent: boolean;
+  }>;
 
   /**
    * Removes org membership for a user (e.g. offboarding access revocation).

@@ -5,11 +5,13 @@ import { resolveAccess } from "@/lib/access/member-access";
 import type { AuditLog, Notification } from "@/lib/domain/types";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { employerNotificationSection } from "@/lib/chat/employer-notifications";
+import { redactSecretsFromText } from "@/lib/vault/redact";
 import { db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 
 export function audit(entry: Omit<AuditLog, "id" | "at">) {
-  db().auditLogs.unshift({ ...entry, id: newId("aud"), at: new Date().toISOString() });
+  const detail = entry.detail ? redactSecretsFromText(entry.detail) : entry.detail;
+  db().auditLogs.unshift({ ...entry, detail, id: newId("aud"), at: new Date().toISOString() });
 }
 
 function resolveSection(entry: Omit<Notification, "id" | "createdAt">): Notification["section"] {
@@ -26,8 +28,11 @@ function resolveSection(entry: Omit<Notification, "id" | "createdAt">): Notifica
  */
 export function notify(entry: Omit<Notification, "id" | "createdAt" | "section"> & { section?: Notification["section"] }) {
   const section = resolveSection(entry);
+  // Vault guard: never persist TFN/account-shaped digit runs in notification bodies.
+  const body = redactSecretsFromText(entry.body);
   db().notifications.unshift({
     ...entry,
+    body,
     section,
     id: newId("ntf"),
     createdAt: new Date().toISOString(),
@@ -67,7 +72,7 @@ export function notifyOrgMembers(
       const allowed = access.permissions.includes(opts.requirePermission);
       if (!allowed) {
         if (opts.redactedBody === undefined) continue;
-        notify({ ...entry, body: opts.redactedBody, userId: m.userId });
+        notify({ ...entry, body: redactSecretsFromText(opts.redactedBody), userId: m.userId });
         continue;
       }
     }

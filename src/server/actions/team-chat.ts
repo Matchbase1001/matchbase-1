@@ -1,26 +1,46 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { applyEdit, applyPin, applyReaction, applyUnsend, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, messagePreview, type ChatAttachment, type MutableMessage } from "@/lib/chat/message";
+import {
+  applyEdit,
+  applyPin,
+  applyReaction,
+  applyUnsend,
+  MAX_CHAT_FILES,
+  MAX_MESSAGE_CHARS,
+  messagePreview,
+  type ChatAttachment,
+  type MutableMessage,
+} from "@/lib/chat/message";
 import { employeeTeamHref, employerTeamMessagesHref } from "@/lib/workforce/workplace-hrefs";
+import {
+  canAccessRoomOnSnapshot,
+  canUseTeamChatOnSnapshot,
+  directRoomKey,
+  sliceTeamMessages,
+  teamPeopleOnSnapshot,
+} from "@/server/services/team-chat";
 import { getSessionUser } from "@/server/auth/session";
+import { dataMode, getMessagingRepo } from "@/server/db";
 import { commit } from "@/server/demo/store";
 import { copyChatFile, deleteStoredDocument, storeChatUpload, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
-import { wf } from "@/server/services/workforce";
-import { canAccessRoom, canUseTeamChat, directRoomKey, sliceTeamMessages, teamConversations, teamPeople } from "@/server/services/team-chat";
 import { notify } from "@/server/services/audit";
 import { buildThreadMessage, everyoneElseReadAt, type ThreadMessage } from "@/lib/chat/message";
+import type { ChatMessage } from "@/lib/domain/types";
 import type { TeamConversation } from "@/lib/domain/workforce";
+import { loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
 
 function teamMessageHref(isManagerSide: boolean, conversationId: string) {
-  return isManagerSide
-    ? employerTeamMessagesHref({ conversationId })
-    : employeeTeamHref({ conversationId });
+  return isManagerSide ? employerTeamMessagesHref({ conversationId }) : employeeTeamHref({ conversationId });
 }
 
 const now = () => new Date().toISOString();
+
+function demoSideEffect(fn: () => void) {
+  if (dataMode() === "demo") fn();
+}
 
 async function me() {
   const session = await getSessionUser();
@@ -28,29 +48,47 @@ async function me() {
   return session.user;
 }
 
-function mine(state: ReturnType<typeof wf>, conversationId: string, userId: string): TeamConversation {
-  const c = teamConversations(state).find((x) => x.id === conversationId);
+async function mine(conversationId: string, userId: string): Promise<{ c: TeamConversation; snap: Awaited<ReturnType<typeof loadTeamAuthSnapshot>> }> {
+  const repo = getMessagingRepo();
+  const c = await repo.getTeamConversation(conversationId);
+  const snap = await loadTeamAuthSnapshot(c?.orgId);
   // Guessed IDs get the same answer as missing ones: no tenant/site leaks.
   // Room access is rechecked against CURRENT assignment/employment, so a
   // transferred or offboarded member loses the room immediately.
-  if (!c || !canAccessRoom(state, c, userId)) throw new UserFacingError("Conversation not found.");
-  return c;
+  if (!c || !canAccessRoomOnSnapshot(snap, c, userId)) throw new UserFacingError("Conversation not found.");
+  return { c, snap };
 }
 
 /** Start (or reopen) a direct conversation with a coworker/manager in one of MY organisations. Deduplicated. */
 export async function openTeamDirect(orgId: string, otherUserId: string): Promise<ActionResult<{ conversationId: string }>> {
   return run(async () => {
     const user = await me();
-    const state = wf();
-    if (!canUseTeamChat(state, orgId, user.id)) throw new UserFacingError("You do not have workplace access to this organisation.");
-    const people = teamPeople(state, orgId, user.id);
-    if (!people.some((p) => p.userId === otherUserId)) throw new UserFacingError("That person is not an active coworker or team member here.");
+    const snap = await loadTeamAuthSnapshot(orgId);
+    if (!canUseTeamChatOnSnapshot(snap, orgId, user.id)) {
+      throw new UserFacingError("You do not have workplace access to this organisation.");
+    }
+    const people = teamPeopleOnSnapshot(snap, orgId, user.id);
+    if (!people.some((p) => p.userId === otherUserId)) {
+      throw new UserFacingError("That person is not an active coworker or team member here.");
+    }
     const key = directRoomKey(orgId, user.id, otherUserId);
-    const existing = teamConversations(state).find((c) => c.kind === "direct" && directRoomKey(c.orgId, c.memberUserIds[0]!, c.memberUserIds[1]!) === key);
+    const repo = getMessagingRepo();
+    const existing = (await repo.listTeamConversations({ orgId })).find(
+      (c) => c.kind === "direct" && directRoomKey(c.orgId, c.memberUserIds[0]!, c.memberUserIds[1]!) === key,
+    );
     if (existing) return { conversationId: existing.id };
-    const c: TeamConversation = { id: newId("tch"), orgId, kind: "direct", memberUserIds: [user.id, otherUserId], messages: [], lastReadBy: { [user.id]: now() }, createdAt: now(), updatedAt: now() };
-    teamConversations(state).unshift(c);
-    commit();
+    const at = now();
+    const c: TeamConversation = {
+      id: newId("tch"),
+      orgId,
+      kind: "direct",
+      memberUserIds: [user.id, otherUserId],
+      messages: [],
+      lastReadBy: { [user.id]: at },
+      createdAt: at,
+      updatedAt: at,
+    };
+    await repo.upsertTeamConversation(c);
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
     return { conversationId: c.id };
@@ -61,23 +99,49 @@ export async function openTeamDirect(orgId: string, otherUserId: string): Promis
 export async function openTeamWorkplace(orgId: string, workplaceId: string, title: string): Promise<ActionResult<{ conversationId: string }>> {
   return run(async () => {
     const user = await me();
-    const state = wf();
-    if (!canUseTeamChat(state, orgId, user.id)) throw new UserFacingError("You do not have workplace access to this organisation.");
-    const isManager = (state.members ?? []).some((m) => m.orgId === orgId && m.userId === user.id);
-    const assigned = (state.employees ?? []).some((e) => e.orgId === orgId && e.userId === user.id && e.status === "active" && e.workplaceIds.includes(workplaceId));
+    const snap = await loadTeamAuthSnapshot(orgId);
+    if (!canUseTeamChatOnSnapshot(snap, orgId, user.id)) {
+      throw new UserFacingError("You do not have workplace access to this organisation.");
+    }
+    const isManager = snap.members.some((m) => m.orgId === orgId && m.userId === user.id);
+    const assigned = snap.employees.some(
+      (e) => e.orgId === orgId && e.userId === user.id && e.status === "active" && e.workplaceIds.includes(workplaceId),
+    );
     if (!isManager && !assigned) throw new UserFacingError("You are not assigned to this workplace.");
-    const existing = teamConversations(state).find((c) => c.kind === "workplace" && c.orgId === orgId && c.workplaceId === workplaceId);
+
+    const repo = getMessagingRepo();
+    const existing = (await repo.listTeamConversations({ orgId })).find(
+      (c) => c.kind === "workplace" && c.orgId === orgId && c.workplaceId === workplaceId,
+    );
     if (existing) {
-      if (!existing.memberUserIds.includes(user.id)) existing.memberUserIds.push(user.id);
-      commit();
+      if (!existing.memberUserIds.includes(user.id)) {
+        await repo.updateTeamConversationMeta(existing.id, {
+          memberUserIds: [...existing.memberUserIds, user.id],
+          updatedAt: now(),
+        });
+      }
       return { conversationId: existing.id };
     }
+
     const members = new Set<string>([user.id]);
-    for (const e of state.employees ?? []) if (e.orgId === orgId && e.userId && e.status === "active" && e.workplaceIds.includes(workplaceId)) members.add(e.userId);
-    for (const m of state.members ?? []) if (m.orgId === orgId) members.add(m.userId);
-    const c: TeamConversation = { id: newId("tch"), orgId, kind: "workplace", workplaceId, title: title || "Workplace", memberUserIds: [...members], messages: [], lastReadBy: { [user.id]: now() }, createdAt: now(), updatedAt: now() };
-    teamConversations(state).unshift(c);
-    commit();
+    for (const e of snap.employees) {
+      if (e.orgId === orgId && e.userId && e.status === "active" && e.workplaceIds.includes(workplaceId)) members.add(e.userId);
+    }
+    for (const m of snap.members) if (m.orgId === orgId) members.add(m.userId);
+    const at = now();
+    const c: TeamConversation = {
+      id: newId("tch"),
+      orgId,
+      kind: "workplace",
+      workplaceId,
+      title: title || "Workplace",
+      memberUserIds: [...members],
+      messages: [],
+      lastReadBy: { [user.id]: at },
+      createdAt: at,
+      updatedAt: at,
+    };
+    await repo.upsertTeamConversation(c);
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
     return { conversationId: c.id };
@@ -88,31 +152,44 @@ export async function openTeamWorkplace(orgId: string, workplaceId: string, titl
 export async function sendTeamMessage(conversationId: string, body: string, clientId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const user = await me();
-    const state = wf();
-    const c = mine(state, conversationId, user.id);
+    const { c, snap } = await mine(conversationId, user.id);
     const text = body.trim();
     if (!text) throw new UserFacingError("Write a message first.");
     if (text.length > 4000) throw new UserFacingError("Message is too long.");
-    if (clientId && c.messages.some((m) => m.clientId === clientId && m.senderUserId === user.id)) return; // retry-safe
-    c.messages.push({ id: newId("msg"), senderUserId: user.id, body: text, at: now(), clientId: clientId || undefined });
-    c.updatedAt = now();
-    c.lastReadBy[user.id] = now();
-    for (const other of c.memberUserIds) {
-      if (other === user.id) continue;
-      // Never deliver message previews to people whose access has ended
-      // (transferred site, offboarded): recheck room access per recipient.
-      if (!canAccessRoom(state, c, other)) continue;
-      const isManagerSide = (state.members ?? []).some((m) => m.orgId === c.orgId && m.userId === other);
-      notify({
-        userId: other,
-        kind: "message",
-        section: isManagerSide ? undefined : "my_job",
-        title: "New team message",
-        body: text.slice(0, 120),
-        href: teamMessageHref(isManagerSide, c.id),
-      });
-    }
-    commit();
+
+    const at = now();
+    const message: ChatMessage = {
+      id: newId("msg"),
+      senderUserId: user.id,
+      body: text,
+      at,
+      clientId: clientId || undefined,
+    };
+    const repo = getMessagingRepo();
+    const result = await repo.appendTeamMessage(c.id, message);
+    if (!result.created) return;
+
+    await repo.updateTeamConversationMeta(c.id, {
+      lastReadBy: { ...c.lastReadBy, [user.id]: at },
+      updatedAt: at,
+    });
+
+    demoSideEffect(() => {
+      for (const other of c.memberUserIds) {
+        if (other === user.id) continue;
+        if (!canAccessRoomOnSnapshot(snap, c, other)) continue;
+        const isManagerSide = snap.members.some((m) => m.orgId === c.orgId && m.userId === other);
+        notify({
+          userId: other,
+          kind: "message",
+          section: isManagerSide ? undefined : "my_job",
+          title: "New team message",
+          body: text.slice(0, 120),
+          href: teamMessageHref(isManagerSide, c.id),
+        });
+      }
+      commit();
+    });
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
   });
@@ -121,10 +198,11 @@ export async function sendTeamMessage(conversationId: string, body: string, clie
 export async function markTeamRead(conversationId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const user = await me();
-    const state = wf();
-    const c = mine(state, conversationId, user.id);
-    c.lastReadBy[user.id] = now();
-    commit();
+    const { c } = await mine(conversationId, user.id);
+    await getMessagingRepo().updateTeamConversationMeta(c.id, {
+      lastReadBy: { ...c.lastReadBy, [user.id]: now() },
+      updatedAt: c.updatedAt,
+    });
   });
 }
 
@@ -135,11 +213,10 @@ export async function loadEarlierTeamMessages(
 ): Promise<ActionResult<{ messages: ThreadMessage[]; hasEarlier: boolean }>> {
   return run(async () => {
     const user = await me();
-    const state = wf();
-    const c = mine(state, conversationId, user.id);
+    const { c, snap } = await mine(conversationId, user.id);
     const { page, hasEarlier } = sliceTeamMessages(c.messages, { beforeMessageId });
     const nameOf = (id: string) =>
-      state.users.find((u) => u.id === id)?.name ?? (state.employees ?? []).find((e) => e.userId === id)?.fullName ?? "Teammate";
+      snap.users.find((u) => u.id === id)?.name ?? snap.employees.find((e) => e.userId === id)?.fullName ?? "Teammate";
     const peerReadAt = everyoneElseReadAt(c.memberUserIds, c.lastReadBy, user.id);
     return {
       messages: page.map((m) =>
@@ -159,26 +236,32 @@ export async function loadEarlierTeamMessages(
   });
 }
 
-function asMutable(message: TeamConversation["messages"][number]): MutableMessage {
+function asMutable(message: ChatMessage): MutableMessage {
   return message;
 }
 
-async function postTeamMessage(conversationId: string, body: string, clientId: string, replyToId: string | undefined, files: File[]): Promise<ActionResult> {
+async function postTeamMessage(
+  conversationId: string,
+  body: string,
+  clientId: string,
+  replyToId: string | undefined,
+  files: File[],
+): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const user = await me();
-    const state = wf();
-    const c = mine(state, conversationId, user.id);
+    const { c, snap } = await mine(conversationId, user.id);
     const text = body.trim();
     if (!text && files.length === 0) throw new UserFacingError("Write a message first.");
     if (text.length > MAX_MESSAGE_CHARS) throw new UserFacingError("Messages can be up to 2,000 characters.");
     if (files.length > MAX_CHAT_FILES) throw new UserFacingError("You can attach up to 4 files.");
-    if (clientId && c.messages.some((m) => m.clientId === clientId && m.senderUserId === user.id)) return;
-    if (replyToId && !c.messages.some((m) => m.id === replyToId)) throw new UserFacingError("That message is no longer in this chat.");
+    if (replyToId && !c.messages.some((m) => m.id === replyToId)) {
+      throw new UserFacingError("That message is no longer in this chat.");
+    }
 
     const stored: ChatAttachment[] = [];
     try {
       for (const file of files) {
-        const saved = await storeChatUpload(file, c.id);
+        const saved = await storeChatUpload(file, `${c.orgId}_${c.id}`);
         stored.push({ id: newId("att"), ...saved });
       }
     } catch (err) {
@@ -187,32 +270,45 @@ async function postTeamMessage(conversationId: string, body: string, clientId: s
       throw err;
     }
 
-    c.messages.push({
+    const at = now();
+    const message: ChatMessage = {
       id: newId("msg"),
       senderUserId: user.id,
       body: text,
-      at: now(),
+      at,
       clientId: clientId || undefined,
       replyToId,
       attachments: stored.length ? stored : undefined,
-    });
-    c.updatedAt = now();
-    c.lastReadBy[user.id] = now();
-    const previewSource = text || messagePreview({ body: "", attachments: stored });
-    for (const other of c.memberUserIds) {
-      if (other === user.id) continue;
-      if (!canAccessRoom(state, c, other)) continue;
-      const isManagerSide = (state.members ?? []).some((m) => m.orgId === c.orgId && m.userId === other);
-      notify({
-        userId: other,
-        kind: "message",
-        section: isManagerSide ? undefined : "my_job",
-        title: "New team message",
-        body: previewSource.slice(0, 120),
-        href: teamMessageHref(isManagerSide, c.id),
-      });
+    };
+    const repo = getMessagingRepo();
+    const result = await repo.appendTeamMessage(c.id, message);
+    if (!result.created) {
+      for (const item of stored) deleteStoredDocument(item.storageKey);
+      return;
     }
-    commit();
+
+    await repo.updateTeamConversationMeta(c.id, {
+      lastReadBy: { ...c.lastReadBy, [user.id]: at },
+      updatedAt: at,
+    });
+
+    const previewSource = text || messagePreview({ body: "", attachments: stored });
+    demoSideEffect(() => {
+      for (const other of c.memberUserIds) {
+        if (other === user.id) continue;
+        if (!canAccessRoomOnSnapshot(snap, c, other)) continue;
+        const isManagerSide = snap.members.some((m) => m.orgId === c.orgId && m.userId === other);
+        notify({
+          userId: other,
+          kind: "message",
+          section: isManagerSide ? undefined : "my_job",
+          title: "New team message",
+          body: previewSource.slice(0, 120),
+          href: teamMessageHref(isManagerSide, c.id),
+        });
+      }
+      commit();
+    });
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
   });
@@ -221,24 +317,37 @@ async function postTeamMessage(conversationId: string, body: string, clientId: s
 export async function sendTeamComposer(formData: FormData): Promise<ActionResult> {
   const files = formData.getAll("file").filter((file): file is File => file instanceof File && file.size > 0);
   const reply = String(formData.get("replyToId") ?? "");
-  return postTeamMessage(String(formData.get("conversationId") ?? ""), String(formData.get("body") ?? ""), String(formData.get("clientId") ?? ""), reply || undefined, files);
+  return postTeamMessage(
+    String(formData.get("conversationId") ?? ""),
+    String(formData.get("body") ?? ""),
+    String(formData.get("clientId") ?? ""),
+    reply || undefined,
+    files,
+  );
 }
 
-function changeTeamMessage(conversationId: string, messageId: string, change: (message: MutableMessage, userId: string, nowIso: string) => void): Promise<ActionResult> {
+function changeTeamMessage(
+  conversationId: string,
+  messageId: string,
+  change: (message: MutableMessage, userId: string, nowIso: string) => void,
+): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const user = await me();
-    const state = wf();
-    const c = mine(state, conversationId, user.id);
+    const { c } = await mine(conversationId, user.id);
     const message = c.messages.find((m) => m.id === messageId);
     if (!message) throw new UserFacingError("That message is no longer in this chat.");
     const at = now();
+    const draft = {
+      ...message,
+      reactions: message.reactions ? [...message.reactions] : undefined,
+      attachments: message.attachments ? [...message.attachments] : undefined,
+    };
     try {
-      change(asMutable(message), user.id, at);
+      change(asMutable(draft), user.id, at);
     } catch (err) {
       throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be updated.");
     }
-    c.updatedAt = at;
-    commit();
+    await getMessagingRepo().updateTeamMessage(c.id, draft);
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
   });
@@ -251,20 +360,23 @@ export async function editTeamMessage(conversationId: string, messageId: string,
 export async function unsendTeamMessage(conversationId: string, messageId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const user = await me();
-    const state = wf();
-    const c = mine(state, conversationId, user.id);
+    const { c } = await mine(conversationId, user.id);
     const message = c.messages.find((m) => m.id === messageId);
     if (!message) throw new UserFacingError("That message is no longer in this chat.");
     const at = now();
+    const draft = {
+      ...message,
+      reactions: message.reactions ? [...message.reactions] : undefined,
+      attachments: message.attachments ? [...message.attachments] : undefined,
+    };
     let removed: ChatAttachment[] = [];
     try {
-      removed = applyUnsend(asMutable(message), user.id, at);
+      removed = applyUnsend(asMutable(draft), user.id, at);
     } catch (err) {
       throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be unsent.");
     }
+    await getMessagingRepo().updateTeamMessage(c.id, draft);
     for (const item of removed) deleteStoredDocument(item.storageKey);
-    c.updatedAt = at;
-    commit();
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
   });
@@ -283,19 +395,18 @@ export async function toggleTeamReaction(conversationId: string, messageId: stri
 export async function forwardTeamMessage(conversationId: string, messageId: string, targetConversationId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const user = await me();
-    const state = wf();
-    const sourceRoom = mine(state, conversationId, user.id);
+    const { c: sourceRoom } = await mine(conversationId, user.id);
     const source = sourceRoom.messages.find((m) => m.id === messageId);
     if (!source || source.unsentAt) throw new UserFacingError("That message can't be forwarded.");
-    const target = mine(state, targetConversationId, user.id);
+    const { c: target } = await mine(targetConversationId, user.id);
     if (target.id === sourceRoom.id) throw new UserFacingError("Choose a different chat.");
     const copies: ChatAttachment[] = [];
     for (const item of source.attachments ?? []) {
-      const copied = copyChatFile(item.storageKey, target.id);
+      const copied = copyChatFile(item.storageKey, `${target.orgId}_${target.id}`);
       if (copied) copies.push({ ...item, id: newId("att"), storageKey: copied.storageKey });
     }
     const at = now();
-    target.messages.push({
+    await getMessagingRepo().appendTeamMessage(target.id, {
       id: newId("msg"),
       senderUserId: user.id,
       body: source.body,
@@ -303,9 +414,10 @@ export async function forwardTeamMessage(conversationId: string, messageId: stri
       forwarded: true,
       attachments: copies.length ? copies : undefined,
     });
-    target.updatedAt = at;
-    target.lastReadBy[user.id] = at;
-    commit();
+    await getMessagingRepo().updateTeamConversationMeta(target.id, {
+      lastReadBy: { ...target.lastReadBy, [user.id]: at },
+      updatedAt: at,
+    });
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
   });

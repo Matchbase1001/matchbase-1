@@ -3,39 +3,79 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { assertJobAccess, canSeeJob, getEmployerContext, getSessionUser, requireEmployer } from "@/server/auth/session";
-import { applyEdit, applyPin, applyReaction, applyUnsend, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, messagePreview, type ChatAttachment, type MutableMessage } from "@/lib/chat/message";
+import {
+  applyEdit,
+  applyPin,
+  applyReaction,
+  applyUnsend,
+  MAX_CHAT_FILES,
+  MAX_MESSAGE_CHARS,
+  messagePreview,
+  type ChatAttachment,
+  type MutableMessage,
+} from "@/lib/chat/message";
+import type { ChatMessage, Conversation } from "@/lib/domain/types";
+import { dataMode, getMessagingRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
 import { notify } from "@/server/services/audit";
-import { ensureConversation, listConversations } from "@/server/services/chat";
+import { ensureConversation, getConversation, listConversations } from "@/server/services/chat";
+import { loadHiringChatContext, loadLatestApplication } from "@/server/queries/messaging-auth";
 import { copyChatFile, deleteStoredDocument, storeChatUpload, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 
-function latestApplication(orgId: string, candidateId: string) {
-  return db()
-    .applications.filter((a) => a.orgId === orgId && a.candidateId === candidateId)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+/** Demo-only notify/read side effects that still touch the demo notification store. */
+function demoSideEffect(fn: () => void) {
+  if (dataMode() === "demo") fn();
 }
 
 /** Opens the chat room for this application, creating it the first time. */
 export async function openEmployerChat(formData: FormData): Promise<void> {
   const applicationId = String(formData.get("applicationId") ?? "");
   const ctx = await requireEmployer("applications:view");
-  const state = db();
-  const app = state.applications.find((a) => a.id === applicationId && a.orgId === ctx.org.id);
+
+  if (dataMode() === "demo") {
+    const state = db();
+    const app = state.applications.find((a) => a.id === applicationId && a.orgId === ctx.org.id);
+    if (!app) notFound();
+    assertJobAccess(
+      ctx,
+      state.jobs.find((j) => j.id === app.jobId),
+    );
+    await ensureConversation(ctx.org.id, app.candidateId);
+    commit();
+    revalidatePath("/candidate/messages");
+    redirect(`/employer/candidates/${app.id}/chat`);
+  }
+
+  // Supabase: load application via RLS-scoped client.
+  const { userClient } = await import("@/server/supabase/clients");
+  const sb = await userClient();
+  const { data: app } = await sb
+    .from("applications")
+    .select("id, job_id, org_id, candidate_id")
+    .eq("id", applicationId)
+    .eq("org_id", ctx.org.id)
+    .maybeSingle();
   if (!app) notFound();
+  const { data: job } = await sb.from("jobs").select("id, org_id, location").eq("id", app.job_id).maybeSingle();
   assertJobAccess(
     ctx,
-    state.jobs.find((j) => j.id === app.jobId),
+    job
+      ? {
+          id: String(job.id),
+          orgId: String(job.org_id),
+          location: job.location as import("@/lib/domain/types").Job["location"],
+        }
+      : undefined,
   );
-  ensureConversation(ctx.org.id, app.candidateId);
-  commit();
+  await ensureConversation(ctx.org.id, String(app.candidate_id));
   revalidatePath("/candidate/messages");
   redirect(`/employer/candidates/${app.id}/chat`);
 }
 
 type ChatAccess = {
-  conv: ReturnType<typeof listConversations>[number];
+  conv: Conversation;
   sessionUserId: string;
   senderName: string;
   fromCandidate: boolean;
@@ -48,34 +88,34 @@ type ChatAccess = {
 async function authorizeChat(conversationId: string): Promise<ChatAccess> {
   const session = await getSessionUser();
   if (!session) throw new UserFacingError("Sign in to send a message.");
-  const conv = listConversations().find((c) => c.id === conversationId);
+  const conv = await getConversation(conversationId);
   if (!conv) throw new UserFacingError("This chat could not be found.");
-  const state = db();
-  const candidate = state.candidates.find((c) => c.id === conv.candidateId);
-  const org = state.organisations.find((o) => o.id === conv.orgId);
-  const app = latestApplication(conv.orgId, conv.candidateId);
-  if (!candidate || !org || !app) throw new UserFacingError("This chat could not be found.");
-  const fromCandidate = session.user.candidateId === candidate.id;
+  const ctx = await loadHiringChatContext(conv.orgId, conv.candidateId);
+  if (!ctx) throw new UserFacingError("This chat could not be found.");
+
+  const fromCandidate = session.user.candidateId === ctx.candidate.id;
   if (!fromCandidate) {
     const employer = await getEmployerContext();
-    const job = state.jobs.find((j) => j.id === app.jobId);
     const allowed =
       employer &&
       employer.user.id === session.user.id &&
       employer.org.id === conv.orgId &&
       employer.can("applications:view") &&
-      canSeeJob(employer, job);
+      canSeeJob(employer, ctx.job ?? undefined);
     if (!allowed) throw new UserFacingError("You can't send messages in this chat.");
+  } else if (ctx.candidate.userId && ctx.candidate.userId !== session.user.id) {
+    throw new UserFacingError("You can't send messages in this chat.");
   }
+
   return {
     conv,
     sessionUserId: session.user.id,
     senderName: session.user.name,
     fromCandidate,
-    appId: app.id,
-    candidateName: candidate.preferredName || candidate.fullName,
-    candidateUserId: candidate.userId,
-    orgName: org.name,
+    appId: ctx.application.id,
+    candidateName: ctx.candidate.preferredName || ctx.candidate.fullName,
+    candidateUserId: ctx.candidate.userId,
+    orgName: ctx.org.name,
   };
 }
 
@@ -85,7 +125,7 @@ function refreshChat(appId: string) {
   revalidatePath(`/employer/candidates/${appId}/chat`);
 }
 
-function asMutable(message: ChatAccess["conv"]["messages"][number]): MutableMessage {
+function asMutable(message: ChatMessage): MutableMessage {
   return message;
 }
 
@@ -102,16 +142,15 @@ async function postChatMessage(
     if (text.length > MAX_MESSAGE_CHARS) throw new UserFacingError("Messages can be up to 2,000 characters.");
     if (files.length > MAX_CHAT_FILES) throw new UserFacingError("You can attach up to 4 files.");
     const access = await authorizeChat(conversationId);
-    if (replyToId && !access.conv.messages.some((m) => m.id === replyToId)) throw new UserFacingError("That message is no longer in this chat.");
-    // Idempotent retries: same clientId from the same sender never duplicates.
-    if (clientId && access.conv.messages.some((m) => m.clientId === clientId && m.senderUserId === access.sessionUserId)) {
-      return undefined;
+    if (replyToId && !access.conv.messages.some((m) => m.id === replyToId)) {
+      throw new UserFacingError("That message is no longer in this chat.");
     }
 
     const stored: ChatAttachment[] = [];
     try {
       for (const file of files) {
-        const saved = await storeChatUpload(file, access.conv.id);
+        // Prefix with orgId so keys never collide across organisations.
+        const saved = await storeChatUpload(file, `${access.conv.orgId}_${access.conv.id}`);
         stored.push({ id: newId("att"), ...saved });
       }
     } catch (err) {
@@ -121,7 +160,7 @@ async function postChatMessage(
     }
 
     const now = new Date().toISOString();
-    access.conv.messages.push({
+    const message: ChatMessage = {
       id: newId("msg"),
       senderUserId: access.sessionUserId,
       body: text,
@@ -129,36 +168,54 @@ async function postChatMessage(
       replyToId,
       clientId: clientId || undefined,
       attachments: stored.length ? stored : undefined,
+    };
+
+    const repo = getMessagingRepo();
+    const result = await repo.appendHiringMessage(conversationId, message);
+    if (!result.created) {
+      for (const item of stored) deleteStoredDocument(item.storageKey);
+      return undefined;
+    }
+
+    const readPatch = access.fromCandidate
+      ? { candidateLastReadAt: now, updatedAt: now }
+      : { employerLastReadAt: now, updatedAt: now };
+    await repo.updateHiringConversationMeta({
+      id: access.conv.id,
+      candidateStarred: access.conv.candidateStarred,
+      employerStarred: access.conv.employerStarred,
+      candidateLastReadAt: access.fromCandidate ? now : access.conv.candidateLastReadAt,
+      employerLastReadAt: access.fromCandidate ? access.conv.employerLastReadAt : now,
+      ...readPatch,
     });
-    access.conv.updatedAt = now;
-    if (access.fromCandidate) access.conv.candidateLastReadAt = now;
-    else access.conv.employerLastReadAt = now;
 
     const previewSource = text || messagePreview({ body: "", attachments: stored });
     const preview = previewSource.length > 140 ? `${previewSource.slice(0, 137)}…` : previewSource;
-    const state = db();
-    if (access.fromCandidate) {
-      for (const member of state.members.filter((m) => m.orgId === access.conv.orgId && m.userId !== access.sessionUserId)) {
+    demoSideEffect(() => {
+      const state = db();
+      if (access.fromCandidate) {
+        for (const member of state.members.filter((m) => m.orgId === access.conv.orgId && m.userId !== access.sessionUserId)) {
+          notify({
+            userId: member.userId,
+            kind: "message",
+            title: `${access.candidateName} sent a message`,
+            body: preview,
+            href: `/employer/candidates/${access.appId}/chat`,
+          });
+        }
+      } else if (access.candidateUserId && access.candidateUserId !== access.sessionUserId) {
         notify({
-          userId: member.userId,
+          userId: access.candidateUserId,
           kind: "message",
-          title: `${access.candidateName} sent a message`,
+          section: "job_search",
+          title: `${access.senderName} from ${access.orgName} messaged you`,
           body: preview,
-          href: `/employer/candidates/${access.appId}/chat`,
+          href: `/candidate/messages/${access.conv.id}`,
         });
       }
-    } else if (access.candidateUserId && access.candidateUserId !== access.sessionUserId) {
-      notify({
-        userId: access.candidateUserId,
-        kind: "message",
-        section: "job_search",
-        title: `${access.senderName} from ${access.orgName} messaged you`,
-        body: preview,
-        href: `/candidate/messages/${access.conv.id}`,
-      });
-    }
+      commit();
+    });
 
-    commit();
     refreshChat(access.appId);
     return undefined;
   });
@@ -175,19 +232,23 @@ export async function sendChatMessage(conversationIdOrForm: string | FormData, b
   return postChatMessage(conversationIdOrForm, body ?? "", undefined, []);
 }
 
-function changeMessage(conversationId: string, messageId: string, change: (message: MutableMessage, userId: string, now: string) => void): Promise<ActionResult> {
+function changeMessage(
+  conversationId: string,
+  messageId: string,
+  change: (message: MutableMessage, userId: string, now: string) => void,
+): Promise<ActionResult> {
   return run(async () => {
     const access = await authorizeChat(conversationId);
     const message = access.conv.messages.find((m) => m.id === messageId);
     if (!message) throw new UserFacingError("That message is no longer in this chat.");
     const now = new Date().toISOString();
+    const draft = { ...message, reactions: message.reactions ? [...message.reactions] : undefined, attachments: message.attachments ? [...message.attachments] : undefined };
     try {
-      change(asMutable(message), access.sessionUserId, now);
+      change(asMutable(draft), access.sessionUserId, now);
     } catch (err) {
       throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be updated.");
     }
-    access.conv.updatedAt = now;
-    commit();
+    await getMessagingRepo().updateHiringMessage(conversationId, draft);
     refreshChat(access.appId);
     return undefined;
   });
@@ -203,15 +264,15 @@ export async function unsendChatMessage(conversationId: string, messageId: strin
     const message = access.conv.messages.find((m) => m.id === messageId);
     if (!message) throw new UserFacingError("That message is no longer in this chat.");
     const now = new Date().toISOString();
+    const draft = { ...message, reactions: message.reactions ? [...message.reactions] : undefined, attachments: message.attachments ? [...message.attachments] : undefined };
     let removed: ChatAttachment[] = [];
     try {
-      removed = applyUnsend(asMutable(message), access.sessionUserId, now);
+      removed = applyUnsend(asMutable(draft), access.sessionUserId, now);
     } catch (err) {
       throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be unsent.");
     }
+    await getMessagingRepo().updateHiringMessage(conversationId, draft);
     for (const item of removed) deleteStoredDocument(item.storageKey);
-    access.conv.updatedAt = now;
-    commit();
     refreshChat(access.appId);
     return undefined;
   });
@@ -236,22 +297,27 @@ export async function forwardChatMessage(conversationId: string, messageId: stri
     if (target.conv.id === access.conv.id) throw new UserFacingError("Choose a different chat.");
     const copies: ChatAttachment[] = [];
     for (const item of source.attachments ?? []) {
-      const copied = copyChatFile(item.storageKey, target.conv.id);
+      const copied = copyChatFile(item.storageKey, `${target.conv.orgId}_${target.conv.id}`);
       if (copied) copies.push({ ...item, id: newId("att"), storageKey: copied.storageKey });
     }
     const now = new Date().toISOString();
-    target.conv.messages.push({
+    const forwarded: ChatMessage = {
       id: newId("msg"),
       senderUserId: access.sessionUserId,
       body: source.body,
       at: now,
       forwarded: true,
       attachments: copies.length ? copies : undefined,
+    };
+    await getMessagingRepo().appendHiringMessage(target.conv.id, forwarded);
+    await getMessagingRepo().updateHiringConversationMeta({
+      id: target.conv.id,
+      candidateStarred: target.conv.candidateStarred,
+      employerStarred: target.conv.employerStarred,
+      candidateLastReadAt: target.fromCandidate ? now : target.conv.candidateLastReadAt,
+      employerLastReadAt: target.fromCandidate ? target.conv.employerLastReadAt : now,
+      updatedAt: now,
     });
-    target.conv.updatedAt = now;
-    if (target.fromCandidate) target.conv.candidateLastReadAt = now;
-    else target.conv.employerLastReadAt = now;
-    commit();
     refreshChat(access.appId);
     refreshChat(target.appId);
     return undefined;
@@ -262,31 +328,49 @@ export async function markConversationRead(conversationId: string): Promise<Acti
   return run(async () => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in to continue.");
-    const conv = listConversations().find((c) => c.id === conversationId);
+    const conv = await getConversation(conversationId);
     if (!conv) throw new UserFacingError("This chat could not be found.");
 
-    const state = db();
-    const candidate = state.candidates.find((c) => c.id === conv.candidateId);
     const now = new Date().toISOString();
     const fromCandidate = session.user.candidateId === conv.candidateId;
 
     if (fromCandidate) {
-      if (!candidate || candidate.userId !== session.user.id) throw new UserFacingError("You can't open this chat.");
-      conv.candidateLastReadAt = now;
-      for (const n of state.notifications) {
-        if (n.userId === session.user.id && n.kind === "message" && !n.readAt && n.href?.includes(conversationId)) n.readAt = now;
-      }
+      const ctx = await loadHiringChatContext(conv.orgId, conv.candidateId);
+      if (!ctx || ctx.candidate.userId !== session.user.id) throw new UserFacingError("You can't open this chat.");
+      await getMessagingRepo().updateHiringConversationMeta({
+        id: conv.id,
+        candidateStarred: conv.candidateStarred,
+        employerStarred: conv.employerStarred,
+        candidateLastReadAt: now,
+        employerLastReadAt: conv.employerLastReadAt,
+        updatedAt: conv.updatedAt,
+      });
+      demoSideEffect(() => {
+        for (const n of db().notifications) {
+          if (n.userId === session.user.id && n.kind === "message" && !n.readAt && n.href?.includes(conversationId)) n.readAt = now;
+        }
+        commit();
+      });
     } else {
       const employer = await getEmployerContext();
       if (!employer || employer.org.id !== conv.orgId) throw new UserFacingError("You can't open this chat.");
-      conv.employerLastReadAt = now;
-      const app = latestApplication(conv.orgId, conv.candidateId);
-      for (const n of state.notifications) {
-        if (n.userId === session.user.id && n.kind === "message" && !n.readAt && app && n.href?.includes(app.id)) n.readAt = now;
-      }
+      await getMessagingRepo().updateHiringConversationMeta({
+        id: conv.id,
+        candidateStarred: conv.candidateStarred,
+        employerStarred: conv.employerStarred,
+        candidateLastReadAt: conv.candidateLastReadAt,
+        employerLastReadAt: now,
+        updatedAt: conv.updatedAt,
+      });
+      const app = await loadLatestApplication(conv.orgId, conv.candidateId);
+      demoSideEffect(() => {
+        for (const n of db().notifications) {
+          if (n.userId === session.user.id && n.kind === "message" && !n.readAt && app && n.href?.includes(app.id)) n.readAt = now;
+        }
+        commit();
+      });
     }
 
-    commit();
     return undefined;
   });
 }
@@ -296,10 +380,16 @@ export async function markConversationUnread(conversationId: string): Promise<Ac
   return run(async () => {
     const employer = await getEmployerContext();
     if (!employer || !employer.can("applications:view")) throw new UserFacingError("You can't update this chat.");
-    const conv = listConversations().find((c) => c.id === conversationId);
+    const conv = await getConversation(conversationId);
     if (!conv || conv.orgId !== employer.org.id) throw new UserFacingError("This chat could not be found.");
-    conv.employerLastReadAt = undefined;
-    commit();
+    await getMessagingRepo().updateHiringConversationMeta({
+      id: conv.id,
+      candidateStarred: conv.candidateStarred,
+      employerStarred: conv.employerStarred,
+      candidateLastReadAt: conv.candidateLastReadAt,
+      employerLastReadAt: undefined,
+      updatedAt: conv.updatedAt,
+    });
     revalidatePath("/employer/messages");
     revalidatePath("/employer", "layout");
     return undefined;
@@ -310,25 +400,45 @@ export async function toggleConversationStarred(conversationId: string): Promise
   return run(async () => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in to continue.");
-    const conv = listConversations().find((c) => c.id === conversationId);
+    const conv = await getConversation(conversationId);
     if (!conv) throw new UserFacingError("This chat could not be found.");
+    const repo = getMessagingRepo();
 
     if (session.user.candidateId === conv.candidateId) {
-      conv.candidateStarred = !conv.candidateStarred;
-      commit();
+      const starred = !conv.candidateStarred;
+      await repo.updateHiringConversationMeta({
+        id: conv.id,
+        candidateStarred: starred,
+        employerStarred: conv.employerStarred,
+        candidateLastReadAt: conv.candidateLastReadAt,
+        employerLastReadAt: conv.employerLastReadAt,
+        updatedAt: conv.updatedAt,
+      });
       revalidatePath("/candidate/messages");
       revalidatePath("/candidate", "layout");
-      return { starred: !!conv.candidateStarred };
+      return { starred };
     }
 
     const employer = await getEmployerContext();
     if (!employer || employer.org.id !== conv.orgId || !employer.can("applications:view")) {
       throw new UserFacingError("You can't update this chat.");
     }
-    conv.employerStarred = !conv.employerStarred;
-    commit();
+    const starred = !conv.employerStarred;
+    await repo.updateHiringConversationMeta({
+      id: conv.id,
+      candidateStarred: conv.candidateStarred,
+      employerStarred: starred,
+      candidateLastReadAt: conv.candidateLastReadAt,
+      employerLastReadAt: conv.employerLastReadAt,
+      updatedAt: conv.updatedAt,
+    });
     revalidatePath("/employer/messages");
     revalidatePath("/employer", "layout");
-    return { starred: !!conv.employerStarred };
+    return { starred };
   });
+}
+
+/** @deprecated Prefer listConversations from services/chat — kept for any sync demo callers. */
+export async function listHiringConversationsForPage(opts?: { orgId?: string; candidateId?: string }) {
+  return listConversations(opts);
 }

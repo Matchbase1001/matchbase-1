@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/misc";
+import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { TeamSection } from "@/components/workforce/team-section";
+import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
 import { requireEmployer } from "@/server/auth/session";
-import { employerTimesheetsHref } from "@/lib/workforce/workplace-hrefs";
-import Link from "next/link";
+import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
 
 export const metadata: Metadata = { title: "Team messages" };
-
-const ABOUT_LABEL: Record<string, string> = {
-  timesheet: "timesheet",
-  shift: "shift",
-  payslip: "payslip",
-  correction: "correction",
-};
 
 export default async function EmployerTeamMessagesPage({
   searchParams,
@@ -28,7 +22,22 @@ export default async function EmployerTeamMessagesPage({
   // employment/membership per conversation on every action.
   const ctx = await requireEmployer();
   const sp = await searchParams;
-  const aboutKind = sp.about && ABOUT_LABEL[sp.about] ? ABOUT_LABEL[sp.about] : null;
+  const wantsEnquiry = !!(sp.about && sp.aboutId);
+  const enquiry = wantsEnquiry
+    ? loadAuthorisedRecordEnquiry({
+        actorUserId: ctx.user.id,
+        side: "employer",
+        orgId: ctx.org.id,
+        permissions: ctx.access.permissions,
+        isOrgMember: true,
+        about: sp.about,
+        aboutId: sp.aboutId,
+      })
+    : null;
+
+  const preferOpenUserId = enquiry?.ok ? enquiry.preferOpenUserId : undefined;
+  const employeeId = enquiry?.ok ? enquiry.card.employeeId || sp.employeeId : sp.employeeId;
+
   return (
     <>
       <PageHeader
@@ -37,30 +46,21 @@ export default async function EmployerTeamMessagesPage({
         description="Direct messages and workplace rooms. Candidate threads stay in Hiring → Messages."
       />
 
-      {aboutKind && sp.aboutId ? (
-        <div
-          className="mb-4 rounded-lg border border-[#dfe1e6] bg-[#f4f5f7] px-4 py-3 text-[13px] text-[#172b4d] dark:border-border dark:bg-surface-subtle dark:text-foreground"
-          role="status"
-        >
-          <p className="font-medium">Question about this {aboutKind}</p>
-          <p className="mt-0.5 text-[#6b7785]">
-            This conversation is private. Approving or rejecting the {aboutKind} stays on its own screen — chat does not
-            change approval state.
-          </p>
-          {sp.about === "timesheet" ? (
-            <p className="mt-2">
-              <Link
-                href={employerTimesheetsHref({ employeeId: sp.employeeId, timesheetId: sp.aboutId })}
-                className="font-medium text-[#0052cc] hover:underline dark:text-primary"
-              >
-                Return to timesheet
-              </Link>
-            </p>
-          ) : null}
-        </div>
+      {enquiry?.ok ? (
+        <RecordEnquiryCard card={enquiry.card} recipientName={enquiry.recipient?.name} />
+      ) : wantsEnquiry ? (
+        <RecordEnquiryUnavailable
+          aboutLabel={sp.about && sp.about in ENQUIRY_ABOUT_LABEL ? ENQUIRY_ABOUT_LABEL[sp.about as keyof typeof ENQUIRY_ABOUT_LABEL] : undefined}
+        />
       ) : null}
 
-      <TeamSection userId={ctx.user.id} orgId={ctx.org.id} conversationId={sp.conversationId} employeeId={sp.employeeId} />
+      <TeamSection
+        userId={ctx.user.id}
+        orgId={ctx.org.id}
+        conversationId={sp.conversationId}
+        employeeId={employeeId}
+        preferOpenUserId={preferOpenUserId}
+      />
     </>
   );
 }

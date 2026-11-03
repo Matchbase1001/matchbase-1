@@ -5,7 +5,14 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { OFFBOARDING_STEP_KEYS, type OffboardingStepKey } from "@/lib/domain/workforce";
 import { OFFBOARDING_STEP_LABELS } from "@/lib/workforce/offboarding";
-import { executeOffboardingCase, startOffboardingCase, updateOffboardingCase } from "@/server/actions/offboarding";
+import {
+  executeOffboardingCase,
+  previewOffboardingCase,
+  startOffboardingCase,
+  updateOffboardingCase,
+} from "@/server/actions/offboarding";
+import type { WhatChangesPreview } from "@/lib/workforce/what-changes";
+import { WhatChangesPanel } from "@/components/workforce/what-changes-panel";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form-controls";
 import { Checkbox } from "@/components/ui/primitives";
@@ -89,8 +96,33 @@ function OffboardingWizardSheet({
   const [finalPayNote, setFinalPayNote] = useState("Final pay to be reviewed in the next pay run — payslips kept");
   const [accessConfirmed, setAccessConfirmed] = useState(false);
   const [retainMembership, setRetainMembership] = useState(false);
+  const [whatChanges, setWhatChanges] = useState<WhatChangesPreview | null>(null);
+  const [diverged, setDiverged] = useState<string[] | undefined>(undefined);
 
   const step = STEPS[stepIdx]!;
+  const isLastStep = stepIdx >= STEPS.length - 1;
+
+  function clearWhatChanges() {
+    setWhatChanges(null);
+    setDiverged(undefined);
+  }
+
+  function loadWhatChanges() {
+    start(async () => {
+      const saved = await saveCurrentStep(false);
+      if (!saved.ok) {
+        toast.error(saved.error);
+        return;
+      }
+      const res = await previewOffboardingCase(caseId, whatChanges?.plannedFingerprint);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setWhatChanges(res.data!.whatChanges);
+      setDiverged(res.data!.whatChangesStillValid === false ? res.data!.whatChangesDiverged : undefined);
+    });
+  }
 
   function saveCurrentStep(done: boolean) {
     return updateOffboardingCase({
@@ -143,7 +175,16 @@ function OffboardingWizardSheet({
         <div className="space-y-3 text-sm">
           {step === "effectiveEndDate" ? (
             <Field label="Effective end date" htmlFor="off-end" required>
-              <Input id="off-end" type="date" required value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              <Input
+                id="off-end"
+                type="date"
+                required
+                value={endDate}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  clearWhatChanges();
+                }}
+              />
             </Field>
           ) : null}
           {step === "reason" ? (
@@ -159,7 +200,14 @@ function OffboardingWizardSheet({
           ) : null}
           {step === "futureShifts" ? (
             <Field label="Future shifts" htmlFor="off-shifts">
-              <Select id="off-shifts" value={disposition} onChange={(e) => setDisposition(e.target.value as typeof disposition)}>
+              <Select
+                id="off-shifts"
+                value={disposition}
+                onChange={(e) => {
+                  setDisposition(e.target.value as typeof disposition);
+                  clearWhatChanges();
+                }}
+              >
                 <option value="withdraw_future">Withdraw future assignments (including confirmed)</option>
                 <option value="keep_as_is">Do not auto-withdraw (handle manually)</option>
               </Select>
@@ -197,7 +245,13 @@ function OffboardingWizardSheet({
                 </span>
               </label>
               <label className="flex items-start gap-2">
-                <Checkbox checked={retainMembership} onCheckedChange={(c) => setRetainMembership(c === true)} />
+                <Checkbox
+                  checked={retainMembership}
+                  onCheckedChange={(c) => {
+                    setRetainMembership(c === true);
+                    clearWhatChanges();
+                  }}
+                />
                 <span>
                   <span className="font-medium">Retain organisation membership</span>
                   <span className="block text-xs text-muted-foreground">
@@ -205,6 +259,18 @@ function OffboardingWizardSheet({
                   </span>
                 </span>
               </label>
+            </div>
+          ) : null}
+
+          {isLastStep ? (
+            <div className="space-y-2 border-t border-border pt-3">
+              <p className="text-xs text-muted-foreground">
+                Preview people, shifts, open requests, pay drafts, access, and notifications before execute. Durable progress/lease recovery is unchanged.
+              </p>
+              <Button type="button" size="sm" variant="secondary" disabled={pending || !accessConfirmed} onClick={loadWhatChanges}>
+                Preview What changes?
+              </Button>
+              {whatChanges ? <WhatChangesPanel preview={whatChanges} diverged={diverged} /> : null}
             </div>
           ) : null}
         </div>
@@ -215,7 +281,7 @@ function OffboardingWizardSheet({
               Back
             </Button>
           ) : null}
-          {stepIdx < STEPS.length - 1 ? (
+          {!isLastStep ? (
             <Button
               type="button"
               size="sm"
@@ -241,7 +307,22 @@ function OffboardingWizardSheet({
                     toast.error(saved.error);
                     return;
                   }
-                  const res = await executeOffboardingCase(caseId);
+                  const check = await previewOffboardingCase(caseId, whatChanges?.plannedFingerprint);
+                  if (!check.ok) {
+                    toast.error(check.error);
+                    return;
+                  }
+                  setWhatChanges(check.data!.whatChanges);
+                  if (!whatChanges || check.data!.whatChangesStillValid === false) {
+                    setDiverged(check.data!.whatChangesStillValid === false ? check.data!.whatChangesDiverged : undefined);
+                    toast.error(
+                      whatChanges
+                        ? "What changes? drifted — review the updated preview, then confirm again."
+                        : "Preview What changes? before executing offboarding.",
+                    );
+                    return;
+                  }
+                  const res = await executeOffboardingCase(caseId, check.data!.whatChanges.plannedFingerprint);
                   if (!res.ok) {
                     toast.error(res.error);
                     return;
@@ -253,6 +334,7 @@ function OffboardingWizardSheet({
                   } else {
                     toast.success(`Offboarding scheduled for ${endDate}. Employment stays active until then.`);
                   }
+                  clearWhatChanges();
                   onOpenChange(false);
                   router.refresh();
                 })

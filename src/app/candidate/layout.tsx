@@ -54,7 +54,9 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
       { jobSearch: 0, myJob: 0 },
     );
     const pendingQuestions = candidate ? state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending").length : 0;
-    const unreadChats = candidate ? listConversations().filter((c) => c.candidateId === candidate.id && isConversationUnread(c, user.id)).length : 0;
+    const unreadChats = candidate
+      ? (await listConversations({ candidateId: candidate.id })).filter((c) => isConversationUnread(c, user.id)).length
+      : 0;
     badges = {
       messages: pendingQuestions + unreadChats,
       invitations: candidate ? state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length : 0,
@@ -94,8 +96,11 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
       },
       { jobSearch: 0, myJob: 0 },
     );
+    const unreadChats = candidate
+      ? (await listConversations({ candidateId: candidate.id })).filter((c) => isConversationUnread(c, user.id)).length
+      : 0;
     badges = {
-      messages: 0,
+      messages: unreadChats,
       invitations: 0,
       jobSearchNotifications: unreadBySection.jobSearch,
       myJobNotifications: unreadBySection.myJob,

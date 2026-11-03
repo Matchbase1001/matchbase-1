@@ -6,51 +6,40 @@ import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { messagePreview } from "@/lib/chat/message";
 import { relativeTime } from "@/lib/utils";
 import { requireEmployer, canSeeJob } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
-import { candidateName, userName } from "@/server/queries/employer";
+import { loadHiringChatContext } from "@/server/queries/messaging-auth";
 
 export const metadata: Metadata = { title: "Messages" };
 
 export default async function EmployerMessagesPage() {
   const ctx = await requireEmployer("applications:view");
-  const state = db();
-  const orgMemberIds = new Set(state.members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
-  const chats = listConversations()
-    .filter((c) => c.orgId === ctx.org.id)
-    .filter((c) => {
-      const app = state.applications
-        .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-      if (!app) return false;
-      return canSeeJob(ctx, state.jobs.find((j) => j.id === app.jobId));
-    })
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const chats = (await listConversations({ orgId: ctx.org.id })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
-  const inbox: InboxChat[] = chats.map((c) => {
+  const inbox: InboxChat[] = [];
+  for (const c of chats) {
+    const chatCtx = await loadHiringChatContext(c.orgId, c.candidateId);
+    if (!chatCtx || !canSeeJob(ctx, chatCtx.job ?? undefined)) continue;
     const last = c.messages[c.messages.length - 1];
-    const app = state.applications
-      .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
-    const jobTitle = state.jobs.find((j) => j.id === app.jobId)?.title ?? "Application";
-    const name = candidateName(c.candidateId);
-    const cand = state.candidates.find((x) => x.id === c.candidateId);
+    const name = chatCtx.candidate.preferredName || chatCtx.candidate.fullName;
+    const orgMemberIds = new Set(chatCtx.orgMemberUserIds);
     const unread = isConversationUnreadForEmployer(c, orgMemberIds);
     const lastFromCandidate = last && !orgMemberIds.has(last.senderUserId);
-    return {
+    inbox.push({
       id: c.id,
       title: name,
-      avatarUrl: cand?.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(cand.photo.uploadedAt)}` : undefined,
-      subtitle: jobTitle,
-      href: `/employer/candidates/${app.id}/chat`,
+      avatarUrl: chatCtx.candidate.photo
+        ? `/employer/candidates/${chatCtx.application.id}/photo?v=${encodeURIComponent(chatCtx.candidate.photo.uploadedAt)}`
+        : undefined,
+      subtitle: chatCtx.job?.title ?? "Application",
+      href: `/employer/candidates/${chatCtx.application.id}/chat`,
       preview: messagePreview(last),
       updatedLabel: relativeTime(c.updatedAt),
       unread,
       starred: !!c.employerStarred,
       hasMessages: c.messages.length > 0,
-      lastSenderName: lastFromCandidate ? name : last ? userName(last.senderUserId) : undefined,
-    };
-  });
+      lastSenderName: lastFromCandidate ? name : last ? "Teammate" : undefined,
+    });
+  }
 
   const unreadCount = inbox.filter((c) => c.unread).length;
 

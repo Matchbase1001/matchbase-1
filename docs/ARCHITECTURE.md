@@ -90,7 +90,7 @@ Uploaded documents are stored under `.data/uploads` and only served through acce
 
 Attendance, offboarding cases/jobs, and core workforce list/upsert paths use `getWorkforceRepo()`. Employer Schedule / My Team / Timesheets / Payroll overview / Notifications layout reads go through `loadOrgWorkforce` / `listNotificationsForUser` (mode-aware). Remaining production cutover work:
 
-1. Replace remaining query/action data access (messaging, pay runs, invitations, employee portal) with the repo / Supabase clients.
+1. Replace remaining query/action data access (pay runs, invitations, employee portal extras) with the repo / Supabase clients. Hiring + team messaging use `getMessagingRepo()` (migration `20261104000009`); apply RLS live with project auth. Attachments still local private disk; no realtime channel.
 2. Seed and verify live Supabase Auth orgs/memberships/employment for Workplace journeys.
 3. Move document storage to the `application-documents` bucket.
 4. Move the rate limiter and Stripe webhook de-duplication to Postgres (`stripe_events` table exists).

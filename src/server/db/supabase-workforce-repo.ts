@@ -4,10 +4,12 @@ import type {
   AttendanceCorrection,
   AttendanceEvent,
   Employee,
+  ExtraHoursRequest,
   OffboardingCase,
   ScheduledWorkforceJob,
   ShiftAssignment,
   ShiftDemand,
+  ShiftSwapRequest,
   Timesheet,
 } from "@/lib/domain/workforce";
 import { serviceClient, userClient } from "@/server/supabase/clients";
@@ -15,9 +17,11 @@ import { StorageError } from "./errors";
 import type {
   ListAttendanceCorrectionsOpts,
   ListAttendanceEventsOpts,
+  ListExtraHoursRequestsOpts,
   ListOffboardingCasesOpts,
   ListShiftAssignmentsOpts,
   ListShiftDemandsOpts,
+  ListShiftSwapRequestsOpts,
   ListTimesheetsOpts,
   VersionedWriteOpts,
   WorkforceRepo,
@@ -203,6 +207,38 @@ const OFFBOARDING_COLUMNS = [
   "updatedAt",
 ] as const;
 
+const SHIFT_SWAP_COLUMNS = [
+  "id",
+  "orgId",
+  "assignmentId",
+  "shiftId",
+  "fromEmployeeId",
+  "toEmployeeId",
+  "note",
+  "status",
+  "fromAssignmentVersion",
+  "respondedAt",
+  "decidedBy",
+  "decidedAt",
+  "expiresAt",
+  "resultingAssignmentId",
+  "version",
+  "createdAt",
+  "updatedAt",
+] as const;
+
+const EXTRA_HOURS_COLUMNS = [
+  "id",
+  "orgId",
+  "employeeId",
+  "shiftId",
+  "status",
+  "note",
+  "decidedBy",
+  "createdAt",
+  "updatedAt",
+] as const;
+
 const SCHEDULED_JOB_COLUMNS = [
   "id",
   "orgId",
@@ -334,6 +370,62 @@ function offboardingFromRow(row: Record<string, unknown>): OffboardingCase {
     checklist: (camel.checklist && !Array.isArray(camel.checklist) ? camel.checklist : {}) as OffboardingCase["checklist"],
     startedBy: camel.startedBy ?? camel.createdBy ?? "",
     version: camel.version ?? 1,
+  };
+}
+
+function swapFromRow(row: Record<string, unknown>): ShiftSwapRequest {
+  const camel = rowToCamel<
+    ShiftSwapRequest & {
+      fromAssignmentId?: string;
+      reason?: string;
+      approvedBy?: string;
+    }
+  >(row);
+  return {
+    id: String(camel.id),
+    orgId: String(camel.orgId),
+    assignmentId: String(camel.assignmentId ?? camel.fromAssignmentId ?? ""),
+    shiftId: String(camel.shiftId ?? ""),
+    fromEmployeeId: String(camel.fromEmployeeId ?? ""),
+    toEmployeeId: camel.toEmployeeId ?? undefined,
+    note: camel.note ?? camel.reason ?? undefined,
+    status: camel.status,
+    fromAssignmentVersion: Number(camel.fromAssignmentVersion ?? 1),
+    respondedAt: camel.respondedAt ?? undefined,
+    decidedBy: camel.decidedBy ?? camel.approvedBy ?? undefined,
+    decidedAt: camel.decidedAt ?? undefined,
+    expiresAt: camel.expiresAt ?? undefined,
+    resultingAssignmentId: camel.resultingAssignmentId ?? undefined,
+    version: Number(camel.version ?? 1),
+    createdAt: String(camel.createdAt),
+    updatedAt: String(camel.updatedAt),
+  };
+}
+
+function extraHoursFromRow(row: Record<string, unknown>): ExtraHoursRequest {
+  const camel = rowToCamel<ExtraHoursRequest>(row);
+  return {
+    id: String(camel.id),
+    orgId: String(camel.orgId),
+    employeeId: String(camel.employeeId),
+    shiftId: String(camel.shiftId),
+    status: camel.status,
+    note: camel.note ?? undefined,
+    decidedBy: camel.decidedBy ?? undefined,
+    createdAt: String(camel.createdAt),
+    updatedAt: String(camel.updatedAt),
+  };
+}
+
+function assignmentToRpcPayload(assignment: ShiftAssignment): Record<string, unknown> {
+  return {
+    id: assignment.id,
+    starts_at: assignment.startsAt,
+    ends_at: assignment.endsAt,
+    status: assignment.status,
+    version: assignment.version,
+    created_at: assignment.createdAt,
+    updated_at: assignment.updatedAt,
   };
 }
 
@@ -653,6 +745,191 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
         "Offboarding case",
         offboardingFromRow,
       );
+    },
+
+    async listShiftSwapRequests(orgId, opts?: ListShiftSwapRequestsOpts) {
+      const sb = await client(useServiceRole);
+      let q = sb.from("shift_swap_requests").select("*").eq("org_id", orgId);
+      if (opts?.assignmentId) q = q.eq("assignment_id", opts.assignmentId);
+      if (opts?.shiftId) q = q.eq("shift_id", opts.shiftId);
+      if (opts?.employeeId) q = q.eq("from_employee_id", opts.employeeId);
+      if (opts?.status) {
+        const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
+        q = q.in("status", statuses);
+      }
+      const { data, error } = await q;
+      if (error) throwFromPostgrest(error, "list shift_swap_requests");
+      let rows = (data ?? []).map((row) => swapFromRow(row as Record<string, unknown>));
+      if (opts?.partyEmployeeId) {
+        const party = opts.partyEmployeeId;
+        rows = rows.filter((r) => r.fromEmployeeId === party || r.toEmployeeId === party);
+      }
+      return rows;
+    },
+
+    async getShiftSwapRequest(orgId, id) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("shift_swap_requests")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("id", id)
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "get shift_swap_request");
+      return data ? swapFromRow(data as Record<string, unknown>) : null;
+    },
+
+    async insertShiftSwapRequest(swap) {
+      const sb = await client(useServiceRole);
+      const row = pickSnake(swap as unknown as Record<string, unknown>, SHIFT_SWAP_COLUMNS);
+      const { data, error } = await sb
+        .from("shift_swap_requests")
+        .upsert(row, { onConflict: "id", ignoreDuplicates: true })
+        .select("*")
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "insert shift_swap_request");
+      if (data) return swapFromRow(data as Record<string, unknown>);
+      const existing = await sb
+        .from("shift_swap_requests")
+        .select("*")
+        .eq("id", swap.id)
+        .eq("org_id", swap.orgId)
+        .maybeSingle();
+      if (existing.error) throwFromPostgrest(existing.error, "read shift_swap_request");
+      if (!existing.data) throw new StorageError("Swap request insert did not return a row.", "unavailable");
+      return swapFromRow(existing.data as Record<string, unknown>);
+    },
+
+    async upsertShiftSwapRequest(swap, opts) {
+      const sb = await client(useServiceRole);
+      const row = pickSnake(swap as unknown as Record<string, unknown>, SHIFT_SWAP_COLUMNS);
+      return optimisticUpsert(sb, "shift_swap_requests", row, swap, "version", opts, "Swap request", swapFromRow);
+    },
+
+    async commitShiftSwapApproval(input) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.rpc("approve_shift_swap_atomic", {
+        p_swap_id: input.swap.id,
+        p_org_id: input.swap.orgId,
+        p_actor_id: input.actorId,
+        p_expected_swap_version: input.expectedSwapVersion,
+        p_expected_assignment_version: input.expectedAssignmentVersion,
+        p_new_assignment: input.newAssignment ? assignmentToRpcPayload(input.newAssignment) : null,
+      });
+      if (error) throwFromPostgrest(error, "approve_shift_swap_atomic");
+      const payload = (data ?? {}) as {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+        idempotent?: boolean;
+        swap?: Record<string, unknown>;
+        withdrawn_assignment?: Record<string, unknown>;
+        new_assignment?: Record<string, unknown> | null;
+      };
+      if (!payload.ok) {
+        if (payload.code === "conflict" || /version|changed/i.test(payload.error ?? "")) {
+          throw new StorageError(payload.error ?? "Swap approve conflict.", "conflict");
+        }
+        throw new StorageError(payload.error ?? "Swap approve failed.", "unavailable");
+      }
+      return {
+        swap: payload.swap ? swapFromRow(payload.swap) : input.swap,
+        withdrawnAssignment: payload.withdrawn_assignment
+          ? rowToCamel<ShiftAssignment>(payload.withdrawn_assignment)
+          : input.withdrawnAssignment,
+        newAssignment: payload.new_assignment
+          ? rowToCamel<ShiftAssignment>(payload.new_assignment)
+          : input.newAssignment,
+        idempotent: payload.idempotent === true,
+      };
+    },
+
+    async listExtraHoursRequests(orgId, opts?: ListExtraHoursRequestsOpts) {
+      const sb = await client(useServiceRole);
+      let q = sb.from("extra_hours_requests").select("*").eq("org_id", orgId);
+      if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
+      if (opts?.shiftId) q = q.eq("shift_id", opts.shiftId);
+      if (opts?.status) {
+        const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
+        q = q.in("status", statuses);
+      }
+      const { data, error } = await q;
+      if (error) throwFromPostgrest(error, "list extra_hours_requests");
+      return (data ?? []).map((row) => extraHoursFromRow(row as Record<string, unknown>));
+    },
+
+    async getExtraHoursRequest(orgId, id) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("extra_hours_requests")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("id", id)
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "get extra_hours_request");
+      return data ? extraHoursFromRow(data as Record<string, unknown>) : null;
+    },
+
+    async insertExtraHoursRequest(request) {
+      const sb = await client(useServiceRole);
+      const row = pickSnake(request as unknown as Record<string, unknown>, EXTRA_HOURS_COLUMNS);
+      const { data, error } = await sb
+        .from("extra_hours_requests")
+        .upsert(row, { onConflict: "id", ignoreDuplicates: true })
+        .select("*")
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "insert extra_hours_request");
+      if (data) return extraHoursFromRow(data as Record<string, unknown>);
+      const existing = await sb
+        .from("extra_hours_requests")
+        .select("*")
+        .eq("id", request.id)
+        .eq("org_id", request.orgId)
+        .maybeSingle();
+      if (existing.error) throwFromPostgrest(existing.error, "read extra_hours_request");
+      if (!existing.data) throw new StorageError("Extra hours request insert did not return a row.", "unavailable");
+      return extraHoursFromRow(existing.data as Record<string, unknown>);
+    },
+
+    async upsertExtraHoursRequest(request) {
+      const sb = await client(useServiceRole);
+      const row = pickSnake(request as unknown as Record<string, unknown>, EXTRA_HOURS_COLUMNS);
+      const { data, error } = await sb.from("extra_hours_requests").upsert(row, { onConflict: "id" }).select("*").single();
+      if (error) throwFromPostgrest(error, "upsert extra_hours_request");
+      return extraHoursFromRow(data as Record<string, unknown>);
+    },
+
+    async commitExtraHoursDecision(input) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.rpc("decide_extra_hours_atomic", {
+        p_request_id: input.request.id,
+        p_org_id: input.request.orgId,
+        p_actor_id: input.actorId,
+        p_approve: input.approve,
+        p_new_assignment: input.newAssignment ? assignmentToRpcPayload(input.newAssignment) : null,
+      });
+      if (error) throwFromPostgrest(error, "decide_extra_hours_atomic");
+      const payload = (data ?? {}) as {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+        idempotent?: boolean;
+        request?: Record<string, unknown>;
+        new_assignment?: Record<string, unknown> | null;
+      };
+      if (!payload.ok) {
+        if (payload.code === "conflict" || /already been decided/i.test(payload.error ?? "")) {
+          throw new StorageError(payload.error ?? "Extra hours decide conflict.", "conflict");
+        }
+        throw new StorageError(payload.error ?? "Extra hours decide failed.", "unavailable");
+      }
+      return {
+        request: payload.request ? extraHoursFromRow(payload.request) : input.request,
+        newAssignment: payload.new_assignment
+          ? rowToCamel<ShiftAssignment>(payload.new_assignment)
+          : input.newAssignment,
+        idempotent: payload.idempotent === true,
+      };
     },
 
     async revokeOrgMembership(orgId, userId) {

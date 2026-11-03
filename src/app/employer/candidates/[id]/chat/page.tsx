@@ -7,29 +7,73 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { buildThreadMessage } from "@/lib/chat/message";
 import { markConversationRead } from "@/server/actions/chat";
 import { assertJobAccess, canSeeJob, requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { conversationBetween, listConversations } from "@/server/services/chat";
-import { userName } from "@/server/queries/employer";
+import { loadHiringChatContext } from "@/server/queries/messaging-auth";
+import { userClient } from "@/server/supabase/clients";
 
 export const metadata: Metadata = { title: "Chat" };
 
 export default async function EmployerChatPage({ params }: PageProps<"/employer/candidates/[id]/chat">) {
   const { id } = await params;
   const ctx = await requireEmployer("applications:view");
-  const state = db();
-  const app = state.applications.find((a) => a.id === id && a.orgId === ctx.org.id);
-  if (!app) notFound();
-  assertJobAccess(
-    ctx,
-    state.jobs.find((j) => j.id === app.jobId),
-  );
-  const candidate = state.candidates.find((c) => c.id === app.candidateId);
-  if (!candidate) notFound();
-  const conversation = conversationBetween(ctx.org.id, candidate.id);
+
+  let applicationId = id;
+  let candidateId: string;
+  let candidateName: string;
+  let candidatePreferred: string;
+  let candidatePhotoUploadedAt: string | undefined;
+  let orgMemberIds: Set<string>;
+
+  if (dataMode() === "demo") {
+    const state = db();
+    const app = state.applications.find((a) => a.id === id && a.orgId === ctx.org.id);
+    if (!app) notFound();
+    assertJobAccess(
+      ctx,
+      state.jobs.find((j) => j.id === app.jobId),
+    );
+    const candidate = state.candidates.find((c) => c.id === app.candidateId);
+    if (!candidate) notFound();
+    candidateId = candidate.id;
+    candidateName = candidate.fullName;
+    candidatePreferred = candidate.preferredName || candidate.fullName;
+    candidatePhotoUploadedAt = candidate.photo?.uploadedAt;
+    orgMemberIds = new Set(state.members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
+  } else {
+    const sb = await userClient();
+    const { data: app } = await sb
+      .from("applications")
+      .select("id, job_id, org_id, candidate_id")
+      .eq("id", id)
+      .eq("org_id", ctx.org.id)
+      .maybeSingle();
+    if (!app) notFound();
+    applicationId = String(app.id);
+    candidateId = String(app.candidate_id);
+    const chatCtx = await loadHiringChatContext(ctx.org.id, candidateId);
+    if (!chatCtx) notFound();
+    assertJobAccess(ctx, chatCtx.job ?? undefined);
+    candidateName = chatCtx.candidate.fullName;
+    candidatePreferred = chatCtx.candidate.preferredName || chatCtx.candidate.fullName;
+    candidatePhotoUploadedAt = chatCtx.candidate.photo?.uploadedAt;
+    orgMemberIds = new Set(chatCtx.orgMemberUserIds);
+  }
+
+  const conversation = await conversationBetween(ctx.org.id, candidateId);
   if (!conversation) notFound();
-  const orgMemberIds = new Set(state.members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
   await markConversationRead(conversation.id);
   const orgName = ctx.org.name;
+  const orgChats = await listConversations({ orgId: ctx.org.id });
+
+  const forwardTargets: { id: string; label: string }[] = [];
+  for (const c of orgChats) {
+    if (c.id === conversation.id) continue;
+    const other = await loadHiringChatContext(c.orgId, c.candidateId);
+    if (!other || !canSeeJob(ctx, other.job ?? undefined)) continue;
+    forwardTargets.push({ id: c.id, label: other.candidate.fullName });
+  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -37,34 +81,25 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
         <Link href="/employer/messages" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" aria-hidden /> All messages
         </Link>
-        <Link href={`/employer/candidates/${app.id}`} className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
-          Back to {candidate.fullName}
+        <Link href={`/employer/candidates/${applicationId}`} className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
+          Back to {candidateName}
         </Link>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>{candidate.fullName}</CardTitle>
-          <CardDescription>Chat with {candidate.preferredName || candidate.fullName}. This room is only for your organisation and this candidate.</CardDescription>
+          <CardTitle>{candidateName}</CardTitle>
+          <CardDescription>
+            Chat with {candidatePreferred}. This room is only for your organisation and this candidate.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <ChatRoom
             conversationId={conversation.id}
-            forwardTargets={listConversations()
-              .filter((c) => c.orgId === ctx.org.id && c.id !== conversation.id)
-              .filter((c) => {
-                const other = state.applications
-                  .filter((a) => a.orgId === c.orgId && a.candidateId === c.candidateId)
-                  .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-                return !!other && canSeeJob(ctx, state.jobs.find((j) => j.id === other.jobId));
-              })
-              .map((c) => ({ id: c.id, label: state.candidates.find((person) => person.id === c.candidateId)?.fullName ?? "Chat" }))}
+            forwardTargets={forwardTargets}
             messages={conversation.messages.map((m) => {
-              // Sides are party-based: anyone on the employer team sits on the
-              // right, the candidate on the left — regardless of which team
-              // member is viewing, and even when a candidate record has no
-              // linked user id.
               const fromCandidate = !orgMemberIds.has(m.senderUserId);
-              const nameOf = (senderId: string) => (orgMemberIds.has(senderId) ? `${userName(senderId)} · ${orgName}` : candidate.fullName);
+              const nameOf = (senderId: string) =>
+                orgMemberIds.has(senderId) ? `Teammate · ${orgName}` : candidateName;
               return buildThreadMessage({
                 message: m,
                 all: conversation.messages,
@@ -72,7 +107,10 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
                 side: fromCandidate ? "left" : "right",
                 senderName: nameOf(m.senderUserId),
                 nameOf,
-                avatarUrl: fromCandidate && candidate.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined,
+                avatarUrl:
+                  fromCandidate && candidatePhotoUploadedAt
+                    ? `/employer/candidates/${applicationId}/photo?v=${encodeURIComponent(candidatePhotoUploadedAt)}`
+                    : undefined,
                 conversationId: conversation.id,
                 peerReadAt: conversation.candidateLastReadAt,
               });

@@ -1,13 +1,42 @@
 import "server-only";
 import type { TeamConversation } from "@/lib/domain/workforce";
 import type { DemoState } from "@/server/demo/state";
+import {
+  TEAM_MESSAGE_PAGE,
+  activeEmployeeAt as activeEmployeeAtSnap,
+  canAccessRoom as canAccessRoomSnap,
+  canUseTeamChat as canUseTeamChatSnap,
+  directRoomKey,
+  isOrgMember as isOrgMemberSnap,
+  teamPeople as teamPeopleSnap,
+  visibleTeamConversations as visibleTeamConversationsSnap,
+  type TeamAuthSnapshot,
+} from "@/lib/chat/team-auth";
 import { wf } from "./workforce";
+
+export { TEAM_MESSAGE_PAGE, directRoomKey };
+export type { TeamAuthSnapshot };
 
 /**
  * Workplace team messaging authorisation. Access comes from ACTIVE EMPLOYMENT
  * in the organisation or from being an org member (manager) — never from a
  * candidate/application relationship. Ended employments lose access.
  */
+export function authSnapshotFromDemo(state: DemoState): TeamAuthSnapshot {
+  return {
+    members: (state.members ?? []).map((m) => ({ orgId: m.orgId, userId: m.userId })),
+    employees: (state.employees ?? []).map((e) => ({
+      orgId: e.orgId,
+      userId: e.userId,
+      status: e.status,
+      workplaceIds: e.workplaceIds,
+      fullName: e.fullName,
+      roleTitle: e.roleTitle,
+    })),
+    users: (state.users ?? []).map((u) => ({ id: u.id, name: u.name })),
+  };
+}
+
 export function teamConversations(state: DemoState): TeamConversation[] {
   wf(state);
   state.teamConversations ??= [];
@@ -15,77 +44,33 @@ export function teamConversations(state: DemoState): TeamConversation[] {
 }
 
 export function isOrgMember(state: DemoState, orgId: string, userId: string): boolean {
-  return (state.members ?? []).some((m) => m.orgId === orgId && m.userId === userId);
+  return isOrgMemberSnap(authSnapshotFromDemo(state), orgId, userId);
 }
 
 export function activeEmployeeAt(state: DemoState, orgId: string, userId: string) {
-  return (state.employees ?? []).find((e) => e.orgId === orgId && e.userId === userId && e.status === "active");
+  return activeEmployeeAtSnap(authSnapshotFromDemo(state), orgId, userId);
 }
 
 export function canUseTeamChat(state: DemoState, orgId: string, userId: string): boolean {
-  return isOrgMember(state, orgId, userId) || !!activeEmployeeAt(state, orgId, userId);
+  return canUseTeamChatSnap(authSnapshotFromDemo(state), orgId, userId);
 }
 
-/**
- * Room-level access, rechecked against CURRENT records on every list, open,
- * send and notification. Historical membership alone never suffices:
- * - workplace rooms require current assignment to that workplace (org
- *   members/managers exempt), so a site transfer revokes the old site's room;
- * - ended employment (without membership) revokes everything.
- */
 export function canAccessRoom(state: DemoState, c: TeamConversation, userId: string): boolean {
-  if (!c.memberUserIds.includes(userId)) return false;
-  if (!canUseTeamChat(state, c.orgId, userId)) return false;
-  if (c.kind === "workplace") {
-    if (isOrgMember(state, c.orgId, userId)) return true;
-    const emp = activeEmployeeAt(state, c.orgId, userId);
-    return !!emp && !!c.workplaceId && emp.workplaceIds.includes(c.workplaceId);
-  }
-  return true;
+  return canAccessRoomSnap(authSnapshotFromDemo(state), c, userId);
 }
 
-/**
- * People this user may start a direct conversation with inside one
- * organisation. Coworker DMs require a SHARED WORKPLACE; org members
- * (managers) can reach any active employee, and any employee can reach the
- * management team. No candidate/application contacts ever appear.
- */
 export function teamPeople(state: DemoState, orgId: string, userId: string): { userId: string; name: string; role: string }[] {
-  const out = new Map<string, { userId: string; name: string; role: string }>();
-  const actorIsMember = isOrgMember(state, orgId, userId);
-  const actorEmp = activeEmployeeAt(state, orgId, userId);
-  for (const e of state.employees ?? []) {
-    if (e.orgId !== orgId || !e.userId || e.status !== "active" || e.userId === userId) continue;
-    const sharesWorkplace = !!actorEmp && e.workplaceIds.some((w) => actorEmp.workplaceIds.includes(w));
-    if (!actorIsMember && !sharesWorkplace) continue;
-    out.set(e.userId, { userId: e.userId, name: e.fullName, role: e.roleTitle });
-  }
-  for (const m of state.members ?? []) {
-    if (m.orgId !== orgId || m.userId === userId || out.has(m.userId)) continue;
-    const u = state.users.find((x) => x.id === m.userId);
-    if (u) out.set(m.userId, { userId: m.userId, name: u.name, role: "Manager/team" });
-  }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return teamPeopleSnap(authSnapshotFromDemo(state), orgId, userId);
 }
 
 export function visibleTeamConversations(state: DemoState, userId: string): TeamConversation[] {
-  return teamConversations(state)
-    .filter((c) => canAccessRoom(state, c, userId))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return visibleTeamConversationsSnap(authSnapshotFromDemo(state), teamConversations(state), userId);
 }
 
 export function unreadTeamCount(c: TeamConversation, userId: string): number {
   const since = c.lastReadBy[userId] ?? "1970-01-01T00:00:00.000Z";
   return c.messages.filter((m) => m.at > since && m.senderUserId !== userId).length;
 }
-
-/** Direct rooms are deduplicated by organisation + the sorted member pair. */
-export function directRoomKey(orgId: string, a: string, b: string): string {
-  return `${orgId}:${[a, b].sort().join("+")}`;
-}
-
-/** Default page size for team message history (newest slice first). */
-export const TEAM_MESSAGE_PAGE = 50;
 
 /**
  * Slice messages for the thread pane. When `beforeMessageId` is set, returns
@@ -105,3 +90,11 @@ export function sliceTeamMessages(
   const start = Math.max(0, end - limit);
   return { page: messages.slice(start, end), hasEarlier: start > 0 };
 }
+
+// Re-export pure helpers for supabase call sites.
+export {
+  canAccessRoomSnap as canAccessRoomOnSnapshot,
+  canUseTeamChatSnap as canUseTeamChatOnSnapshot,
+  teamPeopleSnap as teamPeopleOnSnapshot,
+  visibleTeamConversationsSnap as visibleTeamConversationsOnSnapshot,
+};

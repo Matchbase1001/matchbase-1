@@ -3,16 +3,18 @@
 Evidence log for Matchbase Workplace / payroll production readiness.  
 **Do not mark the product production-ready while any Critical gate is open.**
 
-Last updated: 2026-11-03 (completion lead pass at `c01addb`+).
+Last updated: 2026-11-04 (What changes? leave/terms/offboarding UI wiring).
 
 ## Classification legend
 
 | Bucket | Meaning |
 | --- | --- |
-| **A — Implemented & verified (demo/unit)** | Code complete; unit/integration tests pass in demo or sandbox. |
-| **B — Implemented & sandbox-tested, awaiting credentials** | Adapters/UI complete; need production env secrets to activate. |
-| **C — Implemented, awaiting independent payroll verification** | Engine/fixtures exist; live wages blocked until reviewer sign-off. |
-| **D — Unfinished coding** | Still requires engineering (not a credential excuse). |
+| **A — Implemented & verified** | Behaviour complete; automated and/or browser evidence for that behaviour. |
+| **B — Implemented & sandbox-tested, awaiting configuration** | Real provider/contract code exists; needs env credentials/scheduler to activate. **Not** for unfinished adapters. |
+| **C — Implemented, awaiting independent validation** | Engineering complete; specialist/legal/security sign-off still required. |
+| **D — Unfinished engineering** | Missing product code (UI, adapters, vault, journeys). **Never** label D work as “awaiting credentials.” |
+
+**Corrections:** Hiring/team messaging adapters = **A partial** (repo + migration `0009`; attachments/notify/realtime remain gaps — not “awaiting credentials”). Signup/OAuth = **D**. Swaps/extra hours = **A**. Access-review UI = **A (demo)** / supabase resolve **B**. Sensitive-data vault engineering = **A (unit)** with live capture still gated (**D**); production KMS = **B**; independent vault security review = **C** only after KMS is real — see `docs/SENSITIVE_DATA_VAULT.md`. Remaining `db()` journeys = **D** (`docs/PRODUCTION_ADAPTER_INVENTORY.md`).
 
 ---
 
@@ -76,29 +78,41 @@ Last updated: 2026-11-03 (completion lead pass at `c01addb`+).
 3. `OFFBOARDING_JOB_SECRET` (or `CRON_SECRET`) + scheduler hitting `/api/internal/offboarding/run`  
 4. `EMAIL_*` for invitation delivery  
 5. Live payment / STP SSP / super clearing-house credentials  
+6. Vault production KMS (`VAULT_KEK_PROVIDER=aws_kms` + key id + IAM) — env KEK is test-only
 
 ### Independent verification (Bucket C)
 
 1. Fair Work / payroll specialist sign-off (`docs/payroll-validation/`)  
 2. Promote packs from `pending_review`  
 3. Real PAYG schedules replacing synthetic withholding  
-4. Encrypted TFN/bank vault before live sensitive capture  
+4. *(After vault engineering)* Independent security/privacy review of encrypted TFN/bank vault  
 
 ### Remaining engineering (Bucket D)
 
-1. Messaging / team chat durable Supabase adapters (reliability UX done on demo store; 20s poll ≠ realtime)  
+1. Messaging **A partial**: `getMessagingRepo()` + migration `0009` (not live-applied); still D for Supabase Storage attachments, supabase notify side-effects, clarifications/invitations on messages page; **no realtime** (refresh/poll only) — browser e2e still open  
+
 2. Signup / OAuth account creation still demo-bound (login migrated)  
-3. Playwright / browser e2e (draft switch, failed send/retry, scroll, mobile IME, supabase mode, RLS)  
+3. Playwright / browser e2e (messaging journeys, access review, supabase mode)  
 4. Supported `salary_and_overtime` or keep hard-reject  
-5. Scheduling depth, coordination UX (tracker / What changes? remain; Question link shipped)  
-6. Correction notifications under supabase (audit/notify still demo-gated)  
-7. Access review UI for pending `access_review_items` (actions exist: `previewAccessReconciliation` / `resolveAccessReviewItem`)  
-8. Authoritative shared records competing-copy risks — see `docs/SOURCE_OF_TRUTH.md`  
+5. Shared request tracker + roster/leave/terms/offboarding What changes? UI wired with fingerprint revalidation; swaps/extra-hours source records **A** via repo; **What changes? pay-run / notification feeds under supabase still D**; notify/audit on swap decide still demo-gated
+6. Record-linked enquiry card/recipient done (demo); supabase enquiry adapter still D  
+7. Sensitive-data vault: schema/API/masks/audit shipped (unit) + migration `0011` (not applied live); live UI capture still gated (**D**); KMS + retention jobs = **B**; independent review = **C** after KMS — see `docs/SENSITIVE_DATA_VAULT.md`  
+8. Production adapters per `docs/PRODUCTION_ADAPTER_INVENTORY.md` (hiring, team, messaging, payslips, …) — swaps/extra hours **A**  
+9. Access-review Supabase list/reconcile/resolve adapters shipped + migration `0010`; custom permission-set CRUD still demo; live apply/RLS exercise = B  
+Apply through `20261104000010_access_review_resolution_columns.sql` (after 0007–0009).
+10. Authoritative shared records competing-copy risks — `docs/SOURCE_OF_TRUTH.md`  
+
+### Automated evidence (latest local)
+
+- Unit suite: **604** passing (`vitest run`, 2026-11-04)  
+- Typecheck: clean (`tsc --noEmit`)  
+- Access-review supabase adapters + migration `0010` (resolution columns; FK `resolved_by uuid`)  
+- Messaging `getMessagingRepo()` + migration `0009` (A partial; no realtime claim)
 
 ### Access migration (required ops)
 
-Apply `20261104000006` **and** `20261104000007_permission_set_reconciliation_and_payroll_presets.sql`.  
-**0006 alone does not correct saved permission sets.** 0007 reconciles untouched historical built-ins, queues ambiguous customisations for owner review, and creates payroll operator/approver/desk presets. Demo: `ensureBuiltInSets` / `runAccessReconciliation`.
+Apply `20261104000006`, `20261104000007_permission_set_reconciliation_and_payroll_presets.sql`, and `20261104000010_access_review_resolution_columns.sql` (0008 swaps/extra hours, 0009 messaging persistence are separate).  
+**0006 alone does not correct saved permission sets.** 0007 reconciles untouched historical built-ins, queues ambiguous customisations for owner review, and creates payroll operator/approver/desk presets. 0010 adds resolution audit columns (`resolved_by`, note, alternative set, fingerprint) and reassign/dismiss statuses. Demo: `ensureBuiltInSets` / `runAccessReconciliation`. Supabase: same actions via `src/server/db/access-review.ts`.
 
 ---
 
