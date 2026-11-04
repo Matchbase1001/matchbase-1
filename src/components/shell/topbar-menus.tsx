@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSyncExternalStore, useTransition } from "react";
-import { Bell, Check, ChevronDown, KeyRound, LogOut, Repeat, Building, UserRound } from "lucide-react";
+import { Bell, BriefcaseBusiness, Building, Check, ChevronDown, KeyRound, LogOut, Repeat, UserRound, UsersRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
@@ -111,6 +111,10 @@ export function UserMenu({
   accountHref,
   avatarSrc,
   userId,
+  jobSearchHref,
+  teamsMyWorkHref,
+  hiringHref,
+  teamsManageHref,
 }: {
   name: string;
   email: string;
@@ -123,6 +127,12 @@ export function UserMenu({
   avatarSrc?: string;
   /** Clears user-scoped offline attendance queues on shared devices. */
   userId?: string;
+  /** Personal Job Search — independent of employer Hiring subscription. */
+  jobSearchHref?: string;
+  /** Teams → My work for employed people. */
+  teamsMyWorkHref?: string;
+  hiringHref?: string;
+  teamsManageHref?: string;
 }) {
   return (
     <DropdownMenu>
@@ -162,6 +172,34 @@ export function UserMenu({
           </>
         ) : null}
         <DropdownMenuSeparator />
+        {hiringHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={hiringHref}>
+              <BriefcaseBusiness /> Matchbase Hiring
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {teamsManageHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={teamsManageHref}>
+              <UsersRound /> Matchbase Teams · Manage
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {teamsMyWorkHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={teamsMyWorkHref}>
+              <UsersRound /> Teams · My work
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
+        {jobSearchHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={jobSearchHref}>
+              <BriefcaseBusiness /> Personal Job Search
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         {profileHref ? (
           <DropdownMenuItem asChild>
             <Link href={profileHref}>

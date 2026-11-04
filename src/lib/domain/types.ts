@@ -215,6 +215,12 @@ export interface OrganisationSettings {
    * - false: clocking optional for all (salaried full-time never forced)
    */
   requireClocking?: boolean | "casual_part_time_only";
+  /**
+   * Which Matchbase products this organisation may use.
+   * Unset fields default to enabled so existing subscriptions are not silently narrowed.
+   * Commercial Hiring-only / Teams-only SKUs are unresolved — see docs/PRODUCT_ROUTE_MAP.md.
+   */
+  enabledProducts?: { hiring?: boolean; teams?: boolean };
 }
 
 export type PermissionLevel = "standard" | "enhanced" | "full";

@@ -164,7 +164,7 @@ describe("signup action", () => {
     expect(wrong?.fieldErrors?.verificationCode).toBe("That code doesn't match.");
     expect(db().users.some((u) => u.email === email)).toBe(false);
 
-    await expect(signup(wrong, form({ intent: "create", verificationCode: code }))).rejects.toThrow("/employer/dashboard?welcome=1");
+    await expect(signup(wrong, form({ intent: "create", verificationCode: code }))).rejects.toThrow("/app/hiring?welcome=1");
 
     const user = db().users.find((u) => u.email === email);
     const credential = db().credentials.find((c) => c.userId === user?.id);

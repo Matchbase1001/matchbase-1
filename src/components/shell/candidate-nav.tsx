@@ -22,18 +22,18 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
+import { ProductIdentity, SwitchProductControl, TeamsResponsibilitySwitch } from "@/components/shell/product-switcher";
 import { Tooltip } from "@/components/ui/primitives";
 import { ME_VIEWS } from "@/components/shell/section-subnav";
+import type { ProductId } from "@/lib/products/types";
 import { cn } from "@/lib/utils";
 
 /**
- * Two primary sections, divided exactly like the employer's Hiring |
- * Workplace sidebar: a segmented switch sits at the left of the tab row and
- * the destinations under it change with the section.
- *  - Job Search: Today · Find work · Messages · Me
- *  - My Job (work-first): Home · Schedule · Pay · Messages · More
- * Job Search is an optional workspace switch when employed — not a sixth
- * peer of Schedule on the My Job bottom bar. Alerts live in the header bell.
+ * Product vs personal contexts (not three competing tab sets):
+ *  - Matchbase Teams → My work: Home · Schedule · Pay · Messages · More
+ *  - Personal Job Search: Today · Find work · Messages · Me (account menu when employed)
+ *  - Teams → Manage team: employer shell (when the person also has management access)
+ * Alerts live in the header bell.
  */
 export type CandidateStage = "seeking" | "getting_started" | "working";
 export type CandidateSection = "jobsearch" | "myjob";
@@ -169,22 +169,20 @@ const tabClass = (active: boolean) =>
   );
 
 /**
- * Job Search | My Job — same format as the employer's workspace switch:
- * a segmented control dividing the section, placed at the left of the tabs.
+ * @deprecated Prefer Teams responsibility + account-menu Job Search.
+ * Kept for seeking-only users who still flip between empty My work and Job Search during onboarding.
  */
-export function CandidateSectionSwitch({ section }: { section: CandidateSection }) {
+export function CandidateSectionSwitch({ section, showTeams }: { section: CandidateSection; showTeams?: boolean }) {
+  if (!showTeams) return null;
   const item = (active: boolean) =>
     cn(
       "flex-1 rounded-md px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors",
       active ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
     );
   return (
-    <div role="group" aria-label="Candidate sections" className="flex shrink-0 gap-1 self-center rounded-lg bg-muted p-1">
-      <Link href="/candidate/dashboard" aria-current={section === "jobsearch" ? "page" : undefined} className={item(section === "jobsearch")}>
-        Job Search
-      </Link>
+    <div role="group" aria-label="Teams responsibility" className="flex shrink-0 gap-1 self-center rounded-lg bg-muted p-1">
       <Link href="/candidate/employee?view=overview" aria-current={section === "myjob" ? "page" : undefined} className={item(section === "myjob")}>
-        My Job
+        My work
       </Link>
     </div>
   );
@@ -244,16 +242,37 @@ const ME_ICONS: Record<string, typeof House> = {
 };
 
 /**
- * Desktop left sidebar mirroring the employer's: brand block on top, the
- * Job Search | My Job switch under it (same format as Hiring | Workplace),
- * then the active section's items, then the Me group. Collapsible like the
- * employer's. Below lg the header tab row + mobile bottom bar take over.
+ * Desktop left sidebar: product identity on top, then My work or Job Search
+ * destinations. Employed people open personal Job Search from the account menu.
  */
-export function CandidateSidebar({ name, subtitle, badges }: { name: string; subtitle: string; badges: CandidateBadges }) {
+export function CandidateSidebar({
+  name,
+  subtitle,
+  badges,
+  stage = "seeking",
+  canManageTeams = false,
+  canAccessHiring = false,
+}: {
+  name: string;
+  subtitle: string;
+  badges: CandidateBadges;
+  stage?: CandidateStage;
+  canManageTeams?: boolean;
+  /** Employer Hiring access (membership + entitlement) — enables Switch product. */
+  canAccessHiring?: boolean;
+}) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const collapsed = useSyncExternalStore(subscribeSidebar, getSidebarCollapsed, () => false);
   const section = sectionForPath(pathname, searchParams.toString());
+  const employed = stage === "working" || stage === "getting_started";
+  /** Employed people stay in Teams My work unless they opened Job Search deliberately. */
+  const showMyWorkNav = employed ? section === "myjob" : section === "myjob";
+  const inTeamsChrome = employed && showMyWorkNav;
+  const availableProducts: ProductId[] = [
+    ...(canAccessHiring ? (["hiring"] as const) : []),
+    ...(inTeamsChrome || canManageTeams ? (["teams"] as const) : []),
+  ];
   const meActiveHref = ME_VIEWS.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   const itemClass = (active: boolean) =>
@@ -286,38 +305,34 @@ export function CandidateSidebar({ name, subtitle, badges }: { name: string; sub
     return <li key={key}>{collapsed ? <Tooltip content={label} side="right">{link}</Tooltip> : link}</li>;
   };
 
-  const switchItem = (active: boolean) =>
-    cn("flex-1 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors", active ? "bg-sidebar text-white shadow-sm" : "text-sidebar-muted hover:text-white");
-
   return (
     <aside
       className={cn(
         "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 lg:flex",
         collapsed ? "w-16" : "w-60",
       )}
-      aria-label="Candidate navigation"
+      aria-label={inTeamsChrome ? "Teams · My work" : "Job Search"}
     >
-      <div className={cn("flex h-14 items-center gap-2.5 border-b border-sidebar-border px-4", collapsed && "justify-center px-0")}>
-        <LogoMark className="size-7" />
+      <div className={cn("flex h-14 items-center gap-2.5 border-b border-sidebar-border px-3", collapsed && "justify-center px-0")}>
+        <LogoMark className="size-7 shrink-0" />
         {!collapsed ? (
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">{name}</p>
-            <p className="text-[11px] text-sidebar-muted">{subtitle}</p>
+          <div className="min-w-0 flex-1">
+            {inTeamsChrome ? <ProductIdentity current="teams" /> : <p className="truncate text-sm font-semibold text-white">Job Search</p>}
+            <p className="truncate text-[11px] text-sidebar-muted">
+              {name} · {subtitle}
+            </p>
           </div>
+        ) : inTeamsChrome ? (
+          <ProductIdentity current="teams" collapsed />
         ) : null}
       </div>
-      <div className="px-2.5 pt-3">
-        <div role="group" aria-label="Candidate sections" className={cn("flex gap-1 rounded-lg bg-sidebar-accent/50 p-1", collapsed && "flex-col")}>
-          <Link href="/candidate/dashboard" aria-current={section === "jobsearch" ? "page" : undefined} className={switchItem(section === "jobsearch")}>
-            {collapsed ? "JS" : "Job Search"}
-          </Link>
-          <Link href="/candidate/employee?view=overview" aria-current={section === "myjob" ? "page" : undefined} className={switchItem(section === "myjob")}>
-            {collapsed ? "MJ" : "My Job"}
-          </Link>
+      {inTeamsChrome && canManageTeams ? (
+        <div className="px-2.5 pt-3">
+          <TeamsResponsibilitySwitch current="my_work" showMyWork showManage tone="sidebar" />
         </div>
-      </div>
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label={section === "myjob" ? "My Job" : "Job Search"}>
-        {section === "myjob" ? (
+      ) : null}
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label={showMyWorkNav ? "My work" : "Job Search"}>
+        {showMyWorkNav ? (
           <Suspense
             fallback={
               <ul className="space-y-0.5">
@@ -341,7 +356,8 @@ export function CandidateSidebar({ name, subtitle, badges }: { name: string; sub
           {ME_VIEWS.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href))}
         </ul>
       </nav>
-      <div className="border-t border-sidebar-border p-2.5">
+      <div className="space-y-1 border-t border-sidebar-border p-2.5">
+        {inTeamsChrome ? <SwitchProductControl current="teams" available={availableProducts} collapsed={collapsed} /> : null}
         <button
           type="button"
           onClick={() => setSidebarCollapsed(!collapsed)}
@@ -390,15 +406,27 @@ function CandidateSidebarMyJobItems({
   );
 }
 
-export function CandidateNav({ badges, stage = "seeking" }: { badges: CandidateBadges; stage?: CandidateStage }) {
-  void stage;
+export function CandidateNav({
+  badges,
+  stage = "seeking",
+  canManageTeams = false,
+}: {
+  badges: CandidateBadges;
+  stage?: CandidateStage;
+  canManageTeams?: boolean;
+}) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const section = sectionForPath(pathname, searchParams.toString());
+  const employed = stage === "working" || stage === "getting_started";
   return (
     <div className="-mb-px hidden items-stretch gap-2 md:flex lg:hidden">
-      <CandidateSectionSwitch section={section} />
-      <nav aria-label={section === "myjob" ? "My Job" : "Job Search"} className="flex gap-1 overflow-x-auto">
+      {employed && canManageTeams ? (
+        <div className="self-center">
+          <TeamsResponsibilitySwitch current={section === "myjob" ? "my_work" : "my_work"} showMyWork showManage />
+        </div>
+      ) : null}
+      <nav aria-label={section === "myjob" ? "My work" : "Job Search"} className="flex gap-1 overflow-x-auto">
         {section === "myjob" ? (
           <Suspense
             fallback={MY_JOB_PRIMARY.map((v) => (

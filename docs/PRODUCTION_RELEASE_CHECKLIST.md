@@ -3,7 +3,7 @@
 Evidence log for Matchbase Workplace / payroll production readiness.  
 **Do not mark the product production-ready while any Critical gate is open.**
 
-Last updated: 2026-11-04 (demo operating-cycle browser pass + unit **660**; PGlite through `0014` prior).
+Last updated: 2026-11-04 (Hiring/Teams: public `/` `/hiring` `/teams` `/pricing`; auth `/app/hiring` `/app/teams`; bottom-sidebar Switch product — see `docs/PRODUCT_ROUTE_MAP.md`. Prior: demo operating-cycle + PGlite through `0014`).
 
 ## Classification legend
 
@@ -14,7 +14,7 @@ Last updated: 2026-11-04 (demo operating-cycle browser pass + unit **660**; PGli
 | **C — Implemented, awaiting independent validation**         | Engineering complete; specialist/legal/security sign-off still required.                                          |
 | **D — Unfinished engineering**                               | Missing product code (UI, adapters, vault, journeys). **Never** label D work as “awaiting credentials.”           |
 
-**Corrections:** Hiring/team messaging adapters = **A partial** (repo + `0009` + attachment path `0012`; **no realtime**; live Storage bucket apply = **B**). Signup/OAuth = **D**. Swaps/extra hours = **A**. Durable notifications/audit outbox = **A partial** (`getNotificationsRepo`, migration `0013`, cron `/api/internal/notifications/run`; email never claimed delivered without provider). Access-review UI = **A (demo)** / supabase resolve **B**. Sensitive-data vault engineering = **A (unit)** with live capture still gated (**D**); production KMS = **B**; independent vault security review = **C** only after KMS is real — see `docs/SENSITIVE_DATA_VAULT.md`. Remaining `db()` journeys = **D** (`docs/PRODUCTION_ADAPTER_INVENTORY.md`).
+**Corrections:** Hiring/Teams product shell = **A partial** (public product pages; auth `/app/*` entries; bottom-sidebar Switch product; Teams home; Time alias; My work vs Manage; personal Job Search via account menu; commercial Hiring-only/Teams-only SKUs = **B**/unresolved — see `docs/PRODUCT_ROUTE_MAP.md`). Hiring/team messaging adapters = **A partial** (repo + `0009` + attachment path `0012`; **no realtime**; live Storage bucket apply = **B**). Signup/OAuth = **D**. Swaps/extra hours = **A**. Durable notifications/audit outbox = **A partial**. Access-review UI = **A (demo)** / supabase resolve **B**. Sensitive-data vault engineering = **A (unit)** with live capture still gated (**D**); production KMS = **B**. Remaining `db()` journeys = **D** (`docs/PRODUCTION_ADAPTER_INVENTORY.md`).
 
 ---
 

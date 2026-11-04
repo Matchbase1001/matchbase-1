@@ -48,7 +48,7 @@ export default async function EmployerMessagesPage() {
       <PageHeader
         eyebrow="Hiring"
         title="Messages"
-        description="One thread per application. Team chat lives under Workplace → Messages."
+        description="One thread per application. Team chat lives under Matchbase Teams → Messages."
       />
 
       {unreadCount > 0 ? (

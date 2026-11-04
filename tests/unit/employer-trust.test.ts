@@ -91,7 +91,7 @@ describe("employer trust — fake claim cannot lock a company (Scenarios A–C)"
 
   it("Scenario A: fake Gmail signup gets a workspace + pending claim, no exclusive ABN, cannot publish", async () => {
     const fake = await create("fake-apple");
-    expect(String(fake.result)).toContain("/employer/dashboard?welcome=1");
+    expect(String(fake.result)).toContain("/app/hiring?welcome=1");
     expect(fake.org?.abn).toBeUndefined();
     expect(fake.org?.verification?.status).toBe("abn_validated");
     expect(fake.org?.verification?.checkedAbn).toBe(ABN);

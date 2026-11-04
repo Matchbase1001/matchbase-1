@@ -8,6 +8,8 @@ import { ThemeToggle } from "@/components/theme";
 import { resolveAccess } from "@/lib/access/member-access";
 import { employerNotificationSection, isEmployerInboxNotification } from "@/lib/chat/employer-notifications";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
+import { orgProductEntitlements, productsAvailableToMember } from "@/lib/products/access";
+import type { ProductId } from "@/lib/products/types";
 import { canSeeJob, requireEmployer } from "@/server/auth/session";
 import { dataMode, getMessagingRepo } from "@/server/db";
 import { DEMO_IDS } from "@/server/demo/seed";
@@ -47,8 +49,19 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
     hidden.push("requests");
   }
   if (!ctx.can("employees:view")) hidden.push("employees");
-  if (!ctx.can("timesheets:approve")) hidden.push("timesheets");
+  if (!ctx.can("timesheets:approve") && !ctx.can("timesheets:create")) {
+    hidden.push("timesheets");
+    hidden.push("time");
+  }
   if (!ctx.can("payroll:view")) hidden.push("payroll");
+
+  const entitlements = orgProductEntitlements(ctx.org);
+  const availableProducts: ProductId[] = productsAvailableToMember({
+    entitlements,
+    permissions: ctx.access.permissions,
+  });
+  // Product surfaces are selected via availableProducts (sidebar switcher), not by
+  // hiding shared keys like "messages" that exist in both products.
 
   // Production never reads the demo store for shell chrome.
   const allNotifications =
@@ -104,7 +117,14 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   return (
     <div className="flex min-h-screen bg-background">
       <Suspense fallback={<aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-sidebar-border bg-sidebar lg:block" aria-hidden />}>
-        <EmployerSidebar locked={locked} hidden={hidden} orgName={ctx.org.name} planName={ctx.plan.name} badges={badges} />
+        <EmployerSidebar
+          locked={locked}
+          hidden={hidden}
+          orgName={ctx.org.name}
+          planName={ctx.plan.name}
+          badges={badges}
+          availableProducts={availableProducts.length ? availableProducts : entitlements.hiring ? ["hiring"] : entitlements.teams ? ["teams"] : ["hiring"]}
+        />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6">
@@ -130,11 +150,17 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
               demo={env.APP_DATA_MODE === "demo" && ctx.user.isDemo}
               currentPersona={PERSONA_BY_USER[ctx.user.id]}
               accountHref="/employer/account"
+              jobSearchHref={ctx.user.candidateId ? "/candidate/dashboard" : undefined}
+              teamsMyWorkHref="/app/teams"
             />
           </div>
         </header>
         <Suspense fallback={null}>
-          <EmployerMobileNav hidden={hidden} badges={badges} />
+          <EmployerMobileNav
+            hidden={hidden}
+            badges={badges}
+            availableProducts={availableProducts.length ? availableProducts : entitlements.hiring ? ["hiring"] : entitlements.teams ? ["teams"] : ["hiring"]}
+          />
         </Suspense>
         <main id="main" className="relative mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 pb-20 sm:px-6 lg:px-8">
           <div

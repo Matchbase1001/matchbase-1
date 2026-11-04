@@ -54,9 +54,13 @@ const nextConfig: NextConfig = {
     return [
       { source: "/features", destination: "/employers/features", permanent: true },
       { source: "/solutions", destination: "/employers/solutions", permanent: true },
-      { source: "/pricing", destination: "/employers/pricing", permanent: true },
+      // Platform pricing lives at /pricing; keep employer deep page as an alias.
+      { source: "/employers/pricing", destination: "/pricing", permanent: false },
       { source: "/for-employers", destination: "/employers", permanent: true },
       { source: "/for-candidates", destination: "/", permanent: true },
+      // Authenticated product homes are /app/*; public /hiring and /teams are marketing.
+      { source: "/workplace", destination: "/app/teams", permanent: false },
+      { source: "/employer/workplace", destination: "/employer/teams", permanent: false },
     ];
   },
 };

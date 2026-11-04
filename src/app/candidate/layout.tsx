@@ -7,7 +7,8 @@ import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { isConversationUnread } from "@/lib/chat/inbox";
-import { getSessionUser } from "@/server/auth/session";
+import { memberHasHiringAccess, memberHasTeamsManageAccess, orgProductEntitlements } from "@/lib/products/access";
+import { getEmployerContext, getSessionUser } from "@/server/auth/session";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
@@ -116,15 +117,32 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   }
 
   const stageLabel = stage === "working" ? "Employee" : stage === "getting_started" ? "New starter" : "Candidate";
+  const employerCtx = await getEmployerContext();
+  const entitlements = employerCtx ? orgProductEntitlements(employerCtx.org) : null;
+  const canManageTeams =
+    !!employerCtx && !!entitlements?.teams && memberHasTeamsManageAccess(employerCtx.access.permissions);
+  const canAccessHiring =
+    !!employerCtx && !!entitlements?.hiring && memberHasHiringAccess(employerCtx.access.permissions);
+  const inTeams = stage === "working" || stage === "getting_started";
+
   return (
     <div className="min-h-screen bg-background lg:flex">
       <Suspense fallback={<aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-sidebar-border bg-sidebar lg:block" aria-hidden />}>
-        <CandidateSidebar name={candidateName ?? user.name} subtitle={stageLabel} badges={badges} />
+        <CandidateSidebar
+          name={candidateName ?? user.name}
+          subtitle={stageLabel}
+          badges={badges}
+          stage={stage}
+          canManageTeams={canManageTeams}
+          canAccessHiring={canAccessHiring}
+        />
       </Suspense>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-            <span className="lg:hidden"><Logo href="/candidate/dashboard" /></span>
+            <span className="lg:hidden">
+              <Logo href={inTeams ? "/candidate/employee?view=overview" : "/candidate/dashboard"} />
+            </span>
             <span className="hidden lg:block" aria-hidden />
             <div className="flex items-center gap-1">
               <ThemeToggle />
@@ -138,12 +156,16 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
                 currentPersona="candidate"
                 profileHref="/candidate/profile"
                 avatarSrc={candidatePhotoUploadedAt ? `/candidate/profile/photo?v=${encodeURIComponent(candidatePhotoUploadedAt)}` : undefined}
+                jobSearchHref={inTeams ? "/candidate/dashboard" : undefined}
+                teamsMyWorkHref={inTeams ? "/candidate/employee?view=overview" : undefined}
+                teamsManageHref={canManageTeams ? "/app/teams" : undefined}
+                hiringHref={canAccessHiring ? "/app/hiring" : undefined}
               />
             </div>
           </div>
           <div className="mx-auto max-w-6xl px-2 sm:px-4">
             <Suspense fallback={null}>
-              <CandidateNav badges={badges} stage={stage} />
+              <CandidateNav badges={badges} stage={stage} canManageTeams={canManageTeams} />
             </Suspense>
           </div>
         </header>

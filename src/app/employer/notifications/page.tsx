@@ -42,7 +42,7 @@ export default async function EmployerNotificationsPage({
     requested ??
     (unreadWorkplace > 0 && unreadHiring === 0 ? "workplace" : "hiring");
 
-  const eyebrow = requested === "hiring" ? "Hiring" : requested === "workplace" ? "Workplace" : "Inbox";
+  const eyebrow = requested === "hiring" ? "Hiring" : requested === "workplace" ? "Teams" : "Inbox";
   const totalUnread = unreadHiring + unreadWorkplace;
 
   return (
@@ -50,7 +50,7 @@ export default async function EmployerNotificationsPage({
       <PageHeader
         eyebrow={eyebrow}
         title="Notifications"
-        description="Hiring covers applications and offers. Workplace covers roster, leave, and pay."
+        description="Hiring covers applications and offers. Teams covers roster, leave, and pay."
       />
 
       {totalUnread > 0 ? (

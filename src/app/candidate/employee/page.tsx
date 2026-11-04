@@ -902,7 +902,7 @@ export default async function CandidateEmployeePage({
               <WorkspaceLink href="/candidate/messages?view=team" label="Team messages" detail={`Workplace chat with ${orgName}`} icon={MessageSquare} />
             ) : null}
             <WorkspaceLink href="/candidate/settings" label="Settings" detail="Account and notification preferences" icon={Settings} />
-            <WorkspaceLink href="/candidate/dashboard" label="Job Search" detail="Switch to applications and Find work" icon={ArrowRight} />
+            <WorkspaceLink href="/candidate/dashboard" label="Personal Job Search" detail="Your applications and Find work — private from your employer" icon={ArrowRight} />
           </div>
         </SurfaceSection>
       ) : null}

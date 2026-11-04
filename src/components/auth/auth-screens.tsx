@@ -17,7 +17,7 @@ import { DEMO_MEMBER_PROFILES, DEMO_PASSWORD } from "@/server/demo/seed";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
-const ACCOUNT_TYPE = { seeker: "candidate", employer: "employer" } as const;
+const ACCOUNT_TYPE = { seeker: "candidate", platform: "candidate", employer: "employer" } as const;
 
 /** Page frame for sign-in and signup on either site. */
 export function AuthShell({ site, children }: { site: Site; children: React.ReactNode }) {
@@ -44,24 +44,26 @@ function ErrorBanner({ message, testId }: { message: string; testId?: string }) 
   );
 }
 
-function SwitchSite({ site, action }: { site: Site; action: "login" | "signup" }) {
-  if (site === "employer" && action === "login") return null;
-  if (site === "seeker" && action === "login") return null;
+function SwitchSite({ site }: { site: Site }) {
   return site === "employer" ? (
     <p className="text-center text-xs text-muted-foreground">
       Looking for work?{" "}
-      <Link href={action === "login" ? "/login" : "/signup"} className="font-medium text-primary hover:underline">
-        {action === "login" ? "Job seeker log in" : "Create a job seeker profile"}
+      <Link href="/signup" className="font-medium text-primary hover:underline">
+        Create a job seeker profile
       </Link>
     </p>
   ) : (
     <p className="text-center text-xs text-muted-foreground">
       Hiring?{" "}
-      <Link href={action === "login" ? "/employers/login" : "/employers/signup"} className="font-medium text-primary hover:underline">
-        {action === "login" ? "Employer log in" : "Create an employer account"}
+      <Link href="/employers/signup" className="font-medium text-primary hover:underline">
+        Create an employer account
       </Link>
     </p>
   );
+}
+
+function authAudience(site: Site): "employer" | "seeker" {
+  return site === "employer" ? "employer" : "seeker";
 }
 
 // ---------------------------------------------------------------------------
@@ -97,12 +99,19 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
 };
 
 export async function LoginScreen({ site, searchParams: sp }: { site: Site; searchParams: SearchParams }) {
-  const next = typeof sp.next === "string" ? sp.next : undefined;
+  const productIntent = typeof sp.product === "string" ? sp.product : undefined;
+  const productNext =
+    productIntent === "teams" ? "/app/teams" : productIntent === "hiring" || productIntent === "both" ? "/app/hiring" : undefined;
+  const next =
+    typeof sp.next === "string" && sp.next.startsWith("/") && !sp.next.startsWith("//")
+      ? sp.next
+      : productNext;
   const session = await getSessionUser();
   if (session && !sp.demo) redirect(next ?? homeFor(session.user));
   const demoMode = env.APP_DATA_MODE === "demo";
   const oauthError = typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
   const employer = site === "employer";
+  const personas = PERSONAS[employer ? "employer" : "seeker"];
 
   return (
     <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_1.2fr]">
@@ -118,16 +127,15 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
             </p>
           ) : null}
           {oauthError ? <ErrorBanner message={oauthError} testId="oauth-error" /> : null}
-          <OAuthButtons options={signInOptions()} next={next} site={site} />
+          <OAuthButtons options={signInOptions()} next={next} site={authAudience(site)} />
           <OrDivider label="or sign in with email" />
-          <LoginForm next={next} site={site} />
+          <LoginForm next={next} site={authAudience(site)} />
           <p className="text-center text-sm text-muted-foreground">
             New here?{" "}
             <Link href={SITES[site].signup} className="font-medium text-primary hover:underline">
               {employer ? "Create an employer account" : "Create a free profile"}
             </Link>
           </p>
-          <SwitchSite site={site} action="login" />
         </CardContent>
       </Card>
 
@@ -150,7 +158,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">
-            {PERSONAS[site].map((p) => (
+            {personas.map((p) => (
               <form key={p.id} action={demoLogin}>
                 <input type="hidden" name="persona" value={p.id} />
                 {next ? <input type="hidden" name="next" value={next} /> : null}
@@ -190,27 +198,46 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
 // Sign up
 // ---------------------------------------------------------------------------
 
-export function SignupScreen({ site }: { site: Site }) {
+export function SignupScreen({
+  site,
+  productIntent,
+}: {
+  site: Site;
+  /** Public CTA preference only — not proof of subscription entitlement. */
+  productIntent?: "hiring" | "teams" | "both" | null;
+}) {
   const employer = site === "employer";
+  const intentLabel =
+    productIntent === "teams"
+      ? "Matchbase Teams"
+      : productIntent === "hiring"
+        ? "Matchbase Hiring"
+        : productIntent === "both"
+          ? "Hiring and Teams"
+          : null;
   return (
     <Card className="w-full max-w-md">
       <CardHeader>
         <CardTitle className="text-xl">{employer ? "Create your employer account" : "Create your free profile"}</CardTitle>
         <CardDescription>
-          {employer ? "Start on the free plan — no credit card needed. This creates an employer account for hiring." : "Job seekers never pay. This creates a job seeker profile for finding work."}
+          {employer
+            ? intentLabel
+              ? `Start on the free plan — no credit card needed. We’ll open ${intentLabel} after setup. Product access still follows your organisation entitlement and permissions.`
+              : "Start on the free plan — no credit card needed. Choose Hiring, Teams, or both for your organisation after sign-in."
+            : "Job seekers never pay. This creates a job seeker profile for finding work."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <OAuthButtons options={signInOptions()} site={site} verb="Sign up" />
+        <OAuthButtons options={signInOptions()} site={authAudience(site)} verb="Sign up" />
         <OrDivider label="or sign up with email" />
-        <SignupForm accountType={ACCOUNT_TYPE[site]} />
+        <SignupForm accountType={ACCOUNT_TYPE[site]} productIntent={productIntent} />
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}
           <Link href={SITES[site].login} className="font-medium text-primary hover:underline">
             Sign in
           </Link>
         </p>
-        <SwitchSite site={site} action="signup" />
+        <SwitchSite site={site} />
       </CardContent>
     </Card>
   );

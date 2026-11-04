@@ -276,14 +276,14 @@ export function homeFor(user: User): string {
     // Prefer flags on the user record; membership/employment checked asynchronously via homeForAsync.
     if (user.platformRole === "platform_admin") return "/admin";
     if (user.candidateId) return "/candidate/dashboard";
-    return "/employer/dashboard";
+    return "/app/hiring";
   }
   if (user.platformRole === "platform_admin") return "/admin";
-  if (db().members.some((m) => m.userId === user.id)) return "/employer/dashboard";
+  // Members enter via authenticated product entry so entitlements can choose Hiring vs Teams.
+  if (db().members.some((m) => m.userId === user.id)) return "/app/hiring";
+  // Employed people open Teams → My work before personal Job Search.
+  if ((db().employees ?? []).some((e) => e.userId === user.id)) return "/app/teams";
   if (user.candidateId) return "/candidate/dashboard";
-  // Imported employees may have no applicant profile at all: their home is
-  // My Job, never the signup page.
-  if ((db().employees ?? []).some((e) => e.userId === user.id)) return "/candidate/employee";
   return "/signup";
 }
 
@@ -291,8 +291,8 @@ export function homeFor(user: User): string {
 export async function homeForAsync(user: User): Promise<string> {
   if (dataMode() !== "supabase") return homeFor(user);
   if (user.platformRole === "platform_admin") return "/admin";
-  if (await supabaseUserHasOrgMembership(user.id)) return "/employer/dashboard";
+  if (await supabaseUserHasOrgMembership(user.id)) return "/app/hiring";
+  if (await supabaseUserHasEmployment(user.id)) return "/app/teams";
   if (user.candidateId) return "/candidate/dashboard";
-  if (await supabaseUserHasEmployment(user.id)) return "/candidate/employee";
   return "/signup";
 }

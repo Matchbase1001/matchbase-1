@@ -13,7 +13,13 @@ import { BusinessFields, useBusinessFields } from "@/components/auth/business-fi
 import { DemoNotice } from "@/components/ui/misc";
 
 /** Each site has its own signup: the employer site creates employer accounts, the main site job-seeker accounts. */
-export function SignupForm({ accountType: type }: { accountType: "employer" | "candidate" }) {
+export function SignupForm({
+  accountType: type,
+  productIntent,
+}: {
+  accountType: "employer" | "candidate";
+  productIntent?: "hiring" | "teams" | "both" | null;
+}) {
   const [state, action, pending] = useActionState(type === "employer" ? employerSignup : candidateSignup, undefined);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -101,6 +107,7 @@ export function SignupForm({ accountType: type }: { accountType: "employer" | "c
   return (
     <form action={action} className="space-y-4" noValidate onSubmit={onSubmit}>
       <input type="hidden" name="accountType" value={type} />
+      {productIntent ? <input type="hidden" name="productIntent" value={productIntent} /> : null}
       {state?.error ? (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger-fg">
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {state.error}

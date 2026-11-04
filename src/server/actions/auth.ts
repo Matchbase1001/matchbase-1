@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { env } from "@/config/env";
@@ -10,6 +10,7 @@ import type { AbnCheckView, AbnLookup } from "@/lib/abn/types";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { emptyAvailability } from "@/lib/domain/time";
 import type { Candidate, Organisation, OrganisationClaim, User } from "@/lib/domain/types";
+import { PRODUCT_HOME, PRODUCT_INTENT_KEY, parseProductIntent } from "@/lib/products/routing";
 import { lookupAbn } from "@/server/abr/client";
 import { bootstrapSupabaseAccount, supabaseEmailTaken } from "@/server/auth/account-bootstrap";
 import { linkIdentity } from "@/server/auth/oauth-accounts";
@@ -34,6 +35,15 @@ import { audit } from "@/server/services/audit";
 import { userClient } from "@/server/supabase/clients";
 import { newId } from "@/server/util/ids";
 import { rateLimit } from "@/server/util/rate-limit";
+
+/** Post-signup destination from public CTA product intent (preference only). */
+async function employerWelcomeHome(form?: FormData): Promise<string> {
+  const fromForm = parseProductIntent(typeof form?.get("productIntent") === "string" ? String(form.get("productIntent")) : undefined);
+  const jar = await cookies();
+  const intent = fromForm ?? parseProductIntent(jar.get(PRODUCT_INTENT_KEY)?.value);
+  if (intent === "teams") return `${PRODUCT_HOME.teams}?welcome=1`;
+  return `${PRODUCT_HOME.hiring}?welcome=1`;
+}
 
 export type FormState =
   | {
@@ -264,7 +274,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
         business,
       });
       await startSession(user.id, orgId);
-      redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
+      redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : "/candidate/dashboard?welcome=1");
     } catch (err) {
       if (isStorageError(err) && err.code === "conflict") {
         return { fieldErrors: { email: err.message }, verification: { email: v.email } };
@@ -275,7 +285,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
 
   const { user, orgId } = createAccount({ ...v, passwordHash: hashPassword(v.password), business });
   await startSession(user.id, orgId);
-  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
+  redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : "/candidate/dashboard?welcome=1");
 }
 
 /**
@@ -394,7 +404,7 @@ async function completeOAuthSignup(accountType: "employer" | "candidate", _prev:
   commit();
   await clearPendingSignup();
   await startSession(user.id, orgId);
-  redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
+  redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : "/candidate/dashboard?welcome=1");
 }
 
 /**
@@ -480,7 +490,7 @@ async function completeSupabaseOAuthSignup(
     });
     await clearPendingSignup();
     await startSession(user.id, orgId);
-    redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
+    redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : "/candidate/dashboard?welcome=1");
   } catch (err) {
     if (isStorageError(err) && err.code === "conflict") {
       return { error: err.message };

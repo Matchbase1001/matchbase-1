@@ -9,16 +9,18 @@ Next.js 16 (App Router, Turbopack, React 19, Server Components and Server Action
 ```
 src/
   app/                 Routes. Pages are server components that call queries; mutations go through server actions.
-    (marketing)/       Public site (static)
+    (marketing)/       Public site: `/`, `/hiring`, `/teams`, `/pricing` (product overview)
     (auth)/            Login, signup
     (public)/          Hosted apply form, applicant status link, team invitation join
-    employer/          Employer app (navy sidebar)
-    candidate/         Candidate app
+    app/hiring|teams   Authenticated product entries (no collision with public marketing)
+    employer/          Employer implementation routes (Hiring + Teams manage)
+    candidate/         Candidate / Teams My work / personal Job Search
     admin/             Platform admin (aggregates only)
     api/stripe/webhook Stripe webhook
     api/internal/offboarding/run  Cron worker (OFFBOARDING_JOB_SECRET)
   components/          UI. `ui/` holds the design-system primitives; feature folders hold composed components.
   lib/                 Pure domain logic, no I/O. Safe to unit test and to import from client code.
+    products/          Hiring vs Teams entitlements, routing, preferences (see docs/PRODUCT_ROUTE_MAP.md)
     matching/          evaluate.ts (two-stage engine), two-way.ts, clarification.ts, units.ts
     simulator/         Scenario levers and simulation
     fairness/          Protected-characteristic guard
