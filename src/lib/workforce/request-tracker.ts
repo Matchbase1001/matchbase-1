@@ -107,13 +107,20 @@ export function presentLeaveRequest(
 ): TrackedRequest {
   const kind = leaveKind(leave);
   const decidedBy = leave.decidedBy ? nameOr(leave.decidedBy, maps.userName) : undefined;
+  // Prefer real submission/decision timestamps — never treat leave start/end as those events.
+  const submittedAt = leave.createdAt || leave.startsAt;
+  const decidedAt = leave.decidedAt;
   const history: TrackedHistoryEntry[] = [
-    { at: leave.startsAt, label: leave.reportedAbsence ? "Absence reported" : "Leave requested", by: employee.fullName },
+    { at: submittedAt, label: leave.reportedAbsence ? "Absence reported" : "Leave requested", by: employee.fullName },
   ];
   if (leave.status === "withdrawn") {
-    history.push({ at: leave.endsAt, label: "Withdrawn by employee", by: employee.fullName });
+    history.push({ at: leave.updatedAt || decidedAt || submittedAt, label: "Withdrawn by employee", by: employee.fullName });
   } else if (leave.status !== "pending" && decidedBy) {
-    history.push({ at: leave.endsAt, label: leave.status === "approved" ? "Approved" : "Declined", by: decidedBy });
+    history.push({
+      at: decidedAt || leave.updatedAt || submittedAt,
+      label: leave.status === "approved" ? "Approved" : "Declined",
+      by: decidedBy,
+    });
   }
   const open = leave.status === "pending";
   const subjectHref =
@@ -147,11 +154,12 @@ export function presentLeaveRequest(
     statusTone: toneForOpen(leave.status),
     nextAction,
     deadline: leave.startsAt,
-    decisionReason: leave.note,
+    // Applicant/employee note is not a manager decision reason.
+    decisionReason: leave.status === "pending" ? undefined : leave.decisionReason || undefined,
     history,
     canAmend: open,
     canWithdraw: open,
-    sortAt: leave.startsAt,
+    sortAt: submittedAt,
   };
 }
 
@@ -159,7 +167,11 @@ export function presentLeaveRequest(
 export function presentSwapRequest(
   req: ShiftSwapRequest,
   maps: RequestNameMaps = {},
-  opts?: { shift?: Pick<ShiftDemand, "roleTitle" | "workplaceLabel" | "startsAt" | "timezone"> },
+  opts?: {
+    shift?: Pick<ShiftDemand, "roleTitle" | "workplaceLabel" | "startsAt" | "timezone">;
+    side?: "employer" | "employee";
+    employmentId?: string;
+  },
 ): TrackedRequest {
   const from = nameOr(req.fromEmployeeId, maps.employeeName, req.fromEmployeeId);
   const to = req.toEmployeeId ? nameOr(req.toEmployeeId, maps.employeeName, req.toEmployeeId) : "open cover";
@@ -183,7 +195,10 @@ export function presentSwapRequest(
     kind: "swap",
     kindLabel: KIND_LABEL.swap,
     subjectLabel: `${shiftLabel} · ${from} → ${to}`,
-    subjectHref: employerScheduleHref({
+    subjectHref:
+      opts?.side === "employee"
+        ? employeeRequestsHref({ employment: opts.employmentId ?? req.fromEmployeeId, highlight: req.id })
+        : employerScheduleHref({
       shiftId: req.shiftId,
       assignmentId: req.assignmentId,
       highlight: req.id,
@@ -208,7 +223,11 @@ export function presentSwapRequest(
 export function presentExtraHoursRequest(
   req: ExtraHoursRequest,
   maps: RequestNameMaps = {},
-  opts?: { shift?: Pick<ShiftDemand, "roleTitle" | "workplaceLabel" | "startsAt" | "timezone"> },
+  opts?: {
+    shift?: Pick<ShiftDemand, "roleTitle" | "workplaceLabel" | "startsAt" | "timezone">;
+    side?: "employer" | "employee";
+    employmentId?: string;
+  },
 ): TrackedRequest {
   const emp = nameOr(req.employeeId, maps.employeeName, req.employeeId);
   const shiftLabel =
@@ -227,10 +246,13 @@ export function presentExtraHoursRequest(
     kind: "extra_hours",
     kindLabel: KIND_LABEL.extra_hours,
     subjectLabel: `${emp} · ${shiftLabel}`,
-    subjectHref: employerScheduleHref({
-      shiftId: req.shiftId,
-      week: opts?.shift ? weekMondayParam(opts.shift.startsAt, opts.shift.timezone) : undefined,
-    }),
+    subjectHref:
+      opts?.side === "employee"
+        ? employeeRequestsHref({ employment: opts.employmentId ?? req.employeeId, highlight: req.id })
+        : employerScheduleHref({
+            shiftId: req.shiftId,
+            week: opts?.shift ? weekMondayParam(opts.shift.startsAt, opts.shift.timezone) : undefined,
+          }),
     requesterLabel: emp,
     responsibleLabel: open ? "Manager (roster)" : decidedBy ?? "—",
     status: req.status,
@@ -241,7 +263,8 @@ export function presentExtraHoursRequest(
         ? "Confirm assignment on Schedule"
         : "Closed",
     deadline: opts?.shift?.startsAt,
-    decisionReason: req.note,
+    // Employee note is the request rationale, not a manager decision.
+    decisionReason: open ? undefined : req.note,
     history,
     canAmend: false,
     canWithdraw: open,
@@ -331,7 +354,6 @@ export function presentPayrollEnquiry(
   maps: RequestNameMaps = {},
 ): TrackedRequest {
   const emp = nameOr(timesheet.employeeId, maps.employeeName, timesheet.employeeId);
-  const open = timesheet.status === "returned" || timesheet.status === "submitted";
   const history: TrackedHistoryEntry[] = [
     { at: timesheet.updatedAt, label: timesheet.status === "returned" ? "Returned for changes" : "Submitted for review", by: emp },
   ];

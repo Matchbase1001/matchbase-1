@@ -20,7 +20,7 @@ function createDemoAbrClient(): AbrClient {
   };
 }
 
-function useDemoAbrFallback() {
+function demoAbrFallbackAllowed() {
   return !env.ABR_GUID && (env.APP_DATA_MODE === "demo" || env.NODE_ENV === "development" || env.NODE_ENV === "test");
 }
 
@@ -92,7 +92,7 @@ let demoFallbackWarned = false;
 export function getAbrClient(): AbrClient {
   if (override) return override;
   if (env.ABR_GUID) return createAbrClient(env.ABR_GUID);
-  if (useDemoAbrFallback()) {
+  if (demoAbrFallbackAllowed()) {
     if (!demoFallbackWarned) {
       demoFallbackWarned = true;
       console.warn("[abr] ABR_GUID is not set — using the demo ABR registry for local signup.");

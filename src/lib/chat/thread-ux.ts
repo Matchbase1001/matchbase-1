@@ -55,6 +55,40 @@ export function clearDraft(
   return { ...drafts, [conversationId]: emptyComposerDraft() };
 }
 
+/** sessionStorage key for text-only drafts (no files/credentials). Scoped per signed-in user + conversation. */
+export function composerDraftStorageKey(userId: string, conversationId: string): string {
+  return `mb.chat.draft.v1:${userId}:${conversationId}`;
+}
+
+export function readStoredComposerText(userId: string | undefined, conversationId: string): string {
+  if (!userId || typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(composerDraftStorageKey(userId, conversationId)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function writeStoredComposerText(userId: string | undefined, conversationId: string, text: string): void {
+  if (!userId || typeof window === "undefined") return;
+  try {
+    const key = composerDraftStorageKey(userId, conversationId);
+    if (!text.trim()) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, text.slice(0, 8000));
+  } catch {
+    /* private mode / quota — drafts stay in memory only */
+  }
+}
+
+export function clearStoredComposerText(userId: string | undefined, conversationId: string): void {
+  if (!userId || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(composerDraftStorageKey(userId, conversationId));
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Enter sends; Shift+Enter newline; ignore while IME composition is active (keyCode 229). */
 export function shouldSendOnEnter(event: {
   key: string;

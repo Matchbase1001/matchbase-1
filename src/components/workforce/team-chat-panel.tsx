@@ -50,16 +50,20 @@ export function TeamChatPanel({
   workplaces,
   defaultOpen,
   preferOpenUserId,
+  currentUserId,
 }: {
   conversations: TeamConvoProp[];
   people: TeamPersonProp[];
   workplaces: TeamWorkplaceProp[];
   defaultOpen?: string;
   preferOpenUserId?: string;
+  currentUserId?: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [openId, setOpenId] = useState(defaultOpen ?? "");
+  const [openIdState, setOpenId] = useState(defaultOpen ?? "");
+  // Prefer the latest deep-link default without syncing via an effect.
+  const openId = defaultOpen && defaultOpen !== openIdState ? defaultOpen : openIdState;
   const [query, setQuery] = useState("");
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeQuery, setComposeQuery] = useState("");
@@ -82,10 +86,6 @@ export function TeamChatPanel({
     if (res.ok) router.refresh();
     return res.ok ? ({ ok: true } as const) : ({ ok: false, error: res.error } as const);
   };
-
-  useEffect(() => {
-    if (defaultOpen) setOpenId(defaultOpen);
-  }, [defaultOpen]);
 
   useEffect(() => {
     if (!preferOpenUserId || openId) return;
@@ -277,7 +277,8 @@ export function TeamChatPanel({
       className={cn(
         "flex min-h-0 flex-col rounded-lg border border-border bg-surface",
         threadOpen
-          ? "fixed inset-0 z-40 rounded-none border-0 md:static md:z-auto md:min-h-[32rem] md:rounded-lg md:border"
+          ? // Mobile: sit above the candidate bottom bar + home indicator so the composer stays reachable.
+            "fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 rounded-none border-0 bg-surface md:static md:inset-auto md:z-auto md:min-h-[32rem] md:rounded-lg md:border"
           : "hidden min-h-[32rem] md:flex",
       )}
     >
@@ -302,6 +303,7 @@ export function TeamChatPanel({
               messages={openMessages}
               hasEarlier={openHasEarlier}
               onLoadEarlier={loadEarlier}
+              draftUserId={currentUserId}
               forwardTargets={conversations.filter((c) => c.id !== open.id).map((c) => ({ id: c.id, label: c.title }))}
               onSend={async ({ body, replyToId, files, clientId }) => {
                 const conversationId = open.id;

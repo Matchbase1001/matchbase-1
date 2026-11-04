@@ -110,10 +110,19 @@ export interface LeaveRecord {
   startsAt: ISODate;
   endsAt: ISODate;
   status: "pending" | "approved" | "declined" | "withdrawn";
+  /** Employee/applicant note — never treat as the manager decision reason. */
   note?: string;
+  /** Manager decision note when approved/declined (optional; do not invent on migration). */
+  decisionReason?: string;
   /** True when this reports an unexpected absence (sick/carer's) rather than requesting future leave. Handling differs; neither invents a paid balance. */
   reportedAbsence?: boolean;
   decidedBy?: ID;
+  /** When the request was submitted. Optional on legacy rows — do not invent during migration. */
+  createdAt?: ISODate;
+  /** When a manager decided. Optional on legacy rows — do not invent during migration. */
+  decidedAt?: ISODate;
+  /** Last mutation time when known. Optional on legacy rows. */
+  updatedAt?: ISODate;
 }
 
 export type ExtraHoursStatus = "pending" | "approved" | "declined" | "withdrawn" | "expired";
@@ -546,6 +555,15 @@ export interface PayrollProfile {
   superFundLabel?: string;
   bankStatementText?: string;
   bankAccountName?: string;
+  /**
+   * Display/setup pay template lines (not a live award engine).
+   * Hours are contractual weekly pattern labels — calculations stay synthetic until reviewed.
+   */
+  payTemplate?: {
+    earnings: { rate: string; hoursPerWeek: number }[];
+    deductions: { label: string }[];
+    reimbursements: { label: string }[];
+  };
   updatedAt: ISODate;
   version: number;
 }

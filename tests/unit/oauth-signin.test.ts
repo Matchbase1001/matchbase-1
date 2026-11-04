@@ -298,8 +298,9 @@ describe("finishing a Google/Apple signup", () => {
     expect(sent).toMatchObject({ existingAccount: true });
 
     const maya = db().users.find((u) => u.email === "maya@northwind.demo")!;
+    // Org members enter via product home (/app/hiring); legacy /employer redirects still resolve there.
     await expect(completeCandidateOAuthSignup(undefined, completeForm({ intent: "link", email: "maya@northwind.demo", verificationCode: sent!.verification!.demoCode! }))).rejects.toThrow(
-      /^redirect:\/employer/,
+      /^redirect:\/(app\/hiring|employer)/,
     );
     expect(db().authIdentities?.find((i) => i.subject === "g-unverified-maya")?.userId).toBe(maya.id);
     expect(decodeSession(jar.get(SESSION_COOKIE))?.uid).toBe(maya.id);

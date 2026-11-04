@@ -1153,8 +1153,12 @@ export default async function CandidateEmployeePage({
                   highlightId={highlight}
                   rows={[
                     ...employee.leave.map((l) => presentLeaveRequest(l, employee, {}, { side: "employee" })),
-                    ...shiftSwapRequests.map((r) => presentSwapRequest(r)),
-                    ...extraHoursRequests.map((r) => presentExtraHoursRequest(r)),
+                    ...shiftSwapRequests.map((r) =>
+                      presentSwapRequest(r, {}, { side: "employee", employmentId: employee.id }),
+                    ),
+                    ...extraHoursRequests.map((r) =>
+                      presentExtraHoursRequest(r, {}, { side: "employee", employmentId: employee.id }),
+                    ),
                     ...assembleRequestTracker({
                       orgId: employee.orgId,
                       corrections: attendanceCorrections,

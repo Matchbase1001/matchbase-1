@@ -30,7 +30,7 @@ const STATUS_TEXT = { answered: "Answered", declined: "Not answered", expired: "
 export default async function MessagesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; about?: string; aboutId?: string; conversationId?: string }>;
+  searchParams: Promise<{ view?: string; about?: string; aboutId?: string; conversationId?: string; employment?: string }>;
 }) {
   // A candidate record is NOT required: imported employees use Team messages
   // here without any applicant profile. Hiring sections render only when an

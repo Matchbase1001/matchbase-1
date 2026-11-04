@@ -552,6 +552,7 @@ export function PayTemplateTab({
   ordinaryHours,
   saturdayHours,
   sundayHours,
+  savedTemplate,
 }: {
   employeeId: string;
   ordinaryRate: string;
@@ -559,16 +560,34 @@ export function PayTemplateTab({
   ordinaryHours: number;
   saturdayHours: number;
   sundayHours: number;
+  savedTemplate?: {
+    earnings: { rate: string; hoursPerWeek: number }[];
+    deductions: { label: string }[];
+    reimbursements: { label: string }[];
+  };
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [lines, setLines] = useState<{ id: string; rate: string; hours: string }[]>(() => [
-    { id: "ord", rate: ordinaryRate || "Part Time", hours: ordinaryHours > 0 ? ordinaryHours.toFixed(2) : "" },
-    { id: "sat", rate: "Part Time Saturday", hours: saturdayHours > 0 ? saturdayHours.toFixed(2) : "" },
-    { id: "sun", rate: "Part Time Sunday", hours: sundayHours > 0 ? sundayHours.toFixed(2) : "" },
-  ]);
-  const [deductions, setDeductions] = useState<{ id: string; label: string }[]>([]);
-  const [reimbursements, setReimbursements] = useState<{ id: string; label: string }[]>([]);
+  const [lines, setLines] = useState<{ id: string; rate: string; hours: string }[]>(() => {
+    if (savedTemplate?.earnings?.length) {
+      return savedTemplate.earnings.map((e, i) => ({
+        id: `e-${i}`,
+        rate: e.rate,
+        hours: e.hoursPerWeek > 0 ? e.hoursPerWeek.toFixed(2) : "",
+      }));
+    }
+    return [
+      { id: "ord", rate: ordinaryRate || "Part Time", hours: ordinaryHours > 0 ? ordinaryHours.toFixed(2) : "" },
+      { id: "sat", rate: "Part Time Saturday", hours: saturdayHours > 0 ? saturdayHours.toFixed(2) : "" },
+      { id: "sun", rate: "Part Time Sunday", hours: sundayHours > 0 ? sundayHours.toFixed(2) : "" },
+    ];
+  });
+  const [deductions, setDeductions] = useState<{ id: string; label: string }[]>(() =>
+    (savedTemplate?.deductions ?? []).map((d, i) => ({ id: `d-${i}`, label: d.label })),
+  );
+  const [reimbursements, setReimbursements] = useState<{ id: string; label: string }[]>(() =>
+    (savedTemplate?.reimbursements ?? []).map((r, i) => ({ id: `r-${i}`, label: r.label })),
+  );
   const [superLine, setSuperLine] = useState(superFundLabel ?? "HOSTPLUS Superannuation Fund - Basic - SGC");
 
   return (
@@ -577,12 +596,26 @@ export function PayTemplateTab({
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const primary = lines[0]?.rate || ordinaryRate;
+          const earnings = lines
+            .filter((l) => l.rate.trim())
+            .map((l) => ({
+              rate: l.rate.trim(),
+              hoursPerWeek: Number(l.hours) || 0,
+            }));
+          if (!earnings.length) {
+            toast.error("Add at least one earnings rate before saving.");
+            return;
+          }
           const res = await updateEmployeeRecord({
             employeeId,
-            ordinaryEarningsRate: primary,
+            ordinaryEarningsRate: earnings[0]!.rate,
             superFundLabel: superLine,
             superStatus: superLine.trim() ? "provided_synthetic" : "missing",
+            payTemplate: {
+              earnings,
+              deductions: deductions.map((d) => ({ label: d.label.trim() })).filter((d) => d.label),
+              reimbursements: reimbursements.map((r) => ({ label: r.label.trim() })).filter((r) => r.label),
+            },
           });
           if (res.ok) {
             toast.success("Pay template saved.");
@@ -592,6 +625,9 @@ export function PayTemplateTab({
       }}
     >
       <h2 className="mb-4 text-[16px] font-semibold">Pay Templates</h2>
+      <p className="mb-4 text-[13px] text-[#6b7785]">
+        Contractual weekly pattern for display and setup. Hours here do not create payable timesheets and are not live award calculations.
+      </p>
 
       <p className="mb-2 text-[13px] font-semibold text-[#172b4d] dark:text-foreground">Earnings</p>
       <table className="w-full text-left text-[14px]">

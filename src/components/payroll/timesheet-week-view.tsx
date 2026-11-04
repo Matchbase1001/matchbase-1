@@ -100,6 +100,8 @@ export function TimesheetWeekView({
   approvedLine,
   grid,
   readOnly,
+  canApprove = false,
+  canOwnerException = false,
   backHref = "/employer/payroll/timesheets",
 }: {
   employeeId: string;
@@ -109,12 +111,17 @@ export function TimesheetWeekView({
   grid: WeekGrid;
   /** Processed / locked weeks stay view-only. */
   readOnly?: boolean;
+  /** Server-enforced timesheets:approve — create-only users never see Approve. */
+  canApprove?: boolean;
+  /** Account owner may use audited same-request approve exception. */
+  canOwnerException?: boolean;
   backHref?: string;
 }) {
   const router = useRouter();
   const [format, setFormat] = useState<"decimal" | "hm">("decimal");
   const [lines, setLines] = useState<Line[]>(() => linesFromGrid(grid));
   const [dirty, setDirty] = useState(false);
+  const [ownerException, setOwnerException] = useState(false);
   const [pending, start] = useTransition();
   const locked = !!readOnly;
 
@@ -162,15 +169,28 @@ export function TimesheetWeekView({
       toast.error("Add hours before approving.");
       return;
     }
+    if (approve && !canApprove) {
+      toast.error("You can save hours but not approve them.");
+      return;
+    }
     start(async () => {
       const res = await saveWeeklyTimesheet({
         employeeId,
         monday: grid.monday,
         lines: payload,
         approve,
+        sameApproverException: approve && ownerException ? true : undefined,
       });
       if (res.ok) {
-        toast.success(approve ? "Timesheet approved." : "Timesheet saved.");
+        toast.success(
+          approve
+            ? ownerException
+              ? "Timesheet approved (owner exception)."
+              : "Timesheet approved."
+            : res.data?.unchanged
+              ? "No changes — hours already saved."
+              : "Timesheet saved.",
+        );
         setDirty(false);
         router.refresh();
         if (approve) router.push(backHref);
@@ -353,6 +373,17 @@ export function TimesheetWeekView({
             Close
           </Link>
           <div className="flex flex-wrap items-center gap-2">
+            {canApprove && canOwnerException ? (
+              <label className="mr-2 flex items-center gap-2 text-[13px] text-[#42526e] dark:text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={ownerException}
+                  onChange={(e) => setOwnerException(e.target.checked)}
+                  disabled={locked || pending}
+                />
+                Owner exception (audit)
+              </label>
+            ) : null}
             <button
               type="button"
               disabled={locked || pending || !dirty}
@@ -361,15 +392,22 @@ export function TimesheetWeekView({
             >
               {pending ? "Saving…" : "Save changes"}
             </button>
-            <button
-              type="button"
-              disabled={locked || pending}
-              onClick={() => persist(true)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#0052cc] px-4 text-[14px] font-medium text-white hover:bg-[#0747a6] disabled:opacity-40 dark:bg-primary"
-            >
-              <Check className="size-4" />
-              Approve
-            </button>
+            {canApprove ? (
+              <button
+                type="button"
+                disabled={locked || pending}
+                onClick={() => persist(true)}
+                title={
+                  ownerException
+                    ? "Approve using audited owner exception (may include hours you entered)"
+                    : "Approve submitted hours for this week (not your own submissions)"
+                }
+                className="inline-flex h-10 items-center gap-1.5 rounded-md bg-[#0052cc] px-4 text-[14px] font-medium text-white hover:bg-[#0747a6] disabled:opacity-40 dark:bg-primary"
+              >
+                <Check className="size-4" />
+                Approve
+              </button>
+            ) : null}
           </div>
         </div>
       </div>

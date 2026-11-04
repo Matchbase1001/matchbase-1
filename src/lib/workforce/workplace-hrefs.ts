@@ -173,6 +173,16 @@ export function employeeTeamHref(p: WorkplaceHrefParams = {}): string {
   });
 }
 
+/** Candidate Messages → Team view, preserving employment context when known. */
+export function employeeMessagesHref(p: WorkplaceHrefParams = {}): string {
+  return `/candidate/messages${qs({
+    view: "team",
+    employment: p.employment,
+    conversationId: p.conversationId,
+    employeeId: p.employeeId,
+  })}`;
+}
+
 export function employeeMoreHref(p: WorkplaceHrefParams = {}): string {
   return employeeJobHref({ ...p, view: "more" });
 }

@@ -63,15 +63,23 @@ export function EmployeeProfileShell({
         </div>
         <div className="bg-[#f4f5f7] px-4 py-3 dark:bg-surface-subtle">
           <p className="text-[12px] text-[#6b7785]">Annual salary</p>
-          <button type="button" className="mt-1 text-[14px] font-medium text-[#6b7785]">
-            View
-          </button>
+          <Link
+            href={`/employer/payroll/employees/${employeeId}?tab=pay-template`}
+            className="mt-1 inline-block text-[14px] font-medium text-[#0052cc] hover:underline dark:text-primary"
+          >
+            View pay template
+          </Link>
+          <p className="mt-1 text-[11px] text-[#6b7785]">Live annualised salary is not calculated until a reviewed rule pack is selected.</p>
         </div>
         <div className="bg-[#f4f5f7] px-4 py-3 dark:bg-surface-subtle">
           <p className="text-[12px] text-[#6b7785]">Earnings YTD</p>
-          <button type="button" className="mt-1 text-[14px] font-medium text-[#6b7785]">
-            View
-          </button>
+          <Link
+            href={`/employer/payroll/employees/${employeeId}?tab=payslips`}
+            className="mt-1 inline-block text-[14px] font-medium text-[#0052cc] hover:underline dark:text-primary"
+          >
+            View payslips
+          </Link>
+          <p className="mt-1 text-[11px] text-[#6b7785]">YTD totals come from finalised payslips — not a separate synthetic rollup.</p>
         </div>
         <div className="bg-[#f4f5f7] px-4 py-3 dark:bg-surface-subtle">
           <p className="text-[12px] text-[#6b7785]">Next pay day</p>

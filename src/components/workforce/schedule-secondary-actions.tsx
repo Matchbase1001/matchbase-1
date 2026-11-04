@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent } from "@/components/ui/overlay";
-import { CreateShiftForm, RosterDraftPanel } from "@/components/workforce/actions";
+import { RosterDraftPanel } from "@/components/workforce/actions";
+import { CreateShiftSheet } from "@/components/workforce/create-shift-sheet";
 import { copyRosterWeek } from "@/server/actions/workforce";
 import { ScheduleTemplatesPanel, type ScheduleTemplateListItem } from "@/components/workforce/schedule-templates-panel";
 import { ScheduleBulkEditSheet } from "@/components/workforce/schedule-bulk-edit-sheet";
@@ -30,6 +30,8 @@ export function ScheduleSecondaryActions({
   openSwap,
   workplaceId,
   createForEmployee,
+  timezone,
+  teamMembers,
 }: {
   workplaces: { id: string; label: string }[];
   canEdit: boolean;
@@ -47,6 +49,8 @@ export function ScheduleSecondaryActions({
   openSwap?: boolean;
   workplaceId?: string;
   createForEmployee?: { id: string; fullName: string; roleTitle: string; availabilitySummary?: string } | null;
+  timezone?: string;
+  teamMembers?: { id: string; fullName: string; roleTitle: string }[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -138,34 +142,26 @@ export function ScheduleSecondaryActions({
         ) : null}
       </div>
 
-      <Sheet open={createOpen} onOpenChange={(next) => { if (!next) closeCreate(); else setCreateOpen(true); }}>
-        <SheetContent title="Create shift" description="Preserve the selected date, location and worker when scheduling." className="max-w-lg">
-          <div className="space-y-3 px-5 py-4">
-            {createForEmployee ? (
-              <p className="text-sm text-muted-foreground">
-                Creating for <span className="font-semibold text-foreground">{createForEmployee.fullName}</span>
-                {createForEmployee.roleTitle ? ` · ${createForEmployee.roleTitle}` : ""}
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">Unassigned draft — appears in the selected day once created. Assign a worker to keep it on their row.</p>
-            )}
-            <CreateShiftForm
-              key={`${createForEmployee?.id ?? "open"}-${defaultDate ?? ""}-${defaultStart ?? ""}-${defaultEnd ?? ""}`}
-              workplaces={workplaces}
-              defaultDate={defaultDate || weekMonday}
-              defaultWorkplaceId={workplaceId}
-              defaultStart={defaultStart || "09:00"}
-              defaultEnd={defaultEnd || "17:00"}
-              employeeId={createForEmployee?.id}
-              employeeName={createForEmployee?.fullName}
-              employeeRole={createForEmployee?.roleTitle}
-              availabilitySummary={createForEmployee?.availabilitySummary}
-              weekMonday={weekMonday}
-              onCreated={closeCreate}
-            />
-          </div>
-        </SheetContent>
-      </Sheet>
+      <CreateShiftSheet
+        key={`${createForEmployee?.id ?? "open"}-${defaultDate ?? ""}-${defaultStart ?? ""}-${defaultEnd ?? ""}-${createOpen}`}
+        open={createOpen}
+        onOpenChange={(next) => {
+          if (!next) closeCreate();
+          else setCreateOpen(true);
+        }}
+        workplaces={workplaces}
+        timezone={timezone}
+        weekMonday={weekMonday}
+        defaultDate={defaultDate || weekMonday}
+        defaultWorkplaceId={workplaceId}
+        defaultStart={defaultStart || "09:00"}
+        defaultEnd={defaultEnd || "17:00"}
+        employeeId={createForEmployee?.id}
+        employeeName={createForEmployee?.fullName}
+        employeeRole={createForEmployee?.roleTitle}
+        availabilitySummary={createForEmployee?.availabilitySummary}
+        teamMembers={teamMembers}
+      />
 
       {panel === "draft" ? (
         <div className="rounded-xl border border-border bg-surface p-4">

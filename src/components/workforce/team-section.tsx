@@ -111,6 +111,7 @@ export async function TeamSection({
       workplaces={workplaces}
       defaultOpen={defaultOpen}
       preferOpenUserId={preferPeerUserId}
+      currentUserId={userId}
     />
   );
 }

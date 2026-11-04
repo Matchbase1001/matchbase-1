@@ -6,6 +6,9 @@ import { toast } from "sonner";
 import { COMPOSER_EMOJIS, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, REACTION_EMOJIS, chatFileSelectionError, deliveryPhrase, type ReactionEmoji, type ThreadMessage } from "@/lib/chat/message";
 import {
   clearDraft,
+  clearStoredComposerText,
+  readStoredComposerText,
+  writeStoredComposerText,
   draftForConversation,
   growTextarea,
   isNearBottom,
@@ -81,6 +84,7 @@ export function MessageThread({
   onPin,
   onReact,
   onForward,
+  draftUserId,
 }: {
   conversationId: string;
   messages: ThreadMessage[];
@@ -96,6 +100,11 @@ export function MessageThread({
   onPin: (messageId: string) => Promise<Act>;
   onReact: (messageId: string, emoji: ReactionEmoji) => Promise<Act>;
   onForward: (messageId: string, targetId: string) => Promise<Act>;
+  /**
+   * Signed-in user id for sessionStorage draft scoping.
+   * Text-only drafts survive ordinary navigation within the tab; files are never stored.
+   */
+  draftUserId?: string;
 }) {
   const uid = useId();
   const [drafts, setDrafts] = useState<Record<string, ComposerDraft | undefined>>({});
@@ -180,6 +189,23 @@ export function MessageThread({
     if (composerRef.current) growTextarea(composerRef.current);
   }, [draft.text, conversationId]);
 
+  // Restore text-only draft when opening a conversation (files never persisted).
+  useEffect(() => {
+    if (!draftUserId || !conversationId) return;
+    const stored = readStoredComposerText(draftUserId, conversationId);
+    if (!stored) return;
+    setDrafts((d) => {
+      const current = draftForConversation(d, conversationId);
+      if (current.text) return d;
+      return patchDraft(d, conversationId, { text: stored, cursor: stored.length });
+    });
+  }, [draftUserId, conversationId]);
+
+  useEffect(() => {
+    if (!draftUserId || !conversationId) return;
+    writeStoredComposerText(draftUserId, conversationId, draft.text);
+  }, [draftUserId, conversationId, draft.text]);
+
   const fail = (res: Act) => {
     if (!res.ok) toast.error(res.error);
     return res.ok;
@@ -240,6 +266,7 @@ export function MessageThread({
     updateOutgoing(boundId, (items) => [...items, pending]);
     setPayloadsByLocalId((prev) => ({ ...prev, [id]: payload }));
     setDrafts((d) => clearDraft(d, boundId));
+    clearStoredComposerText(draftUserId, boundId);
     pendingScrollReason.current = "own-send";
 
     setBusyDelta(boundId, 1);
@@ -258,7 +285,17 @@ export function MessageThread({
 
     if (!res.ok) {
       toast.error(res.error);
+      // Keep a retryable failed bubble AND restore the composer draft.
       updateOutgoing(boundId, (items) => items.map((item) => (item.id === id ? { ...item, delivery: "failed" as const } : item)));
+      setDrafts((d) =>
+        patchDraft(d, boundId, {
+          text: payload.body,
+          files: payload.files,
+          reply: replyPreview,
+          cursor: payload.body.length,
+        }),
+      );
+      writeStoredComposerText(draftUserId, boundId, payload.body);
       return;
     }
 

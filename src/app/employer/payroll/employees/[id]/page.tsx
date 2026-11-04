@@ -18,6 +18,7 @@ import {
   TaxesTabForm,
 } from "@/components/payroll/employee-tab-forms";
 import { MoveToCurrentButton } from "@/components/payroll/move-to-current-button";
+import { PayslipDownloadPanel } from "@/components/payroll/payslip-download";
 import { XeroPanel } from "@/components/payroll/payroll-chrome";
 import {
   canViewEmployeeTab,
@@ -178,39 +179,18 @@ export default async function PayrollEmployeeProfilePage({
       ) : null}
       {tab === "payslips" && canPayroll ? (
         <XeroPanel>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfe1e6] px-4 py-3 dark:border-border">
-            <h2 className="text-[16px] font-semibold">Payslip History</h2>
-            <button type="button" className="rounded-md bg-[#0052cc] px-3 py-1.5 text-[14px] font-medium text-white dark:bg-primary">
-              Download selected payslips
-            </button>
-          </div>
-          {!slips.length ? (
-            <p className="px-4 py-10 text-center text-[14px] text-[#6b7785]">No payslips yet — finalise a pay run that includes this employee.</p>
-          ) : (
-            <table className="w-full text-left text-[14px]">
-              <thead>
-                <tr className="border-b border-[#dfe1e6] text-[#6b7785] dark:border-border">
-                  <th className="px-4 py-2 font-medium">Period</th>
-                  <th className="px-3 py-2 font-medium">Payment date</th>
-                  <th className="px-3 py-2 text-right font-medium">Total pay</th>
-                </tr>
-              </thead>
-              <tbody>
-                {slips.map((s) => {
-                  const run = runs.find((r) => r.id === s.payRunId);
-                  return (
-                    <tr key={s.id} className="border-b border-[#ebecf0] dark:border-border">
-                      <td className="px-4 py-2.5">
-                        {run ? `${run.periodStartsAt.slice(0, 10)} – ${run.periodEndsAt.slice(0, 10)}` : s.payRunId}
-                      </td>
-                      <td className="px-3 py-2.5">{safeDateLabel(run?.payDate ?? s.createdAt)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{aud(s.netCents)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+          <PayslipDownloadPanel
+            employeeId={employee.id}
+            slips={slips.map((s) => {
+              const run = runs.find((r) => r.id === s.payRunId);
+              return {
+                id: s.id,
+                periodLabel: run ? `${run.periodStartsAt.slice(0, 10)} – ${run.periodEndsAt.slice(0, 10)}` : s.payRunId,
+                payDate: safeDateLabel(run?.payDate ?? s.createdAt),
+                netCents: s.netCents,
+              };
+            })}
+          />
         </XeroPanel>
       ) : null}
       {tab === "pay-template" && canPayroll ? (
@@ -221,6 +201,7 @@ export default async function PayrollEmployeeProfilePage({
           ordinaryHours={hours.ordinary}
           saturdayHours={hours.saturday}
           sundayHours={hours.sunday}
+          savedTemplate={profile?.payTemplate}
         />
       ) : null}
       {tab === "opening-balances" && canPayroll ? (

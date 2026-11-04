@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireEmployer } from "@/server/auth/session";
+import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { timesheetFilter } from "@/lib/payroll/display";
@@ -30,7 +30,10 @@ export default async function EmployeeTimesheetWeekPage({
   params: Promise<{ employeeId: string }>;
   searchParams: Promise<{ week?: string; timesheetId?: string }>;
 }) {
-  const ctx = await requireEmployer("timesheets:approve");
+  const ctx = await requireEmployer();
+  if (!ctx.can("timesheets:create") && !ctx.can("timesheets:approve")) {
+    throw new AuthorizationError(`Your access (${ctx.access.label}) doesn't include timesheet access.`);
+  }
   const { employeeId } = await params;
   const { week: weekParam, timesheetId: focusId } = await searchParams;
   const workforce = await loadOrgWorkforce(ctx.org.id);
@@ -248,6 +251,8 @@ export default async function EmployeeTimesheetWeekPage({
         approvedLine={approvedLine}
         grid={grid}
         readOnly={anyProcessed}
+        canApprove={ctx.can("timesheets:approve")}
+        canOwnerException={ctx.access.isOwner && ctx.can("timesheets:approve")}
       />
     </div>
   );

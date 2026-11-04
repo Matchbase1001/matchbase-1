@@ -90,42 +90,49 @@ export async function createShift(input: {
   return run(async () => {
     const ctx = await requireEmployer("roster:edit");
     const { zonedTimeToUtc } = await import("@/lib/workforce/intervals");
-    const startsAt = zonedTimeToUtc(input.date, input.startMinutes, ctx.org.settings.timezone || "Australia/Sydney").toISOString();
-    const endsAt = zonedTimeToUtc(input.date, input.endMinutes, ctx.org.settings.timezone || "Australia/Sydney").toISOString();
-    if (new Date(endsAt) <= new Date(startsAt)) throw new UserFacingError("Shift end must be after start (use the next day's date handling for overnight shifts).");
-    const shift: ShiftDemand = {
-      id: newId("shf"),
-      orgId: ctx.org.id,
-      workplaceId: input.workplaceId || "wp_main",
-      workplaceLabel: input.workplaceLabel || ctx.org.name,
-      roleTitle: input.roleTitle,
-      requiredSkills: input.requiredSkills,
-      preferredSkills: [],
-      requiredQualifications: [],
-      startsAt,
-      endsAt,
-      timezone: ctx.org.settings.timezone || "Australia/Sydney",
-      requiredHeadcount: Math.max(1, input.requiredHeadcount),
-      breaks: [],
-      status: "draft",
-      revision: 1,
-      createdBy: ctx.user.id,
-      createdAt: now(),
-      updatedAt: now(),
-    };
-    const state = wf();
-    state.shiftDemands!.unshift(shift);
-    workforceAudit(ctx.org.id, ctx.user.id, "roster.shift_created", shift.id, `${shift.roleTitle} ${shift.startsAt}`);
+    const tz = ctx.org.settings.timezone || "Australia/Sydney";
+    const startsAt = zonedTimeToUtc(input.date, input.startMinutes, tz).toISOString();
+    const endsAt = zonedTimeToUtc(input.date, input.endMinutes, tz).toISOString();
+    if (new Date(endsAt) <= new Date(startsAt)) {
+      throw new UserFacingError("Shift end must be after start (use the next day's date handling for overnight shifts).");
+    }
 
-    let assignmentId: string | undefined;
+    const workplaceId = input.workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main";
+    const knownWorkplace = (ctx.org.workplaces ?? []).some((w) => w.id === workplaceId) || workplaceId === "wp_main";
+    if (!knownWorkplace) throw new UserFacingError("Location not found in this organisation.");
+
+    const state = wf();
+    // Validate the intended assignee BEFORE any write so a failed submit cannot leave an orphan draft.
+    let employee: Employee | undefined;
+    let option: ReturnType<typeof internalOptions>[number] | undefined;
     let outsideAvailability = false;
     if (input.employeeId) {
-      const employee = findEmployee(ctx.org.id, input.employeeId);
+      employee = findEmployee(ctx.org.id, input.employeeId);
       if (!employee) throw new UserFacingError("Employee not found in this organisation.");
       if (employee.status !== "active" && employee.status !== "onboarding") {
         throw new UserFacingError("Only active or onboarding team members can be scheduled.");
       }
-      const option = internalOptions(state, shift).find((o) => o.employeeId === employee.id);
+      const probe: ShiftDemand = {
+        id: "probe",
+        orgId: ctx.org.id,
+        workplaceId,
+        workplaceLabel: input.workplaceLabel || ctx.org.name,
+        roleTitle: input.roleTitle,
+        requiredSkills: input.requiredSkills,
+        preferredSkills: [],
+        requiredQualifications: [],
+        startsAt,
+        endsAt,
+        timezone: tz,
+        requiredHeadcount: Math.max(1, input.requiredHeadcount),
+        breaks: [],
+        status: "draft",
+        revision: 1,
+        createdBy: ctx.user.id,
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      option = internalOptions(state, probe).find((o) => o.employeeId === employee!.id);
       const fatal = option?.codes.some((c) =>
         ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict", "weekly_max"].includes(c),
       );
@@ -141,6 +148,32 @@ export async function createShift(input: {
         option.coverage.status === "unavailable" ||
         option.coverage.status === "needs_confirmation" ||
         option.coverage.status === "partly_covers";
+    }
+
+    const shift: ShiftDemand = {
+      id: newId("shf"),
+      orgId: ctx.org.id,
+      workplaceId,
+      workplaceLabel: input.workplaceLabel || ctx.org.name,
+      roleTitle: input.roleTitle,
+      requiredSkills: input.requiredSkills,
+      preferredSkills: [],
+      requiredQualifications: [],
+      startsAt,
+      endsAt,
+      timezone: tz,
+      requiredHeadcount: Math.max(1, input.requiredHeadcount),
+      breaks: [],
+      status: "draft",
+      revision: 1,
+      createdBy: ctx.user.id,
+      createdAt: now(),
+      updatedAt: now(),
+    };
+
+    let assignmentId: string | undefined;
+    state.shiftDemands!.unshift(shift);
+    if (employee) {
       const interval =
         option?.coverage.coveredIntervals[0] && option.coverage.status === "fully_covers"
           ? option.coverage.coveredIntervals[0]
@@ -178,6 +211,7 @@ export async function createShift(input: {
         actionRequired: true,
       });
     }
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.shift_created", shift.id, `${shift.roleTitle} ${shift.startsAt}`);
 
     commit();
     revalidatePath("/employer/roster");
@@ -1096,17 +1130,9 @@ export async function startOnboarding(
         status: "onboarding",
         // Carry hiring-profile availability into employment so roster eligibility is not blank.
         // Open-ended hiring blocks are confirmed to 22:00 so published shifts have a finish bound.
-        availability: candidate?.availability
-          ? {
-              ...candidate.availability,
-              days: Object.fromEntries(
-                Object.entries(candidate.availability.days).map(([day, d]) => [
-                  day,
-                  { ...d, blocks: d.blocks.map((b) => (b.end === null ? { ...b, end: 22 * 60 } : b)) },
-                ]),
-              ) as typeof candidate.availability.days,
-            }
-          : undefined,
+        // Preserve open-ended blocks (end: null). Do not invent a 22:00 finish —
+        // roster coverage treats unknown ends as needing confirmation.
+        availability: candidate?.availability ? structuredClone(candidate.availability) : undefined,
         leave: [],
         version: 1,
         createdAt: at,
@@ -1273,6 +1299,8 @@ export async function scheduleLeaveForEmployee(input: {
       status: "pending",
       note: parsed.data.note,
       reportedAbsence: parsed.data.reportedAbsence,
+      createdAt: now(),
+      updatedAt: now(),
     });
     employee.version++;
     employee.updatedAt = now();
@@ -1320,6 +1348,20 @@ const employeeUpdateSchema = z.object({
   superStatus: z.enum(["missing", "provided_synthetic", "verified"]).optional(),
   superFundLabel: z.string().trim().max(160).optional(),
   openingBalancesStartDate: z.string().optional(),
+  payTemplate: z
+    .object({
+      earnings: z
+        .array(
+          z.object({
+            rate: z.string().trim().min(1).max(80),
+            hoursPerWeek: z.number().min(0).max(168),
+          }),
+        )
+        .max(20),
+      deductions: z.array(z.object({ label: z.string().trim().min(1).max(120) })).max(20),
+      reimbursements: z.array(z.object({ label: z.string().trim().min(1).max(120) })).max(20),
+    })
+    .optional(),
 });
 
 const PAYROLL_PROFILE_UPDATE_KEYS = [
@@ -1338,6 +1380,7 @@ const PAYROLL_PROFILE_UPDATE_KEYS = [
   "superStatus",
   "superFundLabel",
   "openingBalancesStartDate",
+  "payTemplate",
 ] as const;
 
 /** Updates Xero-style employee personal + payroll display fields. Rejects any field that looks like a TFN/account number payload. */
@@ -1457,6 +1500,19 @@ export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateS
     if (v.bankAccountName !== undefined) profile.bankAccountName = v.bankAccountName || undefined;
     if (v.superStatus !== undefined) profile.superStatus = v.superStatus;
     if (v.superFundLabel !== undefined) profile.superFundLabel = v.superFundLabel || undefined;
+    if (v.payTemplate !== undefined) {
+      profile.payTemplate = {
+        earnings: v.payTemplate.earnings.map((e) => ({
+          rate: e.rate,
+          hoursPerWeek: Math.round(e.hoursPerWeek * 100) / 100,
+        })),
+        deductions: v.payTemplate.deductions.map((d) => ({ label: d.label })),
+        reimbursements: v.payTemplate.reimbursements.map((r) => ({ label: r.label })),
+      };
+      if (v.payTemplate.earnings[0]?.rate) {
+        profile.ordinaryEarningsRate = v.payTemplate.earnings[0].rate;
+      }
+    }
     profile.updatedAt = now();
     profile.version++;
 
@@ -1470,6 +1526,50 @@ export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateS
 
 async function requirePayrollDataEditor() {
   return requireEmployer("payroll:manage_data");
+}
+
+/** CSV summary of selected payslips for an employee in the active org (payroll:view). */
+export async function downloadPayslipSummaries(input: {
+  employeeId: string;
+  payslipIds: string[];
+}): Promise<ActionResult<{ filename: string; content: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("payroll:view");
+    const ids = [...new Set((input.payslipIds ?? []).map(String).filter(Boolean))].slice(0, 50);
+    if (!ids.length) throw new UserFacingError("Select at least one payslip.");
+    const employee = findEmployee(ctx.org.id, input.employeeId);
+    if (!employee) throw new UserFacingError("Employee not found.");
+    const state = wf();
+    const runsById = new Map((state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id).map((r) => [r.id, r]));
+    const rows = (state.payslips ?? []).filter(
+      (p) => p.orgId === ctx.org.id && p.employeeId === employee.id && ids.includes(p.id),
+    );
+    if (rows.length !== ids.length) {
+      throw new UserFacingError("One or more payslips were not found for this employee.");
+    }
+    const esc = (s: string) => `"${s.replaceAll('"', '""')}"`;
+    const lines = [
+      "payslip_id,period_start,period_end,pay_date,net_aud,status_note",
+      ...rows.map((p) => {
+        const run = runsById.get(p.payRunId);
+        return [
+          p.id,
+          run?.periodStartsAt?.slice(0, 10) ?? "",
+          run?.periodEndsAt?.slice(0, 10) ?? "",
+          run?.payDate?.slice(0, 10) ?? p.createdAt.slice(0, 10),
+          (p.netCents / 100).toFixed(2),
+          "synthetic_summary_not_paid",
+        ]
+          .map((c) => esc(String(c)))
+          .join(",");
+      }),
+    ];
+    workforceAudit(ctx.org.id, ctx.user.id, "payslip.summary_downloaded", employee.id, `${rows.length} slips`);
+    return {
+      filename: `payslips-${employee.id.slice(0, 12)}-${now().slice(0, 10)}.csv`,
+      content: lines.join("\n"),
+    };
+  });
 }
 
 /** Appends a payroll-admin note on the employee People card. */
@@ -2028,6 +2128,8 @@ const weeklyGridSchema = z.object({
   employeeId: z.string().min(1),
   monday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   approve: z.boolean().optional(),
+  /** Audited owner exception: create+approve in one step (otherwise self-approval is blocked). */
+  sameApproverException: z.boolean().optional(),
   lines: z
     .array(
       z.object({
@@ -2038,20 +2140,50 @@ const weeklyGridSchema = z.object({
     .max(20),
 });
 
+function weeklyHoursFingerprint(lines: { earningsRate: string; days: number[] }[]): string {
+  return lines
+    .map((l) => `${l.earningsRate}:${l.days.map((h) => h.toFixed(2)).join(",")}`)
+    .sort()
+    .join("|");
+}
+
 /**
  * Persist a Xero-style weekly timesheet grid: one timesheet row per (rate × day)
- * with hours > 0. Replaces unconsumed manual/draft entries for that employee-week.
- * Roster-sourced sheets that are reserved/consumed are left alone.
+ * with hours > 0. Replaces replaceable manual entries for that employee-week only.
+ * Roster / attendance / locked pay-run sheets are never duplicated or rewritten.
+ *
+ * Hours-only cells are stored from local midnight for the stated duration (not a
+ * fabricated 09:00 clock-in). Spans that cannot fit in one calendar day must use
+ * the detailed timesheet editor.
  */
-export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema>): Promise<ActionResult<{ count: number }>> {
+export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema>): Promise<ActionResult<{ count: number; unchanged?: boolean }>> {
   return run(async () => {
-    const ctx = await requireEmployer("timesheets:create");
     const parsed = weeklyGridSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the timesheet.");
     const v = parsed.data;
+    const wantsApprove = Boolean(v.approve);
+
+    // Create/edit uses timesheets:create; approval is a separate permission.
+    const ctx = await requireEmployer(wantsApprove ? "timesheets:approve" : "timesheets:create");
+    if (wantsApprove && !ctx.can("timesheets:approve")) {
+      throw new AuthorizationError("Your access doesn't include permission: timesheets:approve");
+    }
+    if (!wantsApprove && !ctx.can("timesheets:create")) {
+      throw new AuthorizationError("Your access doesn't include permission: timesheets:create");
+    }
+
     const state = wf();
     const employee = findEmployee(ctx.org.id, v.employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
+    if (employee.orgId !== ctx.org.id) throw new UserFacingError("That employee belongs to a different organisation.");
+    if (employee.status === "pending") throw new UserFacingError("Pending employees cannot have timesheets yet.");
+    if (employee.status === "ended" || employee.status === "inactive") {
+      // Former staff may still finalise the period they worked.
+      if (!employee.endDate || employee.endDate < v.monday) {
+        throw new UserFacingError("This employment ended before the selected week.");
+      }
+    }
+
     const tz = ctx.org.settings.timezone || "Australia/Sydney";
     const { zonedTimeToUtc } = await import("@/lib/workforce/intervals");
     const sundayDate = (() => {
@@ -2060,22 +2192,117 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
       return d.toISOString().slice(0, 10);
     })();
 
-    // Drop replaceable entries for this week (not roster-locked / not in a pay run).
-    state.timesheets = (state.timesheets ?? []).filter((t) => {
-      if (t.orgId !== ctx.org.id || t.employeeId !== employee.id) return true;
-      if (t.consumedByPayRunId || t.reservedByPayRunId) return true;
-      // Roster-sourced sheets stay the system of record (draft/submitted/approved).
-      if (t.source === "roster" && t.status !== "returned") return true;
-      const day = t.startsAt.slice(0, 10);
-      // Approximate week membership in UTC date; entries we create use zoned starts.
+    const desired = v.lines
+      .map((l) => ({ earningsRate: l.earningsRate.trim(), days: l.days.map((h) => Math.round(h * 100) / 100) }))
+      .filter((l) => l.earningsRate && l.days.some((h) => h > 0));
+
+    for (const line of desired) {
+      for (let i = 0; i < 7; i++) {
+        const hours = line.days[i] ?? 0;
+        if (hours <= 0) continue;
+        if (hours > 24) throw new UserFacingError("A day cannot exceed 24 hours.");
+        // Aggregate hours must fit one local calendar day without inventing overnight clock times.
+        if (Math.round(hours * 60) >= 24 * 60) {
+          throw new UserFacingError(
+            "Overnight or 24-hour work cannot be entered as a weekly total. Open the detailed timesheet editor for that day.",
+          );
+        }
+      }
+    }
+
+    const existingManual = (state.timesheets ?? []).filter((t) => {
+      if (t.orgId !== ctx.org.id || t.employeeId !== employee.id) return false;
+      if (t.consumedByPayRunId || t.reservedByPayRunId) return false;
+      if (t.source === "roster" || t.source === "attendance") return false;
       const localDay = zonedParts(t.startsAt, t.timezone || tz).date;
-      if (localDay < v.monday || localDay > sundayDate) return true;
-      return false;
+      return localDay >= v.monday && localDay <= sundayDate;
     });
 
-    const status = v.approve ? ("approved" as const) : ("submitted" as const);
+    // Idempotent no-op when the replaceable manual week already matches.
+    const existingLines = new Map<string, number[]>();
+    for (const t of existingManual) {
+      const rate = t.earningsRate || "Ordinary hours";
+      const days = existingLines.get(rate) ?? [0, 0, 0, 0, 0, 0, 0];
+      const localDay = zonedParts(t.startsAt, t.timezone || tz).date;
+      const idx = Math.round((new Date(`${localDay}T12:00:00.000Z`).getTime() - new Date(`${v.monday}T12:00:00.000Z`).getTime()) / 86_400_000);
+      if (idx < 0 || idx > 6) continue;
+      const mins = Math.max(0, Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60_000) - (t.unpaidBreakMinutes ?? 0));
+      days[idx] = Math.round((days[idx]! + mins / 60) * 100) / 100;
+      existingLines.set(rate, days);
+    }
+    const existingFingerprint = weeklyHoursFingerprint(
+      [...existingLines.entries()].map(([earningsRate, days]) => ({ earningsRate, days })),
+    );
+    const desiredFingerprint = weeklyHoursFingerprint(desired);
+    const ownerException = Boolean(ctx.access.isOwner && v.sameApproverException);
+
+    if (existingFingerprint === desiredFingerprint && !wantsApprove) {
+      return { count: existingManual.length, unchanged: true };
+    }
+    if (existingFingerprint === desiredFingerprint && wantsApprove) {
+      const approvable = existingManual.filter((t) => t.status === "submitted");
+      if (!approvable.length) {
+        return { count: 0, unchanged: true };
+      }
+      const selfSubmitted = approvable.filter((t) => t.submittedBy === ctx.user.id);
+      const others = approvable.filter((t) => t.submittedBy !== ctx.user.id);
+      if (selfSubmitted.length && !others.length && !ownerException) {
+        throw new UserFacingError(
+          "You cannot approve your own timesheet. Ask another approver, or use the audited owner exception.",
+        );
+      }
+      if (selfSubmitted.length && !ownerException) {
+        throw new UserFacingError(
+          "This week includes hours you submitted. Another approver must decide, or use the audited owner exception.",
+        );
+      }
+      let flipped = 0;
+      for (const t of approvable) {
+        if (t.submittedBy === ctx.user.id && !ownerException) continue;
+        t.status = "approved";
+        t.approvedBy = ctx.user.id;
+        t.updatedAt = now();
+        flipped++;
+      }
+      workforceAudit(
+        ctx.org.id,
+        ctx.user.id,
+        "timesheet.week_approved",
+        employee.id,
+        `${v.monday} · ${flipped} rows${ownerException ? " · owner exception" : ""}`,
+      );
+      commit();
+      revalidatePath("/employer/payroll/timesheets");
+      revalidatePath(`/employer/payroll/timesheets/${employee.id}`);
+      revalidatePath("/candidate/employee");
+      return { count: flipped, unchanged: true };
+    }
+
+    // Rewriting hours and approving in one step is only allowed via owner exception.
+    if (wantsApprove && !ownerException) {
+      throw new UserFacingError(
+        "Save the week first, then approve — or use the audited owner exception to approve in one step.",
+      );
+    }
+
+    // Refuse to replace locked / paid rows through this path.
+    const locked = (state.timesheets ?? []).some((t) => {
+      if (t.orgId !== ctx.org.id || t.employeeId !== employee.id) return false;
+      if (!(t.consumedByPayRunId || t.reservedByPayRunId)) return false;
+      const localDay = zonedParts(t.startsAt, t.timezone || tz).date;
+      return localDay >= v.monday && localDay <= sundayDate;
+    });
+    if (locked && desiredFingerprint !== existingFingerprint) {
+      throw new UserFacingError("This week includes hours already in a pay run. Use a linked correction instead of rewriting the week.");
+    }
+
+    // Drop only replaceable manual entries for this week (never roster/attendance/locked).
+    const dropIds = new Set(existingManual.map((t) => t.id));
+    state.timesheets = (state.timesheets ?? []).filter((t) => !dropIds.has(t.id));
+
+    const status = wantsApprove ? ("approved" as const) : ("submitted" as const);
     let count = 0;
-    for (const line of v.lines) {
+    for (const line of desired) {
       for (let i = 0; i < 7; i++) {
         const hours = line.days[i] ?? 0;
         if (hours <= 0) continue;
@@ -2084,10 +2311,29 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
           d.setUTCDate(d.getUTCDate() + i);
           return d.toISOString().slice(0, 10);
         })();
-        const startMins = 9 * 60;
-        const endMins = startMins + Math.round(hours * 60);
+        if (employee.startDate && dayDate < employee.startDate) {
+          throw new UserFacingError(`Cannot enter time before employment start (${employee.startDate}).`);
+        }
+        if (employee.endDate && dayDate > employee.endDate) {
+          throw new UserFacingError(`Cannot enter time after employment end (${employee.endDate}).`);
+        }
+        // Hours-only aggregate: local midnight → duration. Not a claimed clock-in time.
+        const startMins = 0;
+        const endMins = Math.round(hours * 60);
         const startsAt = zonedTimeToUtc(dayDate, startMins, tz).toISOString();
-        const endsAt = zonedTimeToUtc(dayDate, Math.min(endMins, 24 * 60 - 1), tz).toISOString();
+        const endsAt = zonedTimeToUtc(dayDate, endMins, tz).toISOString();
+        // Do not stack manual hours on top of live roster/attendance for the same local day.
+        const rosterOverlap = (state.timesheets ?? []).some((t) => {
+          if (t.employeeId !== employee.id || t.orgId !== ctx.org.id) return false;
+          if (t.source !== "roster" && t.source !== "attendance") return false;
+          if (t.status === "returned") return false;
+          return zonedParts(t.startsAt, t.timezone || tz).date === dayDate;
+        });
+        if (rosterOverlap) {
+          throw new UserFacingError(
+            `${dayDate} already has roster or attendance hours. Change the roster or open the detailed editor — do not re-enter the same day as a weekly total.`,
+          );
+        }
         const ts: Timesheet = {
           id: newId("tsh"),
           orgId: ctx.org.id,
@@ -2104,7 +2350,7 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
           status,
           revision: 1,
           submittedBy: ctx.user.id,
-          approvedBy: v.approve ? ctx.user.id : undefined,
+          approvedBy: wantsApprove ? ctx.user.id : undefined,
           version: 1,
           createdAt: now(),
           updatedAt: now(),
@@ -2113,7 +2359,13 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
         count++;
       }
     }
-    workforceAudit(ctx.org.id, ctx.user.id, v.approve ? "timesheet.week_approved" : "timesheet.week_saved", employee.id, `${v.monday} · ${count} cells`);
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      wantsApprove ? "timesheet.week_approved" : "timesheet.week_saved",
+      employee.id,
+      `${v.monday} · ${count} cells${wantsApprove && v.sameApproverException ? " · owner exception" : ""}`,
+    );
     commit();
     revalidatePath("/employer/payroll/timesheets");
     revalidatePath(`/employer/payroll/timesheets/${employee.id}`);
@@ -2544,6 +2796,8 @@ export async function requestLeave(input: {
       status: "pending",
       note: parsed.data.note,
       reportedAbsence: parsed.data.reportedAbsence ?? (parsed.data.kind === "sick" || parsed.data.kind === "carers"),
+      createdAt: now(),
+      updatedAt: now(),
     });
     employee.version++;
     employee.updatedAt = now();
@@ -2646,6 +2900,8 @@ export async function decideLeave(leaveId: string, approve: boolean, plannedFing
     if (!check.stillValid) throw new UserFacingError(STALE_WHAT_CHANGES_MESSAGE);
     leave.status = approve ? "approved" : "declined";
     leave.decidedBy = ctx.user.id;
+    leave.decidedAt = now();
+    leave.updatedAt = now();
     const sourceKey = leaveSourceKey(leaveId);
     await recordWorkplaceAudit({
       orgId: ctx.org.id,
@@ -3376,14 +3632,7 @@ export async function updateTeamMemberCore(input: z.infer<typeof teamMemberCoreS
       if (cand?.availability && !employee.availability) {
         employee.availability = structuredClone(cand.availability);
       }
-      // Open-ended hiring blocks cannot cover published shift ends — confirm 22:00 for roster eligibility.
-      if (employee.availability?.days) {
-        for (const day of Object.values(employee.availability.days)) {
-          for (const block of day.blocks) {
-            if (block.end === null) block.end = 22 * 60;
-          }
-        }
-      }
+      // Leave open-ended blocks (end: null) untouched — coverage treats them as needs_confirmation.
     }
     // Demo/synthetic activation does not run Fair Work rule engines — mark as reviewed for roster eligibility.
     if (employee.rulesVerified !== true && employee.maxWeeklyHours != null) {

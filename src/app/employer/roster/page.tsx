@@ -300,6 +300,8 @@ export default async function RosterPage({
           openSwap={openSwap}
           workplaceId={workplaceId}
           createForEmployee={createForEmployee}
+          timezone={tz}
+          teamMembers={employees.map((e) => ({ id: e.id, fullName: e.fullName, roleTitle: e.roleTitle }))}
         />
       </Suspense>
 

@@ -111,20 +111,26 @@ type CandidateBadges = {
   myJobNotifications?: number;
 };
 
-function myJobBottomDestinations(badges: CandidateBadges): Dest[] {
+function myJobBottomDestinations(badges: CandidateBadges, employment?: string | null): Dest[] {
+  const emp = employment?.trim() || undefined;
+  const job = (view: string) =>
+    emp ? `/candidate/employee?employment=${encodeURIComponent(emp)}&view=${view}` : `/candidate/employee?view=${view}`;
+  const messages = emp
+    ? `/candidate/messages?view=team&employment=${encodeURIComponent(emp)}`
+    : "/candidate/messages?view=team";
   return [
-    { href: "/candidate/employee?view=overview", label: "Home", icon: House, view: "overview" },
-    { href: "/candidate/employee?view=schedule", label: "Schedule", icon: CalendarDays, view: "schedule" },
-    { href: "/candidate/employee?view=pay", label: "Pay", icon: Banknote, view: "pay" },
+    { href: job("overview"), label: "Home", icon: House, view: "overview" },
+    { href: job("schedule"), label: "Schedule", icon: CalendarDays, view: "schedule" },
+    { href: job("pay"), label: "Pay", icon: Banknote, view: "pay" },
     {
-      href: "/candidate/messages?view=team",
+      href: messages,
       label: "Messages",
       icon: MessagesSquare,
       prefixes: ["/candidate/messages"],
       messageView: "team",
       badge: badges.messages,
     },
-    { href: "/candidate/employee?view=more", label: "More", icon: Ellipsis, view: "more" },
+    { href: job("more"), label: "More", icon: Ellipsis, view: "more" },
   ];
 }
 
@@ -194,13 +200,16 @@ function MyJobTabs() {
   const view = params.get("view") ?? "overview";
   const employment = params.get("employment");
   const q = (v: string) => `/candidate/employee?${employment ? `employment=${employment}&` : ""}view=${v}`;
+  const messagesHref = employment
+    ? `/candidate/messages?view=team&employment=${encodeURIComponent(employment)}`
+    : "/candidate/messages?view=team";
   const onTeamMessages = pathname.startsWith("/candidate/messages") && params.get("view") === "team";
   return (
     <>
       {MY_JOB_PRIMARY.map((item) => {
         if (item.href) {
           return (
-            <Link key={item.label} href={item.href} aria-current={onTeamMessages ? "page" : undefined} className={tabClass(onTeamMessages)}>
+            <Link key={item.label} href={messagesHref} aria-current={onTeamMessages ? "page" : undefined} className={tabClass(onTeamMessages)}>
               <item.icon className="size-4" aria-hidden /> {item.label}
             </Link>
           );
@@ -390,12 +399,15 @@ function CandidateSidebarMyJobItems({
   const view = params.get("view") ?? "overview";
   const employment = params.get("employment");
   const q = (v: string) => `/candidate/employee?${employment ? `employment=${employment}&` : ""}view=${v}`;
+  const messagesHref = employment
+    ? `/candidate/messages?view=team&employment=${encodeURIComponent(employment)}`
+    : "/candidate/messages?view=team";
   const onTeamMessages = pathname.startsWith("/candidate/messages") && params.get("view") === "team";
   return (
     <ul className="space-y-0.5">
       {MY_JOB_PRIMARY.map((item) => {
         if (item.href) {
-          return renderItem(item.label, item.href, item.label, item.icon, onTeamMessages, messagesBadge);
+          return renderItem(item.label, messagesHref, item.label, item.icon, onTeamMessages, messagesBadge);
         }
         // Desktop lists secondary tools separately — only highlight exact More when on ?view=more.
         return renderItem(item.view!, q(item.view!), item.label, item.icon, !onTeamMessages && view === item.view);
@@ -464,7 +476,8 @@ export function CandidateBottomBar({ badges, stage = "seeking" }: { badges: Cand
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const section = sectionForPath(pathname, searchParams.toString());
-  const NAV = section === "myjob" ? myJobBottomDestinations(badges) : jobSearchDestinations(badges);
+  const employment = searchParams.get("employment");
+  const NAV = section === "myjob" ? myJobBottomDestinations(badges, employment) : jobSearchDestinations(badges);
   return (
     <nav aria-label="Candidate" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
       <ul className="grid" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>

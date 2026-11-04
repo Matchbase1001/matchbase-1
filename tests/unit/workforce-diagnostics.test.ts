@@ -92,9 +92,31 @@ describe("D5–D6 plan approval separates potential cover from confirmed staffin
   function seedExternalOnlyShift() {
     const s = state();
     const cand = s.candidates.find((c) => c.marketplace?.discoverable && !c.applicantOnly)!;
+    // Unique skill so existing roster employees are ineligible and the best plan is external-only.
+    const skill = "DiagExternalCoverSkill";
+    if (!cand.skills.some((x) => x.toLowerCase() === skill.toLowerCase())) cand.skills = [...cand.skills, skill];
     cand.availability = (() => { const av = emptyAvailability(TZ); av.days.sat = { status: "available", blocks: [{ start: hm(9), end: hm(17) }] }; return av; })();
     cand.availabilityUpdatedAt = new Date().toISOString();
-    s.shiftDemands!.push({ id: "diag_shift_ext", orgId: "org_northwind", workplaceId: "wp_northwind_sydney", workplaceLabel: "Sydney CBD", roleTitle: "Retail Team Member", requiredSkills: [], preferredSkills: [], requiredQualifications: [], startsAt: iv("2026-10-24", 9, 17).startsAt, endsAt: iv("2026-10-24", 9, 17).endsAt, timezone: TZ, requiredHeadcount: 1, breaks: [], status: "published", revision: 1, createdBy: "usr_maya", createdAt: "2026-01-01", updatedAt: "2026-01-01" });
+    s.shiftDemands!.push({
+      id: "diag_shift_ext",
+      orgId: "org_northwind",
+      workplaceId: "wp_northwind_sydney",
+      workplaceLabel: "Sydney CBD",
+      roleTitle: "Retail Team Member",
+      requiredSkills: [skill],
+      preferredSkills: [],
+      requiredQualifications: [],
+      startsAt: iv("2026-10-24", 9, 17).startsAt,
+      endsAt: iv("2026-10-24", 9, 17).endsAt,
+      timezone: TZ,
+      requiredHeadcount: 1,
+      breaks: [],
+      status: "published",
+      revision: 1,
+      createdBy: "usr_maya",
+      createdAt: "2026-01-01",
+      updatedAt: "2026-01-01",
+    });
     return cand;
   }
 

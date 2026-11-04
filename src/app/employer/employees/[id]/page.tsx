@@ -30,7 +30,7 @@ export default async function TeamMemberPage({
   const canOffboard = ctx.can("employees:offboard");
   const { id } = await params;
   const { tab: tabParam } = await searchParams;
-  let tab: TeamDetailTabId = resolveTeamDetailTab(tabParam);
+  const tab: TeamDetailTabId = resolveTeamDetailTab(tabParam);
   const allowed = visibleTeamDetailTabs(canViewPayroll);
   if (!allowed.some((t) => t.id === tab)) {
     redirect(`/employer/employees/${id}?tab=employment`);

@@ -8,7 +8,7 @@ import { ThemeToggle } from "@/components/theme";
 import { resolveAccess } from "@/lib/access/member-access";
 import { employerNotificationSection, isEmployerInboxNotification } from "@/lib/chat/employer-notifications";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
-import { orgProductEntitlements, productsAvailableToMember } from "@/lib/products/access";
+import { memberHasTeamsManageAccess, orgProductEntitlements, productsAvailableToMember } from "@/lib/products/access";
 import type { ProductId } from "@/lib/products/types";
 import { canSeeJob, requireEmployer } from "@/server/auth/session";
 import { dataMode, getMessagingRepo } from "@/server/db";
@@ -66,17 +66,27 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   // Production never reads the demo store for shell chrome.
   const allNotifications =
     mode === "demo" ? db().notifications.filter((n) => n.userId === ctx.user.id) : await listNotificationsForUser(ctx.user.id);
-  const inboxNotifications = allNotifications.filter((n) => isEmployerInboxNotification(n));
-  const notifications = inboxNotifications
-    .slice(0, 20)
-    .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
+  const canSeeWorkplaceAlerts =
+    memberHasTeamsManageAccess(ctx.access.permissions) || ctx.can("employees:view") || ctx.can("roster:view");
+  // Filter BEFORE serialising — hiring-only members must not receive workplace/payroll bodies.
+  const inboxNotifications = allNotifications
+    .filter((n) => isEmployerInboxNotification(n))
+    .filter((n) => canSeeWorkplaceAlerts || employerNotificationSection(n) !== "workplace");
+  const notifications = inboxNotifications.slice(0, 20).map((n) => ({
+    id: n.id,
+    title: n.title,
+    body: ("redactedBody" in n && typeof n.redactedBody === "string" && n.redactedBody) || n.body,
+    href: n.href,
+    createdAt: n.createdAt,
+    read: !!n.readAt,
+  }));
 
   const unreadBySection = inboxNotifications.reduce(
     (acc, n) => {
       if (n.readAt) return acc;
       const section = employerNotificationSection(n);
       if (section === "hiring") acc.hiring += 1;
-      else acc.workplace += 1;
+      else if (canSeeWorkplaceAlerts) acc.workplace += 1;
       return acc;
     },
     { hiring: 0, workplace: 0 },

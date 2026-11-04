@@ -158,6 +158,7 @@ describe("imported employee landing (defect 7)", () => {
       }),
     );
     const user = s.users.find((u) => u.id === "usr_imported_only")!;
-    expect(homeFor(user as never)).toBe("/candidate/employee");
+    // Product entry for employed people is Teams; /app/teams then routes to My work.
+    expect(homeFor(user as never)).toBe("/app/teams");
   });
 });
