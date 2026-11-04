@@ -4,10 +4,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/form-controls";
 import { EmptyState } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { AvailabilityView } from "@/components/matching/availability-view";
 import { aud, safeDateLabel } from "@/lib/payroll/display";
 import { formatTeamDate } from "@/lib/workforce/team-list";
 import { employerScheduleHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import type { LeaveRecord } from "@/lib/domain/workforce";
+import type { WeeklyAvailability } from "@/lib/domain/types";
 
 export function EmploymentPanel({
   employmentType,
@@ -224,6 +226,33 @@ export function FormsPanel({ files }: { files: { id: string; name: string; uploa
         </TBody>
       </Table>
     </div>
+  );
+}
+
+export function AvailabilityPanel({
+  availability,
+  updatedAt,
+}: {
+  availability?: WeeklyAvailability;
+  updatedAt?: string;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Availability</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          Submitted by the worker in My work. Used when scheduling — proposing outside these times asks them to confirm.
+          {updatedAt ? ` Last updated ${formatTeamDate(updatedAt)}.` : ""}
+        </p>
+      </CardHeader>
+      <CardContent>
+        {!availability ? (
+          <EmptyState title="No availability submitted" description="When this person updates availability in Teams → My work, it appears here automatically." />
+        ) : (
+          <AvailabilityView availability={availability} />
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

@@ -3,11 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { env } from "@/config/env";
-import type { PipelineStage } from "@/lib/domain/types";
+import type { PipelineStage, Workplace } from "@/lib/domain/types";
 import { requireSensitive } from "@/server/auth/passcode";
 import { commit, db, resetDemoState } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 import { SUPPORTED_CURRENCIES } from "@/lib/domain/currencies";
+import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const SettingsInput = z.object({
@@ -62,5 +63,50 @@ export async function resetDemoData(): Promise<ActionResult> {
     resetDemoState();
     revalidatePath("/", "layout");
     return undefined;
+  });
+}
+
+const WorkplaceLabel = z.string().trim().min(2, "Location name is too short.").max(80);
+
+/** Create a store / branch location for the organisation. */
+export async function createOrgWorkplace(input: { label: string }): Promise<ActionResult<{ workplace: Workplace }>> {
+  return run(async () => {
+    const ctx = await requireSensitive("settings:manage");
+    const label = WorkplaceLabel.parse(input.label);
+    const org = db().organisations.find((o) => o.id === ctx.org.id)!;
+    org.workplaces ??= [];
+    if (org.workplaces.some((w) => w.label.toLowerCase() === label.toLowerCase())) {
+      throw new UserFacingError("A location with that name already exists.");
+    }
+    const workplace: Workplace = { id: newId("wp"), label };
+    org.workplaces.push(workplace);
+    audit({ orgId: org.id, actorId: ctx.user.id, action: "org.workplace_created", targetType: "organisation", targetId: org.id, detail: label });
+    commit();
+    revalidatePath("/employer", "layout");
+    revalidatePath("/employer/settings");
+    revalidatePath("/employer/employees");
+    revalidatePath("/employer/roster");
+    return { workplace };
+  });
+}
+
+/** Rename an existing store / branch location. */
+export async function updateOrgWorkplace(input: { id: string; label: string }): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireSensitive("settings:manage");
+    const label = WorkplaceLabel.parse(input.label);
+    const org = db().organisations.find((o) => o.id === ctx.org.id)!;
+    const wp = (org.workplaces ?? []).find((w) => w.id === input.id);
+    if (!wp) throw new UserFacingError("Location not found.");
+    if ((org.workplaces ?? []).some((w) => w.id !== input.id && w.label.toLowerCase() === label.toLowerCase())) {
+      throw new UserFacingError("A location with that name already exists.");
+    }
+    wp.label = label;
+    audit({ orgId: org.id, actorId: ctx.user.id, action: "org.workplace_updated", targetType: "organisation", targetId: org.id, detail: `${input.id} → ${label}` });
+    commit();
+    revalidatePath("/employer", "layout");
+    revalidatePath("/employer/settings");
+    revalidatePath("/employer/employees");
+    revalidatePath("/employer/roster");
   });
 }

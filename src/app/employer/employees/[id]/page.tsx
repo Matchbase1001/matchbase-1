@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { TeamMemberShell } from "@/components/workforce/team-member-shell";
 import {
+  AvailabilityPanel,
   EmploymentPanel,
   FormsPanel,
   HistoryPanel,
@@ -139,6 +140,16 @@ export default async function TeamMemberPage({
       {tab === "time_off" ? <TimeOffPanel leave={employee.leave ?? []} /> : null}
       {tab === "notes" && canViewPayroll ? <NotesPanel notes={employee.payrollNotes ?? []} /> : null}
       {tab === "forms" ? <FormsPanel files={employee.payrollFiles ?? []} /> : null}
+      {tab === "availability" ? (
+        <AvailabilityPanel
+          availability={employee.availability}
+          updatedAt={
+            employee.candidateId
+              ? (state.candidates ?? []).find((c) => c.id === employee.candidateId)?.availabilityUpdatedAt
+              : undefined
+          }
+        />
+      ) : null}
       {tab === "payslips" && canViewPayroll ? <PayslipsPanel slips={slips} /> : null}
     </TeamMemberShell>
   );

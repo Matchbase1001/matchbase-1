@@ -25,6 +25,7 @@ import { ScheduleSelectionProvider } from "@/components/workforce/schedule-selec
 import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@/lib/workforce/schedule-week";
 import { addDaysToDate } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
+import { summariseAvailability } from "@/lib/domain/time";
 
 export const metadata: Metadata = { title: "Schedule" };
 
@@ -50,6 +51,8 @@ export default async function RosterPage({
     assignmentId?: string;
     date?: string;
     employeeId?: string;
+    start?: string;
+    end?: string;
     role?: string;
     status?: string;
     q?: string;
@@ -174,6 +177,19 @@ export default async function RosterPage({
   const openCreate = sp.view === "new" || Boolean(sp.employeeId && sp.date && !focusShiftId);
   const openSwap = sp.view === "swap";
   const highlightSwapId = sp.highlight;
+  const createEmployee = sp.employeeId
+    ? (state.employees ?? []).find((e) => e.id === sp.employeeId && e.orgId === ctx.org.id)
+    : undefined;
+  const createForEmployee = createEmployee
+    ? {
+        id: createEmployee.id,
+        fullName: createEmployee.fullName,
+        roleTitle: createEmployee.roleTitle,
+        availabilitySummary: createEmployee.availability
+          ? summariseAvailability(createEmployee.availability)
+          : "No availability submitted yet — proposing will ask them to confirm.",
+      }
+    : null;
 
   const templates = (state.scheduleTemplates ?? [])
     .filter((t) => t.orgId === ctx.org.id)
@@ -274,6 +290,8 @@ export default async function RosterPage({
           weekMonday={weekMonday}
           weekEnd={weekEnd}
           defaultDate={sp.date || selectedDay}
+          defaultStart={sp.start}
+          defaultEnd={sp.end}
           openCreate={openCreate}
           templates={templates}
           filterShiftIds={filterShiftIds}
@@ -281,6 +299,7 @@ export default async function RosterPage({
           highlightSwapId={highlightSwapId}
           openSwap={openSwap}
           workplaceId={workplaceId}
+          createForEmployee={createForEmployee}
         />
       </Suspense>
 

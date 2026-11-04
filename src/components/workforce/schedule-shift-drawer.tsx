@@ -176,15 +176,27 @@ export function ScheduleShiftDrawer({
             {shift.hasGap ? (
               <div>
                 <p className="mb-2 text-sm font-semibold">Internal options</p>
+                <p className="mb-2 text-xs text-muted-foreground">
+                  Availability is shown per person. You can still propose outside submitted times — the worker is asked to confirm.
+                </p>
                 <ul className="space-y-1.5 text-sm">
                   {shift.options.map((o) => {
                     const canPropose = o.status === "eligible_full" || o.status === "eligible_partial";
+                    const hardBlock = o.reasons.some((r) =>
+                      /Employment dates|not active|Not assigned to this workplace|Missing required skill|Approved leave|overlapping shift|Weekly maximum/i.test(r),
+                    );
+                    const availabilityOnlyIssue =
+                      o.status === "needs_confirmation" ||
+                      o.status === "unverified" ||
+                      (o.status === "unavailable" &&
+                        o.reasons.some((r) => /availability|outside|unconfirmed|not confirmed|No availability|finish time/i.test(r)));
+                    const canProposeOutside = !canPropose && !hardBlock && availabilityOnlyIssue;
                     return (
                       <li key={o.employeeId} className="flex flex-wrap items-center gap-2">
-                        <Link href={employerTeamHref({ employeeId: o.employeeId })} className="font-medium hover:underline">
+                        <Link href={employerTeamHref({ employeeId: o.employeeId, tab: "availability" })} className="font-medium hover:underline">
                           {o.name}
                         </Link>
-                        <Badge tone={o.status === "eligible_full" ? "positive" : o.status === "unavailable" ? "danger" : "warning"}>
+                        <Badge tone={o.status === "eligible_full" ? "positive" : o.status === "unavailable" && hardBlock ? "danger" : "warning"}>
                           {o.status.replaceAll("_", " ")}
                         </Badge>
                         <span className="text-muted-foreground">
@@ -192,6 +204,9 @@ export function ScheduleShiftDrawer({
                           {o.costCentsEstimate ? ` · est. $${(o.costCentsEstimate / 100).toFixed(2)}` : ""}
                         </span>
                         {canEdit && canPropose ? <AssignButton shiftId={shift.id} employeeId={o.employeeId} label="Propose cover" /> : null}
+                        {canEdit && !canPropose && canProposeOutside && !hardBlock ? (
+                          <AssignButton shiftId={shift.id} employeeId={o.employeeId} label="Propose anyway" allowOutsideAvailability />
+                        ) : null}
                       </li>
                     );
                   })}

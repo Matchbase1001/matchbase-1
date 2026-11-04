@@ -26,10 +26,21 @@ export function employeeInTeamTab(e: Employee, tab: TeamListTab): boolean {
   return e.status === "active";
 }
 
-export function filterTeamEmployees(employees: Employee[], tab: TeamListTab, query: string): Employee[] {
+export function filterTeamEmployees(
+  employees: Employee[],
+  tab: TeamListTab,
+  query: string,
+  workplaceId?: string | null,
+): Employee[] {
   const q = query.trim().toLowerCase();
   return employees
     .filter((e) => employeeInTeamTab(e, tab))
+    .filter((e) => {
+      if (!workplaceId) return true;
+      // Unassigned people still appear when filtering a location so they can be assigned.
+      if (!e.workplaceIds.length) return true;
+      return e.workplaceIds.includes(workplaceId);
+    })
     .filter((e) => {
       if (!q) return true;
       return [e.fullName, e.email, e.roleTitle, e.kioskCode, employmentStatusLabel(e.status)].some((v) => v?.toLowerCase().includes(q));
@@ -83,6 +94,7 @@ export const TEAM_DETAIL_TABS = [
   { id: "time_off", label: "Time off" },
   { id: "notes", label: "Notes", requiresPayroll: true },
   { id: "forms", label: "Forms" },
+  { id: "availability", label: "Availability" },
   { id: "payslips", label: "Payslips", requiresPayroll: true },
 ] as const;
 

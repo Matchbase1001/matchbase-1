@@ -53,11 +53,15 @@ export function MyTeamTable({
   const sp = useSearchParams();
   const tab = parseTeamListTab(sp.get("tab"));
   const q = sp.get("q") ?? "";
+  const workplaceId = sp.get("workplaceId") ?? "";
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [pending, start] = useTransition();
   const [adminDetails, setAdminDetails] = useState(false);
 
-  const rows = useMemo(() => filterTeamEmployees(employees, tab, q), [employees, tab, q]);
+  const rows = useMemo(
+    () => filterTeamEmployees(employees, tab, q, workplaceId || undefined),
+    [employees, tab, q, workplaceId],
+  );
   const selectedIds = rows.filter((r) => selected[r.id]).map((r) => r.id);
   const allSelected = rows.length > 0 && rows.every((r) => selected[r.id]);
 
@@ -73,6 +77,14 @@ export function MyTeamTable({
     const params = new URLSearchParams(sp.toString());
     if (value) params.set("q", value);
     else params.delete("q");
+    router.replace(`${pathname}?${params.toString()}`);
+  }
+
+  function setWorkplace(value: string) {
+    const params = new URLSearchParams(sp.toString());
+    if (value) params.set("workplaceId", value);
+    else params.delete("workplaceId");
+    setSelected({});
     router.replace(`${pathname}?${params.toString()}`);
   }
 
@@ -133,6 +145,24 @@ export function MyTeamTable({
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
+        {workplaces.length > 0 ? (
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="sr-only">Location</span>
+            <select
+              aria-label="Filter by location"
+              className="h-9 rounded-md border border-border bg-surface px-2 text-sm text-foreground"
+              value={workplaceId}
+              onChange={(e) => setWorkplace(e.target.value)}
+            >
+              <option value="">All locations</option>
+              {workplaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           <Checkbox checked={adminDetails} onCheckedChange={(c) => setAdminDetails(c === true)} aria-label="Show admin details" />
           Admin details

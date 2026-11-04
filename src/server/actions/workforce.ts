@@ -84,7 +84,9 @@ export async function createShift(input: {
   endMinutes: number;
   requiredHeadcount: number;
   requiredSkills: string[];
-}): Promise<ActionResult<{ shiftId: string }>> {
+  /** When creating from an employee cell, keep the shift on that person (proposed). */
+  employeeId?: string;
+}): Promise<ActionResult<{ shiftId: string; assignmentId?: string; outsideAvailability?: boolean }>> {
   return run(async () => {
     const ctx = await requireEmployer("roster:edit");
     const { zonedTimeToUtc } = await import("@/lib/workforce/intervals");
@@ -111,11 +113,109 @@ export async function createShift(input: {
       createdAt: now(),
       updatedAt: now(),
     };
-    wf().shiftDemands!.unshift(shift);
+    const state = wf();
+    state.shiftDemands!.unshift(shift);
     workforceAudit(ctx.org.id, ctx.user.id, "roster.shift_created", shift.id, `${shift.roleTitle} ${shift.startsAt}`);
+
+    let assignmentId: string | undefined;
+    let outsideAvailability = false;
+    if (input.employeeId) {
+      const employee = findEmployee(ctx.org.id, input.employeeId);
+      if (!employee) throw new UserFacingError("Employee not found in this organisation.");
+      if (employee.status !== "active" && employee.status !== "onboarding") {
+        throw new UserFacingError("Only active or onboarding team members can be scheduled.");
+      }
+      const option = internalOptions(state, shift).find((o) => o.employeeId === employee.id);
+      const fatal = option?.codes.some((c) =>
+        ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict", "weekly_max"].includes(c),
+      );
+      if (fatal) {
+        throw new UserFacingError(
+          `Cannot schedule ${employee.fullName} on this shift: ${option?.reasons.join("; ") || "not eligible"}.`,
+        );
+      }
+      outsideAvailability =
+        !option ||
+        option.status === "needs_confirmation" ||
+        option.status === "unavailable" ||
+        option.coverage.status === "unavailable" ||
+        option.coverage.status === "needs_confirmation" ||
+        option.coverage.status === "partly_covers";
+      const interval =
+        option?.coverage.coveredIntervals[0] && option.coverage.status === "fully_covers"
+          ? option.coverage.coveredIntervals[0]
+          : { startsAt: shift.startsAt, endsAt: shift.endsAt };
+      assignmentId = newId("asn");
+      state.shiftAssignments!.unshift({
+        id: assignmentId,
+        orgId: ctx.org.id,
+        shiftId: shift.id,
+        employeeId: employee.id,
+        startsAt: interval.startsAt,
+        endsAt: interval.endsAt,
+        status: "proposed",
+        version: 1,
+        createdAt: now(),
+        updatedAt: now(),
+      });
+      workforceAudit(
+        ctx.org.id,
+        ctx.user.id,
+        outsideAvailability ? "roster.cover_proposed_outside_availability" : "roster.cover_proposed",
+        shift.id,
+        `${employee.fullName} ${interval.startsAt}–${interval.endsAt}`,
+      );
+      notifyEmployee(employee, {
+        kind: "shift",
+        title: outsideAvailability
+          ? `Please confirm a proposed shift (outside your availability)`
+          : `Shift proposed: ${shift.roleTitle}`,
+        body: outsideAvailability
+          ? `${shift.workplaceLabel} · ${shift.roleTitle}. This time is outside your submitted availability — accept or decline.`
+          : `${shift.workplaceLabel} · Review and respond. Accepting does not confirm the shift.`,
+        href: employeeScheduleHref({ employment: employee.id, shiftId: shift.id }),
+        section: "my_job",
+        actionRequired: true,
+      });
+    }
+
     commit();
     revalidatePath("/employer/roster");
-    return { shiftId: shift.id };
+    revalidatePath("/candidate/employee");
+    return { shiftId: shift.id, assignmentId, outsideAvailability };
+  });
+}
+
+/** Permanently remove a shift and its live assignments (with confirmation on the client). */
+export async function deleteShift(shiftId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("roster:edit");
+    const state = wf();
+    const shift = findShift(ctx.org.id, shiftId);
+    if (!shift) throw new UserFacingError("Shift not found.");
+    const live = (state.shiftAssignments ?? []).filter(
+      (a) => a.shiftId === shiftId && a.status !== "declined" && a.status !== "withdrawn",
+    );
+    for (const a of live) {
+      a.status = "withdrawn";
+      a.version++;
+      a.updatedAt = now();
+      const emp = findEmployee(ctx.org.id, a.employeeId);
+      if (emp) {
+        notifyEmployee(emp, {
+          kind: "shift",
+          title: `Shift removed: ${shift.roleTitle}`,
+          body: `${shift.workplaceLabel} · This shift was deleted from the schedule.`,
+          href: employeeScheduleHref({ employment: emp.id }),
+          section: "my_job",
+        });
+      }
+    }
+    state.shiftDemands = (state.shiftDemands ?? []).filter((s) => s.id !== shiftId);
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.shift_deleted", shiftId, shift.roleTitle);
+    commit();
+    revalidatePath("/employer/roster");
+    revalidatePath("/candidate/employee");
   });
 }
 
@@ -335,8 +435,14 @@ export async function applyRosterDraft(fromDate: string, toDate: string): Promis
  * coverage. The proposal counts for nothing until the employee accepts AND a
  * manager confirms (confirmAssignment).
  */
-export async function assignInternal(shiftId: string, employeeId: string, expectedShiftRevision?: number): Promise<ActionResult> {
-  return run(async (): Promise<undefined> => {
+export async function assignInternal(
+  shiftId: string,
+  employeeId: string,
+  expectedShiftRevision?: number,
+  /** Allow proposing even when availability is unknown/outside — worker must confirm. */
+  allowOutsideAvailability = false,
+): Promise<ActionResult<{ outsideAvailability?: boolean }>> {
+  return run(async () => {
     const ctx = await requireEmployer("roster:edit");
     const state = wf();
     const shift = findShift(ctx.org.id, shiftId);
@@ -344,17 +450,33 @@ export async function assignInternal(shiftId: string, employeeId: string, expect
     if (!shift || !employee) throw new UserFacingError("Shift or employee not found in this organisation.");
     if (expectedShiftRevision !== undefined && shift.revision !== expectedShiftRevision) throw new UserFacingError("This shift changed while you were reviewing it. Reload before proposing.");
     const option = internalOptions(state, shift).find((o) => o.employeeId === employeeId);
-    if (!option || option.status === "unavailable" || option.status === "unverified" || option.status === "needs_confirmation") {
+    const fatal = option?.codes.some((c) =>
+      ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict", "weekly_max"].includes(c),
+    );
+    if (fatal) {
       throw new UserFacingError(
-        `Cannot propose cover yet (${option?.status.replaceAll("_", " ") ?? "unknown"}): ${option?.reasons.join("; ") || "eligibility is not confirmed"}. Unknown availability never counts as coverage.`,
+        `Cannot propose cover (${option?.status.replaceAll("_", " ") ?? "unknown"}): ${option?.reasons.join("; ") || "not eligible"}.`,
       );
     }
-    if (!option.coverage.coveredIntervals.length) throw new UserFacingError("This person covers no part of the shift.");
+    const outsideAvailability =
+      !option ||
+      option.status === "unavailable" ||
+      option.status === "unverified" ||
+      option.status === "needs_confirmation" ||
+      !option.coverage.coveredIntervals.length;
+    if (outsideAvailability && !allowOutsideAvailability) {
+      throw new UserFacingError(
+        `Cannot propose cover yet (${option?.status.replaceAll("_", " ") ?? "unknown"}): ${option?.reasons.join("; ") || "eligibility is not confirmed"}. Unknown availability never counts as coverage. You can still propose and ask the worker to confirm.`,
+      );
+    }
     if ((state.shiftAssignments ?? []).some((a) => a.shiftId === shiftId && a.employeeId === employeeId && a.status !== "declined" && a.status !== "withdrawn"))
       throw new UserFacingError("A live proposal or assignment already exists for this person and shift.");
     const gaps = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shiftId)?.gaps ?? [];
     if (!gaps.length) throw new UserFacingError("This shift is already fully covered by confirmed assignments.");
-    const interval = option.coverage.coveredIntervals[0]!;
+    const interval =
+      option?.coverage.coveredIntervals[0] && !outsideAvailability
+        ? option.coverage.coveredIntervals[0]
+        : { startsAt: shift.startsAt, endsAt: shift.endsAt };
     state.shiftAssignments!.unshift({
       id: newId("asn"),
       orgId: ctx.org.id,
@@ -367,17 +489,29 @@ export async function assignInternal(shiftId: string, employeeId: string, expect
       createdAt: now(),
       updatedAt: now(),
     });
-    workforceAudit(ctx.org.id, ctx.user.id, "roster.cover_proposed", shift.id, `${employee.fullName} (${option.status}) ${interval.startsAt}–${interval.endsAt}`);
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      outsideAvailability ? "roster.cover_proposed_outside_availability" : "roster.cover_proposed",
+      shift.id,
+      `${employee.fullName} (${option?.status ?? "outside"}) ${interval.startsAt}–${interval.endsAt}`,
+    );
     notifyEmployee(employee, {
       kind: "shift",
-      title: `Shift proposed: ${shift.roleTitle}`,
-      body: `${shift.workplaceLabel} · Review and respond. Accepting does not confirm the shift.`,
+      title: outsideAvailability
+        ? `Please confirm a proposed shift (outside your availability)`
+        : `Shift proposed: ${shift.roleTitle}`,
+      body: outsideAvailability
+        ? `${shift.workplaceLabel} · ${shift.roleTitle}. This time is outside your submitted availability — accept or decline.`
+        : `${shift.workplaceLabel} · Review and respond. Accepting does not confirm the shift.`,
       href: employeeScheduleHref({ employment: employee.id, shiftId: shift.id }),
       section: "my_job",
+      actionRequired: true,
     });
     commit();
     revalidatePath("/employer/roster");
     revalidatePath("/candidate/employee");
+    return { outsideAvailability };
   });
 }
 
@@ -435,11 +569,13 @@ export async function confirmAssignment(assignmentId: string, expectedVersion: n
     const employee = findEmployee(ctx.org.id, a.employeeId);
     if (!shift || !employee) throw new UserFacingError("Shift or employee not found.");
     const option = internalOptions(state, shift).find((o) => o.employeeId === employee.id);
-    if (!option || (option.status !== "eligible_full" && option.status !== "eligible_partial")) {
+    const fatal = option?.codes.some((c) =>
+      ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict", "weekly_max"].includes(c),
+    );
+    if (fatal) {
       throw new UserFacingError(`This can no longer be confirmed (${option?.status.replaceAll("_", " ") ?? "unknown"}): ${option?.reasons.join("; ") ?? ""}`);
     }
-    const stillCovers = option.coverage.coveredIntervals.some((i) => i.startsAt <= a.startsAt && i.endsAt >= a.endsAt);
-    if (!stillCovers) throw new UserFacingError("The accepted time is no longer inside this person's confirmed availability.");
+    // Employee acceptance is the confirmation for outside-availability proposals.
     const gaps = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shift.id)?.gaps ?? [];
     if (!gaps.some((g) => g.startsAt < a.endsAt && a.startsAt < g.endsAt)) throw new UserFacingError("This shift no longer needs this cover — it is already filled by confirmed assignments.");
     a.status = "confirmed";
@@ -3282,11 +3418,31 @@ export async function updateTeamMemberCore(input: z.infer<typeof teamMemberCoreS
     if (v.mobile !== undefined) employee.mobile = v.mobile || undefined;
     if (v.roleTitle !== undefined) employee.roleTitle = v.roleTitle || employee.roleTitle;
     if (v.workplaceIds) employee.workplaceIds = v.workplaceIds;
+    const priorTypes = [...employee.employmentTypes];
     if (v.employmentType) employee.employmentTypes = [v.employmentType];
     if (v.maxWeeklyHours !== undefined) employee.maxWeeklyHours = v.maxWeeklyHours;
     employee.updatedAt = now();
     employee.version++;
-    workforceAudit(ctx.org.id, ctx.user.id, "employee.team_profile_updated", employee.id, "core fields");
+    const typeChanged =
+      v.employmentType && JSON.stringify(priorTypes) !== JSON.stringify(employee.employmentTypes);
+    if (typeChanged) {
+      employee.payrollNotes = employee.payrollNotes ?? [];
+      employee.payrollNotes.unshift({
+        id: newId("note"),
+        body: `Employment status changed from ${priorTypes[0]?.replaceAll("_", " ") ?? "unset"} to ${employee.employmentTypes[0]?.replaceAll("_", " ") ?? v.employmentType}.`,
+        authorName: ctx.user.name,
+        createdAt: now(),
+      });
+    }
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      typeChanged ? "employee.employment_status_changed" : "employee.team_profile_updated",
+      employee.id,
+      typeChanged
+        ? `${priorTypes.join(",") || "none"} → ${employee.employmentTypes.join(",")}`
+        : "core fields",
+    );
     commit();
     revalidatePath("/employer/employees");
     revalidatePath(`/employer/employees/${employee.id}`);

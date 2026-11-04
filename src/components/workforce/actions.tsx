@@ -22,6 +22,7 @@ import {
   decideExtraHours,
   decideRecruitmentRequest,
   decideTimesheet,
+  deleteShift,
   getCoverPlan,
   previewRosterDraft,
   requestExtraHours,
@@ -84,14 +85,39 @@ const toMin = (t: string) => {
   return (h ?? 0) * 60 + (m ?? 0);
 };
 
-export function CreateShiftForm({ workplaces, defaultDate = "", defaultWorkplaceId }: { workplaces: { id: string; label: string }[]; defaultDate?: string; defaultWorkplaceId?: string }) {
+export function CreateShiftForm({
+  workplaces,
+  defaultDate = "",
+  defaultWorkplaceId,
+  defaultStart = "09:00",
+  defaultEnd = "17:00",
+  employeeId,
+  employeeName,
+  employeeRole,
+  availabilitySummary,
+  weekMonday,
+  onCreated,
+}: {
+  workplaces: { id: string; label: string }[];
+  defaultDate?: string;
+  defaultWorkplaceId?: string;
+  defaultStart?: string;
+  defaultEnd?: string;
+  employeeId?: string;
+  employeeName?: string;
+  employeeRole?: string;
+  /** Plain-language weekly availability for the selected worker. */
+  availabilitySummary?: string;
+  weekMonday?: string;
+  onCreated?: () => void;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [date, setDate] = useState(defaultDate);
-  const [from, setFrom] = useState("09:00");
-  const [to, setTo] = useState("17:00");
-  const [role, setRole] = useState("Retail Team Member");
-  const [headcount, setHeadcount] = useState(3);
+  const [from, setFrom] = useState(defaultStart);
+  const [to, setTo] = useState(defaultEnd);
+  const [role, setRole] = useState(employeeRole || "Retail Team Member");
+  const [headcount, setHeadcount] = useState(employeeId ? 1 : 3);
   const [wp, setWp] = useState(defaultWorkplaceId ?? workplaces[0]?.id ?? "wp_main");
   return (
     <form
@@ -108,11 +134,28 @@ export function CreateShiftForm({ workplaces, defaultDate = "", defaultWorkplace
             endMinutes: toMin(to),
             requiredHeadcount: headcount,
             requiredSkills: ["Customer service"],
+            employeeId,
           });
-          if (res.ok) {
+          if (!res.ok) {
+            toast.error(res.error);
+            return;
+          }
+          if (res.data?.outsideAvailability) {
+            toast.success("Shift created — worker notified to confirm (outside their availability)");
+          } else if (employeeId) {
+            toast.success(`Shift created and proposed to ${employeeName ?? "team member"}`);
+          } else {
             toast.success("Shift created as draft");
-            router.refresh();
-          } else toast.error(res.error);
+          }
+          onCreated?.();
+          const week = weekMonday || date;
+          const params = new URLSearchParams();
+          if (week) params.set("week", week);
+          params.set("date", date);
+          if (wp) params.set("workplaceId", wp);
+          if (res.data?.shiftId) params.set("shiftId", res.data.shiftId);
+          router.replace(`/employer/roster?${params.toString()}`);
+          router.refresh();
         });
       }}
     >
@@ -129,7 +172,7 @@ export function CreateShiftForm({ workplaces, defaultDate = "", defaultWorkplace
         <Input id="wf-role" value={role} onChange={(e) => setRole(e.target.value)} />
       </Field>
       <Field label="People needed" htmlFor="wf-hc">
-        <Input id="wf-hc" type="number" min={1} value={headcount} onChange={(e) => setHeadcount(Number(e.target.value))} />
+        <Input id="wf-hc" type="number" min={1} value={headcount} onChange={(e) => setHeadcount(Number(e.target.value))} disabled={Boolean(employeeId)} />
       </Field>
       <Field label="Date" htmlFor="wf-date" required>
         <Input id="wf-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
@@ -140,9 +183,15 @@ export function CreateShiftForm({ workplaces, defaultDate = "", defaultWorkplace
       <Field label="End" htmlFor="wf-to">
         <Input id="wf-to" type="time" value={to} onChange={(e) => setTo(e.target.value)} />
       </Field>
+      {availabilitySummary ? (
+        <div className="sm:col-span-3 rounded-md border border-border bg-surface-subtle px-3 py-2 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">Submitted availability: </span>
+          {availabilitySummary}
+        </div>
+      ) : null}
       <div className="sm:col-span-3">
         <Button type="submit" disabled={pending}>
-          {pending ? "Creating…" : "Create shift (draft)"}
+          {pending ? "Creating…" : employeeId ? "Create & propose shift" : "Create shift (draft)"}
         </Button>
       </div>
     </form>
@@ -150,10 +199,31 @@ export function CreateShiftForm({ workplaces, defaultDate = "", defaultWorkplace
 }
 
 export function ShiftActions({ shiftId, status, revision }: { shiftId: string; status: string; revision: number }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
   return (
     <span className="flex flex-wrap gap-1.5">
       {status === "draft" ? <ActButton label="Publish" action={() => setShiftStatus(shiftId, "published")} /> : null}
       {status !== "cancelled" ? <ActButton label="Cancel shift" variant="ghost" action={() => setShiftStatus(shiftId, "cancelled")} /> : null}
+      <Button
+        type="button"
+        size="sm"
+        variant="danger"
+        disabled={pending}
+        onClick={() => {
+          if (!window.confirm("Delete this shift permanently? Assigned workers will be notified. This cannot be undone.")) return;
+          start(async () => {
+            const res = await deleteShift(shiftId);
+            if (res.ok) {
+              toast.success("Shift deleted");
+              router.replace("/employer/roster");
+              router.refresh();
+            } else toast.error(res.error);
+          });
+        }}
+      >
+        {pending ? "Deleting…" : "Delete shift"}
+      </Button>
       <ActButton label="Request external cover" variant="secondary" action={() => createRecruitmentRequest(shiftId, "")} />
       <span className="sr-only">revision {revision}</span>
     </span>
@@ -259,8 +329,29 @@ export function EditShiftForm({
   );
 }
 
-export function AssignButton({ shiftId, employeeId, label }: { shiftId: string; employeeId: string; label: string }) {
-  return <ActButton label={label} variant="secondary" successMessage="Cover proposed — it counts only after the employee accepts and you confirm" action={() => assignInternal(shiftId, employeeId)} />;
+export function AssignButton({
+  shiftId,
+  employeeId,
+  label,
+  allowOutsideAvailability = false,
+}: {
+  shiftId: string;
+  employeeId: string;
+  label: string;
+  allowOutsideAvailability?: boolean;
+}) {
+  return (
+    <ActButton
+      label={label}
+      variant="secondary"
+      successMessage={
+        allowOutsideAvailability
+          ? "Proposed outside availability — worker notified to confirm"
+          : "Cover proposed — it counts only after the employee accepts and you confirm"
+      }
+      action={() => assignInternal(shiftId, employeeId, undefined, allowOutsideAvailability)}
+    />
+  );
 }
 
 export function ConfirmAssignmentButton({ assignmentId, version }: { assignmentId: string; version: number }) {

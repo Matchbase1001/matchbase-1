@@ -5,6 +5,7 @@ import { env } from "@/config/env";
 import { LockNowButton } from "@/components/access/passcode-prompt";
 import { sensitiveAreaBlock } from "@/components/access/sensitive-area-gate";
 import { ResetDemoButton, SettingsForm } from "@/components/settings/settings-form";
+import { WorkplaceLocationsCard } from "@/components/settings/workplace-locations";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, PageHeader } from "@/components/ui/misc";
@@ -56,6 +57,8 @@ export default async function SettingsPage() {
       <div className="max-w-4xl space-y-6">
         <SettingsForm initial={initial} stages={s.pipelineStages} timezones={timezones} autopilotAvailable={ctx.hasFeature("clarification_autopilot")} />
 
+        <WorkplaceLocationsCard workplaces={ctx.org.workplaces ?? []} />
+
         <Card id="business">
           <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
             <div>
@@ -83,7 +86,12 @@ export default async function SettingsPage() {
               <dt className="text-muted-foreground">ABN</dt>
               <dd className="font-mono">{ctx.org.abn ? formatAbn(ctx.org.abn) : (verification?.checkedAbn ? `${formatAbn(verification.checkedAbn)} (not confirmed)` : "Not recorded")}</dd>
               <dt className="text-muted-foreground">Workplaces</dt>
-              <dd>{ctx.org.workplaces?.length ? ctx.org.workplaces.map((w) => w.label).join(", ") : "None added"}</dd>
+              <dd>
+                {ctx.org.workplaces?.length ? ctx.org.workplaces.map((w) => w.label).join(", ") : "None added"}{" "}
+                <Link href="/employer/settings#locations" className="text-primary hover:underline">
+                  Manage locations
+                </Link>
+              </dd>
               {verification ? (
                 <>
                   <dt className="text-muted-foreground">Last checked</dt>

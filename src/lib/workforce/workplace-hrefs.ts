@@ -15,6 +15,9 @@ export type WorkplaceHrefParams = {
   /** ISO date or week Monday (YYYY-MM-DD). */
   date?: string;
   week?: string;
+  /** HH:MM local start/end when opening Create shift from a slot. */
+  start?: string;
+  end?: string;
   q?: string;
   tab?: string;
   view?: string;
@@ -47,6 +50,8 @@ export function employerScheduleHref(p: WorkplaceHrefParams = {}): string {
     employeeId: p.employeeId,
     date: p.date,
     week: p.week,
+    start: p.start,
+    end: p.end,
     q: p.q,
     tab: p.tab,
     view: p.view,
@@ -59,7 +64,7 @@ export function employerTeamHref(p: WorkplaceHrefParams = {}): string {
   if (p.employeeId) {
     return `/employer/employees/${p.employeeId}${qs({ tab: p.tab })}`;
   }
-  return `/employer/employees${qs({ q: p.q, tab: p.tab })}`;
+  return `/employer/employees${qs({ q: p.q, tab: p.tab, workplaceId: p.workplaceId })}`;
 }
 
 /** Employer payroll employee profile. */

@@ -33,7 +33,9 @@ import {
   presentSwapRequest,
 } from "@/lib/workforce/request-tracker";
 import { AvailabilityView } from "@/components/matching/availability-view";
+import { AvailabilityPanel } from "@/components/candidate/availability-panel";
 import { TeamSection } from "@/components/workforce/team-section";
+import { candidateApplications } from "@/server/queries/candidate";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { gapQueue, internalOptions, wf } from "@/server/services/workforce";
 import { schedulePeriodPreview } from "@/lib/payroll/settings-defaults";
@@ -1016,30 +1018,31 @@ export default async function CandidateEmployeePage({
       ) : null}
 
       {view === "availability" && employee ? (
-        <Card className="mb-4">
-          <CardHeader>
-            <CardTitle>My Availability</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              This is your general availability from your Matchbase profile — what managers use when rostering. It is not a confirmed shift. Changes you save in your profile apply to your workplaces.
-            </p>
-            {candidate ? (
-              <>
-                <AvailabilityView availability={candidate.availability} />
-                <p>
-                  <Link href="/candidate/availability" className="font-medium text-primary hover:underline">
-                    Update my availability
-                  </Link>
-                </p>
-              </>
-            ) : employee.availability ? (
-              <AvailabilityView availability={employee.availability} />
-            ) : (
-              <p className="text-sm text-muted-foreground">No availability recorded yet — ask your manager how to set it.</p>
-            )}
-          </CardContent>
-        </Card>
+        <div className="mb-4 space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Managers see this when scheduling. Saving updates your Matchbase profile and every workplace you belong to.
+          </p>
+          {candidate ? (
+            <AvailabilityPanel
+              key={candidate.availabilityUpdatedAt}
+              initial={candidate.availability}
+              applications={candidateApplications(candidate)
+                .filter((a) => a.stage !== "closed" && a.stage !== "hired")
+                .map((a) => ({ id: a.id, label: `${a.jobTitle} · ${a.orgName}` }))}
+            />
+          ) : employee.availability ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>My Availability</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <AvailabilityView availability={employee.availability} />
+              </CardContent>
+            </Card>
+          ) : (
+            <p className="text-sm text-muted-foreground">No availability recorded yet — ask your manager how to set it.</p>
+          )}
+        </div>
       ) : null}
 
       {view === "employment" && employee ? (

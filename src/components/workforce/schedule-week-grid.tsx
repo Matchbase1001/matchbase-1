@@ -90,16 +90,24 @@ function EmptyCellLink({
   weekMonday,
   workplaceId,
 }: {
-  employeeId: string;
+  employeeId?: string;
   date: string;
   weekMonday: string;
   workplaceId?: string;
 }) {
   return (
     <Link
-      href={employerScheduleHref({ week: weekMonday, workplaceId, employeeId, date, view: "new" })}
+      href={employerScheduleHref({
+        week: weekMonday,
+        workplaceId,
+        employeeId,
+        date,
+        start: "09:00",
+        end: "17:00",
+        view: "new",
+      })}
       className="flex min-h-10 items-center justify-center rounded-md border border-dashed border-transparent text-[10px] text-muted-foreground/50 transition-colors hover:border-border hover:bg-surface-subtle hover:text-muted-foreground"
-      aria-label={`Add shift for ${date}`}
+      aria-label={employeeId ? `Add shift for ${date}` : `Add unfilled shift for ${date}`}
     >
       +
     </Link>
@@ -152,16 +160,15 @@ export function ScheduleWeekGrid({
 
       {/* Mobile agenda */}
       <div className="space-y-3 md:hidden">
-        {(model.openLane[selectedDay]?.length ?? 0) > 0 ? (
-          <section className="rounded-xl border border-border bg-surface p-3">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Unfilled</p>
-            <div className="space-y-1.5">
-              {model.openLane[selectedDay]!.map((chip) => (
-                <ChipLink key={`m-open-${chip.shiftId}`} chip={chip} weekMonday={weekMonday} workplaceId={workplaceId} focused={focusShiftId === chip.shiftId} />
-              ))}
-            </div>
-          </section>
-        ) : null}
+        <section className="rounded-xl border border-border bg-surface p-3">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Unfilled</p>
+          <div className="space-y-1.5">
+            {(model.openLane[selectedDay] ?? []).map((chip) => (
+              <ChipLink key={`m-open-${chip.shiftId}`} chip={chip} weekMonday={weekMonday} workplaceId={workplaceId} focused={focusShiftId === chip.shiftId} />
+            ))}
+            <EmptyCellLink date={selectedDay} weekMonday={weekMonday} workplaceId={workplaceId} />
+          </div>
+        </section>
         {model.employees.length === 0 ? (
           <p className="text-sm text-muted-foreground">No employees match these filters.</p>
         ) : (
@@ -205,18 +212,19 @@ export function ScheduleWeekGrid({
           ))}
         </div>
 
-        {openCount > 0 ? (
-          <div className="grid min-w-[880px] grid-cols-[9rem_repeat(7,minmax(0,1fr))] border-b border-border bg-danger/5">
-            <div className="border-r border-border px-2 py-2 text-left text-xs font-semibold text-danger-fg">Unfilled</div>
-            {model.dayColumns.map((d) => (
-              <div key={`open-${d}`} className="min-h-14 space-y-1 border-r border-border p-1.5 last:border-r-0">
-                {(model.openLane[d] ?? []).map((chip) => (
-                  <ChipLink key={`open-${chip.shiftId}`} chip={chip} weekMonday={weekMonday} workplaceId={workplaceId} focused={focusShiftId === chip.shiftId} />
-                ))}
-              </div>
-            ))}
+        <div className="grid min-w-[880px] grid-cols-[9rem_repeat(7,minmax(0,1fr))] border-b border-border bg-danger/5">
+          <div className="border-r border-border px-2 py-2 text-left text-xs font-semibold text-danger-fg">
+            Unfilled{openCount ? ` · ${openCount}` : ""}
           </div>
-        ) : null}
+          {model.dayColumns.map((d) => (
+            <div key={`open-${d}`} className="min-h-14 space-y-1 border-r border-border p-1.5 last:border-r-0">
+              {(model.openLane[d] ?? []).map((chip) => (
+                <ChipLink key={`open-${chip.shiftId}`} chip={chip} weekMonday={weekMonday} workplaceId={workplaceId} focused={focusShiftId === chip.shiftId} />
+              ))}
+              <EmptyCellLink date={d} weekMonday={weekMonday} workplaceId={workplaceId} />
+            </div>
+          ))}
+        </div>
 
         {model.employees.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">No employees match these filters.</p>
