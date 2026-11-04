@@ -108,4 +108,6 @@ supabase db push            # applies supabase/migrations
 psql "$DATABASE_URL" -f supabase/seed.sql
 ```
 
-Not done yet, and part of the Supabase adapter work: nothing creates `profiles` rows for new `auth.users` (an `on auth.users insert` trigger or a sign-up action is needed), and the demo dataset (`src/server/demo/seed.ts`) has no SQL export.
+Profile bootstrap: migration `20261104000014_hiring_onboarding_adapter.sql` adds `handle_new_auth_user` (trigger on `auth.users`) plus signup actions that upsert `profiles` and create org/candidate rows via service role (`src/server/auth/account-bootstrap.ts`). The demo dataset (`src/server/demo/seed.ts`) still has no SQL export.
+
+Hiring adapter notes in the same migration: `application_source` gains `auto_apply_policy`; `jobs.employment_types` and `jobs.workplace_ids` align domain multi-type / handoff IDs. Offer flat terms live in `offers.terms` jsonb (mapped by `src/lib/workforce/offer-map.ts`).

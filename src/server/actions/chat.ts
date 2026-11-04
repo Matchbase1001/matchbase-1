@@ -15,16 +15,23 @@ import {
   type MutableMessage,
 } from "@/lib/chat/message";
 import type { ChatMessage, Conversation } from "@/lib/domain/types";
+import { MESSAGING_DENIAL } from "@/lib/chat/messaging-denial";
 import { dataMode, getMessagingRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
-import { notify } from "@/server/services/audit";
 import { ensureConversation, getConversation, listConversations } from "@/server/services/chat";
 import { loadHiringChatContext, loadLatestApplication } from "@/server/queries/messaging-auth";
-import { copyChatFile, deleteStoredDocument, storeChatUpload, UploadError } from "@/server/services/storage";
+import {
+  chatAttachmentFolderId,
+  copyAuthorizedChatFile,
+  deleteChatAttachment,
+  storeAuthorizedChatUpload,
+  UploadError,
+} from "@/server/services/chat-attachments";
+import { emitNotification, recordAuditEvent } from "@/server/services/notifications";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
+import { markMessageNotificationsRead } from "./notifications";
 
-/** Demo-only notify/read side effects that still touch the demo notification store. */
 function demoSideEffect(fn: () => void) {
   if (dataMode() === "demo") fn();
 }
@@ -83,15 +90,16 @@ type ChatAccess = {
   candidateName: string;
   candidateUserId?: string;
   orgName: string;
+  orgMemberUserIds: string[];
 };
 
 async function authorizeChat(conversationId: string): Promise<ChatAccess> {
   const session = await getSessionUser();
-  if (!session) throw new UserFacingError("Sign in to send a message.");
+  if (!session) throw new UserFacingError(MESSAGING_DENIAL.sessionExpired);
   const conv = await getConversation(conversationId);
-  if (!conv) throw new UserFacingError("This chat could not be found.");
+  if (!conv) throw new UserFacingError(MESSAGING_DENIAL.notFound);
   const ctx = await loadHiringChatContext(conv.orgId, conv.candidateId);
-  if (!ctx) throw new UserFacingError("This chat could not be found.");
+  if (!ctx) throw new UserFacingError(MESSAGING_DENIAL.revokedAccess);
 
   const fromCandidate = session.user.candidateId === ctx.candidate.id;
   if (!fromCandidate) {
@@ -102,9 +110,9 @@ async function authorizeChat(conversationId: string): Promise<ChatAccess> {
       employer.org.id === conv.orgId &&
       employer.can("applications:view") &&
       canSeeJob(employer, ctx.job ?? undefined);
-    if (!allowed) throw new UserFacingError("You can't send messages in this chat.");
+    if (!allowed) throw new UserFacingError(MESSAGING_DENIAL.revokedAccess);
   } else if (ctx.candidate.userId && ctx.candidate.userId !== session.user.id) {
-    throw new UserFacingError("You can't send messages in this chat.");
+    throw new UserFacingError(MESSAGING_DENIAL.revokedAccess);
   }
 
   return {
@@ -116,6 +124,7 @@ async function authorizeChat(conversationId: string): Promise<ChatAccess> {
     candidateName: ctx.candidate.preferredName || ctx.candidate.fullName,
     candidateUserId: ctx.candidate.userId,
     orgName: ctx.org.name,
+    orgMemberUserIds: ctx.orgMemberUserIds,
   };
 }
 
@@ -146,15 +155,15 @@ async function postChatMessage(
       throw new UserFacingError("That message is no longer in this chat.");
     }
 
+    const folderId = chatAttachmentFolderId(access.conv.orgId, access.conv.id);
     const stored: ChatAttachment[] = [];
     try {
       for (const file of files) {
-        // Prefix with orgId so keys never collide across organisations.
-        const saved = await storeChatUpload(file, `${access.conv.orgId}_${access.conv.id}`);
+        const saved = await storeAuthorizedChatUpload(file, folderId);
         stored.push({ id: newId("att"), ...saved });
       }
     } catch (err) {
-      for (const item of stored) deleteStoredDocument(item.storageKey);
+      for (const item of stored) await deleteChatAttachment(item.storageKey);
       if (err instanceof UploadError) throw new UserFacingError(err.message);
       throw err;
     }
@@ -173,7 +182,7 @@ async function postChatMessage(
     const repo = getMessagingRepo();
     const result = await repo.appendHiringMessage(conversationId, message);
     if (!result.created) {
-      for (const item of stored) deleteStoredDocument(item.storageKey);
+      for (const item of stored) await deleteChatAttachment(item.storageKey);
       return undefined;
     }
 
@@ -191,29 +200,40 @@ async function postChatMessage(
 
     const previewSource = text || messagePreview({ body: "", attachments: stored });
     const preview = previewSource.length > 140 ? `${previewSource.slice(0, 137)}…` : previewSource;
-    demoSideEffect(() => {
-      const state = db();
-      if (access.fromCandidate) {
-        for (const member of state.members.filter((m) => m.orgId === access.conv.orgId && m.userId !== access.sessionUserId)) {
-          notify({
-            userId: member.userId,
-            kind: "message",
-            title: `${access.candidateName} sent a message`,
-            body: preview,
-            href: `/employer/candidates/${access.appId}/chat`,
-          });
-        }
-      } else if (access.candidateUserId && access.candidateUserId !== access.sessionUserId) {
-        notify({
-          userId: access.candidateUserId,
+    if (access.fromCandidate) {
+      for (const memberUserId of access.orgMemberUserIds) {
+        if (memberUserId === access.sessionUserId) continue;
+        await emitNotification({
+          orgId: access.conv.orgId,
+          userId: memberUserId,
           kind: "message",
-          section: "job_search",
-          title: `${access.senderName} from ${access.orgName} messaged you`,
+          title: `${access.candidateName} sent a message`,
           body: preview,
-          href: `/candidate/messages/${access.conv.id}`,
+          href: `/employer/candidates/${access.appId}/chat`,
+          idempotencyKey: `hire-msg:${message.id}:u:${memberUserId}`,
+          channels: ["in_app"],
         });
       }
-      commit();
+    } else if (access.candidateUserId && access.candidateUserId !== access.sessionUserId) {
+      await emitNotification({
+        orgId: access.conv.orgId,
+        userId: access.candidateUserId,
+        kind: "message",
+        section: "job_search",
+        title: `${access.senderName} from ${access.orgName} messaged you`,
+        body: preview,
+        href: `/candidate/messages/${access.conv.id}`,
+        idempotencyKey: `hire-msg:${message.id}:u:${access.candidateUserId}`,
+        channels: ["in_app"],
+      });
+    }
+    await recordAuditEvent({
+      orgId: access.conv.orgId,
+      actorId: access.sessionUserId,
+      action: "message.sent",
+      targetType: "conversation",
+      targetId: access.conv.id,
+      detail: stored.length ? `attachments=${stored.length}` : undefined,
     });
 
     refreshChat(access.appId);
@@ -272,7 +292,7 @@ export async function unsendChatMessage(conversationId: string, messageId: strin
       throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be unsent.");
     }
     await getMessagingRepo().updateHiringMessage(conversationId, draft);
-    for (const item of removed) deleteStoredDocument(item.storageKey);
+    for (const item of removed) await deleteChatAttachment(item.storageKey);
     refreshChat(access.appId);
     return undefined;
   });
@@ -296,8 +316,9 @@ export async function forwardChatMessage(conversationId: string, messageId: stri
     const target = await authorizeChat(targetConversationId);
     if (target.conv.id === access.conv.id) throw new UserFacingError("Choose a different chat.");
     const copies: ChatAttachment[] = [];
+    const targetFolder = chatAttachmentFolderId(target.conv.orgId, target.conv.id);
     for (const item of source.attachments ?? []) {
-      const copied = copyChatFile(item.storageKey, `${target.conv.orgId}_${target.conv.id}`);
+      const copied = await copyAuthorizedChatFile(item.storageKey, targetFolder);
       if (copied) copies.push({ ...item, id: newId("att"), storageKey: copied.storageKey });
     }
     const now = new Date().toISOString();
@@ -327,16 +348,16 @@ export async function forwardChatMessage(conversationId: string, messageId: stri
 export async function markConversationRead(conversationId: string): Promise<ActionResult> {
   return run(async () => {
     const session = await getSessionUser();
-    if (!session) throw new UserFacingError("Sign in to continue.");
+    if (!session) throw new UserFacingError(MESSAGING_DENIAL.sessionExpired);
     const conv = await getConversation(conversationId);
-    if (!conv) throw new UserFacingError("This chat could not be found.");
+    if (!conv) throw new UserFacingError(MESSAGING_DENIAL.notFound);
 
     const now = new Date().toISOString();
     const fromCandidate = session.user.candidateId === conv.candidateId;
 
     if (fromCandidate) {
       const ctx = await loadHiringChatContext(conv.orgId, conv.candidateId);
-      if (!ctx || ctx.candidate.userId !== session.user.id) throw new UserFacingError("You can't open this chat.");
+      if (!ctx || ctx.candidate.userId !== session.user.id) throw new UserFacingError(MESSAGING_DENIAL.revokedAccess);
       await getMessagingRepo().updateHiringConversationMeta({
         id: conv.id,
         candidateStarred: conv.candidateStarred,
@@ -345,15 +366,10 @@ export async function markConversationRead(conversationId: string): Promise<Acti
         employerLastReadAt: conv.employerLastReadAt,
         updatedAt: conv.updatedAt,
       });
-      demoSideEffect(() => {
-        for (const n of db().notifications) {
-          if (n.userId === session.user.id && n.kind === "message" && !n.readAt && n.href?.includes(conversationId)) n.readAt = now;
-        }
-        commit();
-      });
+      await markMessageNotificationsRead(conversationId);
     } else {
       const employer = await getEmployerContext();
-      if (!employer || employer.org.id !== conv.orgId) throw new UserFacingError("You can't open this chat.");
+      if (!employer || employer.org.id !== conv.orgId) throw new UserFacingError(MESSAGING_DENIAL.revokedAccess);
       await getMessagingRepo().updateHiringConversationMeta({
         id: conv.id,
         candidateStarred: conv.candidateStarred,
@@ -363,12 +379,7 @@ export async function markConversationRead(conversationId: string): Promise<Acti
         updatedAt: conv.updatedAt,
       });
       const app = await loadLatestApplication(conv.orgId, conv.candidateId);
-      demoSideEffect(() => {
-        for (const n of db().notifications) {
-          if (n.userId === session.user.id && n.kind === "message" && !n.readAt && app && n.href?.includes(app.id)) n.readAt = now;
-        }
-        commit();
-      });
+      await markMessageNotificationsRead(app?.id ?? conversationId);
     }
 
     return undefined;
@@ -399,9 +410,9 @@ export async function markConversationUnread(conversationId: string): Promise<Ac
 export async function toggleConversationStarred(conversationId: string): Promise<ActionResult<{ starred: boolean }>> {
   return run(async () => {
     const session = await getSessionUser();
-    if (!session) throw new UserFacingError("Sign in to continue.");
+    if (!session) throw new UserFacingError(MESSAGING_DENIAL.sessionExpired);
     const conv = await getConversation(conversationId);
-    if (!conv) throw new UserFacingError("This chat could not be found.");
+    if (!conv) throw new UserFacingError(MESSAGING_DENIAL.notFound);
     const repo = getMessagingRepo();
 
     if (session.user.candidateId === conv.candidateId) {
@@ -421,7 +432,7 @@ export async function toggleConversationStarred(conversationId: string): Promise
 
     const employer = await getEmployerContext();
     if (!employer || employer.org.id !== conv.orgId || !employer.can("applications:view")) {
-      throw new UserFacingError("You can't update this chat.");
+      throw new UserFacingError(MESSAGING_DENIAL.revokedAccess);
     }
     const starred = !conv.employerStarred;
     await repo.updateHiringConversationMeta({

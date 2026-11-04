@@ -24,7 +24,7 @@ function refresh() {
 export async function answerMyClarification(clarificationId: string, value: string | number | boolean): Promise<ActionResult> {
   return run(async () => {
     const { candidate } = await requireCandidate();
-    answerClarification({ clarificationId: String(clarificationId), candidateId: candidate.id, value });
+    await answerClarification({ clarificationId: String(clarificationId), candidateId: candidate.id, value });
     refresh();
     return undefined;
   });
@@ -33,7 +33,7 @@ export async function answerMyClarification(clarificationId: string, value: stri
 export async function declineMyClarification(clarificationId: string): Promise<ActionResult> {
   return run(async () => {
     const { candidate } = await requireCandidate();
-    declineClarification({ clarificationId: String(clarificationId), candidateId: candidate.id });
+    await declineClarification({ clarificationId: String(clarificationId), candidateId: candidate.id });
     refresh();
     return undefined;
   });

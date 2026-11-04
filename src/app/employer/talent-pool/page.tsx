@@ -71,7 +71,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
     page,
     pageSize: MARKETPLACE_PAGE_SIZE,
   };
-  const result = searchMarketplace(ctx.org.id, filters);
+  const result = await searchMarketplace(ctx.org.id, filters);
   const pools = state.talentPools.filter((p) => p.orgId === ctx.org.id);
   const openJobs = visibleJobs(ctx)
     .filter((j) => j.status === "open")

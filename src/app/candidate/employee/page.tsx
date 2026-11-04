@@ -363,7 +363,7 @@ export default async function CandidateEmployeePage({
   const wantsEnquiry = !!(aboutParam && aboutIdParam);
   const enquiry =
     wantsEnquiry && employee
-      ? loadAuthorisedRecordEnquiry({
+      ? await loadAuthorisedRecordEnquiry({
           actorUserId: user.id,
           side: "employee",
           orgId: employee.orgId,
@@ -1201,7 +1201,13 @@ export default async function CandidateEmployeePage({
                   const myRequests = extraHoursRequests;
                   const open =
                     demoState != null
-                      ? gapQueue(demoState, employee.orgId).filter((g) => new Date(g.startsAt) > new Date())
+                      ? gapQueue(demoState, employee.orgId).filter((g) => {
+                          if (new Date(g.startsAt) <= new Date()) return false;
+                          const shift = demoState.shiftDemands?.find((s) => s.id === g.shiftId);
+                          if (!shift) return false;
+                          const option = internalOptions(demoState, shift).find((o) => o.employeeId === employee.id);
+                          return !!option && option.status !== "unavailable";
+                        })
                       : [];
                   return open.length ? (
                     <ul className="space-y-1.5 text-sm">

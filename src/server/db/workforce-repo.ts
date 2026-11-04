@@ -3,11 +3,15 @@ import type {
   AttendanceCorrection,
   AttendanceCorrectionStatus,
   AttendanceEvent,
+  Contract,
   Employee,
   ExtraHoursRequest,
   ExtraHoursStatus,
+  Offer,
   OffboardingCase,
   OffboardingCaseStatus,
+  OnboardingTask,
+  PayrollProfile,
   ScheduledWorkforceJob,
   ShiftAssignment,
   ShiftDemand,
@@ -211,4 +215,50 @@ export interface WorkforceRepo {
   /** Extend the lease on a claimed running job (heartbeat). */
   heartbeatScheduledJob(id: string, leaseExpiresAt: Date): Promise<void>;
   updateScheduledJob(job: ScheduledWorkforceJob): Promise<ScheduledWorkforceJob>;
+
+  // ---- Offers / contracts / onboarding (post-accept employment pipeline) ----
+  listOffers(orgId: string, opts?: { applicationId?: string }): Promise<Offer[]>;
+  getOffer(orgId: string, offerId: string): Promise<Offer | null>;
+  getOfferById(offerId: string): Promise<Offer | null>;
+  /**
+   * Insert a new offer revision. Callers withdraw prior issued revisions first
+   * via withdrawIssuedOffersForApplication when issuing.
+   */
+  insertOffer(offer: Offer): Promise<Offer>;
+  upsertOffer(offer: Offer): Promise<Offer>;
+  /** Mark all issued offers for an application as withdrawn (idempotent). */
+  withdrawIssuedOffersForApplication(orgId: string, applicationId: string, at: string): Promise<number>;
+
+  listContracts(orgId: string, opts?: { offerId?: string }): Promise<Contract[]>;
+  getContract(orgId: string, contractId: string): Promise<Contract | null>;
+  getContractById(contractId: string): Promise<Contract | null>;
+  /**
+   * Exactly-once on (offerId, offerRevision) when status is not revoked.
+   * Returns existing non-revoked contract for that revision when present.
+   */
+  insertContract(contract: Contract): Promise<{ contract: Contract; created: boolean }>;
+  upsertContract(contract: Contract): Promise<Contract>;
+
+  listOnboardingTasks(orgId: string, opts?: { employeeId?: string }): Promise<OnboardingTask[]>;
+  getOnboardingTask(orgId: string, taskId: string): Promise<OnboardingTask | null>;
+  upsertOnboardingTask(task: OnboardingTask): Promise<OnboardingTask>;
+
+  getPayrollProfile(orgId: string, employeeId: string): Promise<PayrollProfile | null>;
+  upsertPayrollProfile(profile: PayrollProfile): Promise<PayrollProfile>;
+
+  /** One employee per sourceOfferId — used for idempotent onboarding. */
+  findEmployeeBySourceOffer(orgId: string, offerId: string): Promise<Employee | null>;
+
+  /**
+   * Create/link employment from an accepted offer with seeded onboarding tasks
+   * and a status-only payroll profile. Attaches signed contract.employeeId when present.
+   * Idempotent when an employee already has this sourceOfferId.
+   */
+  commitOnboardingFromOffer(input: {
+    employee: Employee;
+    tasks: OnboardingTask[];
+    payrollProfile: PayrollProfile;
+    signedContractId?: string;
+    mode: "create" | "link";
+  }): Promise<{ employee: Employee; idempotent: boolean }>;
 }

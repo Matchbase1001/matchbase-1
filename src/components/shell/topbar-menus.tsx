@@ -150,10 +150,9 @@ export function UserMenu({
             {PERSONAS.map((p) => (
               <DropdownMenuItem
                 key={p.id}
-                onSelect={() => {
-                  const fd = new FormData();
-                  fd.set("persona", p.id);
-                  void demoLogin(fd);
+                onSelect={(event) => {
+                  event.preventDefault();
+                  void demoLogin({ persona: p.id });
                 }}
               >
                 <UserRound /> <span className="flex-1">{p.label}</span>

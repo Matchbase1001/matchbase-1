@@ -1,10 +1,16 @@
 import "server-only";
+import { demoHiringRepo } from "./demo-hiring-repo";
 import { demoMessagingRepo } from "./demo-messaging-repo";
+import { demoNotificationsRepo } from "./demo-notifications-repo";
 import { demoWorkforceRepo } from "./demo-workforce-repo";
 import { assertProductionStorageConfigured, dataMode, type DataMode } from "./mode";
+import { createSupabaseHiringRepo } from "./supabase-hiring-repo";
 import { createSupabaseMessagingRepo } from "./supabase-messaging-repo";
+import { createSupabaseNotificationsRepo } from "./supabase-notifications-repo";
 import { createSupabaseWorkforceRepo } from "./supabase-workforce-repo";
+import type { HiringRepo } from "./hiring-repo";
 import type { MessagingRepo } from "./messaging-repo";
+import type { NotificationsRepo } from "./notifications-repo";
 import type { WorkforceRepo } from "./workforce-repo";
 
 export { StorageError, isStorageError, type StorageErrorCode } from "./errors";
@@ -17,15 +23,23 @@ export {
   type SupabaseEnvCredentials,
 } from "./mode";
 export type { WorkforceRepo } from "./workforce-repo";
+export type { HiringRepo } from "./hiring-repo";
 export type { MessagingRepo, AppendMessageResult, HiringConversationMeta } from "./messaging-repo";
+export type { NotificationsRepo, EnqueueOutboxResult } from "./notifications-repo";
 export { createDemoWorkforceRepo, demoWorkforceRepo, ensureDemoWorkforceSeeded } from "./demo-workforce-repo";
+export { createDemoHiringRepo, demoHiringRepo } from "./demo-hiring-repo";
 export { createDemoMessagingRepo, demoMessagingRepo } from "./demo-messaging-repo";
+export { createDemoNotificationsRepo, demoNotificationsRepo } from "./demo-notifications-repo";
 export { createSupabaseWorkforceRepo } from "./supabase-workforce-repo";
+export { createSupabaseHiringRepo } from "./supabase-hiring-repo";
 export { createSupabaseMessagingRepo } from "./supabase-messaging-repo";
+export { createSupabaseNotificationsRepo } from "./supabase-notifications-repo";
 
 let cached: { mode: DataMode; repo: WorkforceRepo } | null = null;
 let cachedJobs: { mode: DataMode; repo: WorkforceRepo } | null = null;
 let cachedMessaging: { mode: DataMode; repo: MessagingRepo } | null = null;
+let cachedNotifications: { mode: DataMode; repo: NotificationsRepo } | null = null;
+let cachedHiring: { mode: DataMode; repo: HiringRepo } | null = null;
 
 /**
  * Returns the workforce repository for the active data mode.
@@ -72,6 +86,24 @@ export function getJobsWorkforceRepo(): WorkforceRepo {
 }
 
 /**
+ * Returns the hiring / marketplace repository for the active data mode.
+ * supabase → never falls back to the demo store.
+ */
+export function getHiringRepo(): HiringRepo {
+  const mode = dataMode();
+  if (cachedHiring?.mode === mode) return cachedHiring.repo;
+
+  if (mode === "demo") {
+    cachedHiring = { mode, repo: demoHiringRepo };
+    return cachedHiring.repo;
+  }
+
+  assertProductionStorageConfigured();
+  cachedHiring = { mode, repo: createSupabaseHiringRepo() };
+  return cachedHiring.repo;
+}
+
+/**
  * Returns the messaging repository for the active data mode.
  * supabase → never falls back to the demo store.
  */
@@ -89,9 +121,29 @@ export function getMessagingRepo(): MessagingRepo {
   return cachedMessaging.repo;
 }
 
+/**
+ * Returns the notifications / audit repository for the active data mode.
+ * supabase → service-role writes; never falls back to the demo store.
+ */
+export function getNotificationsRepo(): NotificationsRepo {
+  const mode = dataMode();
+  if (cachedNotifications?.mode === mode) return cachedNotifications.repo;
+
+  if (mode === "demo") {
+    cachedNotifications = { mode, repo: demoNotificationsRepo };
+    return cachedNotifications.repo;
+  }
+
+  assertProductionStorageConfigured();
+  cachedNotifications = { mode, repo: createSupabaseNotificationsRepo() };
+  return cachedNotifications.repo;
+}
+
 /** Test helper: clear the factory cache between mode switches. */
 export function __resetWorkforceRepoCacheForTests() {
   cached = null;
   cachedJobs = null;
   cachedMessaging = null;
+  cachedNotifications = null;
+  cachedHiring = null;
 }

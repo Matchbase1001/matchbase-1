@@ -24,7 +24,7 @@ export default async function EmployerTeamMessagesPage({
   const sp = await searchParams;
   const wantsEnquiry = !!(sp.about && sp.aboutId);
   const enquiry = wantsEnquiry
-    ? loadAuthorisedRecordEnquiry({
+    ? await loadAuthorisedRecordEnquiry({
         actorUserId: ctx.user.id,
         side: "employer",
         orgId: ctx.org.id,

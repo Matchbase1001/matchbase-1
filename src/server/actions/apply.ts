@@ -8,6 +8,7 @@ import { emptyAvailability } from "@/lib/domain/time";
 import { answersToFacts, profileToFacts, validateAnswers, visibleQuestions } from "@/lib/forms/questions";
 import { APPLICANT_STATUS_PURPOSE, createToken, verifyToken } from "@/server/auth/tokens";
 import { requireCandidate } from "@/server/auth/session";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
 import { ApplicationError, jobOpenForApplications, submitApplication } from "@/server/services/applications";
 import { answerClarification, declineClarification } from "@/server/services/clarifications";
@@ -79,7 +80,7 @@ function wrapErrors<T>(fn: () => Promise<T>) {
  */
 export async function submitHostedApplication(form: FormData): Promise<ApplyResult> {
   const slug = String(form.get("slug") ?? "");
-  const job = db().jobs.find((j) => j.slug === slug);
+  const job = (await getHiringRepo().getJobBySlug(slug)) ?? (dataMode() === "demo" ? db().jobs.find((j) => j.slug === slug) : undefined);
   if (!job) return { ok: false, error: "This job could not be found." };
 
   const contact = contactSchema.safeParse({
@@ -109,8 +110,8 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
   }
 
   return wrapErrors(async () => {
-    const state = db();
-    const org = state.organisations.find((o) => o.id === job.orgId)!;
+    const repo = getHiringRepo();
+    const orgName = dataMode() === "demo" ? (db().organisations.find((o) => o.id === job.orgId)?.name ?? "employer") : "employer";
     const documents = await collectDocuments(job, form, validated.value);
     const now = new Date();
     const facts = answersToFacts(job, job.questions, validated.value, now);
@@ -134,7 +135,7 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
       preferences: { desiredTitles: [], industries: [], employmentTypes: [], arrangements: [], preferredLocations: [], willingToRelocate: false },
       marketplace: { discoverable: false, paused: false, hiddenOrgIds: [] },
       consents: [
-        { id: newId("con"), type: "application_processing", granted: true, at, context: `Applied to ${job.title} at ${org.name}` },
+        { id: newId("con"), type: "application_processing", granted: true, at, context: `Applied to ${job.title} at ${orgName}` },
         { id: newId("con"), type: "clarification_messages", granted: followUps, at, context: `Follow-up questions about the ${job.title} application` },
       ],
       notificationPrefs: { inApp: false, email: false, clarificationRequests: followUps, invitations: false, jobRecommendations: false, maxClarificationsPerWeek: 3 },
@@ -145,14 +146,19 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
       applicantOnly: true,
       isDemo: false,
     };
-    state.candidates.push(candidate);
+    await repo.upsertCandidate(candidate);
     const rawSource = String(form.get("source") ?? "hosted_form");
     const source = PUBLIC_SOURCES.find((s) => s === rawSource) ?? "hosted_form";
     let result;
     try {
-      result = submitApplication({ job, candidate, facts, answers: validated.value, source, documents });
+      result = await submitApplication({ job, candidate, facts, answers: validated.value, source, documents });
     } catch (err) {
-      state.candidates.splice(state.candidates.indexOf(candidate), 1);
+      // Best-effort: leave orphan applicant-only candidate rather than inventing deletes under RLS.
+      if (dataMode() === "demo") {
+        const state = db();
+        const idx = state.candidates.indexOf(candidate);
+        if (idx >= 0) state.candidates.splice(idx, 1);
+      }
       throw err;
     }
     const token = createToken(APPLICANT_STATUS_PURPOSE, result.application.id);
@@ -163,7 +169,8 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
 /** Signed-in candidates apply with their reusable profile plus the job's form answers. */
 export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
   const { candidate } = await requireCandidate();
-  const job = db().jobs.find((j) => j.id === String(form.get("jobId") ?? ""));
+  const repo = getHiringRepo();
+  const job = await repo.getJobById(String(form.get("jobId") ?? ""));
   if (!job) return { ok: false, error: "This job could not be found." };
   let answers: Record<string, unknown>;
   try {
@@ -177,23 +184,39 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
     const documents = await collectDocuments(job, form, validated.value, candidate.resume);
     const now = new Date();
     const facts = { ...profileToFacts(candidate), ...answersToFacts(job, job.questions, validated.value, now, candidate.availability) };
-    const invitation = db().candidateInvitations.find((i) => i.candidateId === candidate.id && i.jobId === job.id && (i.status === "pending" || i.status === "info_requested"));
-    const result = submitApplication({ job, candidate, facts, answers: validated.value, source: invitation ? "marketplace_invite" : "hosted_form", documents });
-    const org = db().organisations.find((o) => o.id === job.orgId);
-    candidate.consents.push({ id: newId("con"), type: "application_processing", granted: true, at: now.toISOString(), context: `Applied to ${job.title} at ${org?.name ?? "employer"}` });
+    const invitations = await repo.listInvitations({ candidateId: candidate.id });
+    const invitation = invitations.find((i) => i.jobId === job.id && (i.status === "pending" || i.status === "info_requested"));
+    const result = await submitApplication({
+      job,
+      candidate,
+      facts,
+      answers: validated.value,
+      source: invitation ? "marketplace_invite" : "hosted_form",
+      documents,
+    });
+    const orgName = dataMode() === "demo" ? db().organisations.find((o) => o.id === job.orgId)?.name : undefined;
+    candidate.consents.push({
+      id: newId("con"),
+      type: "application_processing",
+      granted: true,
+      at: now.toISOString(),
+      context: `Applied to ${job.title} at ${orgName ?? "employer"}`,
+    });
+    await repo.upsertCandidate(candidate);
     if (invitation) {
       invitation.status = "accepted";
       invitation.respondedAt = now.toISOString();
+      await repo.upsertInvitation(invitation);
     }
-    commit();
+    if (dataMode() === "demo") commit();
     revalidatePath("/candidate", "layout");
     return { applicationId: result.application.id, questionsAsked: result.clarifications.length };
   });
 }
 
-function applicationFromToken(token: string) {
+async function applicationFromToken(token: string) {
   const appId = verifyToken(APPLICANT_STATUS_PURPOSE, token);
-  const app = appId ? db().applications.find((a) => a.id === appId) : undefined;
+  const app = appId ? await getHiringRepo().getApplicationById(appId) : null;
   if (!app) throw new UserFacingError("This link is invalid or has expired.");
   return app;
 }
@@ -202,10 +225,10 @@ function applicationFromToken(token: string) {
 export async function answerViaStatusLink(token: string, clarificationId: string, value: string | number | boolean): Promise<ActionResult> {
   return run(async () => {
     if (!rateLimit(`status:${token.slice(0, 24)}`, 30, 10 * 60_000).ok) throw new UserFacingError("Too many attempts. Please wait a few minutes.");
-    const app = applicationFromToken(token);
-    const clar = db().clarifications.find((c) => c.id === clarificationId && c.applicationId === app.id);
-    if (!clar) throw new UserFacingError("This question could not be found.");
-    answerClarification({ clarificationId: clar.id, candidateId: app.candidateId, value });
+    const app = await applicationFromToken(token);
+    const clar = await getHiringRepo().getClarificationById(clarificationId);
+    if (!clar || clar.applicationId !== app.id) throw new UserFacingError("This question could not be found.");
+    await answerClarification({ clarificationId: clar.id, candidateId: app.candidateId, value });
     revalidatePath(`/status/${token}`);
     return undefined;
   });
@@ -213,10 +236,10 @@ export async function answerViaStatusLink(token: string, clarificationId: string
 
 export async function declineViaStatusLink(token: string, clarificationId: string): Promise<ActionResult> {
   return run(async () => {
-    const app = applicationFromToken(token);
-    const clar = db().clarifications.find((c) => c.id === clarificationId && c.applicationId === app.id);
-    if (!clar) throw new UserFacingError("This question could not be found.");
-    declineClarification({ clarificationId: clar.id, candidateId: app.candidateId });
+    const app = await applicationFromToken(token);
+    const clar = await getHiringRepo().getClarificationById(clarificationId);
+    if (!clar || clar.applicationId !== app.id) throw new UserFacingError("This question could not be found.");
+    await declineClarification({ clarificationId: clar.id, candidateId: app.candidateId });
     revalidatePath(`/status/${token}`);
     return undefined;
   });

@@ -55,11 +55,14 @@ begin
   end if;
 end $$;
 
+-- Drop legacy status check BEFORE remapping values (pending→requested would
+-- otherwise violate shift_swap_requests_status_check from 20261103000002).
+alter table public.shift_swap_requests drop constraint if exists shift_swap_requests_status_check;
+
 -- Normalize legacy statuses → domain ShiftSwapStatus.
 update public.shift_swap_requests set status = 'requested' where status = 'pending';
 update public.shift_swap_requests set status = 'withdrawn' where status = 'cancelled';
 
-alter table public.shift_swap_requests drop constraint if exists shift_swap_requests_status_check;
 alter table public.shift_swap_requests
   alter column status set default 'requested';
 alter table public.shift_swap_requests

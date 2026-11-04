@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { zonedLocalToUtc } from "@/lib/domain/tz";
 import { assertJobAccess, requireCandidate, requireEmployer } from "@/server/auth/session";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
-import { audit, notify } from "@/server/services/audit";
+import { emitNotification, recordAuditEvent } from "@/server/services/notifications";
 import { moveStage } from "@/server/services/clarifications";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -29,21 +30,23 @@ function refresh(applicationId?: string) {
 export async function scheduleInterview(applicationId: string, input: ScheduleInput): Promise<ActionResult<{ id: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("interviews:manage");
-    const state = db();
-    const app = state.applications.find((a) => a.id === applicationId);
-    const job = assertJobAccess(ctx, app ? state.jobs.find((j) => j.id === app.jobId) : undefined);
+    const repo = getHiringRepo();
+    const app = await repo.getApplication(ctx.org.id, applicationId);
+    const job = assertJobAccess(ctx, app ? (await repo.getJob(ctx.org.id, app.jobId)) ?? undefined : undefined);
     if (!app || app.stage === "closed" || app.stage === "hired") throw new UserFacingError("Interviews can only be scheduled for active applications.");
     const v = scheduleSchema.parse(input);
     const tz = ctx.org.settings.timezone;
     const scheduledAt = zonedLocalToUtc(v.local, tz);
     if (!scheduledAt) throw new UserFacingError("That date and time isn't valid.");
     if (Date.parse(scheduledAt) < Date.now()) throw new UserFacingError("Choose a time in the future.");
-    const members = new Set(state.members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
-    if (v.interviewerIds.some((id) => !members.has(id))) throw new UserFacingError("Interviewers must be members of your organisation.");
+    if (dataMode() === "demo") {
+      const members = new Set(db().members.filter((m) => m.orgId === ctx.org.id).map((m) => m.userId));
+      if (v.interviewerIds.some((id) => !members.has(id))) throw new UserFacingError("Interviewers must be members of your organisation.");
+    }
 
     const now = new Date().toISOString();
     const id = newId("int");
-    state.interviews.push({
+    await repo.insertInterview({
       id,
       orgId: ctx.org.id,
       jobId: job.id,
@@ -61,19 +64,32 @@ export async function scheduleInterview(applicationId: string, input: ScheduleIn
       createdAt: now,
       updatedAt: now,
     });
-    if (app.stage !== "interview" && app.stage !== "offer") moveStage(app, "interview", ctx.user.id, "Interview proposed");
-    const cand = state.candidates.find((c) => c.id === app.candidateId);
-    if (cand?.userId)
-      notify({
+    if (app.stage !== "interview" && app.stage !== "offer") {
+      moveStage(app, "interview", ctx.user.id, "Interview proposed");
+      await repo.upsertApplication(app);
+    }
+    const cand = await repo.getCandidate(app.candidateId);
+    if (cand?.userId) {
+      await emitNotification({
         userId: cand.userId,
+        orgId: ctx.org.id,
         kind: "interview",
         section: "job_search",
         title: `Interview proposed: ${job.title}`,
         body: `${ctx.org.name} — please confirm or ask to reschedule`,
         href: "/candidate/applications",
+        idempotencyKey: `interview.scheduled:${id}:cand`,
       });
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "interview.scheduled", targetType: "application", targetId: app.id });
-    commit([job.id]);
+    }
+    await recordAuditEvent({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "interview.scheduled",
+      targetType: "application",
+      targetId: app.id,
+      idempotencyKey: `audit:interview.scheduled:${id}`,
+    });
+    if (dataMode() === "demo") commit([job.id]);
     refresh(app.id);
     return { id };
   });
@@ -82,71 +98,118 @@ export async function scheduleInterview(applicationId: string, input: ScheduleIn
 export async function setInterviewStatus(interviewId: string, status: "completed" | "cancelled"): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("interviews:manage");
-    const state = db();
-    const i = state.interviews.find((x) => x.id === interviewId && x.orgId === ctx.org.id);
+    const repo = getHiringRepo();
+    const i = await repo.getInterview(ctx.org.id, interviewId);
     if (!i) throw new UserFacingError("Interview not found.");
-    assertJobAccess(
-      ctx,
-      state.jobs.find((j) => j.id === i.jobId),
-    );
+    assertJobAccess(ctx, (await repo.getJob(ctx.org.id, i.jobId)) ?? undefined);
     if (i.status === "cancelled" || i.status === "completed") throw new UserFacingError("This interview is already closed.");
     i.status = z.enum(["completed", "cancelled"]).parse(status);
     i.updatedAt = new Date().toISOString();
+    await repo.upsertInterview(i);
     if (status === "cancelled") {
-      const cand = state.candidates.find((c) => c.id === i.candidateId);
-      if (cand?.userId) notify({ userId: cand.userId, kind: "interview", title: "Interview cancelled", body: state.jobs.find((j) => j.id === i.jobId)?.title ?? "", href: "/candidate/applications" });
+      const cand = await repo.getCandidate(i.candidateId);
+      if (cand?.userId) {
+        const job = await repo.getJob(ctx.org.id, i.jobId);
+        await emitNotification({
+          userId: cand.userId,
+          orgId: ctx.org.id,
+          kind: "interview",
+          title: "Interview cancelled",
+          body: job?.title ?? "",
+          href: "/candidate/applications",
+          idempotencyKey: `interview.cancelled:${i.id}:cand`,
+        });
+      }
     }
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: `interview.${status}`, targetType: "interview", targetId: i.id });
-    commit();
+    await recordAuditEvent({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: `interview.${status}`,
+      targetType: "interview",
+      targetId: i.id,
+      idempotencyKey: `audit:interview.${status}:${i.id}`,
+    });
+    if (dataMode() === "demo") commit();
     refresh(i.applicationId);
     return undefined;
   });
 }
 
-export async function addInterviewFeedback(interviewId: string, recommendation: "strong_yes" | "yes" | "no" | "strong_no", notes: string): Promise<ActionResult> {
+export async function addInterviewFeedback(
+  interviewId: string,
+  recommendation: "strong_yes" | "yes" | "no" | "strong_no",
+  notes: string,
+): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("feedback:write");
-    const state = db();
-    const i = state.interviews.find((x) => x.id === interviewId && x.orgId === ctx.org.id);
+    const repo = getHiringRepo();
+    const i = await repo.getInterview(ctx.org.id, interviewId);
     if (!i) throw new UserFacingError("Interview not found.");
-    assertJobAccess(
-      ctx,
-      state.jobs.find((j) => j.id === i.jobId),
-    );
+    assertJobAccess(ctx, (await repo.getJob(ctx.org.id, i.jobId)) ?? undefined);
     const text = z.string().trim().min(10, "Add at least a sentence of job-related feedback.").max(3000).parse(notes);
     i.feedback = i.feedback.filter((f) => f.authorId !== ctx.user.id);
-    i.feedback.push({ id: newId("fb"), authorId: ctx.user.id, recommendation: z.enum(["strong_yes", "yes", "no", "strong_no"]).parse(recommendation), notes: text, at: new Date().toISOString() });
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "interview.feedback", targetType: "interview", targetId: i.id });
-    commit();
+    i.feedback.push({
+      id: newId("fb"),
+      authorId: ctx.user.id,
+      recommendation: z.enum(["strong_yes", "yes", "no", "strong_no"]).parse(recommendation),
+      notes: text,
+      at: new Date().toISOString(),
+    });
+    i.updatedAt = new Date().toISOString();
+    await repo.upsertInterview(i);
+    await recordAuditEvent({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "interview.feedback",
+      targetType: "interview",
+      targetId: i.id,
+      idempotencyKey: `audit:interview.feedback:${i.id}:${ctx.user.id}:${i.updatedAt}`,
+    });
+    if (dataMode() === "demo") commit();
     refresh(i.applicationId);
     return undefined;
   });
 }
 
-export async function respondToInterview(interviewId: string, response: "confirmed" | "reschedule_requested", message?: string): Promise<ActionResult> {
+export async function respondToInterview(
+  interviewId: string,
+  response: "confirmed" | "reschedule_requested",
+  message?: string,
+): Promise<ActionResult> {
   return run(async () => {
     const { candidate, user } = await requireCandidate();
-    const state = db();
-    const i = state.interviews.find((x) => x.id === interviewId && x.candidateId === candidate.id);
-    if (!i) throw new UserFacingError("Interview not found.");
+    const repo = getHiringRepo();
+    const i = await repo.getInterviewById(interviewId);
+    if (!i || i.candidateId !== candidate.id) throw new UserFacingError("Interview not found.");
     if (i.status !== "proposed" && i.status !== "confirmed") throw new UserFacingError("This interview can no longer be changed.");
     i.status = z.enum(["confirmed", "reschedule_requested"]).parse(response);
     i.updatedAt = new Date().toISOString();
+    await repo.upsertInterview(i);
     const note = (message ?? "").trim().slice(0, 500);
-    const job = state.jobs.find((j) => j.id === i.jobId);
+    const job = await repo.getJobById(i.jobId);
     for (const userId of i.interviewerIds) {
-      notify({
+      await emitNotification({
         userId,
+        orgId: i.orgId,
         kind: "interview",
         section: "hiring",
         title: response === "confirmed" ? `${candidate.preferredName} confirmed their interview` : `${candidate.preferredName} asked to reschedule`,
         body: note || (job?.title ?? ""),
         href: "/employer/interviews",
         actionRequired: response === "reschedule_requested",
+        idempotencyKey: `interview.${response}:${i.id}:${userId}`,
       });
     }
-    audit({ orgId: i.orgId, actorId: user.id, action: `interview.${response}`, targetType: "interview", targetId: i.id, detail: note || undefined });
-    commit();
+    await recordAuditEvent({
+      orgId: i.orgId,
+      actorId: user.id,
+      action: `interview.${response}`,
+      targetType: "interview",
+      targetId: i.id,
+      detail: note || undefined,
+      idempotencyKey: `audit:interview.${response}:${i.id}`,
+    });
+    if (dataMode() === "demo") commit();
     refresh(i.applicationId);
     return undefined;
   });

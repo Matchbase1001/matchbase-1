@@ -6,17 +6,45 @@ import {
   type EnquiryAbout,
   type EnquiryActor,
   type RecordEnquiryResult,
+  type RecordEnquiryState,
 } from "@/lib/workforce/record-enquiry";
-import { dataMode } from "@/server/db";
+import { dataMode, getWorkforceRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadOrganisationBrief } from "@/server/queries/workplace";
 import { wf } from "@/server/services/workforce";
+
+async function loadSupabaseEnquiryState(orgId: string): Promise<RecordEnquiryState> {
+  const repo = getWorkforceRepo();
+  const [employees, timesheets, corrections, assignments, shifts] = await Promise.all([
+    repo.listEmployees(orgId),
+    repo.listTimesheets(orgId),
+    repo.listAttendanceCorrections(orgId),
+    repo.listShiftAssignments(orgId),
+    repo.listShiftDemands(orgId),
+  ]);
+  // Touch org brief so missing workplaces fail clearly rather than inventing labels.
+  await loadOrganisationBrief(orgId);
+  return {
+    employees,
+    timesheets,
+    attendanceCorrections: corrections,
+    shiftAssignments: assignments,
+    shiftDemands: shifts,
+    // Payslips / pay runs / members remain incomplete under supabase — omit rather than invent.
+    payslips: [],
+    payRuns: [],
+    members: [],
+    permissionSets: [],
+    users: employees.filter((e) => e.userId).map((e) => ({ id: e.userId!, name: e.fullName })),
+  };
+}
 
 /**
  * Load an authorised record-enquiry subject for Messages.
- * Demo store today; production workforce adapters do not yet expose team chat,
- * so enquiry resolution stays on the same demo graph as TeamSection.
+ * Demo: full graph via wf(db()). Supabase: workforce repo subjects (timesheet/shift/correction);
+ * payslip enquiry still incomplete until payslip adapter ships.
  */
-export function loadAuthorisedRecordEnquiry(args: {
+export async function loadAuthorisedRecordEnquiry(args: {
   actorUserId: string;
   side: "employer" | "employee";
   orgId?: string;
@@ -25,18 +53,11 @@ export function loadAuthorisedRecordEnquiry(args: {
   about?: string | null;
   aboutId?: string | null;
   employmentId?: string;
-}): RecordEnquiryResult {
+}): Promise<RecordEnquiryResult> {
   if (!args.about || !args.aboutId) {
     return { ok: false, reason: "invalid" };
   }
 
-  // Team messaging + enquiry subjects are demo-backed. Avoid inventing a
-  // production card when the chat pane itself is not wired.
-  if (dataMode() !== "demo") {
-    return { ok: false, reason: "not_found", about: args.about as EnquiryAbout, aboutId: args.aboutId };
-  }
-
-  const state = wf(db());
   const actor: EnquiryActor = {
     userId: args.actorUserId,
     side: args.side,
@@ -44,6 +65,27 @@ export function loadAuthorisedRecordEnquiry(args: {
     permissions: args.permissions,
     isOrgMember: args.isOrgMember,
   };
+
+  if (dataMode() === "demo") {
+    return resolveRecordEnquiry({
+      state: wf(db()),
+      actor,
+      about: args.about,
+      aboutId: args.aboutId,
+      employmentId: args.employmentId,
+    });
+  }
+
+  if (!args.orgId) {
+    return { ok: false, reason: "not_found", about: args.about as EnquiryAbout, aboutId: args.aboutId };
+  }
+
+  if (args.about === "payslip") {
+    // Payslip storage adapter still D — do not invent from demo.
+    return { ok: false, reason: "not_found", about: "payslip", aboutId: args.aboutId };
+  }
+
+  const state = await loadSupabaseEnquiryState(args.orgId);
   return resolveRecordEnquiry({
     state,
     actor,

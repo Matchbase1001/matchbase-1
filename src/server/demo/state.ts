@@ -127,6 +127,8 @@ export interface DemoState {
   /** Super sandbox submissions (separate from wage payment). */
   superSandboxSubmissions?: import("@/lib/domain/workforce").SuperSandboxSubmission[];
   outboxEvents?: OutboxEvent[];
+  /** Durable notification fan-out queue (demo parity with notification_outbox). */
+  notificationOutbox?: import("@/lib/notifications/types").NotificationOutboxEvent[];
   /** Workplace team messaging (employment-authorised; separate from hiring conversations). */
   teamConversations?: import("@/lib/domain/workforce").TeamConversation[];
   /** Candidate-owned personal entitlements (e.g. Matchbase Plus). Never client-supplied. */

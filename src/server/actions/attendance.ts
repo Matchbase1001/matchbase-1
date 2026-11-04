@@ -8,8 +8,16 @@ import { dataMode, getWorkforceRepo } from "@/server/db";
 import { listEmploymentsForUser, loadOrganisationBrief } from "@/server/queries/workplace";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
-import { workforceAudit } from "@/server/services/workforce";
-import { notify, notifyOrgMembers } from "@/server/services/audit";
+import {
+  clearWorkplaceNotificationSource,
+  emitEmployeeNotification,
+  emitWorkplaceOrgNotify,
+  recordWorkplaceAudit,
+} from "@/server/services/workplace-notify";
+import {
+  attendanceCorrectionSourceKey,
+  timesheetSourceKey,
+} from "@/lib/notifications/idempotency";
 import {
   completedIntervalForClockOutEvent,
   completedIntervalFromEvents,
@@ -21,11 +29,6 @@ import {
 import { findOpenTimesheetForAssignment, mergeAttendanceOntoTimesheet } from "@/lib/workforce/payable-time";
 import type { AttendanceCorrection, AttendanceEvent, Employee, Timesheet } from "@/lib/domain/workforce";
 import { employerTimesheetsHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
-
-/** Demo-store audit/notify helpers still call db() — never invoke under supabase. */
-function demoSideEffect(fn: () => void) {
-  if (dataMode() === "demo") fn();
-}
 
 const now = () => new Date().toISOString();
 
@@ -203,26 +206,26 @@ async function buildSubmittedTimesheetFromClockOut(args: {
     const saved = await repo.upsertTimesheet(updated, { expectedVersion: existing.version });
     if (merged.invalidatedPayRunId) {
       await invalidateReservedPayRun(args.employee.orgId, merged.invalidatedPayRunId, at);
-      demoSideEffect(() =>
-        workforceAudit(
-          args.employee.orgId,
-          args.actorId,
-          "payrun.needs_recalculation",
-          merged.invalidatedPayRunId!,
-          `timesheet ${saved.id} payable inputs changed after reservation`,
-        ),
-      );
+      await recordWorkplaceAudit({
+        orgId: args.employee.orgId,
+        actorId: args.actorId,
+        action: "payrun.needs_recalculation",
+        targetType: "workforce",
+        targetId: merged.invalidatedPayRunId,
+        detail: `timesheet ${saved.id} payable inputs changed after reservation`,
+        idempotencyKey: `audit:payrun.needs_recalculation:${merged.invalidatedPayRunId}:${saved.id}`,
+      });
     }
     if (merged.outcome === "approval_revoked") {
-      demoSideEffect(() =>
-        workforceAudit(
-          args.employee.orgId,
-          args.actorId,
-          "timesheet.approval_revoked",
-          saved.id,
-          `payable inputs changed; prior approval retained as snapshot`,
-        ),
-      );
+      await recordWorkplaceAudit({
+        orgId: args.employee.orgId,
+        actorId: args.actorId,
+        action: "timesheet.approval_revoked",
+        targetType: "workforce",
+        targetId: saved.id,
+        detail: `payable inputs changed; prior approval retained as snapshot`,
+        idempotencyKey: `audit:timesheet.approval_revoked:${saved.id}:${saved.version}`,
+      });
     }
     const notifySubmission =
       merged.outcome === "updated" ||
@@ -281,33 +284,36 @@ async function ensureClockOutTimesheet(args: {
     throw new UserFacingError("Clock-out saved, but payable hours could not be built from the punch pair. Retry when online.");
   }
   if (result.notifySubmission && !args.quiet) {
-    demoSideEffect(() => {
-      workforceAudit(
-        args.employee.orgId,
-        args.actorId,
-        "timesheet.submitted",
-        result.timesheet!.id,
-        `${args.employee.fullName} via attendance`,
-      );
-      if (!args.asManager || args.owned) {
-        notifyOrgMembers(
-          args.employee.orgId,
-          {
-            kind: "payroll",
-            section: "workplace",
-            title: `Timesheet submitted: ${args.employee.fullName}`,
-            body: `${result.timesheet!.workplaceLabel} · ${result.timesheet!.startsAt.slice(0, 10)} · from clock punches (not yet approved)`,
-            href: employerTimesheetsHref({
-              employeeId: args.employee.id,
-              timesheetId: result.timesheet!.id,
-              week: weekMondayParam(result.timesheet!.startsAt),
-            }),
-            actionRequired: true,
-          },
-          { exceptUserId: args.actorId },
-        );
-      }
+    const tsId = result.timesheet!.id;
+    await recordWorkplaceAudit({
+      orgId: args.employee.orgId,
+      actorId: args.actorId,
+      action: "timesheet.submitted",
+      targetType: "workforce",
+      targetId: tsId,
+      detail: `${args.employee.fullName} via attendance`,
+      idempotencyKey: `audit:timesheet.submitted:${tsId}`,
     });
+    if (!args.asManager || args.owned) {
+      await emitWorkplaceOrgNotify({
+        orgId: args.employee.orgId,
+        exceptUserId: args.actorId,
+        entry: {
+          kind: "payroll",
+          section: "workplace",
+          title: `Timesheet submitted: ${args.employee.fullName}`,
+          body: `${result.timesheet!.workplaceLabel} · ${result.timesheet!.startsAt.slice(0, 10)} · from clock punches (not yet approved)`,
+          href: employerTimesheetsHref({
+            employeeId: args.employee.id,
+            timesheetId: tsId,
+            week: weekMondayParam(result.timesheet!.startsAt),
+          }),
+          actionRequired: true,
+          sourceKey: timesheetSourceKey(tsId),
+          idempotencyKey: `timesheet.submitted:${tsId}:mgr`,
+        },
+      });
+    }
   }
   return { timesheetId: result.timesheet.id, requiresCorrection: result.requiresCorrection };
 }
@@ -432,8 +438,15 @@ export async function recordAttendanceEvent(
       }
     }
 
-    demoSideEffect(() => workforceAudit(employee.orgId, session.user.id, `attendance.${v.kind}`, saved.id, v.deviceAt));
-    // Demo repo already commits attendance/timesheet writes; persist audit/notify side effects.
+    await recordWorkplaceAudit({
+      orgId: employee.orgId,
+      actorId: session.user.id,
+      action: `attendance.${v.kind}`,
+      targetType: "workforce",
+      targetId: saved.id,
+      detail: v.deviceAt,
+      idempotencyKey: `audit:attendance.${v.kind}:${saved.id}`,
+    });
     if (dataMode() === "demo") commit();
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/payroll/timesheets");
@@ -496,22 +509,31 @@ export async function requestAttendanceCorrection(
       updatedAt: at,
     };
     const saved = await getWorkforceRepo().insertAttendanceCorrection(correction);
-    demoSideEffect(() => {
-      workforceAudit(employee.orgId, session.user.id, "attendance.correction_requested", saved.id, v.reason.slice(0, 80));
-      notifyOrgMembers(
-        employee.orgId,
-        {
-          kind: "payroll",
-          section: "workplace",
-          title: `Attendance correction: ${employee.fullName}`,
-          body: v.reason.slice(0, 140),
-          href: employerTimesheetsHref({ employeeId: employee.id }),
-          actionRequired: true,
-        },
-        { exceptUserId: session.user.id },
-      );
-      commit();
+    const sourceKey = attendanceCorrectionSourceKey(saved.id);
+    await recordWorkplaceAudit({
+      orgId: employee.orgId,
+      actorId: session.user.id,
+      action: "attendance.correction_requested",
+      targetType: "workforce",
+      targetId: saved.id,
+      detail: v.reason.slice(0, 80),
+      idempotencyKey: `audit:attendance.correction_requested:${saved.id}`,
     });
+    await emitWorkplaceOrgNotify({
+      orgId: employee.orgId,
+      exceptUserId: session.user.id,
+      entry: {
+        kind: "payroll",
+        section: "workplace",
+        title: `Attendance correction: ${employee.fullName}`,
+        body: v.reason.slice(0, 140),
+        href: employerTimesheetsHref({ employeeId: employee.id }),
+        actionRequired: true,
+        sourceKey,
+        idempotencyKey: `attendance.correction_requested:${saved.id}:mgr`,
+      },
+    });
+    if (dataMode() === "demo") commit();
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/payroll/timesheets");
     return { correctionId: saved.id };
@@ -572,27 +594,30 @@ export async function reviewAttendanceCorrection(
 
     await repo.upsertAttendanceCorrection(next);
 
-    const notifyEmployee = await repo.getEmployee(ctx.org.id, next.employeeId);
-    demoSideEffect(() => {
-      workforceAudit(
-        ctx.org.id,
-        ctx.user.id,
-        decision === "approve" ? "attendance.correction_approved" : "attendance.correction_rejected",
-        next.id,
-        next.reviewReason ?? "",
-      );
-      if (notifyEmployee?.userId) {
-        notify({
-          userId: notifyEmployee.userId,
-          kind: "payroll",
-          section: "my_job",
-          title: decision === "approve" ? "Attendance correction approved" : "Attendance correction rejected",
-          body: next.reviewReason || next.reason,
-          href: `/candidate/employee?employment=${next.employeeId}&view=time`,
-        });
-      }
-      commit();
+    const employeeForNotify = await repo.getEmployee(ctx.org.id, next.employeeId);
+    const sourceKey = attendanceCorrectionSourceKey(next.id);
+    await recordWorkplaceAudit({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: decision === "approve" ? "attendance.correction_approved" : "attendance.correction_rejected",
+      targetType: "workforce",
+      targetId: next.id,
+      detail: next.reviewReason ?? "",
+      idempotencyKey: `audit:attendance.correction_${decision}:${next.id}`,
     });
+    if (employeeForNotify) {
+      await emitEmployeeNotification(employeeForNotify, {
+        kind: "payroll",
+        section: "my_job",
+        title: decision === "approve" ? "Attendance correction approved" : "Attendance correction rejected",
+        body: next.reviewReason || next.reason,
+        href: `/candidate/employee?employment=${next.employeeId}&view=time`,
+        sourceKey,
+        idempotencyKey: `attendance.correction_${decision}:${next.id}:emp`,
+      });
+    }
+    await clearWorkplaceNotificationSource(sourceKey);
+    if (dataMode() === "demo") commit();
 
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/payroll/timesheets");

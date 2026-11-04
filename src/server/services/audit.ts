@@ -6,10 +6,18 @@ import type { AuditLog, Notification } from "@/lib/domain/types";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { employerNotificationSection } from "@/lib/chat/employer-notifications";
 import { redactSecretsFromText } from "@/lib/vault/redact";
+import { dataMode } from "@/server/db";
+import { StorageError } from "@/server/db/errors";
 import { db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 
 export function audit(entry: Omit<AuditLog, "id" | "at">) {
+  if (dataMode() === "supabase") {
+    throw new StorageError(
+      "audit() is demo-store only under APP_DATA_MODE=supabase — use recordAuditEvent()",
+      "forbidden",
+    );
+  }
   const detail = entry.detail ? redactSecretsFromText(entry.detail) : entry.detail;
   db().auditLogs.unshift({ ...entry, detail, id: newId("aud"), at: new Date().toISOString() });
 }
@@ -22,16 +30,24 @@ function resolveSection(entry: Omit<Notification, "id" | "createdAt">): Notifica
 }
 
 /**
- * In-app notifications only. Email delivery requires a configured provider
- * (EMAIL_PROVIDER); until then nothing is reported as "sent by email".
- * Revalidates shells so unread badges update after events.
+ * Demo in-app notifications only.
+ * Under APP_DATA_MODE=supabase use `emitNotification` / `emitOrgMemberNotifications`
+ * (durable outbox). Email delivery requires EMAIL_PROVIDER — never claimed sent here.
  */
 export function notify(entry: Omit<Notification, "id" | "createdAt" | "section"> & { section?: Notification["section"] }) {
+  if (dataMode() === "supabase") {
+    throw new StorageError(
+      "notify() is demo-store only under APP_DATA_MODE=supabase — use emitNotification()",
+      "forbidden",
+    );
+  }
   const section = resolveSection(entry);
   // Vault guard: never persist TFN/account-shaped digit runs in notification bodies.
   const body = redactSecretsFromText(entry.body);
+  const title = redactSecretsFromText(entry.title);
   db().notifications.unshift({
     ...entry,
+    title,
     body,
     section,
     id: newId("ntf"),
@@ -58,12 +74,18 @@ export type NotifyOrgMembersOpts = {
   redactedBody?: string;
 };
 
-/** Notify organisation members (optional exclude / permission gate). Used for hiring/workplace alerts. */
+/** Demo org fan-out. Under supabase use `emitOrgMemberNotifications`. */
 export function notifyOrgMembers(
   orgId: string,
   entry: Omit<Parameters<typeof notify>[0], "userId">,
   opts?: NotifyOrgMembersOpts,
 ) {
+  if (dataMode() === "supabase") {
+    throw new StorageError(
+      "notifyOrgMembers() is demo-store only under APP_DATA_MODE=supabase — use emitOrgMemberNotifications()",
+      "forbidden",
+    );
+  }
   const state = db();
   for (const m of state.members.filter((x) => x.orgId === orgId)) {
     if (opts?.exceptUserId && m.userId === opts.exceptUserId) continue;
@@ -79,3 +101,11 @@ export function notifyOrgMembers(
     notify({ ...entry, userId: m.userId });
   }
 }
+
+export {
+  emitNotification,
+  emitOrgMemberNotifications,
+  recordAuditEvent,
+  resolveNotificationSource,
+  processDueNotificationOutbox,
+} from "./notifications";

@@ -99,30 +99,8 @@ export async function loadOrgWorkforce(orgId: string): Promise<OrgWorkforceBundl
 
 /** Notifications for the signed-in user from the active data mode. */
 export async function listNotificationsForUser(userId: string): Promise<Notification[]> {
-  if (dataMode() === "demo") {
-    return (db().notifications ?? []).filter((n) => n.userId === userId);
-  }
-
-  const sb = await userClient();
-  const { data, error } = await sb
-    .from("notifications")
-    .select("id, user_id, kind, title, body, href, read_at, created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (error) {
-    throw new StorageError(`Failed to load notifications: ${error.message}`, "unavailable");
-  }
-  return (data ?? []).map((row) => ({
-    id: String(row.id),
-    userId: String(row.user_id),
-    kind: row.kind as Notification["kind"],
-    title: String(row.title),
-    body: String(row.body),
-    href: row.href ?? undefined,
-    readAt: row.read_at ?? undefined,
-    createdAt: String(row.created_at),
-  }));
+  const { getNotificationsRepo } = await import("@/server/db");
+  return getNotificationsRepo().listNotificationsForUser(userId, 100);
 }
 
 /**

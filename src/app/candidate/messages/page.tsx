@@ -11,17 +11,17 @@ import { messagePreview } from "@/lib/chat/message";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
 import { redirect } from "next/navigation";
-import { dataMode } from "@/server/db";
-import { db } from "@/server/demo/store";
 import { listConversations } from "@/server/services/chat";
 import { TeamSection } from "@/components/workforce/team-section";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { EmploymentInvitationCard } from "@/components/candidate/employment-invitation-card";
 import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
-import { candidateInvitationProps } from "@/server/services/employment-invitations";
 import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
 import { loadHiringChatContext, loadOrgName } from "@/server/queries/messaging-auth";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
+import { dataMode } from "@/server/db";
+import { db } from "@/server/demo/store";
+import { loadCandidateMessagesExtras } from "@/server/queries/candidate-messages";
 
 export const metadata: Metadata = { title: "Messages" };
 
@@ -39,11 +39,10 @@ export default async function MessagesPage({
   if (!session) redirect("/login");
   const user = session.user;
   const mode = dataMode();
-  const state = mode === "demo" ? db() : null;
   const candidate =
     mode === "demo"
       ? user.candidateId
-        ? state!.candidates.find((c) => c.id === user.candidateId)
+        ? db().candidates.find((c) => c.id === user.candidateId)
         : undefined
       : user.candidateId
         ? await loadSupabaseCandidate(user.id, user.candidateId)
@@ -52,7 +51,7 @@ export default async function MessagesPage({
   const view = sp.view === "team" || sp.about ? "team" : "hiring";
   const wantsEnquiry = !!(sp.about && sp.aboutId);
   const enquiry = wantsEnquiry
-    ? loadAuthorisedRecordEnquiry({
+    ? await loadAuthorisedRecordEnquiry({
         actorUserId: user.id,
         side: "employee",
         permissions: [],
@@ -61,16 +60,16 @@ export default async function MessagesPage({
         aboutId: sp.aboutId,
       })
     : null;
-  const mine =
-    mode === "demo" && candidate
-      ? state!.clarifications.filter((c) => c.candidateId === candidate.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      : [];
+
+  const extras = await loadCandidateMessagesExtras(user.id, candidate?.id);
+  const mine = extras.clarifications;
   const pending = mine.filter((c) => c.status === "pending");
   const history = mine.filter((c) => c.status !== "pending").slice(0, 30);
-  const org = (id: string) => (mode === "demo" ? state!.organisations.find((o) => o.id === id)?.name ?? "Employer" : "Employer");
-  const job = (id: string) => (mode === "demo" ? state!.jobs.find((j) => j.id === id)?.title ?? "Role" : "Role");
-  const notifications =
-    mode === "demo" ? state!.notifications.filter((n) => n.userId === user.id).slice(0, 15) : [];
+  const org = extras.orgName;
+  const job = extras.jobTitle;
+  const notifications = extras.notifications;
+  const invitations = extras.invitations;
+
   const chats = candidate
     ? (await listConversations({ candidateId: candidate.id })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     : [];
@@ -97,7 +96,6 @@ export default async function MessagesPage({
     });
   }
 
-  const invitations = mode === "demo" && candidate ? candidateInvitationProps(state!, candidate.id) : [];
   const showTeam = view === "team" || !candidate;
   const showHiring = view === "hiring" && !!candidate;
   return (

@@ -20,13 +20,19 @@ import {
   sliceTeamMessages,
   teamPeopleOnSnapshot,
 } from "@/server/services/team-chat";
+import { MESSAGING_DENIAL } from "@/lib/chat/messaging-denial";
 import { getSessionUser } from "@/server/auth/session";
-import { dataMode, getMessagingRepo } from "@/server/db";
-import { commit } from "@/server/demo/store";
-import { copyChatFile, deleteStoredDocument, storeChatUpload, UploadError } from "@/server/services/storage";
+import { getMessagingRepo } from "@/server/db";
+import {
+  chatAttachmentFolderId,
+  copyAuthorizedChatFile,
+  deleteChatAttachment,
+  storeAuthorizedChatUpload,
+  UploadError,
+} from "@/server/services/chat-attachments";
+import { emitNotification, recordAuditEvent } from "@/server/services/notifications";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
-import { notify } from "@/server/services/audit";
 import { buildThreadMessage, everyoneElseReadAt, type ThreadMessage } from "@/lib/chat/message";
 import type { ChatMessage } from "@/lib/domain/types";
 import type { TeamConversation } from "@/lib/domain/workforce";
@@ -38,13 +44,9 @@ function teamMessageHref(isManagerSide: boolean, conversationId: string) {
 
 const now = () => new Date().toISOString();
 
-function demoSideEffect(fn: () => void) {
-  if (dataMode() === "demo") fn();
-}
-
 async function me() {
   const session = await getSessionUser();
-  if (!session) throw new UserFacingError("Sign in required.");
+  if (!session) throw new UserFacingError(MESSAGING_DENIAL.sessionExpired);
   return session.user;
 }
 
@@ -55,7 +57,8 @@ async function mine(conversationId: string, userId: string): Promise<{ c: TeamCo
   // Guessed IDs get the same answer as missing ones: no tenant/site leaks.
   // Room access is rechecked against CURRENT assignment/employment, so a
   // transferred or offboarded member loses the room immediately.
-  if (!c || !canAccessRoomOnSnapshot(snap, c, userId)) throw new UserFacingError("Conversation not found.");
+  // Same message for missing and revoked: no confirmation that a room id exists.
+  if (!c || !canAccessRoomOnSnapshot(snap, c, userId)) throw new UserFacingError(MESSAGING_DENIAL.notFound);
   return { c, snap };
 }
 
@@ -65,7 +68,7 @@ export async function openTeamDirect(orgId: string, otherUserId: string): Promis
     const user = await me();
     const snap = await loadTeamAuthSnapshot(orgId);
     if (!canUseTeamChatOnSnapshot(snap, orgId, user.id)) {
-      throw new UserFacingError("You do not have workplace access to this organisation.");
+      throw new UserFacingError(MESSAGING_DENIAL.noWorkplaceAccess);
     }
     const people = teamPeopleOnSnapshot(snap, orgId, user.id);
     if (!people.some((p) => p.userId === otherUserId)) {
@@ -101,7 +104,7 @@ export async function openTeamWorkplace(orgId: string, workplaceId: string, titl
     const user = await me();
     const snap = await loadTeamAuthSnapshot(orgId);
     if (!canUseTeamChatOnSnapshot(snap, orgId, user.id)) {
-      throw new UserFacingError("You do not have workplace access to this organisation.");
+      throw new UserFacingError(MESSAGING_DENIAL.noWorkplaceAccess);
     }
     const isManager = snap.members.some((m) => m.orgId === orgId && m.userId === user.id);
     const assigned = snap.employees.some(
@@ -174,21 +177,28 @@ export async function sendTeamMessage(conversationId: string, body: string, clie
       updatedAt: at,
     });
 
-    demoSideEffect(() => {
-      for (const other of c.memberUserIds) {
-        if (other === user.id) continue;
-        if (!canAccessRoomOnSnapshot(snap, c, other)) continue;
-        const isManagerSide = snap.members.some((m) => m.orgId === c.orgId && m.userId === other);
-        notify({
-          userId: other,
-          kind: "message",
-          section: isManagerSide ? undefined : "my_job",
-          title: "New team message",
-          body: text.slice(0, 120),
-          href: teamMessageHref(isManagerSide, c.id),
-        });
-      }
-      commit();
+    for (const other of c.memberUserIds) {
+      if (other === user.id) continue;
+      if (!canAccessRoomOnSnapshot(snap, c, other)) continue;
+      const isManagerSide = snap.members.some((m) => m.orgId === c.orgId && m.userId === other);
+      await emitNotification({
+        orgId: c.orgId,
+        userId: other,
+        kind: "message",
+        section: isManagerSide ? undefined : "my_job",
+        title: "New team message",
+        body: text.slice(0, 120),
+        href: teamMessageHref(isManagerSide, c.id),
+        idempotencyKey: `team-msg:${message.id}:u:${other}`,
+        channels: ["in_app"],
+      });
+    }
+    await recordAuditEvent({
+      orgId: c.orgId,
+      actorId: user.id,
+      action: "team_message.sent",
+      targetType: "team_conversation",
+      targetId: c.id,
     });
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
@@ -258,14 +268,15 @@ async function postTeamMessage(
       throw new UserFacingError("That message is no longer in this chat.");
     }
 
+    const folderId = chatAttachmentFolderId(c.orgId, c.id);
     const stored: ChatAttachment[] = [];
     try {
       for (const file of files) {
-        const saved = await storeChatUpload(file, `${c.orgId}_${c.id}`);
+        const saved = await storeAuthorizedChatUpload(file, folderId);
         stored.push({ id: newId("att"), ...saved });
       }
     } catch (err) {
-      for (const item of stored) deleteStoredDocument(item.storageKey);
+      for (const item of stored) await deleteChatAttachment(item.storageKey);
       if (err instanceof UploadError) throw new UserFacingError(err.message);
       throw err;
     }
@@ -283,7 +294,7 @@ async function postTeamMessage(
     const repo = getMessagingRepo();
     const result = await repo.appendTeamMessage(c.id, message);
     if (!result.created) {
-      for (const item of stored) deleteStoredDocument(item.storageKey);
+      for (const item of stored) await deleteChatAttachment(item.storageKey);
       return;
     }
 
@@ -293,21 +304,29 @@ async function postTeamMessage(
     });
 
     const previewSource = text || messagePreview({ body: "", attachments: stored });
-    demoSideEffect(() => {
-      for (const other of c.memberUserIds) {
-        if (other === user.id) continue;
-        if (!canAccessRoomOnSnapshot(snap, c, other)) continue;
-        const isManagerSide = snap.members.some((m) => m.orgId === c.orgId && m.userId === other);
-        notify({
-          userId: other,
-          kind: "message",
-          section: isManagerSide ? undefined : "my_job",
-          title: "New team message",
-          body: previewSource.slice(0, 120),
-          href: teamMessageHref(isManagerSide, c.id),
-        });
-      }
-      commit();
+    for (const other of c.memberUserIds) {
+      if (other === user.id) continue;
+      if (!canAccessRoomOnSnapshot(snap, c, other)) continue;
+      const isManagerSide = snap.members.some((m) => m.orgId === c.orgId && m.userId === other);
+      await emitNotification({
+        orgId: c.orgId,
+        userId: other,
+        kind: "message",
+        section: isManagerSide ? undefined : "my_job",
+        title: "New team message",
+        body: previewSource.slice(0, 120),
+        href: teamMessageHref(isManagerSide, c.id),
+        idempotencyKey: `team-msg:${message.id}:u:${other}`,
+        channels: ["in_app"],
+      });
+    }
+    await recordAuditEvent({
+      orgId: c.orgId,
+      actorId: user.id,
+      action: "team_message.sent",
+      targetType: "team_conversation",
+      targetId: c.id,
+      detail: stored.length ? `attachments=${stored.length}` : undefined,
     });
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
@@ -376,7 +395,7 @@ export async function unsendTeamMessage(conversationId: string, messageId: strin
       throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be unsent.");
     }
     await getMessagingRepo().updateTeamMessage(c.id, draft);
-    for (const item of removed) deleteStoredDocument(item.storageKey);
+    for (const item of removed) await deleteChatAttachment(item.storageKey);
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
   });
@@ -401,8 +420,9 @@ export async function forwardTeamMessage(conversationId: string, messageId: stri
     const { c: target } = await mine(targetConversationId, user.id);
     if (target.id === sourceRoom.id) throw new UserFacingError("Choose a different chat.");
     const copies: ChatAttachment[] = [];
+    const targetFolder = chatAttachmentFolderId(target.orgId, target.id);
     for (const item of source.attachments ?? []) {
-      const copied = copyChatFile(item.storageKey, `${target.orgId}_${target.id}`);
+      const copied = await copyAuthorizedChatFile(item.storageKey, targetFolder);
       if (copied) copies.push({ ...item, id: newId("att"), storageKey: copied.storageKey });
     }
     const at = now();

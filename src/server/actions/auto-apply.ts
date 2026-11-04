@@ -140,7 +140,7 @@ async function submitQueueItemInternal(candidateId: string, itemId: string): Pro
   const cap = autoApplyCapCheck(state, policy, candidateId, now());
   if (!cap.ok) { item.decision = "needs_review"; item.reasons = [cap.reason]; return { ok: false, error: cap.reason }; }
   try {
-    const result = submitApplication({
+    const result = await submitApplication({
       job, candidate,
       facts: { ...profileToFacts(candidate), ...answersToFacts(job, job.questions, checked.value, new Date(), candidate.availability) },
       answers: checked.value, source: "auto_apply_policy", documents: [],

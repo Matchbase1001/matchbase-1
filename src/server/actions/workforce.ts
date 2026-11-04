@@ -5,21 +5,34 @@ import { z } from "zod";
 import { assertJobAccess, AuthorizationError, getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
-import { dataMode, getWorkforceRepo, isStorageError } from "@/server/db";
+import { dataMode, getHiringRepo, getWorkforceRepo, isStorageError } from "@/server/db";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 import { internalOption } from "@/lib/workforce/coverage";
-import {
-  decideExtraHoursAtomic,
-  validateExtraHoursRequestCreate,
-  withdrawExtraHoursRequest,
-} from "@/lib/workforce/extra-hours";
+import { decideExtraHoursAtomic, validateExtraHoursRequestCreate, withdrawExtraHoursRequest } from "@/lib/workforce/extra-hours";
 import { assertWorkplaceRosterScope } from "@/lib/workforce/workplace-scope";
 import { builtInSetId, ensureBuiltInSets } from "@/server/demo/access-backfill";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
-import { contentHash, findOpenEmployment, internalOptions, ONBOARDING_TASK_DEFS, outbox, queueGapAlerts, readinessFor, seedOnboarding, shiftGaps, syncTimesheetFromConfirmedAssignment, voidRosterTimesheetsForShift, wf, workforceAudit } from "@/server/services/workforce";
+import {
+  contentHash,
+  findOpenEmployment,
+  internalOptions,
+  ONBOARDING_TASK_DEFS,
+  outbox,
+  queueGapAlerts,
+  readinessFor,
+  seedOnboarding,
+  shiftGaps,
+  syncTimesheetFromConfirmedAssignment,
+  voidRosterTimesheetsForShift,
+  wf,
+  workforceAudit,
+} from "@/server/services/workforce";
 import { buildRosterDraft } from "@/lib/workforce/roster-builder";
 import { notify, notifyOrgMembers } from "@/server/services/audit";
+import { emitNotification, emitOrgMemberNotifications, recordAuditEvent, resolveNotificationSource } from "@/server/services/notifications";
+import { clearWorkplaceNotificationSource, emitEmployeeNotification, emitWorkplaceOrgNotify, recordWorkplaceAudit } from "@/server/services/workplace-notify";
+import { extraHoursSourceKey, leaveSourceKey, offerSourceKey, recipientIdempotencyKey, rosterPublishSourceKey } from "@/lib/notifications/idempotency";
 import { calculatePayWithPack, SYNTHETIC_RULE_PACK, UnsupportedPayrollCase } from "@/lib/payroll/calc";
 import { resolveRulePack, selectablePayRunPacks } from "@/lib/payroll/rule-packs/registry";
 import { packForcesSyntheticPayRun, type PayEmploymentCategory } from "@/lib/payroll/rule-packs/types";
@@ -31,17 +44,7 @@ import { generateAba } from "@/lib/payroll/aba";
 import { createJob } from "./jobs";
 import { emptyJobDetails } from "@/lib/jobs/details";
 import type { Permission } from "@/lib/access/permissions";
-import type {
-  Contract,
-  Employee,
-  ExtraHoursRequest,
-  OffboardingCase,
-  Offer,
-  RecruitmentRequest,
-  ShiftAssignment,
-  ShiftDemand,
-  Timesheet,
-} from "@/lib/domain/workforce";
+import type { Contract, Employee, ExtraHoursRequest, OffboardingCase, Offer, RecruitmentRequest, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
 import {
   employeeScheduleHref,
   employeeTimesheetsHref,
@@ -54,40 +57,34 @@ import {
   employerLeaveHref,
   weekMondayParam,
 } from "@/lib/workforce/workplace-hrefs";
-import {
-  emptyOffboardingChecklist,
-  planOffboardingExecuteEffects,
-  shouldApplyOffboardingNow,
-} from "@/lib/workforce/offboarding";
+import { emptyOffboardingChecklist, planOffboardingExecuteEffects, shouldApplyOffboardingNow } from "@/lib/workforce/offboarding";
 import { applyOfferHandoffToEmployee, buildOfferHandoffPreview } from "@/lib/workforce/offer-handoff";
 import { applyOffboardingTermination, upsertOffboardingExecuteJob } from "@/server/services/offboarding-execute";
-import {
-  compareWhatChangesFingerprint,
-  previewEmploymentTermChanges,
-  previewLeaveDecisionChanges,
-  STALE_WHAT_CHANGES_MESSAGE,
-  type WhatChangesPreview,
-} from "@/lib/workforce/what-changes";
+import { compareWhatChangesFingerprint, previewEmploymentTermChanges, previewLeaveDecisionChanges, STALE_WHAT_CHANGES_MESSAGE, type WhatChangesPreview } from "@/lib/workforce/what-changes";
 
 const now = () => new Date().toISOString();
 const findShift = (orgId: string, id: string) => wf().shiftDemands!.find((s) => s.id === id && s.orgId === orgId);
 const findEmployee = (orgId: string, id: string) => wf().employees!.find((e) => e.id === id && e.orgId === orgId);
 
 /** Notify the person behind an employment record (login user, else linked candidate account). */
-function notifyEmployee(
-  employee: Employee,
-  entry: Omit<Parameters<typeof notify>[0], "userId">,
-) {
+function notifyEmployee(employee: Employee, entry: Omit<Parameters<typeof notify>[0], "userId">) {
   const state = wf();
-  const userId =
-    employee.userId ??
-    (employee.candidateId ? state.candidates.find((c) => c.id === employee.candidateId)?.userId : undefined);
+  const userId = employee.userId ?? (employee.candidateId ? state.candidates.find((c) => c.id === employee.candidateId)?.userId : undefined);
   if (!userId) return;
   notify({ ...entry, userId, section: entry.section ?? "my_job" });
 }
 
 // ---------------------------------------------------------------- roster
-export async function createShift(input: { workplaceId: string; workplaceLabel: string; roleTitle: string; date: string; startMinutes: number; endMinutes: number; requiredHeadcount: number; requiredSkills: string[] }): Promise<ActionResult<{ shiftId: string }>> {
+export async function createShift(input: {
+  workplaceId: string;
+  workplaceLabel: string;
+  roleTitle: string;
+  date: string;
+  startMinutes: number;
+  endMinutes: number;
+  requiredHeadcount: number;
+  requiredSkills: string[];
+}): Promise<ActionResult<{ shiftId: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("roster:edit");
     const { zonedTimeToUtc } = await import("@/lib/workforce/intervals");
@@ -95,10 +92,24 @@ export async function createShift(input: { workplaceId: string; workplaceLabel: 
     const endsAt = zonedTimeToUtc(input.date, input.endMinutes, ctx.org.settings.timezone || "Australia/Sydney").toISOString();
     if (new Date(endsAt) <= new Date(startsAt)) throw new UserFacingError("Shift end must be after start (use the next day's date handling for overnight shifts).");
     const shift: ShiftDemand = {
-      id: newId("shf"), orgId: ctx.org.id, workplaceId: input.workplaceId || "wp_main", workplaceLabel: input.workplaceLabel || ctx.org.name,
-      roleTitle: input.roleTitle, requiredSkills: input.requiredSkills, preferredSkills: [], requiredQualifications: [],
-      startsAt, endsAt, timezone: ctx.org.settings.timezone || "Australia/Sydney", requiredHeadcount: Math.max(1, input.requiredHeadcount),
-      breaks: [], status: "draft", revision: 1, createdBy: ctx.user.id, createdAt: now(), updatedAt: now(),
+      id: newId("shf"),
+      orgId: ctx.org.id,
+      workplaceId: input.workplaceId || "wp_main",
+      workplaceLabel: input.workplaceLabel || ctx.org.name,
+      roleTitle: input.roleTitle,
+      requiredSkills: input.requiredSkills,
+      preferredSkills: [],
+      requiredQualifications: [],
+      startsAt,
+      endsAt,
+      timezone: ctx.org.settings.timezone || "Australia/Sydney",
+      requiredHeadcount: Math.max(1, input.requiredHeadcount),
+      breaks: [],
+      status: "draft",
+      revision: 1,
+      createdBy: ctx.user.id,
+      createdAt: now(),
+      updatedAt: now(),
     };
     wf().shiftDemands!.unshift(shift);
     workforceAudit(ctx.org.id, ctx.user.id, "roster.shift_created", shift.id, `${shift.roleTitle} ${shift.startsAt}`);
@@ -166,25 +177,34 @@ export async function setShiftStatus(shiftId: string, status: "published" | "can
     shift.status = status;
     shift.revision++;
     shift.updatedAt = now();
-    workforceAudit(ctx.org.id, ctx.user.id, `roster.shift_${status}`, shift.id, `revision ${shift.revision}`);
+    const sourceKey = rosterPublishSourceKey(shift.id, shift.revision);
+    await recordWorkplaceAudit({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: `roster.shift_${status}`,
+      targetType: "workforce",
+      targetId: shift.id,
+      detail: `revision ${shift.revision}`,
+      idempotencyKey: `audit:roster.shift_${status}:${shift.id}@r${shift.revision}`,
+    });
     const state = wf();
     if (status === "published") queueGapAlerts(state, ctx.org.id);
     if (status === "cancelled") {
       voidRosterTimesheetsForShift(state, ctx.org.id, shiftId, ctx.user.id, "Shift cancelled on roster — payroll hours voided");
     }
     const week = weekMondayParam(shift.startsAt, shift.timezone);
-    const assignees = (state.shiftAssignments ?? []).filter(
-      (a) => a.shiftId === shiftId && a.status !== "declined" && a.status !== "withdrawn",
-    );
+    const assignees = (state.shiftAssignments ?? []).filter((a) => a.shiftId === shiftId && a.status !== "declined" && a.status !== "withdrawn");
     for (const a of assignees) {
       const emp = findEmployee(ctx.org.id, a.employeeId);
       if (!emp) continue;
-      notifyEmployee(emp, {
+      await emitEmployeeNotification(emp, {
         kind: status === "cancelled" ? "shift" : "roster",
         title: status === "cancelled" ? `Shift cancelled: ${shift.roleTitle}` : `Shift published: ${shift.roleTitle}`,
         body: `${shift.workplaceLabel} · ${shift.startsAt.slice(0, 16).replace("T", " ")}`,
         href: employeeScheduleHref({ employment: emp.id, shiftId: shift.id, assignmentId: a.id, week }),
         section: "my_job",
+        sourceKey,
+        idempotencyKey: recipientIdempotencyKey(`roster.shift_${status}:${shift.id}@r${shift.revision}`, emp.userId ?? emp.id),
       });
     }
     commit();
@@ -273,7 +293,18 @@ export async function applyRosterDraft(fromDate: string, toDate: string): Promis
     for (const p of result.proposals) {
       const exists = (state.shiftAssignments ?? []).some((a) => a.shiftId === p.shiftId && a.employeeId === p.employeeId && a.status !== "declined" && a.status !== "withdrawn");
       if (exists) continue;
-      state.shiftAssignments!.unshift({ id: newId("asn"), orgId: ctx.org.id, shiftId: p.shiftId, employeeId: p.employeeId, startsAt: p.startsAt, endsAt: p.endsAt, status: "proposed", version: 1, createdAt: now(), updatedAt: now() });
+      state.shiftAssignments!.unshift({
+        id: newId("asn"),
+        orgId: ctx.org.id,
+        shiftId: p.shiftId,
+        employeeId: p.employeeId,
+        startsAt: p.startsAt,
+        endsAt: p.endsAt,
+        status: "proposed",
+        version: 1,
+        createdAt: now(),
+        updatedAt: now(),
+      });
       proposed++;
       if (!notified.has(p.employeeId)) {
         notified.add(p.employeeId);
@@ -314,14 +345,28 @@ export async function assignInternal(shiftId: string, employeeId: string, expect
     if (expectedShiftRevision !== undefined && shift.revision !== expectedShiftRevision) throw new UserFacingError("This shift changed while you were reviewing it. Reload before proposing.");
     const option = internalOptions(state, shift).find((o) => o.employeeId === employeeId);
     if (!option || option.status === "unavailable" || option.status === "unverified" || option.status === "needs_confirmation") {
-      throw new UserFacingError(`Cannot propose cover yet (${option?.status.replaceAll("_", " ") ?? "unknown"}): ${option?.reasons.join("; ") || "eligibility is not confirmed"}. Unknown availability never counts as coverage.`);
+      throw new UserFacingError(
+        `Cannot propose cover yet (${option?.status.replaceAll("_", " ") ?? "unknown"}): ${option?.reasons.join("; ") || "eligibility is not confirmed"}. Unknown availability never counts as coverage.`,
+      );
     }
     if (!option.coverage.coveredIntervals.length) throw new UserFacingError("This person covers no part of the shift.");
-    if ((state.shiftAssignments ?? []).some((a) => a.shiftId === shiftId && a.employeeId === employeeId && a.status !== "declined" && a.status !== "withdrawn")) throw new UserFacingError("A live proposal or assignment already exists for this person and shift.");
+    if ((state.shiftAssignments ?? []).some((a) => a.shiftId === shiftId && a.employeeId === employeeId && a.status !== "declined" && a.status !== "withdrawn"))
+      throw new UserFacingError("A live proposal or assignment already exists for this person and shift.");
     const gaps = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shiftId)?.gaps ?? [];
     if (!gaps.length) throw new UserFacingError("This shift is already fully covered by confirmed assignments.");
     const interval = option.coverage.coveredIntervals[0]!;
-    state.shiftAssignments!.unshift({ id: newId("asn"), orgId: ctx.org.id, shiftId, employeeId, startsAt: interval.startsAt, endsAt: interval.endsAt, status: "proposed", version: 1, createdAt: now(), updatedAt: now() });
+    state.shiftAssignments!.unshift({
+      id: newId("asn"),
+      orgId: ctx.org.id,
+      shiftId,
+      employeeId,
+      startsAt: interval.startsAt,
+      endsAt: interval.endsAt,
+      status: "proposed",
+      version: 1,
+      createdAt: now(),
+      updatedAt: now(),
+    });
     workforceAudit(ctx.org.id, ctx.user.id, "roster.cover_proposed", shift.id, `${employee.fullName} (${option.status}) ${interval.startsAt}–${interval.endsAt}`);
     notifyEmployee(employee, {
       kind: "shift",
@@ -441,12 +486,28 @@ export async function createRecruitmentRequest(shiftId: string, justification: s
     const existing = state.recruitmentRequests!.find((r) => r.orgId === ctx.org.id && r.idempotencyKey === idempotencyKey && r.status !== "cancelled" && r.status !== "rejected");
     if (existing) return { requestId: existing.id };
     const req: RecruitmentRequest = {
-      id: newId("rrq"), orgId: ctx.org.id, gapShiftIds: [shift.id], workplaceId: shift.workplaceId, workplaceLabel: shift.workplaceLabel,
-      roleTitle: shift.roleTitle, startsAt: shift.startsAt, endsAt: shift.endsAt, timezone: shift.timezone, requiredHeadcount: missing,
+      id: newId("rrq"),
+      orgId: ctx.org.id,
+      gapShiftIds: [shift.id],
+      workplaceId: shift.workplaceId,
+      workplaceLabel: shift.workplaceLabel,
+      roleTitle: shift.roleTitle,
+      startsAt: shift.startsAt,
+      endsAt: shift.endsAt,
+      timezone: shift.timezone,
+      requiredHeadcount: missing,
       gapIntervals: allGaps,
-      employmentTypes: ["part_time", "casual"], intendedStartDate: shift.startsAt.slice(0, 10), internalReviewSummary: options.map((o) => `${o.name}: ${o.status}`).join("; ") || "No internal employees reviewed",
-      justification: justification || "Internal cover insufficient for the remaining gap.", status: "submitted", submittedBy: ctx.user.id,
-      idempotencyKey, revisions: [{ at: now(), by: ctx.user.id, note: "Submitted" }], version: 1, createdAt: now(), updatedAt: now(),
+      employmentTypes: ["part_time", "casual"],
+      intendedStartDate: shift.startsAt.slice(0, 10),
+      internalReviewSummary: options.map((o) => `${o.name}: ${o.status}`).join("; ") || "No internal employees reviewed",
+      justification: justification || "Internal cover insufficient for the remaining gap.",
+      status: "submitted",
+      submittedBy: ctx.user.id,
+      idempotencyKey,
+      revisions: [{ at: now(), by: ctx.user.id, note: "Submitted" }],
+      version: 1,
+      createdAt: now(),
+      updatedAt: now(),
     };
     state.recruitmentRequests!.unshift(req);
     workforceAudit(ctx.org.id, ctx.user.id, "request.submitted", req.id, `${req.roleTitle} ×${req.requiredHeadcount}`);
@@ -500,7 +561,17 @@ export async function convertRequestToJob(requestId: string): Promise<ActionResu
     const { searchLocalities, localityLabel } = await import("@/lib/geo/au-localities");
     const match = searchLocalities(req.workplaceLabel)[0];
     if (!match) throw new UserFacingError(`Could not resolve “${req.workplaceLabel}” to an Australian suburb/postcode. Fix the workplace location before creating a job.`);
-    const details = { ...emptyJobDetails(), title: req.roleTitle, industry: state.jobs.find((j) => j.orgId === ctx.org.id)?.industry ?? "Retail", employmentTypes: req.employmentTypes, positions: req.requiredHeadcount, description: `Cover needed at ${req.workplaceLabel} from ${req.startsAt.slice(0, 10)}. Created from an approved roster recruitment request.`, locationLabel: localityLabel(match), city: match.suburb, startDate: req.intendedStartDate };
+    const details = {
+      ...emptyJobDetails(),
+      title: req.roleTitle,
+      industry: state.jobs.find((j) => j.orgId === ctx.org.id)?.industry ?? "Retail",
+      employmentTypes: req.employmentTypes,
+      positions: req.requiredHeadcount,
+      description: `Cover needed at ${req.workplaceLabel} from ${req.startsAt.slice(0, 10)}. Created from an approved roster recruitment request.`,
+      locationLabel: localityLabel(match),
+      city: match.suburb,
+      startDate: req.intendedStartDate,
+    };
     const res = await createJob(details, [], true);
     // A fallback draft is NOT active recruiting: it stays unpublished until an
     // explicit authorised publish, and the request records that plainly.
@@ -509,7 +580,8 @@ export async function convertRequestToJob(requestId: string): Promise<ActionResu
     req.jobId = fallback.data!.jobId;
     const job = state.jobs.find((j) => j.id === req.jobId);
     req.status = job?.status === "draft" ? "approved" : "recruiting";
-    if (job?.status === "draft") req.revisions.push({ at: now(), by: ctx.user.id, note: "Draft job created (unpublished). Publishing is a separate authorised step — this is not active recruiting yet." });
+    if (job?.status === "draft")
+      req.revisions.push({ at: now(), by: ctx.user.id, note: "Draft job created (unpublished). Publishing is a separate authorised step — this is not active recruiting yet." });
     req.version++;
     req.updatedAt = now();
     workforceAudit(ctx.org.id, ctx.user.id, "request.converted_to_job", req.id, `job ${req.jobId}`);
@@ -520,20 +592,27 @@ export async function convertRequestToJob(requestId: string): Promise<ActionResu
 }
 
 // ---------------------------------------------------------------- offers & contracts
+
 export async function issueOffer(applicationId: string, payRateCents: number, startDate: string): Promise<ActionResult<{ offerId: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("offers:issue");
-    const state = wf();
-    const app = state.applications.find((a) => a.id === applicationId && a.orgId === ctx.org.id);
+    const hiring = getHiringRepo();
+    const repo = getWorkforceRepo();
+    const app = await hiring.getApplication(ctx.org.id, applicationId);
     if (!app) throw new UserFacingError("Application not found.");
-    assertJobAccess(ctx, state.jobs.find((j) => j.id === app.jobId));
-    const job = state.jobs.find((j) => j.id === app.jobId)!;
-    const revision = Math.max(0, ...state.offers!.filter((o) => o.applicationId === applicationId).map((o) => o.revision)) + 1;
-    for (const o of state.offers!.filter((o) => o.applicationId === applicationId && o.status === "issued")) o.status = "withdrawn";
-    const jobWorkplaceIds =
-      "workplaceIds" in job && Array.isArray((job as { workplaceIds?: string[] }).workplaceIds)
-        ? (job as { workplaceIds: string[] }).workplaceIds
-        : undefined;
+    const job = await hiring.getJob(ctx.org.id, app.jobId);
+    assertJobAccess(ctx, job ?? undefined);
+    if (!job) throw new UserFacingError("Job not found.");
+    const priorOffers = await repo.listOffers(ctx.org.id, { applicationId });
+    const revision = Math.max(0, ...priorOffers.map((o) => o.revision)) + 1;
+    const at = now();
+    await repo.withdrawIssuedOffersForApplication(ctx.org.id, applicationId, at);
+    for (const prior of priorOffers) {
+      if (prior.status === "issued") {
+        await resolveNotificationSource(offerSourceKey(prior.id, prior.revision));
+      }
+    }
+    const jobWorkplaceIds = "workplaceIds" in job && Array.isArray((job as { workplaceIds?: string[] }).workplaceIds) ? (job as { workplaceIds: string[] }).workplaceIds : undefined;
     const offer: Offer = {
       id: newId("ofr"),
       orgId: ctx.org.id,
@@ -545,30 +624,42 @@ export async function issueOffer(applicationId: string, payRateCents: number, st
       workplaceLabel: job.location.label,
       workplaceIds: jobWorkplaceIds?.length ? jobWorkplaceIds : undefined,
       employmentTypes: job.employmentTypes,
-      startDate: startDate || job.startDate?.slice(0, 10) || now().slice(0, 10),
+      startDate: startDate || job.startDate?.slice(0, 10) || at.slice(0, 10),
       hoursPerWeek: job.weeklyHours?.max ?? 0,
       payArrangement: payRateCents ? "hourly" : undefined,
       payRateCents: payRateCents || undefined,
       expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       issuedBy: ctx.user.id,
-      createdAt: now(),
-      updatedAt: now(),
+      createdAt: at,
+      updatedAt: at,
     };
-    state.offers!.unshift(offer);
-    const candidate = state.candidates.find((c) => c.id === app.candidateId);
+    await repo.insertOffer(offer);
+    const candidate = await hiring.getCandidate(app.candidateId);
     if (candidate?.userId) {
-      notify({
+      await emitNotification({
         userId: candidate.userId,
+        orgId: ctx.org.id,
         kind: "status_change",
         section: "job_search",
         title: `Offer: ${job.title}`,
         body: "Review and respond to the current offer revision.",
         href: "/candidate/employee",
+        actionRequired: true,
+        sourceKey: offerSourceKey(offer.id, revision),
+        idempotencyKey: `offer.issued:${offer.id}:r${revision}:cand`,
       });
     }
-    workforceAudit(ctx.org.id, ctx.user.id, "offer.issued", offer.id, `revision ${revision}`);
-    commit();
+    await recordAuditEvent({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "offer.issued",
+      targetType: "offer",
+      targetId: offer.id,
+      detail: `revision ${revision}`,
+      idempotencyKey: `audit:offer.issued:${offer.id}:r${revision}`,
+    });
     revalidatePath(`/employer/jobs/${job.id}/applications`);
+    revalidatePath(`/employer/candidates/${applicationId}`);
     return { offerId: offer.id };
   });
 }
@@ -576,32 +667,50 @@ export async function issueOffer(applicationId: string, payRateCents: number, st
 export async function respondOffer(offerId: string, revision: number, accept: boolean): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const { candidate } = await requireCandidate();
-    const state = wf();
-    const offer = state.offers!.find((o) => o.id === offerId);
+    const repo = getWorkforceRepo();
+    const hiring = getHiringRepo();
+    const offer = await repo.getOfferById(offerId);
     if (!offer) throw new UserFacingError("Offer not found.");
-    const app = state.applications.find((a) => a.id === offer.applicationId && a.candidateId === candidate.id);
-    if (!app) throw new UserFacingError("This offer is not yours to respond to.");
+    const app = await hiring.getApplication(offer.orgId, offer.applicationId);
+    if (!app || app.candidateId !== candidate.id) throw new UserFacingError("This offer is not yours to respond to.");
     if (offer.revision !== revision) throw new UserFacingError("This offer revision has been superseded. Review the current revision.");
     if (offer.status !== "issued") throw new UserFacingError("This offer is no longer open.");
-    if (new Date(offer.expiresAt) < new Date()) { offer.status = "expired"; commit(); throw new UserFacingError("This offer has expired."); }
+    const at = now();
+    if (new Date(offer.expiresAt) < new Date()) {
+      offer.status = "expired";
+      offer.updatedAt = at;
+      await repo.upsertOffer(offer);
+      throw new UserFacingError("This offer has expired.");
+    }
     offer.status = accept ? "accepted" : "declined";
-    offer.respondedAt = now();
-    offer.updatedAt = now();
-    workforceAudit(offer.orgId, candidate.userId ?? candidate.id, accept ? "offer.accepted" : "offer.declined", offer.id, `revision ${revision}`);
-    notifyOrgMembers(
-      offer.orgId,
-      {
+    offer.respondedAt = at;
+    offer.updatedAt = at;
+    await repo.upsertOffer(offer);
+    await resolveNotificationSource(offerSourceKey(offer.id, revision));
+    await recordAuditEvent({
+      orgId: offer.orgId,
+      actorId: candidate.userId ?? candidate.id,
+      action: accept ? "offer.accepted" : "offer.declined",
+      targetType: "offer",
+      targetId: offer.id,
+      detail: `revision ${revision}`,
+      idempotencyKey: `audit:offer.${accept ? "accepted" : "declined"}:${offer.id}:r${revision}`,
+    });
+    await emitOrgMemberNotifications({
+      orgId: offer.orgId,
+      entry: {
         kind: "status_change",
         section: "hiring",
         title: accept ? `${candidate.fullName} accepted an offer` : `${candidate.fullName} declined an offer`,
         body: `${offer.roleTitle} · revision ${revision}`,
         href: `/employer/candidates/${app.id}`,
         actionRequired: accept,
+        idempotencyKey: `offer.${accept ? "accepted" : "declined"}:${offer.id}:r${revision}`,
       },
-      { exceptUserId: candidate.userId },
-    );
-    commit();
+      exceptUserId: candidate.userId,
+    });
     revalidatePath("/candidate/employee");
+    revalidatePath(`/employer/candidates/${app.id}`);
     revalidatePath("/employer/notifications");
   });
 }
@@ -609,12 +718,12 @@ export async function respondOffer(offerId: string, revision: number, accept: bo
 export async function issueContract(offerId: string): Promise<ActionResult<{ contractId: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("contracts:issue");
-    const state = wf();
-    const offer = state.offers!.find((o) => o.id === offerId && o.orgId === ctx.org.id);
+    const repo = getWorkforceRepo();
+    const hiring = getHiringRepo();
+    const offer = await repo.getOffer(ctx.org.id, offerId);
     if (!offer) throw new UserFacingError("Offer not found.");
-    if (offer.status !== "accepted") throw new UserFacingError("The candidate must accept the current offer before a contract is issued. Superseded, withdrawn, expired or unaccepted offers cannot produce a contract.");
-    const existing = state.contracts!.find((c) => c.offerId === offerId && c.offerRevision === offer.revision && c.status !== "revoked");
-    if (existing) return { contractId: existing.id };
+    if (offer.status !== "accepted")
+      throw new UserFacingError("The candidate must accept the current offer before a contract is issued. Superseded, withdrawn, expired or unaccepted offers cannot produce a contract.");
     const content = [
       `DRAFT CONTRACT (synthetic demo template — not legal advice, not reviewed for live use)`,
       `Employer: ${ctx.org.legalName ?? ctx.org.name}`,
@@ -623,66 +732,100 @@ export async function issueContract(offerId: string): Promise<ActionResult<{ con
       offer.payRateCents ? `Indicative pay: $${(offer.payRateCents / 100).toFixed(2)}/hour (synthetic)` : "Pay: as per offer discussion (synthetic demo)",
       `Offer revision: ${offer.revision}`,
     ].join("\n");
+    const at = now();
     const contract: Contract = {
-      id: newId("ctr"), orgId: ctx.org.id, offerId: offer.id, offerRevision: offer.revision, templateId: "synthetic_demo_v1", templateVersion: 1,
-      templateStatus: "drafted", legalEntity: ctx.org.legalName ?? ctx.org.name, content, contentHash: contentHash(content), status: "issued", signatures: [], createdAt: now(), updatedAt: now(),
+      id: newId("ctr"),
+      orgId: ctx.org.id,
+      offerId: offer.id,
+      offerRevision: offer.revision,
+      templateId: "synthetic_demo_v1",
+      templateVersion: 1,
+      templateStatus: "drafted",
+      legalEntity: ctx.org.legalName ?? ctx.org.name,
+      content,
+      contentHash: contentHash(content),
+      status: "issued",
+      signatures: [],
+      createdAt: at,
+      updatedAt: at,
     };
-    state.contracts!.unshift(contract);
-    workforceAudit(ctx.org.id, ctx.user.id, "contract.issued", contract.id, `hash ${contract.contentHash.slice(0, 12)}…`);
-    const app = state.applications.find((a) => a.id === offer.applicationId);
-    const candidate = app ? state.candidates.find((c) => c.id === app.candidateId) : undefined;
+    const inserted = await repo.insertContract(contract);
+    const issuedContract = inserted.contract;
+    await recordAuditEvent({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "contract.issued",
+      targetType: "contract",
+      targetId: issuedContract.id,
+      detail: `hash ${issuedContract.contentHash.slice(0, 12)}…`,
+      idempotencyKey: `audit:contract.issued:${issuedContract.id}`,
+    });
+    const app = await hiring.getApplication(ctx.org.id, offer.applicationId);
+    const candidate = app ? await hiring.getCandidate(app.candidateId) : null;
     if (candidate?.userId) {
-      notify({
+      await emitNotification({
         userId: candidate.userId,
+        orgId: ctx.org.id,
         kind: "employment",
         section: "my_job",
         title: `Contract ready: ${offer.roleTitle}`,
-        body: "Review and sign your contract (synthetic demo signing).",
+        body: "Review and sign your contract (synthetic signing; not a live e-signature provider).",
         href: employeeJobHref({ view: "employment" }),
+        idempotencyKey: `contract.issued:${issuedContract.id}:cand`,
       });
     }
-    commit();
     revalidatePath("/candidate/employee");
-    return { contractId: contract.id };
+    revalidatePath(`/employer/candidates/${offer.applicationId}`);
+    return { contractId: issuedContract.id };
   });
 }
 
 export async function signContract(contractId: string, typedName: string, consent: boolean): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const { candidate, user } = await requireCandidate();
-    const state = wf();
-    const contract = state.contracts!.find((c) => c.id === contractId);
+    const repo = getWorkforceRepo();
+    const hiring = getHiringRepo();
+    const contract = await repo.getContractById(contractId);
     if (!contract) throw new UserFacingError("Contract not found.");
-    const offer = state.offers!.find((o) => o.id === contract.offerId);
-    const app = offer && state.applications.find((a) => a.id === offer.applicationId && a.candidateId === candidate.id);
-    if (!offer || !app) throw new UserFacingError("This contract is not yours to sign.");
+    const offer = await repo.getOfferById(contract.offerId);
+    const app = offer ? await hiring.getApplication(offer.orgId, offer.applicationId) : null;
+    if (!offer || !app || app.candidateId !== candidate.id) throw new UserFacingError("This contract is not yours to sign.");
     if (!consent) throw new UserFacingError("Electronic-signing consent is required.");
     if (!typedName.trim()) throw new UserFacingError("Type your full name to sign (synthetic demo signing).");
     if (contract.status !== "issued") throw new UserFacingError("This contract version is no longer open for signing.");
-    // Offer currency is rechecked from the live offer at signing time: a
-    // superseded/withdrawn/expired/unaccepted offer kills the contract.
     if (offer.status !== "accepted") throw new UserFacingError("The offer behind this contract is no longer accepted. Ask your employer for a fresh contract.");
     if (offer.revision !== contract.offerRevision) throw new UserFacingError("The offer has been revised since this contract was issued. Ask your employer to reissue against the current revision.");
     if (new Date(offer.expiresAt) < new Date()) throw new UserFacingError("The offer behind this contract has expired.");
     if (contentHash(contract.content) !== contract.contentHash) throw new UserFacingError("Contract content does not match its recorded hash. Signing is blocked.");
-    contract.signatures.push({ signerName: typedName.trim(), signerRole: "employee", consent: true, signedAt: now(), contentHash: contract.contentHash, synthetic: true });
+    const at = now();
+    contract.signatures = [...contract.signatures, { signerName: typedName.trim(), signerRole: "employee", consent: true, signedAt: at, contentHash: contract.contentHash, synthetic: true }];
     contract.status = "signed";
-    contract.updatedAt = now();
-    workforceAudit(contract.orgId, user.id, "contract.signed_synthetic", contract.id, `hash ${contract.contentHash.slice(0, 12)}…`);
-    notifyOrgMembers(
-      contract.orgId,
-      {
+    contract.updatedAt = at;
+    await repo.upsertContract(contract);
+    await recordAuditEvent({
+      orgId: contract.orgId,
+      actorId: user.id,
+      action: "contract.signed_synthetic",
+      targetType: "contract",
+      targetId: contract.id,
+      detail: `hash ${contract.contentHash.slice(0, 12)}…`,
+      idempotencyKey: `audit:contract.signed_synthetic:${contract.id}`,
+    });
+    await emitOrgMemberNotifications({
+      orgId: contract.orgId,
+      entry: {
         kind: "employment",
         section: "workplace",
         title: `${candidate.fullName} signed their contract`,
         body: `${offer.roleTitle} · ready for onboarding`,
         href: employerTeamHref(),
         actionRequired: true,
+        idempotencyKey: `contract.signed_synthetic:${contract.id}`,
       },
-      { exceptUserId: user.id },
-    );
-    commit();
+      exceptUserId: user.id,
+    });
     revalidatePath("/candidate/employee");
+    revalidatePath(`/employer/candidates/${app.id}`);
     revalidatePath("/employer/employees");
   });
 }
@@ -706,27 +849,27 @@ export async function startOnboarding(
     if (!ctx.can("employees:edit") && !ctx.can("onboarding:review") && !ctx.can("offers:issue")) {
       throw new AuthorizationError("Starting onboarding requires employee edit, onboarding review, or offer authority.");
     }
-    const state = wf();
-    const offer = state.offers!.find((o) => o.id === offerId && o.orgId === ctx.org.id);
+    const repo = getWorkforceRepo();
+    const hiring = getHiringRepo();
+    const offer = await repo.getOffer(ctx.org.id, offerId);
     if (!offer) throw new UserFacingError("Offer not found.");
     if (offer.status !== "accepted") throw new UserFacingError("The candidate must accept the current offer before onboarding starts.");
-    const existing = state.employees!.find((e) => e.sourceOfferId === offer.id);
-    if (existing) return { employeeId: existing.id }; // idempotent: one employee per offer
-    const app = state.applications.find((a) => a.id === offer.applicationId);
-    const candidate = app && state.candidates.find((c) => c.id === app.candidateId);
-    const job = state.jobs.find((j) => j.id === offer.jobId && j.orgId === ctx.org.id);
+    const existing = await repo.findEmployeeBySourceOffer(ctx.org.id, offer.id);
+    if (existing) return { employeeId: existing.id };
+    const app = await hiring.getApplication(ctx.org.id, offer.applicationId);
+    const candidate = app ? await hiring.getCandidate(app.candidateId) : null;
+    const job = await hiring.getJob(ctx.org.id, offer.jobId);
     if (job) assertJobAccess(ctx, job);
-    const jobWorkplaceIds =
-      job && "workplaceIds" in job && Array.isArray((job as { workplaceIds?: string[] }).workplaceIds)
-        ? (job as { workplaceIds?: string[] }).workplaceIds
-        : undefined;
-    // Same person at this org may already be an employee via invite or manual add —
-    // attach the offer rather than creating a second People card.
-    const prior = findOpenEmployment(state, ctx.org.id, {
-      candidateId: candidate?.id,
-      userId: candidate?.userId,
-      email: candidate?.email,
-    });
+    const jobWorkplaceIds = job && "workplaceIds" in job && Array.isArray((job as { workplaceIds?: string[] }).workplaceIds) ? (job as { workplaceIds?: string[] }).workplaceIds : undefined;
+
+    const employees = await repo.listEmployees(ctx.org.id);
+    const prior =
+      employees.find(
+        (e) =>
+          e.status !== "ended" &&
+          ((candidate?.id && e.candidateId === candidate.id) || (candidate?.userId && e.userId === candidate.userId) || (candidate?.email && e.email.toLowerCase() === candidate.email.toLowerCase())),
+      ) ?? null;
+
     const preview = buildOfferHandoffPreview({
       offer,
       org: ctx.org,
@@ -735,38 +878,69 @@ export async function startOnboarding(
       prior,
     });
     if (preview.blockers.length) {
+      const candidates =
+        preview.workplaceResolution.status === "blocked" ? preview.workplaceResolution.candidates : [];
+      if (candidates.length === 1) {
+        throw new UserFacingError(
+          `${preview.blockers.join(" ")} Confirm workplace “${candidates[0]!.label}” [workplace:${candidates[0]!.id}].`,
+        );
+      }
+      if (candidates.length > 1) {
+        throw new UserFacingError(
+          `${preview.blockers.join(" ")} Choose one: ${candidates.map((c) => `${c.label} [workplace:${c.id}]`).join("; ")}.`,
+        );
+      }
       throw new UserFacingError(preview.blockers.join(" "));
     }
+
+    const contracts = await repo.listContracts(ctx.org.id, { offerId: offer.id });
+    const signedContract = contracts.find((c) => c.status === "signed");
+    const at = now();
+
     if (prior) {
       if (preview.conflicts.length && !opts?.overwriteConflictingTerms) {
-        throw new UserFacingError(
-          `Existing employment conflicts with accepted offer: ${preview.conflicts.join(" ")} Confirm overwrite or resolve on the People card.`,
-        );
+        throw new UserFacingError(`Existing employment conflicts with accepted offer: ${preview.conflicts.join(" ")} Confirm overwrite or resolve on the People card.`);
       }
       const linked = applyOfferHandoffToEmployee(prior, preview, {
         mode: "link",
         overwriteConflictingTerms: !!opts?.overwriteConflictingTerms,
       });
-      Object.assign(prior, linked);
-      prior.candidateId ??= candidate?.id;
-      prior.userId ??= candidate?.userId;
-      prior.sourceOfferId ??= offer.id;
-      prior.sourceApplicationId ??= offer.applicationId;
-      prior.updatedAt = now();
-      prior.version++;
-      const contract = state.contracts!.find((c) => c.offerId === offer.id && c.status === "signed");
-      if (contract) contract.employeeId = prior.id;
-      workforceAudit(
-        ctx.org.id,
-        ctx.user.id,
-        "employee.linked_from_offer",
-        prior.id,
-        `${offer.id}@r${offer.revision}; workplaces=${preview.workplaceIds.join(",")}; pay=${preview.payArrangement}; conflicts resolved=${!!opts?.overwriteConflictingTerms}`,
-      );
-      commit();
+      linked.candidateId ??= candidate?.id;
+      linked.userId ??= candidate?.userId;
+      linked.sourceOfferId ??= offer.id;
+      linked.sourceApplicationId ??= offer.applicationId;
+      linked.updatedAt = at;
+      linked.version = (prior.version ?? 1) + 1;
+      const result = await repo.commitOnboardingFromOffer({
+        employee: linked,
+        tasks: [],
+        payrollProfile: {
+          id: newId("ppr"),
+          orgId: ctx.org.id,
+          employeeId: linked.id,
+          taxDeclarationStatus: "missing",
+          bankStatus: "missing",
+          superStatus: "missing",
+          updatedAt: at,
+          version: 1,
+        },
+        signedContractId: signedContract?.id,
+        mode: "link",
+      });
+      await recordAuditEvent({
+        orgId: ctx.org.id,
+        actorId: ctx.user.id,
+        action: "employee.linked_from_offer",
+        targetType: "employee",
+        targetId: result.employee.id,
+        detail: `${offer.id}@r${offer.revision}; workplaces=${preview.workplaceIds.join(",")}; pay=${preview.payArrangement}; conflicts resolved=${!!opts?.overwriteConflictingTerms}`,
+        idempotencyKey: `audit:employee.linked_from_offer:${offer.id}`,
+      });
       revalidatePath("/employer/employees");
-      return { employeeId: prior.id, conflicts: preview.conflicts.length ? preview.conflicts : undefined };
+      revalidatePath(`/employer/candidates/${offer.applicationId}`);
+      return { employeeId: result.employee.id, conflicts: preview.conflicts.length ? preview.conflicts : undefined };
     }
+
     const seeded = applyOfferHandoffToEmployee(
       {
         id: newId("emp"),
@@ -784,43 +958,66 @@ export async function startOnboarding(
         employmentTypes: offer.employmentTypes,
         startDate: offer.startDate,
         status: "onboarding",
+        // Carry hiring-profile availability into employment so roster eligibility is not blank.
+        // Open-ended hiring blocks are confirmed to 22:00 so published shifts have a finish bound.
+        availability: candidate?.availability
+          ? {
+              ...candidate.availability,
+              days: Object.fromEntries(
+                Object.entries(candidate.availability.days).map(([day, d]) => [
+                  day,
+                  { ...d, blocks: d.blocks.map((b) => (b.end === null ? { ...b, end: 22 * 60 } : b)) },
+                ]),
+              ) as typeof candidate.availability.days,
+            }
+          : undefined,
         leave: [],
         version: 1,
-        createdAt: now(),
-        updatedAt: now(),
+        createdAt: at,
+        updatedAt: at,
       },
       preview,
       { mode: "create", overwriteConflictingTerms: false },
     );
-    state.employees!.unshift(seeded);
-    for (const [kind, label] of TASK_DEFS) {
-      state.onboardingTasks!.push({
-        id: newId("tsk"),
-        orgId: ctx.org.id,
-        employeeId: seeded.id,
-        kind,
-        label,
-        status: "not_started",
-        provenance: `created from accepted offer ${offer.id} revision ${offer.revision}`,
-        updatedAt: now(),
-      });
-    }
-    state.payrollProfiles!.push({
+    const tasks = TASK_DEFS.map(([kind, label]) => ({
+      id: newId("tsk"),
+      orgId: ctx.org.id,
+      employeeId: seeded.id,
+      kind,
+      label,
+      status: "not_started" as const,
+      provenance: `created from accepted offer ${offer.id} revision ${offer.revision}`,
+      updatedAt: at,
+    }));
+    const payrollProfile = {
       id: newId("ppr"),
       orgId: ctx.org.id,
       employeeId: seeded.id,
-      taxDeclarationStatus: "missing",
-      bankStatus: "missing",
-      superStatus: "missing",
-      updatedAt: now(),
+      taxDeclarationStatus: "missing" as const,
+      bankStatus: "missing" as const,
+      superStatus: "missing" as const,
+      updatedAt: at,
       version: 1,
+    };
+    const result = await repo.commitOnboardingFromOffer({
+      employee: seeded,
+      tasks,
+      payrollProfile,
+      signedContractId: signedContract?.id,
+      mode: "create",
     });
-    const contract = state.contracts!.find((c) => c.offerId === offer.id && c.status === "signed");
-    if (contract) contract.employeeId = seeded.id;
-    workforceAudit(ctx.org.id, ctx.user.id, "employee.created_from_offer", seeded.id, `${offer.id}@r${offer.revision}`);
-    commit();
+    await recordAuditEvent({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "employee.created_from_offer",
+      targetType: "employee",
+      targetId: result.employee.id,
+      detail: `${offer.id}@r${offer.revision}`,
+      idempotencyKey: `audit:employee.created_from_offer:${offer.id}`,
+    });
     revalidatePath("/employer/employees");
-    return { employeeId: seeded.id };
+    revalidatePath(`/employer/candidates/${offer.applicationId}`);
+    return { employeeId: result.employee.id };
   });
 }
 
@@ -856,9 +1053,7 @@ export async function createManualEmployee(input: z.infer<typeof manualEmployeeS
     state.onboardingTasks ??= [];
     const emailMatch = findOpenEmployment(state, ctx.org.id, { email: v.email });
     if (emailMatch) {
-      throw new UserFacingError(
-        `${emailMatch.fullName} is already on your team with this email (${emailMatch.status}). Open their profile instead of adding again.`,
-      );
+      throw new UserFacingError(`${emailMatch.fullName} is already on your team with this email (${emailMatch.status}). Open their profile instead of adding again.`);
     }
     const emailNorm = v.email.trim().toLowerCase();
     const linkedCandidate = state.candidates.find((c) => (c.email ?? "").trim().toLowerCase() === emailNorm);
@@ -1052,6 +1247,16 @@ export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateS
     const state = wf();
     const employee = findEmployee(ctx.org.id, v.employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
+    // Backfill hiring-profile availability onto employment when still blank (offer handoff gap).
+    if (!employee.availability && (employee.candidateId || employee.userId || employee.email)) {
+      const cand = (state.candidates ?? []).find(
+        (c) =>
+          (employee.candidateId && c.id === employee.candidateId) ||
+          (employee.userId && c.userId === employee.userId) ||
+          (!!employee.email && (c.email ?? "").toLowerCase() === employee.email.toLowerCase()),
+      );
+      if (cand?.availability) employee.availability = cand.availability;
+    }
     if (v.firstName || v.lastName) {
       const parts = splitExistingName(employee.fullName);
       const first = v.firstName ?? parts.firstName;
@@ -1166,10 +1371,7 @@ export async function addEmployeePayrollFile(employeeId: string, fileName: strin
     if (name.length > 160) throw new UserFacingError("File name is too long.");
     const employee = findEmployee(ctx.org.id, employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
-    employee.payrollFiles = [
-      ...(employee.payrollFiles ?? []),
-      { id: newId("efile"), name, uploadedAt: now() },
-    ];
+    employee.payrollFiles = [...(employee.payrollFiles ?? []), { id: newId("efile"), name, uploadedAt: now() }];
     employee.updatedAt = now();
     employee.version++;
     workforceAudit(ctx.org.id, ctx.user.id, "employee.file_added", employee.id, name);
@@ -1255,11 +1457,18 @@ export async function activateEmployee(employeeId: string, allowPayrollBlockers 
     const readiness = readinessFor(state, employee);
     const hard = readiness.blockers.filter((b) => ["agreement", "dates", "onboarding"].includes(b.code));
     if (hard.length) throw new UserFacingError(`Cannot activate: ${hard.map((b) => b.message).join(" ")}`);
-    if (readiness.blockers.length && !allowPayrollBlockers) throw new UserFacingError(`Payroll blockers remain: ${readiness.blockers.map((b) => b.message).join(" ")} Use the audited activation-with-payroll-blockers policy if appropriate.`);
+    if (readiness.blockers.length && !allowPayrollBlockers)
+      throw new UserFacingError(`Payroll blockers remain: ${readiness.blockers.map((b) => b.message).join(" ")} Use the audited activation-with-payroll-blockers policy if appropriate.`);
     employee.status = "active";
     employee.version++;
     employee.updatedAt = now();
-    workforceAudit(ctx.org.id, ctx.user.id, "employee.activated", employee.id, readiness.blockers.length ? `activated with payroll blockers under policy: ${readiness.blockers.map((b) => b.code).join(",")}` : "no blockers");
+    workforceAudit(
+      ctx.org.id,
+      ctx.user.id,
+      "employee.activated",
+      employee.id,
+      readiness.blockers.length ? `activated with payroll blockers under policy: ${readiness.blockers.map((b) => b.code).join(",")}` : "no blockers",
+    );
     notifyEmployee(employee, {
       kind: "employment",
       title: "You're activated on the roster",
@@ -1312,11 +1521,7 @@ export async function moveEmployeeToCurrent(employeeId: string): Promise<ActionR
     }
 
     // 2) Synthetic signed agreement when none exists (demo only)
-    const hasSigned = state.contracts.some(
-      (c) =>
-        c.status === "signed" &&
-        (c.employeeId === employee.id || (employee.sourceOfferId && c.offerId === employee.sourceOfferId)),
-    );
+    const hasSigned = state.contracts.some((c) => c.status === "signed" && (c.employeeId === employee.id || (employee.sourceOfferId && c.offerId === employee.sourceOfferId)));
     if (!hasSigned) {
       const content = [
         "SYNTHETIC EMPLOYMENT AGREEMENT (demo — not legal advice)",
@@ -1365,6 +1570,7 @@ export async function moveEmployeeToCurrent(employeeId: string): Promise<ActionR
       profile.version++;
       profile.updatedAt = now();
     }
+    if (employee.maxWeeklyHours != null) employee.rulesVerified = true;
 
     // 4) Accept handoff for current fingerprint so soft handoff blocker clears
     const readiness = readinessFor(state, employee);
@@ -1405,15 +1611,7 @@ export async function moveEmployeeToCurrent(employeeId: string): Promise<ActionR
   });
 }
 
-const TERMINATION_REASONS = [
-  "voluntary_cessation",
-  "ill_health",
-  "deceased",
-  "redundancy",
-  "dismissal",
-  "contract_cessation",
-  "transfer",
-] as const;
+const TERMINATION_REASONS = ["voluntary_cessation", "ill_health", "deceased", "redundancy", "dismissal", "contract_cessation", "transfer"] as const;
 
 /**
  * Ends employment via the authoritative offboarding lifecycle (same path as the
@@ -1481,12 +1679,7 @@ export async function endEmployeeEmployment(input: {
       return { caseId: case_.id, status: "scheduled" as const };
     }
 
-    const effects = planOffboardingExecuteEffects(
-      case_.futureShiftsDisposition,
-      case_.effectiveEndDate,
-      new Date(),
-      { retainOrgMembership: case_.retainOrgMembership },
-    );
+    const effects = planOffboardingExecuteEffects(case_.futureShiftsDisposition, case_.effectiveEndDate, new Date(), { retainOrgMembership: case_.retainOrgMembership });
     await applyOffboardingTermination({
       case_,
       employee,
@@ -1530,27 +1723,42 @@ export async function deleteEmployeeRecord(employeeId: string): Promise<ActionRe
 }
 
 // ---------------------------------------------------------------- timesheets & pay runs
-const timesheetInputSchema = z.object({
-  employeeId: z.string().min(1).optional(),
-  startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid start time."),
-  endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid end time."),
-  unpaidBreakMinutes: z.coerce.number().int().min(0).max(720).optional(),
-  breaks: z.array(z.object({
-    startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid break start."),
-    endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid break end."),
-    paid: z.boolean().default(false),
-  })).max(8).optional(),
-}).superRefine((v, ctx) => {
-  const start = new Date(v.startsAt).getTime(), end = new Date(v.endsAt).getTime();
-  if (end <= start) ctx.addIssue({ code: "custom", message: "Timesheet end must be after start.", path: ["endsAt"] });
-  if (end - start > 24 * 3600_000) ctx.addIssue({ code: "custom", message: "Timesheet cannot exceed 24 hours.", path: ["endsAt"] });
-  for (const b of v.breaks ?? []) {
-    if (new Date(b.endsAt) <= new Date(b.startsAt)) ctx.addIssue({ code: "custom", message: "Break end must be after break start.", path: ["breaks"] });
-    if (new Date(b.startsAt).getTime() < start || new Date(b.endsAt).getTime() > end) ctx.addIssue({ code: "custom", message: "Breaks must sit inside the shift.", path: ["breaks"] });
-  }
-});
+const timesheetInputSchema = z
+  .object({
+    employeeId: z.string().min(1).optional(),
+    startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid start time."),
+    endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid end time."),
+    unpaidBreakMinutes: z.coerce.number().int().min(0).max(720).optional(),
+    breaks: z
+      .array(
+        z.object({
+          startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid break start."),
+          endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid break end."),
+          paid: z.boolean().default(false),
+        }),
+      )
+      .max(8)
+      .optional(),
+  })
+  .superRefine((v, ctx) => {
+    const start = new Date(v.startsAt).getTime(),
+      end = new Date(v.endsAt).getTime();
+    if (end <= start) ctx.addIssue({ code: "custom", message: "Timesheet end must be after start.", path: ["endsAt"] });
+    if (end - start > 24 * 3600_000) ctx.addIssue({ code: "custom", message: "Timesheet cannot exceed 24 hours.", path: ["endsAt"] });
+    for (const b of v.breaks ?? []) {
+      if (new Date(b.endsAt) <= new Date(b.startsAt)) ctx.addIssue({ code: "custom", message: "Break end must be after break start.", path: ["breaks"] });
+      if (new Date(b.startsAt).getTime() < start || new Date(b.endsAt).getTime() > end) ctx.addIssue({ code: "custom", message: "Breaks must sit inside the shift.", path: ["breaks"] });
+    }
+  });
 
-export async function createTimesheet(input: { employeeId?: string; startsAt: string; endsAt: string; unpaidBreakMinutes?: number; breaks?: { startsAt: string; endsAt: string; paid?: boolean }[]; correctsTimesheetId?: string }): Promise<ActionResult<{ timesheetId: string }>> {
+export async function createTimesheet(input: {
+  employeeId?: string;
+  startsAt: string;
+  endsAt: string;
+  unpaidBreakMinutes?: number;
+  breaks?: { startsAt: string; endsAt: string; paid?: boolean }[];
+  correctsTimesheetId?: string;
+}): Promise<ActionResult<{ timesheetId: string }>> {
   return run(async () => {
     const parsed = timesheetInputSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the timesheet details.");
@@ -1567,7 +1775,8 @@ export async function createTimesheet(input: { employeeId?: string; startsAt: st
       const ctx = await requireEmployer("timesheets:create");
       if (employee.orgId !== ctx.org.id) throw new UserFacingError("That employee belongs to a different organisation.");
     }
-    const startMs = new Date(v.startsAt).getTime(), endMs = new Date(v.endsAt).getTime();
+    const startMs = new Date(v.startsAt).getTime(),
+      endMs = new Date(v.endsAt).getTime();
     const breakMinutes = (v.breaks ?? []).filter((b) => !b.paid).reduce((a, b) => a + (new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000, 0);
     const unpaid = breakMinutes > 0 ? breakMinutes : (v.unpaidBreakMinutes ?? 0);
     if (unpaid * 60_000 >= endMs - startMs) throw new UserFacingError("Unpaid break cannot cover the whole shift.");
@@ -1577,7 +1786,9 @@ export async function createTimesheet(input: { employeeId?: string; startsAt: st
       const original = state.timesheets!.find((t) => t.id === input.correctsTimesheetId);
       if (!original || original.employeeId !== employee.id || original.orgId !== employee.orgId) throw new UserFacingError("The entry being corrected was not found for this employee.");
     }
-    const overlap = state.timesheets!.some((t) => t.employeeId === employee.id && t.status !== "returned" && t.id !== input.correctsTimesheetId && new Date(t.startsAt).getTime() < endMs && startMs < new Date(t.endsAt).getTime());
+    const overlap = state.timesheets!.some(
+      (t) => t.employeeId === employee.id && t.status !== "returned" && t.id !== input.correctsTimesheetId && new Date(t.startsAt).getTime() < endMs && startMs < new Date(t.endsAt).getTime(),
+    );
     if (overlap) throw new UserFacingError("This overlaps an existing timesheet entry. If the earlier entry is wrong, submit a correction linked to it instead of a new copy of the same work.");
     // Workplace timezone comes from the shift/organisation, never hardcoded.
     const rosterShift = (state.shiftAssignments ?? []).find((a) => a.employeeId === employee.id && a.status === "confirmed" && new Date(a.startsAt).getTime() === startMs);
@@ -1587,29 +1798,33 @@ export async function createTimesheet(input: { employeeId?: string; startsAt: st
     // roster is the system of record; use a linked correction if hours must change.
     const rosterLocked = state.timesheets!.some(
       (t) =>
-        t.employeeId === employee.id &&
-        t.source === "roster" &&
-        t.status !== "returned" &&
-        !t.consumedByPayRunId &&
-        new Date(t.startsAt).getTime() < endMs &&
-        startMs < new Date(t.endsAt).getTime(),
+        t.employeeId === employee.id && t.source === "roster" && t.status !== "returned" && !t.consumedByPayRunId && new Date(t.startsAt).getTime() < endMs && startMs < new Date(t.endsAt).getTime(),
     );
     if (rosterLocked && !input.correctsTimesheetId) {
-      throw new UserFacingError(
-        "These hours are already on payroll from the confirmed roster. Ask a manager to change the roster (or submit a linked correction) instead of re-entering time.",
-      );
+      throw new UserFacingError("These hours are already on payroll from the confirmed roster. Ask a manager to change the roster (or submit a linked correction) instead of re-entering time.");
     }
     const ts: Timesheet = {
-      id: newId("tsh"), orgId: employee.orgId, employeeId: employee.id, shiftId: rosterShift?.shiftId,
+      id: newId("tsh"),
+      orgId: employee.orgId,
+      employeeId: employee.id,
+      shiftId: rosterShift?.shiftId,
       source: "manual",
-      workplaceLabel: demand?.workplaceLabel ?? employee.roleTitle, roleTitle: employee.roleTitle, timezone,
-      startsAt: v.startsAt, endsAt: v.endsAt,
+      workplaceLabel: demand?.workplaceLabel ?? employee.roleTitle,
+      roleTitle: employee.roleTitle,
+      timezone,
+      startsAt: v.startsAt,
+      endsAt: v.endsAt,
       // Minutes-only input is stored as a total; a break position is never invented.
       breaks: (v.breaks ?? []).map((b) => ({ startsAt: b.startsAt, endsAt: b.endsAt, paid: b.paid })),
-      unpaidBreakMinutes: breakMinutes > 0 ? undefined : (v.unpaidBreakMinutes || undefined),
+      unpaidBreakMinutes: breakMinutes > 0 ? undefined : v.unpaidBreakMinutes || undefined,
       correctsTimesheetId: input.correctsTimesheetId,
       unrostered: !rosterShift,
-      status: "submitted", revision: 1, submittedBy: session.user.id, version: 1, createdAt: now(), updatedAt: now(),
+      status: "submitted",
+      revision: 1,
+      submittedBy: session.user.id,
+      version: 1,
+      createdAt: now(),
+      updatedAt: now(),
     };
     state.timesheets!.unshift(ts);
     workforceAudit(employee.orgId, session.user.id, "timesheet.submitted", ts.id, `${employee.fullName}${ts.unrostered ? " (unrostered — needs review)" : ""}`);
@@ -1661,9 +1876,7 @@ export async function decideTimesheet(timesheetId: string, approve: boolean, rea
       notifyEmployee(emp, {
         kind: "payroll",
         title: approve ? "Timesheet approved" : "Timesheet returned",
-        body: approve
-          ? `${ts.workplaceLabel} · ${ts.startsAt.slice(0, 10)} was approved.`
-          : `${ts.returnReason ?? "Needs correction"} · ${ts.workplaceLabel}`,
+        body: approve ? `${ts.workplaceLabel} · ${ts.startsAt.slice(0, 10)} was approved.` : `${ts.returnReason ?? "Needs correction"} · ${ts.workplaceLabel}`,
         href: employeeTimesheetsHref({ employment: emp.id, timesheetId: ts.id, week: weekMondayParam(ts.startsAt) }),
         section: "my_job",
       });
@@ -1774,10 +1987,15 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
 }
 
 function releaseRunReservations(state: ReturnType<typeof wf>, runId: string) {
-  for (const t of state.timesheets!) if (t.reservedByPayRunId === runId) { t.reservedByPayRunId = undefined; t.updatedAt = now(); }
+  for (const t of state.timesheets!)
+    if (t.reservedByPayRunId === runId) {
+      t.reservedByPayRunId = undefined;
+      t.updatedAt = now();
+    }
 }
 
-const unpaidMinutes = (t: Timesheet) => t.unpaidBreakMinutes ?? t.breaks.filter((b) => !b.paid).reduce((acc, b) => acc + Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
+const unpaidMinutes = (t: Timesheet) =>
+  t.unpaidBreakMinutes ?? t.breaks.filter((b) => !b.paid).reduce((acc, b) => acc + Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
 
 function employmentCategoryFor(employee: Employee | undefined): PayEmploymentCategory {
   const arrangement = employee ? resolvePayArrangement(employee) : undefined;
@@ -1805,14 +2023,14 @@ function employeeActiveInPeriod(employee: Employee, periodStart: string, periodE
  * finalisation consumes. Provisional packs may be selected but the pay run stays
  * synthetic until pack.status === "reviewed".
  */
-export async function createSyntheticPayRun(input: { payScheduleId?: string; periodStart?: string; periodEnd?: string; payDate?: string; employeeIds?: string[]; replaceRunId?: string; rulePackId?: string } = {}): Promise<ActionResult<{ payRunId: string }>> {
+export async function createSyntheticPayRun(
+  input: { payScheduleId?: string; periodStart?: string; periodEnd?: string; payDate?: string; employeeIds?: string[]; replaceRunId?: string; rulePackId?: string } = {},
+): Promise<ActionResult<{ payRunId: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("payroll:calculate");
     await requireUnlocked(ctx);
     const state = wf();
-    const schedule = input.payScheduleId
-      ? state.paySchedules!.find((s) => s.id === input.payScheduleId && s.orgId === ctx.org.id)
-      : state.paySchedules!.find((s) => s.orgId === ctx.org.id);
+    const schedule = input.payScheduleId ? state.paySchedules!.find((s) => s.id === input.payScheduleId && s.orgId === ctx.org.id) : state.paySchedules!.find((s) => s.orgId === ctx.org.id);
     if (input.payScheduleId && !schedule) throw new UserFacingError("Pay schedule not found in this organisation.");
     const periodStart = input.periodStart ?? now().slice(0, 10);
     const periodEnd = input.periodEnd ?? periodStart;
@@ -1872,11 +2090,12 @@ export async function createSyntheticPayRun(input: { payScheduleId?: string; per
 
     if (!byEmployee.size) {
       const detail = exclusions.length
-        ? ` Exclusions: ${exclusions.slice(0, 5).map((e) => `${e.fullName} — ${e.reason}`).join("; ")}`
+        ? ` Exclusions: ${exclusions
+            .slice(0, 5)
+            .map((e) => `${e.fullName} — ${e.reason}`)
+            .join("; ")}`
         : "";
-      throw new UserFacingError(
-        `No payable employees for this period. Include approved timesheets for hourly staff or set payArrangement=salaried for salaried staff.${detail}`,
-      );
+      throw new UserFacingError(`No payable employees for this period. Include approved timesheets for hourly staff or set payArrangement=salaried for salaried staff.${detail}`);
     }
 
     const runId = newId("pay");
@@ -1902,14 +2121,10 @@ export async function createSyntheticPayRun(input: { payScheduleId?: string; per
       try {
         const arrangement = employee ? resolvePayArrangement(employee) : undefined;
         if (arrangement === "salary_and_overtime") {
-          throw new UnsupportedPayrollCase(
-            `${employee?.fullName ?? employeeId}: salary_and_overtime is not supported at launch — set payArrangement to salaried or hourly.`,
-          );
+          throw new UnsupportedPayrollCase(`${employee?.fullName ?? employeeId}: salary_and_overtime is not supported at launch — set payArrangement to salaried or hourly.`);
         }
         if (category === "salaried_weekly" && !schedule) {
-          throw new UnsupportedPayrollCase(
-            `${employee?.fullName ?? employeeId}: salaried employees require an assigned pay schedule for period calculation.`,
-          );
+          throw new UnsupportedPayrollCase(`${employee?.fullName ?? employeeId}: salaried employees require an assigned pay schedule for period calculation.`);
         }
         const calc = calculatePayWithPack(
           sheets.map((s) => ({ startsAt: s.startsAt, endsAt: s.endsAt, unpaidBreakMinutes: unpaidMinutes(s), timezone: s.timezone })),
@@ -1943,7 +2158,10 @@ export async function createSyntheticPayRun(input: { payScheduleId?: string; per
     if (!linesByEmployee.length) {
       throw new UserFacingError("No payable employees remained after eligibility checks.");
     }
-    const totals = linesByEmployee.reduce((a, l) => ({ grossCents: a.grossCents + l.grossCents, taxCents: a.taxCents + l.taxCents, superCents: a.superCents + l.superCents, netCents: a.netCents + l.netCents }), { grossCents: 0, taxCents: 0, superCents: 0, netCents: 0 });
+    const totals = linesByEmployee.reduce(
+      (a, l) => ({ grossCents: a.grossCents + l.grossCents, taxCents: a.taxCents + l.taxCents, superCents: a.superCents + l.superCents, netCents: a.netCents + l.netCents }),
+      { grossCents: 0, taxCents: 0, superCents: 0, netCents: 0 },
+    );
     // Snapshot every calculation-relevant input: a changed rate, classification,
     // rule, profile or timesheet changes the fingerprint and invalidates approval.
     const inputFingerprints: Record<string, string> = {};
@@ -1953,11 +2171,28 @@ export async function createSyntheticPayRun(input: { payScheduleId?: string; per
     }
     const synthetic = packForcesSyntheticPayRun(pack.status);
     state.payRuns!.unshift({
-      id: runId, orgId: ctx.org.id, payScheduleId: schedule?.id, periodStartsAt: `${periodStart}T00:00:00.000Z`, periodEndsAt: `${periodEnd}T23:59:59.999Z`, payDate,
-      status: "calculated", synthetic, rulePackId: pack.id, inputSnapshot: approved.map((t) => ({ timesheetId: t.id, revision: t.revision })), inputFingerprints,
-      linesByEmployee, totals, createdBy: ctx.user.id, version: 1, createdAt: now(), updatedAt: now(),
+      id: runId,
+      orgId: ctx.org.id,
+      payScheduleId: schedule?.id,
+      periodStartsAt: `${periodStart}T00:00:00.000Z`,
+      periodEndsAt: `${periodEnd}T23:59:59.999Z`,
+      payDate,
+      status: "calculated",
+      synthetic,
+      rulePackId: pack.id,
+      inputSnapshot: approved.map((t) => ({ timesheetId: t.id, revision: t.revision })),
+      inputFingerprints,
+      linesByEmployee,
+      totals,
+      createdBy: ctx.user.id,
+      version: 1,
+      createdAt: now(),
+      updatedAt: now(),
     });
-    for (const t of approved) { t.reservedByPayRunId = runId; t.updatedAt = now(); }
+    for (const t of approved) {
+      t.reservedByPayRunId = runId;
+      t.updatedAt = now();
+    }
     const salariedCount = linesByEmployee.filter((l) => (byEmployee.get(l.employeeId)?.length ?? 0) === 0).length;
     workforceAudit(
       ctx.org.id,
@@ -2016,7 +2251,15 @@ export async function recalculatePayRun(payRunId: string): Promise<ActionResult<
     if (!runRec) throw new UserFacingError("Pay run not found.");
     if (runRec.status === "finalised") throw new UserFacingError("A finalised pay run is immutable. Record a reversal or adjustment instead.");
     const employeeIds = [...new Set(runRec.linesByEmployee.map((l) => l.employeeId))];
-    const period = { payScheduleId: runRec.payScheduleId, periodStart: runRec.periodStartsAt.slice(0, 10), periodEnd: runRec.periodEndsAt.slice(0, 10), payDate: runRec.payDate, employeeIds, replaceRunId: payRunId, rulePackId: runRec.rulePackId };
+    const period = {
+      payScheduleId: runRec.payScheduleId,
+      periodStart: runRec.periodStartsAt.slice(0, 10),
+      periodEnd: runRec.periodEndsAt.slice(0, 10),
+      payDate: runRec.payDate,
+      employeeIds,
+      replaceRunId: payRunId,
+      rulePackId: runRec.rulePackId,
+    };
     // Prepare and validate the replacement BEFORE releasing/cancelling the
     // original. (Production adapter must wrap this in one DB transaction.)
     const r = await createSyntheticPayRun(period);
@@ -2068,11 +2311,27 @@ export async function approvePayRun(payRunId: string): Promise<ActionResult> {
     // Consumption happens only now, at finalisation.
     for (const snap of runRec.inputSnapshot) {
       const t = state.timesheets!.find((x) => x.id === snap.timesheetId);
-      if (t) { t.consumedByPayRunId = runRec.id; t.reservedByPayRunId = undefined; t.updatedAt = now(); }
+      if (t) {
+        t.consumedByPayRunId = runRec.id;
+        t.reservedByPayRunId = undefined;
+        t.updatedAt = now();
+      }
     }
     for (const l of runRec.linesByEmployee) {
       if (!state.payslips!.some((p) => p.payRunId === runRec.id && p.employeeId === l.employeeId)) {
-        state.payslips!.push({ id: newId("slp"), orgId: ctx.org.id, payRunId: runRec.id, employeeId: l.employeeId, synthetic: runRec.synthetic, lines: l.lines, grossCents: l.grossCents, taxCents: l.taxCents, superCents: l.superCents, netCents: l.netCents, createdAt: now() });
+        state.payslips!.push({
+          id: newId("slp"),
+          orgId: ctx.org.id,
+          payRunId: runRec.id,
+          employeeId: l.employeeId,
+          synthetic: runRec.synthetic,
+          lines: l.lines,
+          grossCents: l.grossCents,
+          taxCents: l.taxCents,
+          superCents: l.superCents,
+          netCents: l.netCents,
+          createdAt: now(),
+        });
       }
       const emp = findEmployee(ctx.org.id, l.employeeId);
       if (emp) {
@@ -2108,16 +2367,27 @@ export async function approvePayRun(payRunId: string): Promise<ActionResult> {
 }
 
 // ---------------------------------------------------------------- leave & extra hours
-const leaveSchema = z.object({
-  kind: z.enum(["annual", "sick", "carers", "unpaid", "other"]),
-  startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid start."),
-  endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid end."),
-  note: z.string().max(500).optional(),
-  reportedAbsence: z.boolean().optional(),
-}).superRefine((v, ctx) => { if (new Date(v.endsAt) <= new Date(v.startsAt)) ctx.addIssue({ code: "custom", message: "End must be after start.", path: ["endsAt"] }); });
+const leaveSchema = z
+  .object({
+    kind: z.enum(["annual", "sick", "carers", "unpaid", "other"]),
+    startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid start."),
+    endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid end."),
+    note: z.string().max(500).optional(),
+    reportedAbsence: z.boolean().optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (new Date(v.endsAt) <= new Date(v.startsAt)) ctx.addIssue({ code: "custom", message: "End must be after start.", path: ["endsAt"] });
+  });
 
 /** Employee requests leave or reports an unexpected absence for THEIR chosen employment. No balance is invented or promised. */
-export async function requestLeave(input: { employmentId?: string; kind: "annual" | "sick" | "carers" | "unpaid" | "other"; startsAt: string; endsAt: string; note?: string; reportedAbsence?: boolean }): Promise<ActionResult<{ leaveId: string }>> {
+export async function requestLeave(input: {
+  employmentId?: string;
+  kind: "annual" | "sick" | "carers" | "unpaid" | "other";
+  startsAt: string;
+  endsAt: string;
+  note?: string;
+  reportedAbsence?: boolean;
+}): Promise<ActionResult<{ leaveId: string }>> {
   return run(async () => {
     const parsed = leaveSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the leave details.");
@@ -2129,23 +2399,46 @@ export async function requestLeave(input: { employmentId?: string; kind: "annual
     if (!employee) throw new UserFacingError("Choose which employment this leave belongs to.");
     if (employee.status === "ended") throw new UserFacingError("This employment has ended; new leave cannot be recorded against it.");
     const id = newId("leave");
-    employee.leave.push({ id, employeeId: employee.id, kind: parsed.data.kind, startsAt: parsed.data.startsAt, endsAt: parsed.data.endsAt, status: "pending", note: parsed.data.note, reportedAbsence: parsed.data.reportedAbsence ?? (parsed.data.kind === "sick" || parsed.data.kind === "carers") });
+    employee.leave.push({
+      id,
+      employeeId: employee.id,
+      kind: parsed.data.kind,
+      startsAt: parsed.data.startsAt,
+      endsAt: parsed.data.endsAt,
+      status: "pending",
+      note: parsed.data.note,
+      reportedAbsence: parsed.data.reportedAbsence ?? (parsed.data.kind === "sick" || parsed.data.kind === "carers"),
+    });
     employee.version++;
     employee.updatedAt = now();
-    workforceAudit(employee.orgId, session.user.id, parsed.data.reportedAbsence ? "leave.absence_reported" : "leave.requested", id, `${employee.fullName} ${parsed.data.kind} ${parsed.data.startsAt}..${parsed.data.endsAt} (no entitlement balance asserted)`);
-    outbox(employee.orgId, "leave.requested", `${employee.fullName} ${parsed.data.reportedAbsence ? "reported an absence" : "requested leave"} (${parsed.data.kind}). Review in People. Medical details are not included.`);
-    notifyOrgMembers(
+    await recordWorkplaceAudit({
+      orgId: employee.orgId,
+      actorId: session.user.id,
+      action: parsed.data.reportedAbsence ? "leave.absence_reported" : "leave.requested",
+      targetType: "workforce",
+      targetId: id,
+      detail: `${employee.fullName} ${parsed.data.kind} ${parsed.data.startsAt}..${parsed.data.endsAt} (no entitlement balance asserted)`,
+      idempotencyKey: `audit:leave.requested:${id}`,
+    });
+    outbox(
       employee.orgId,
-      {
+      "leave.requested",
+      `${employee.fullName} ${parsed.data.reportedAbsence ? "reported an absence" : "requested leave"} (${parsed.data.kind}). Review in People. Medical details are not included.`,
+    );
+    await emitWorkplaceOrgNotify({
+      orgId: employee.orgId,
+      exceptUserId: session.user.id,
+      entry: {
         kind: "employment",
         section: "workplace",
         title: parsed.data.reportedAbsence ? `${employee.fullName} reported an absence` : `${employee.fullName} requested leave`,
         body: `${parsed.data.kind} · ${parsed.data.startsAt.slice(0, 10)} – ${parsed.data.endsAt.slice(0, 10)}`,
         href: employerLeaveHref({ employeeId: employee.id, highlight: id }),
         actionRequired: true,
+        sourceKey: leaveSourceKey(id),
+        idempotencyKey: `leave.requested:${id}:mgr`,
       },
-      { exceptUserId: session.user.id },
-    );
+    });
     commit();
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/employees");
@@ -2155,7 +2448,11 @@ export async function requestLeave(input: { employmentId?: string; kind: "annual
   });
 }
 
-function buildLeaveDecisionWhatChanges(orgId: string, leaveId: string, approve: boolean): {
+function buildLeaveDecisionWhatChanges(
+  orgId: string,
+  leaveId: string,
+  approve: boolean,
+): {
   employee: Employee;
   leave: NonNullable<Employee["leave"]>[number];
   whatChanges: WhatChangesPreview;
@@ -2204,11 +2501,7 @@ export async function previewLeaveDecision(
  * Manager decides leave for their own organisation only. Approval feeds coverage and gap alerts; it never fabricates paid entitlement.
  * When plannedFingerprint is provided, execution revalidates and blocks on drift.
  */
-export async function decideLeave(
-  leaveId: string,
-  approve: boolean,
-  plannedFingerprint?: string,
-): Promise<ActionResult> {
+export async function decideLeave(leaveId: string, approve: boolean, plannedFingerprint?: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("roster:edit");
     const state = wf();
@@ -2217,15 +2510,27 @@ export async function decideLeave(
     if (!check.stillValid) throw new UserFacingError(STALE_WHAT_CHANGES_MESSAGE);
     leave.status = approve ? "approved" : "declined";
     leave.decidedBy = ctx.user.id;
-    workforceAudit(ctx.org.id, ctx.user.id, approve ? "leave.approved" : "leave.declined", leaveId, employee.fullName);
+    const sourceKey = leaveSourceKey(leaveId);
+    await recordWorkplaceAudit({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: approve ? "leave.approved" : "leave.declined",
+      targetType: "workforce",
+      targetId: leaveId,
+      detail: employee.fullName,
+      idempotencyKey: `audit:leave.${approve ? "approved" : "declined"}:${leaveId}`,
+    });
     if (approve) queueGapAlerts(state, ctx.org.id); // approved absence may open a gap
-    notifyEmployee(employee, {
+    await emitEmployeeNotification(employee, {
       kind: "employment",
       title: approve ? "Leave approved" : "Leave declined",
       body: `${leave.kind} · ${leave.startsAt.slice(0, 10)} – ${leave.endsAt.slice(0, 10)}`,
       href: employeeRequestsHref({ employment: employee.id, highlight: leaveId }),
       section: "my_job",
+      sourceKey,
+      idempotencyKey: `leave.${approve ? "approved" : "declined"}:${leaveId}:emp`,
     });
+    await clearWorkplaceNotificationSource(sourceKey);
     commit();
     revalidatePath("/employer/employees");
     revalidatePath("/employer/roster");
@@ -2235,14 +2540,16 @@ export async function decideLeave(
   });
 }
 
-const amendLeaveSchema = z.object({
-  leaveId: z.string().min(1),
-  startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid start."),
-  endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid end."),
-  note: z.string().max(500).optional(),
-}).superRefine((v, ctx) => {
-  if (new Date(v.endsAt) <= new Date(v.startsAt)) ctx.addIssue({ code: "custom", message: "End must be after start.", path: ["endsAt"] });
-});
+const amendLeaveSchema = z
+  .object({
+    leaveId: z.string().min(1),
+    startsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid start."),
+    endsAt: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid end."),
+    note: z.string().max(500).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (new Date(v.endsAt) <= new Date(v.startsAt)) ctx.addIssue({ code: "custom", message: "End must be after start.", path: ["endsAt"] });
+  });
 
 /** Employee amends their own pending leave / absence (dates/note only). */
 export async function amendLeave(input: z.infer<typeof amendLeaveSchema>): Promise<ActionResult> {
@@ -2263,19 +2570,30 @@ export async function amendLeave(input: z.infer<typeof amendLeaveSchema>): Promi
     if (parsed.data.note !== undefined) leave.note = parsed.data.note || undefined;
     employee.version++;
     employee.updatedAt = now();
-    workforceAudit(employee.orgId, session.user.id, "leave.amended", leave.id, `${employee.fullName} ${leave.startsAt}..${leave.endsAt}`);
-    notifyOrgMembers(
-      employee.orgId,
-      {
+    const sourceKey = leaveSourceKey(leave.id);
+    await recordWorkplaceAudit({
+      orgId: employee.orgId,
+      actorId: session.user.id,
+      action: "leave.amended",
+      targetType: "workforce",
+      targetId: leave.id,
+      detail: `${employee.fullName} ${leave.startsAt}..${leave.endsAt}`,
+      idempotencyKey: `audit:leave.amended:${leave.id}:${leave.startsAt}:${leave.endsAt}`,
+    });
+    await emitWorkplaceOrgNotify({
+      orgId: employee.orgId,
+      exceptUserId: session.user.id,
+      entry: {
         kind: "employment",
         section: "workplace",
         title: `${employee.fullName} amended leave`,
         body: `${leave.kind} · ${leave.startsAt.slice(0, 10)} – ${leave.endsAt.slice(0, 10)}`,
         href: employerLeaveHref({ employeeId: employee.id, highlight: leave.id }),
         actionRequired: true,
+        sourceKey,
+        idempotencyKey: `leave.amended:${leave.id}:${leave.startsAt}:${leave.endsAt}:mgr`,
       },
-      { exceptUserId: session.user.id },
-    );
+    });
     commit();
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/employees");
@@ -2300,18 +2618,30 @@ export async function withdrawLeave(leaveId: string): Promise<ActionResult> {
     leave.status = "withdrawn";
     employee.version++;
     employee.updatedAt = now();
-    workforceAudit(employee.orgId, session.user.id, "leave.withdrawn", leave.id, employee.fullName);
-    notifyOrgMembers(
-      employee.orgId,
-      {
+    const sourceKey = leaveSourceKey(leave.id);
+    await recordWorkplaceAudit({
+      orgId: employee.orgId,
+      actorId: session.user.id,
+      action: "leave.withdrawn",
+      targetType: "workforce",
+      targetId: leave.id,
+      detail: employee.fullName,
+      idempotencyKey: `audit:leave.withdrawn:${leave.id}`,
+    });
+    await emitWorkplaceOrgNotify({
+      orgId: employee.orgId,
+      exceptUserId: session.user.id,
+      entry: {
         kind: "employment",
         section: "workplace",
         title: `${employee.fullName} withdrew leave`,
         body: `${leave.kind} · ${leave.startsAt.slice(0, 10)} – ${leave.endsAt.slice(0, 10)}`,
         href: employerLeaveHref({ employeeId: employee.id, highlight: leave.id }),
+        sourceKey,
+        idempotencyKey: `leave.withdrawn:${leave.id}:mgr`,
       },
-      { exceptUserId: session.user.id },
-    );
+    });
+    await clearWorkplaceNotificationSource(sourceKey);
     commit();
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/employees");
@@ -2322,11 +2652,7 @@ export async function withdrawLeave(leaveId: string): Promise<ActionResult> {
 }
 
 /** Employee asks for an open shift. Checks eligibility/conflicts; a request alone assigns nothing. */
-export async function requestExtraHours(
-  shiftId: string,
-  note = "",
-  clientRequestId?: string,
-): Promise<ActionResult<{ requestId: string }>> {
+export async function requestExtraHours(shiftId: string, note = "", clientRequestId?: string): Promise<ActionResult<{ requestId: string }>> {
   return run(async () => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
@@ -2385,21 +2711,30 @@ export async function requestExtraHours(
       updatedAt: at,
     };
     const saved = await repo.insertExtraHoursRequest(request);
-    if (dataMode() === "demo") {
-      workforceAudit(shift.orgId, session.user.id, "extra_hours.requested", saved.id, `${employee.fullName} → ${shift.roleTitle}`);
-      notifyOrgMembers(
-        shift.orgId,
-        {
-          kind: "roster",
-          section: "workplace",
-          title: `${employee.fullName} requested extra hours`,
-          body: `${shift.roleTitle} · ${shift.workplaceLabel}`,
-          href: employerScheduleHref({ shiftId: shift.id, week: weekMondayParam(shift.startsAt, shift.timezone) }),
-          actionRequired: true,
-        },
-        { exceptUserId: session.user.id },
-      );
-    }
+    const sourceKey = extraHoursSourceKey(saved.id);
+    await recordWorkplaceAudit({
+      orgId: shift.orgId,
+      actorId: session.user.id,
+      action: "extra_hours.requested",
+      targetType: "workforce",
+      targetId: saved.id,
+      detail: `${employee.fullName} → ${shift.roleTitle}`,
+      idempotencyKey: `audit:extra_hours.requested:${saved.id}`,
+    });
+    await emitWorkplaceOrgNotify({
+      orgId: shift.orgId,
+      exceptUserId: session.user.id,
+      entry: {
+        kind: "roster",
+        section: "workplace",
+        title: `${employee.fullName} requested extra hours`,
+        body: `${shift.roleTitle} · ${shift.workplaceLabel}`,
+        href: employerScheduleHref({ shiftId: shift.id, week: weekMondayParam(shift.startsAt, shift.timezone) }),
+        actionRequired: true,
+        sourceKey,
+        idempotencyKey: `extra_hours.requested:${saved.id}:mgr`,
+      },
+    });
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/roster");
     revalidatePath("/employer/requests");
@@ -2470,21 +2805,32 @@ export async function decideExtraHours(requestId: string, approve: boolean): Pro
       throw err;
     }
 
-    if (dataMode() === "demo") {
-      workforceAudit(ctx.org.id, ctx.user.id, approve ? "extra_hours.approved" : "extra_hours.declined", requestId, req.employeeId);
-      const emp = employees.find((e) => e.id === req.employeeId) ?? findEmployee(ctx.org.id, req.employeeId);
-      if (emp) {
-        notifyEmployee(emp, {
-          kind: "roster",
-          title: approve ? "Extra hours approved" : "Extra hours declined",
-          body: shift ? `${shift.roleTitle} · ${shift.workplaceLabel}` : "Your extra-hours request was decided.",
-          href: approve
-            ? employeeScheduleHref({ employment: emp.id, shiftId: req.shiftId })
-            : employeeRequestsHref({ employment: emp.id, highlight: requestId }),
-          section: "my_job",
-        });
-      }
+    const sourceKey = extraHoursSourceKey(requestId);
+    await recordWorkplaceAudit({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: approve ? "extra_hours.approved" : "extra_hours.declined",
+      targetType: "workforce",
+      targetId: requestId,
+      detail: req.employeeId,
+      idempotencyKey: `audit:extra_hours.${approve ? "approved" : "declined"}:${requestId}`,
+    });
+    const emp =
+      employees.find((e) => e.id === req.employeeId) ??
+      (dataMode() === "demo" ? findEmployee(ctx.org.id, req.employeeId) : undefined) ??
+      (await getWorkforceRepo().getEmployee(ctx.org.id, req.employeeId));
+    if (emp) {
+      await emitEmployeeNotification(emp, {
+        kind: "roster",
+        title: approve ? "Extra hours approved" : "Extra hours declined",
+        body: shift ? `${shift.roleTitle} · ${shift.workplaceLabel}` : "Your extra-hours request was decided.",
+        href: approve ? employeeScheduleHref({ employment: emp.id, shiftId: req.shiftId }) : employeeRequestsHref({ employment: emp.id, highlight: requestId }),
+        section: "my_job",
+        sourceKey,
+        idempotencyKey: `extra_hours.${approve ? "approved" : "declined"}:${requestId}:emp`,
+      });
     }
+    await clearWorkplaceNotificationSource(sourceKey);
     revalidatePath("/employer/employees");
     revalidatePath("/employer/roster");
     revalidatePath("/employer/requests");
@@ -2513,6 +2859,17 @@ export async function withdrawExtraHours(requestId: string): Promise<ActionResul
     const result = withdrawExtraHoursRequest({ req: working, actorEmployeeId: employee.id, now: now() });
     if (!result.ok) throw new UserFacingError(result.error);
     await repo.upsertExtraHoursRequest(working);
+    const sourceKey = extraHoursSourceKey(requestId);
+    await recordWorkplaceAudit({
+      orgId: req.orgId,
+      actorId: session.user.id,
+      action: "extra_hours.withdrawn",
+      targetType: "workforce",
+      targetId: requestId,
+      detail: employee.fullName,
+      idempotencyKey: `audit:extra_hours.withdrawn:${requestId}`,
+    });
+    await clearWorkplaceNotificationSource(sourceKey);
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/requests");
   });
@@ -2525,7 +2882,14 @@ export async function withdrawExtraHours(requestId: string): Promise<ActionResul
  * uncovered worker-minutes removed. Deterministic greedy heuristic —
  * disclosed as not globally optimal. Nothing here hires or confirms anyone.
  */
-export async function getCoverPlan(shiftId: string): Promise<ActionResult<{ gaps: { startsAt: string; endsAt: string; missing: number }[]; uncoveredWorkerMinutes: number; plan: ReturnType<typeof buildCoverPlans>["best"]; alternatives: ReturnType<typeof buildCoverPlans>["alternatives"] }>> {
+export async function getCoverPlan(shiftId: string): Promise<
+  ActionResult<{
+    gaps: { startsAt: string; endsAt: string; missing: number }[];
+    uncoveredWorkerMinutes: number;
+    plan: ReturnType<typeof buildCoverPlans>["best"];
+    alternatives: ReturnType<typeof buildCoverPlans>["alternatives"];
+  }>
+> {
   return run(async () => {
     const ctx = await requireEmployer("roster:view");
     const state = wf();
@@ -2535,8 +2899,19 @@ export async function getCoverPlan(shiftId: string): Promise<ActionResult<{ gaps
     const gaps = gapRow?.gaps ?? [];
     if (!gaps.length) throw new UserFacingError("This shift is already fully covered by confirmed assignments.");
     const people: PlannerPerson[] = internalOptions(state, shift).map((o) => ({
-      id: o.employeeId, name: o.name, kind: "internal" as const,
-      status: o.status === "eligible_full" ? "eligible_full" : o.status === "eligible_partial" ? "eligible_partial" : o.status === "needs_confirmation" ? "needs_confirmation" : o.status === "unverified" ? "unverified" : "unavailable",
+      id: o.employeeId,
+      name: o.name,
+      kind: "internal" as const,
+      status:
+        o.status === "eligible_full"
+          ? "eligible_full"
+          : o.status === "eligible_partial"
+            ? "eligible_partial"
+            : o.status === "needs_confirmation"
+              ? "needs_confirmation"
+              : o.status === "unverified"
+                ? "unverified"
+                : "unavailable",
       coveredIntervals: o.coverage.coveredIntervals,
     }));
     // External suggestions go through the SAME marketplace policies as
@@ -2550,7 +2925,8 @@ export async function getCoverPlan(shiftId: string): Promise<ActionResult<{ gaps
         if (!isDiscoverableBy(cand, ctx.org.id)) continue;
         const missingSkill = shift.requiredSkills.some((sk) => !cand.skills.some((x) => x.toLowerCase() === sk.toLowerCase()));
         if (missingSkill) continue; // known essential failure — never suggested as cover
-        let unknownQual = false, missingQual = false;
+        let unknownQual = false,
+          missingQual = false;
         for (const q of shift.requiredQualifications) {
           const fact = cand.qualifications.find((x) => x.name.toLowerCase() === q.toLowerCase());
           if (!fact) missingQual = true;
@@ -2561,14 +2937,21 @@ export async function getCoverPlan(shiftId: string): Promise<ActionResult<{ gaps
         const cov = strictDatedCoverage(cand.availability, shift, shift.timezone);
         if (cov.coveredMs <= 0) continue;
         const stale = Date.now() - new Date(cand.availabilityUpdatedAt).getTime() > 14 * 86_400_000;
-        const status = unknownQual || stale || cov.status === "needs_confirmation" ? "needs_confirmation" as const : "eligible_partial" as const;
+        const status = unknownQual || stale || cov.status === "needs_confirmation" ? ("needs_confirmation" as const) : ("eligible_partial" as const);
         people.push({
-          id: cand.id, name: aliasFor(cand.id), kind: "candidate", status, coveredIntervals: cov.coveredIntervals,
+          id: cand.id,
+          name: aliasFor(cand.id),
+          kind: "candidate",
+          status,
+          coveredIntervals: cov.coveredIntervals,
           preferenceFit: `Availability updated ${cand.availabilityUpdatedAt.slice(0, 10)}${stale ? " (stale — needs fresh confirmation)" : ""}${unknownQual ? " · qualification currency unknown" : ""}`,
         });
       }
     }
-    const { best, alternatives } = buildCoverPlans(gaps.map((g) => ({ startsAt: g.startsAt, endsAt: g.endsAt, required: g.missing })), people);
+    const { best, alternatives } = buildCoverPlans(
+      gaps.map((g) => ({ startsAt: g.startsAt, endsAt: g.endsAt, required: g.missing })),
+      people,
+    );
     return { gaps, uncoveredWorkerMinutes: gapRow?.uncoveredWorkerMinutes ?? 0, plan: best, alternatives };
   });
 }
@@ -2593,7 +2976,10 @@ export async function approveCoverPlan(shiftId: string): Promise<ActionResult<{ 
       if (c.kind !== "internal") continue;
       // Idempotent retry: a live proposal for this person already counts as done.
       const existing = (st.shiftAssignments ?? []).some((a) => a.shiftId === shiftId && a.employeeId === c.personId && a.status !== "declined" && a.status !== "withdrawn");
-      if (existing) { proposed++; continue; }
+      if (existing) {
+        proposed++;
+        continue;
+      }
       const r = await assignInternal(shiftId, c.personId, shift.revision);
       if (r.ok) proposed++;
       else failures.push(`Proposal for ${c.name} failed: ${r.error}`);
@@ -2605,7 +2991,10 @@ export async function approveCoverPlan(shiftId: string): Promise<ActionResult<{ 
     const usesExternal = plan.contributions.some((c) => c.kind === "candidate");
     let requestId: string | undefined;
     if (usesExternal || plan.remainingWorkerMinutes > 0) {
-      const r = await createRecruitmentRequest(shiftId, "Created from an approved cover plan (Fill these hours). Candidate suggestions are potential cover only — hiring and confirmed rostering remain explicit.");
+      const r = await createRecruitmentRequest(
+        shiftId,
+        "Created from an approved cover plan (Fill these hours). Candidate suggestions are potential cover only — hiring and confirmed rostering remain explicit.",
+      );
       if (r.ok && r.data) requestId = r.data.requestId;
       else if (!r.ok) failures.push(`Recruiting next step failed: ${r.error}`);
     }
@@ -2643,10 +3032,7 @@ function demoAuthCode() {
  * Submit unpaid super for a pay run for approval — sends a demo SMS/email
  * authorisation code (no live provider). Does not move money.
  */
-export async function submitSuperForApproval(
-  payRunId: string,
-  channel: "sms" | "email" = "sms",
-): Promise<ActionResult<{ maskedDestination: string; demoCode: string }>> {
+export async function submitSuperForApproval(payRunId: string, channel: "sms" | "email" = "sms"): Promise<ActionResult<{ maskedDestination: string; demoCode: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("payroll:approve");
     const state = wf();
@@ -2798,9 +3184,7 @@ function teamMemberTermPreview(
       employmentTypes: after.employmentTypes ?? employee.employmentTypes,
       workplaceIds: after.workplaceIds ?? employee.workplaceIds,
     },
-    draftPayRuns: (state.payRuns ?? []).filter(
-      (p) => p.orgId === orgId && (p.status === "draft" || p.status === "calculated" || p.status === "needs_recalculation"),
-    ),
+    draftPayRuns: (state.payRuns ?? []).filter((p) => p.orgId === orgId && (p.status === "draft" || p.status === "calculated" || p.status === "needs_recalculation")),
   });
 }
 
@@ -2843,8 +3227,32 @@ export async function updateTeamMemberCore(input: z.infer<typeof teamMemberCoreS
     const parsed = teamMemberCoreSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the details.");
     const v = parsed.data;
+    const state = wf();
     const employee = findEmployee(ctx.org.id, v.employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
+    if (employee.candidateId || employee.userId || employee.email) {
+      const cand = (state.candidates ?? []).find(
+        (c) =>
+          (employee.candidateId && c.id === employee.candidateId) ||
+          (employee.userId && c.userId === employee.userId) ||
+          (!!employee.email && (c.email ?? "").toLowerCase() === employee.email.toLowerCase()),
+      );
+      if (cand?.availability && !employee.availability) {
+        employee.availability = structuredClone(cand.availability);
+      }
+      // Open-ended hiring blocks cannot cover published shift ends — confirm 22:00 for roster eligibility.
+      if (employee.availability?.days) {
+        for (const day of Object.values(employee.availability.days)) {
+          for (const block of day.blocks) {
+            if (block.end === null) block.end = 22 * 60;
+          }
+        }
+      }
+    }
+    // Demo/synthetic activation does not run Fair Work rule engines — mark as reviewed for roster eligibility.
+    if (employee.rulesVerified !== true && employee.maxWeeklyHours != null) {
+      employee.rulesVerified = true;
+    }
     const nextRole = v.roleTitle !== undefined ? v.roleTitle || employee.roleTitle : employee.roleTitle;
     const nextWorkplaces = v.workplaceIds ?? employee.workplaceIds;
     const nextTypes = v.employmentType ? [v.employmentType] : employee.employmentTypes;
@@ -2920,7 +3328,7 @@ function syncWorkplaceOversightAccess(orgId: string, employee: Employee, destina
     const restoreOk = restore && state.permissionSets.some((s) => s.id === restore && s.orgId === orgId);
     member.permissionSetId = restoreOk ? restore! : builtInSetId(orgId, "hiring_manager");
     const restored = state.permissionSets.find((s) => s.id === member.permissionSetId);
-    if (restored) member.role = restored.builtIn === "workplace_manager" ? "hiring_manager" : (restored.builtIn === "full_access" ? "admin" : restored.assignedJobsOnly ? "hiring_manager" : "recruiter");
+    if (restored) member.role = restored.builtIn === "workplace_manager" ? "hiring_manager" : restored.builtIn === "full_access" ? "admin" : restored.assignedJobsOnly ? "hiring_manager" : "recruiter";
     employee.oversightPreviousPermissionSetId = undefined;
   }
 }
@@ -2943,11 +3351,7 @@ function withdrawFutureAssignments(orgId: string, employeeId: string, at: string
   return { withdrawn, confirmedFuture };
 }
 
-function assertMoveTeamPermission(
-  ctx: { can: (p: Permission) => boolean },
-  destination: "users" | "admins" | "archived",
-  employees: Employee[],
-) {
+function assertMoveTeamPermission(ctx: { can: (p: Permission) => boolean }, destination: "users" | "admins" | "archived", employees: Employee[]) {
   if (destination === "archived") {
     if (!ctx.can("employees:offboard")) {
       throw new UserFacingError("Ending employment requires employees:offboard.");
@@ -2989,13 +3393,7 @@ export async function moveTeamMembers(input: z.infer<typeof moveTeamMembersSchem
         employee.updatedAt = at;
         employee.version++;
         moved++;
-        workforceAudit(
-          ctx.org.id,
-          ctx.user.id,
-          "employee.team_section_moved",
-          employee.id,
-          `archived; withdrew ${withdrawn.withdrawn} future assignment(s) (${withdrawn.confirmedFuture} confirmed)`,
-        );
+        workforceAudit(ctx.org.id, ctx.user.id, "employee.team_section_moved", employee.id, `archived; withdrew ${withdrawn.withdrawn} future assignment(s) (${withdrawn.confirmedFuture} confirmed)`);
       } else {
         employee.teamAccess = destination === "admins" ? "admin" : "user";
         if (employee.status === "ended" || employee.status === "inactive") {

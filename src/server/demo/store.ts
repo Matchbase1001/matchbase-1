@@ -31,7 +31,7 @@ function assertDemoStoreAllowed(op: string) {
   if (dataMode() !== "supabase") return;
   if (demoStoreEscapeDepth > 0 && env.NODE_ENV === "test") return;
   throw new StorageError(
-    `Demo store ${op} is forbidden when APP_DATA_MODE=supabase. Use getWorkforceRepo() / Supabase clients.`,
+    `Demo store ${op} is forbidden when APP_DATA_MODE=supabase. Use getWorkforceRepo() / getHiringRepo() / Supabase clients.`,
     "forbidden",
   );
 }

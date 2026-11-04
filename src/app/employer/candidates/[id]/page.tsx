@@ -9,6 +9,7 @@ import { ScheduleInterviewDialog } from "@/components/interviews/interview-actio
 import { AvailabilityView } from "@/components/matching/availability-view";
 import { MatchExplanation } from "@/components/matching/match-explanation";
 import { EssentialBadge, EvidenceBadge, FreshnessBadge, ScoreMeter, StageBadge } from "@/components/matching/status";
+import { IssueOfferForm, OfferEmployerActions } from "@/components/workforce/actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
@@ -22,6 +23,7 @@ import { missingKey } from "@/lib/matching/evaluate";
 import { formatMoney } from "@/lib/matching/units";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/utils";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
+import { getWorkforceRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { clarificationAllowance } from "@/server/services/clarifications";
 import { getMatch } from "@/server/services/matching";
@@ -63,6 +65,8 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
   const resume = resumeFor(app, cand);
   const existingInv = existingInvitationFor(state, ctx.org.id, cand.id);
   const existingProp = existingInv ? { id: existingInv.id, status: effectiveInvitationStatus(existingInv), roleTitle: existingInv.roleTitle } : null;
+  const canIssueOffers = ctx.can("offers:issue");
+  const offers = canIssueOffers ? (await getWorkforceRepo().listOffers(ctx.org.id, { applicationId: app.id })).sort((a, b) => b.revision - a.revision) : [];
 
   return (
     <>
@@ -133,7 +137,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
             applicationId={app.id}
             candidateFirstName={cand.preferredName || cand.fullName.split(" ")[0]}
             canSend={ctx.can("clarifications:send")}
-            allowance={clarificationAllowance(cand.id)}
+            allowance={await clarificationAllowance(cand.id)}
             items={match.missing.map((m) => ({ key: missingKey(m), question: m.question, reason: m.reason, alreadyAsked: asked.has(missingKey(m)) }))}
           />
 
@@ -337,17 +341,53 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
                       </>
                     ) : (
                       <>
-                        <DocumentOpenLink
-                          href={`/employer/candidates/${app.id}/documents/${d.id}`}
-                          fileName={d.fileName}
-                          mimeType={d.mimeType}
-                          className="text-primary hover:underline"
-                        />
+                        <DocumentOpenLink href={`/employer/candidates/${app.id}/documents/${d.id}`} fileName={d.fileName} mimeType={d.mimeType} className="text-primary hover:underline" />
                         <span className="text-xs text-muted-foreground">({Math.round(d.sizeBytes / 1024)} KB, private storage)</span>
                       </>
                     )}
                   </p>
                 ))}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {canIssueOffers ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Offer and onboarding</CardTitle>
+                <CardDescription>Issue an offer for this application, then continue to the synthetic contract and onboarding handover after acceptance.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <IssueOfferForm applications={[{ id: app.id, label: job.title }]} />
+                {offers.length ? (
+                  <ol className="space-y-3 border-t border-border pt-4">
+                    {offers.map((offer) => (
+                      <li key={offer.id} className="space-y-2 rounded-lg border border-border p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-medium">
+                              Revision {offer.revision} · {offer.roleTitle}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Starts {formatDate(offer.startDate)}
+                              {offer.payRateCents ? ` · ${formatMoney({ amount: offer.payRateCents / 100, currency: "AUD", period: "hour" })}` : ""}
+                              {" · "}expires {formatDate(offer.expiresAt)}
+                            </p>
+                          </div>
+                          <Badge tone={offer.status === "accepted" ? "positive" : offer.status === "issued" ? "warning" : "neutral"}>{offer.status}</Badge>
+                        </div>
+                        <OfferEmployerActions
+                          offerId={offer.id}
+                          status={offer.status}
+                          canIssueContract={ctx.can("contracts:issue")}
+                          canStartOnboarding={ctx.can("employees:edit") || ctx.can("onboarding:review") || ctx.can("offers:issue")}
+                        />
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No offers have been issued for this application.</p>
+                )}
               </CardContent>
             </Card>
           ) : null}

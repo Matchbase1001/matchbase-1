@@ -14,7 +14,16 @@ import {
   wf,
   workforceAudit,
 } from "@/server/services/workforce";
-import { notify, notifyOrgMembers } from "@/server/services/audit";
+import {
+  clearWorkplaceNotificationSource,
+  emitEmployeeNotification,
+  emitWorkplaceOrgNotify,
+  recordWorkplaceAudit,
+} from "@/server/services/workplace-notify";
+import {
+  recipientIdempotencyKey,
+  swapSourceKey,
+} from "@/lib/notifications/idempotency";
 import type { Employee, ScheduleTemplate, ShiftAssignment, ShiftDemand, ShiftSwapRequest } from "@/lib/domain/workforce";
 import { internalOption } from "@/lib/workforce/coverage";
 import {
@@ -49,25 +58,6 @@ import {
 } from "@/lib/workforce/workplace-hrefs";
 
 const now = () => new Date().toISOString();
-
-/** Demo-store audit/notify helpers still call db() — never invoke under supabase. */
-function demoSideEffect(fn: () => void) {
-  if (dataMode() === "demo") fn();
-}
-
-function notifyEmployee(employee: Employee, entry: Omit<Parameters<typeof notify>[0], "userId">) {
-  const userId = employee.userId;
-  if (!userId) {
-    if (dataMode() !== "demo") return;
-    const state = wf();
-    const resolved =
-      employee.candidateId ? state.candidates.find((c) => c.id === employee.candidateId)?.userId : undefined;
-    if (!resolved) return;
-    notify({ ...entry, userId: resolved, section: entry.section ?? "my_job" });
-    return;
-  }
-  notify({ ...entry, userId, section: entry.section ?? "my_job" });
-}
 
 function coverageOptions(employees: Employee[], assignments: ShiftAssignment[], shift: ShiftDemand) {
   const orgAssignments = assignments.filter((a) => a.orgId === shift.orgId);
@@ -431,51 +421,56 @@ export async function requestShiftSwap(input: {
       updatedAt: at,
     };
     const saved = await repo.insertShiftSwapRequest(req);
-    demoSideEffect(() => {
-      workforceAudit(
-        assignment!.orgId,
-        session.user.id,
-        "roster.swap_requested",
-        saved.id,
-        `${employee!.fullName} → ${input.toEmployeeId ?? "open cover"}`,
-      );
-      const week = weekMondayParam(shift!.startsAt, shift!.timezone);
-      notifyOrgMembers(
-        assignment!.orgId,
-        {
-          kind: "roster",
-          section: "workplace",
-          title: `${employee!.fullName} requested a shift ${input.toEmployeeId ? "swap" : "cover"}`,
-          body: `${shift!.roleTitle} · ${shift!.workplaceLabel} — review on Schedule (chat cannot approve).`,
-          href: employerScheduleHref({
-            shiftId: shift!.id,
-            assignmentId: assignment!.id,
-            week,
-            view: "swap",
+    const sourceKey = swapSourceKey(saved.id);
+    await recordWorkplaceAudit({
+      orgId: assignment.orgId,
+      actorId: session.user.id,
+      action: "roster.swap_requested",
+      targetType: "workforce",
+      targetId: saved.id,
+      detail: `${employee.fullName} → ${input.toEmployeeId ?? "open cover"}`,
+      idempotencyKey: `audit:roster.swap_requested:${saved.id}`,
+    });
+    const week = weekMondayParam(shift.startsAt, shift.timezone);
+    await emitWorkplaceOrgNotify({
+      orgId: assignment.orgId,
+      exceptUserId: session.user.id,
+      entry: {
+        kind: "roster",
+        section: "workplace",
+        title: `${employee.fullName} requested a shift ${input.toEmployeeId ? "swap" : "cover"}`,
+        body: `${shift.roleTitle} · ${shift.workplaceLabel} — review on Schedule (chat cannot approve).`,
+        href: employerScheduleHref({
+          shiftId: shift.id,
+          assignmentId: assignment.id,
+          week,
+          view: "swap",
+          highlight: saved.id,
+        }),
+        actionRequired: true,
+        sourceKey,
+        idempotencyKey: `swap.requested:${saved.id}:mgr`,
+      },
+    });
+    if (input.toEmployeeId) {
+      const toEmp = employees.find((e) => e.id === input.toEmployeeId);
+      if (toEmp) {
+        await emitEmployeeNotification(toEmp, {
+          kind: "shift",
+          title: `Cover request: ${shift.roleTitle}`,
+          body: `${employee.fullName} asked you to cover · accept or decline in My Job (not in chat).`,
+          href: employeeScheduleHref({
+            employment: toEmp.id,
+            shiftId: shift.id,
+            assignmentId: assignment.id,
             highlight: saved.id,
           }),
-          actionRequired: true,
-        },
-        { exceptUserId: session.user.id },
-      );
-      if (input.toEmployeeId) {
-        const toEmp = employees.find((e) => e.id === input.toEmployeeId);
-        if (toEmp) {
-          notifyEmployee(toEmp, {
-            kind: "shift",
-            title: `Cover request: ${shift!.roleTitle}`,
-            body: `${employee!.fullName} asked you to cover · accept or decline in My Job (not in chat).`,
-            href: employeeScheduleHref({
-              employment: toEmp.id,
-              shiftId: shift!.id,
-              assignmentId: assignment!.id,
-              highlight: saved.id,
-            }),
-            section: "my_job",
-          });
-        }
+          section: "my_job",
+          sourceKey,
+          idempotencyKey: recipientIdempotencyKey(`swap.requested:${saved.id}:cover`, toEmp.userId ?? toEmp.id),
+        });
       }
-    });
+    }
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/roster");
     revalidatePath("/employer/requests");
@@ -518,42 +513,50 @@ export async function respondShiftSwap(swapId: string, response: "accept" | "dec
     }
 
     const fromEmp = await repo.getEmployee(req.orgId, req.fromEmployeeId);
-    demoSideEffect(() => {
-      workforceAudit(
-        req.orgId,
-        session.user.id,
-        response === "accept" ? "roster.swap_accepted" : "roster.swap_declined",
-        req.id,
-        employee.fullName,
-      );
-      if (fromEmp) {
-        notifyEmployee(fromEmp, {
-          kind: "shift",
-          title: response === "accept" ? "Cover accepted — awaiting manager approval" : "Cover declined",
-          body: `${employee.fullName} ${response === "accept" ? "accepted" : "declined"} your swap request.`,
-          href: employeeScheduleHref({ employment: fromEmp.id, shiftId: req.shiftId, highlight: req.id }),
-          section: "my_job",
-        });
-      }
-      notifyOrgMembers(
-        req.orgId,
-        {
-          kind: "roster",
-          section: "workplace",
-          title: response === "accept" ? "Swap accepted — approval needed" : "Swap declined by cover person",
-          body: `${employee.fullName} · open Schedule to decide (chat cannot approve).`,
-          href: employerScheduleHref({
-            shiftId: req.shiftId,
-            assignmentId: req.assignmentId,
-            week: weekMondayParam(shift?.startsAt ?? at, shift?.timezone),
-            view: "swap",
-            highlight: req.id,
-          }),
-          actionRequired: response === "accept",
-        },
-        { exceptUserId: session.user.id },
-      );
+    const sourceKey = swapSourceKey(req.id);
+    await recordWorkplaceAudit({
+      orgId: req.orgId,
+      actorId: session.user.id,
+      action: response === "accept" ? "roster.swap_accepted" : "roster.swap_declined",
+      targetType: "workforce",
+      targetId: req.id,
+      detail: employee.fullName,
+      idempotencyKey: `audit:roster.swap_${response}:${req.id}:${req.version}`,
     });
+    if (fromEmp) {
+      await emitEmployeeNotification(fromEmp, {
+        kind: "shift",
+        title: response === "accept" ? "Cover accepted — awaiting manager approval" : "Cover declined",
+        body: `${employee.fullName} ${response === "accept" ? "accepted" : "declined"} your swap request.`,
+        href: employeeScheduleHref({ employment: fromEmp.id, shiftId: req.shiftId, highlight: req.id }),
+        section: "my_job",
+        sourceKey,
+        idempotencyKey: `swap.responded:${req.id}:${response}:from`,
+      });
+    }
+    await emitWorkplaceOrgNotify({
+      orgId: req.orgId,
+      exceptUserId: session.user.id,
+      entry: {
+        kind: "roster",
+        section: "workplace",
+        title: response === "accept" ? "Swap accepted — approval needed" : "Swap declined by cover person",
+        body: `${employee.fullName} · open Schedule to decide (chat cannot approve).`,
+        href: employerScheduleHref({
+          shiftId: req.shiftId,
+          assignmentId: req.assignmentId,
+          week: weekMondayParam(shift?.startsAt ?? at, shift?.timezone),
+          view: "swap",
+          highlight: req.id,
+        }),
+        actionRequired: response === "accept",
+        sourceKey,
+        idempotencyKey: `swap.responded:${req.id}:${response}:mgr`,
+      },
+    });
+    if (response === "decline") {
+      await clearWorkplaceNotificationSource(sourceKey);
+    }
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/roster");
     revalidatePath("/employer/requests");
@@ -594,9 +597,16 @@ export async function decideShiftSwap(swapId: string, decision: "approve" | "rej
       } catch (err) {
         mapStorageUserError(err, "Could not reject swap.");
       }
-      demoSideEffect(() => {
-        workforceAudit(ctx.org.id, ctx.user.id, "roster.swap_rejected", req.id, "");
+      await recordWorkplaceAudit({
+        orgId: ctx.org.id,
+        actorId: ctx.user.id,
+        action: "roster.swap_rejected",
+        targetType: "workforce",
+        targetId: req.id,
+        detail: "",
+        idempotencyKey: `audit:roster.swap_rejected:${req.id}`,
       });
+      await clearWorkplaceNotificationSource(swapSourceKey(req.id));
       revalidatePath("/employer/roster");
       revalidatePath("/employer/requests");
       revalidatePath("/candidate/employee");
@@ -651,45 +661,51 @@ export async function decideShiftSwap(swapId: string, decision: "approve" | "rej
       commit();
     }
 
-    demoSideEffect(() => {
-      workforceAudit(
-        ctx.org.id,
-        ctx.user.id,
-        "roster.swap_approved",
-        req.id,
-        approved.newAssignment
-          ? `reassigned → ${approved.newAssignment.employeeId}`
-          : "open cover — assignment withdrawn",
-      );
-      const fromEmp = employees.find((e) => e.id === req.fromEmployeeId);
-      const toEmp = req.toEmployeeId ? employees.find((e) => e.id === req.toEmployeeId) : undefined;
-      if (fromEmp) {
-        notifyEmployee(fromEmp, {
-          kind: "shift",
-          title: "Swap approved — you are off this shift",
-          body: shift.roleTitle,
-          href: employeeScheduleHref({ employment: fromEmp.id, shiftId: shift.id, highlight: req.id }),
-          section: "my_job",
-        });
-      }
-      if (toEmp && approved.newAssignment) {
-        notifyEmployee(toEmp, {
-          kind: "shift",
-          title:
-            approved.newAssignment.status === "confirmed"
-              ? "Cover confirmed on your roster"
-              : "Cover assigned — waiting for confirmation path",
-          body: `${shift.roleTitle} · ${shift.workplaceLabel}`,
-          href: employeeScheduleHref({
-            employment: toEmp.id,
-            shiftId: shift.id,
-            assignmentId: approved.newAssignment.id,
-            highlight: req.id,
-          }),
-          section: "my_job",
-        });
-      }
+    const sourceKey = swapSourceKey(req.id);
+    await recordWorkplaceAudit({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "roster.swap_approved",
+      targetType: "workforce",
+      targetId: req.id,
+      detail: approved.newAssignment
+        ? `reassigned → ${approved.newAssignment.employeeId}`
+        : "open cover — assignment withdrawn",
+      idempotencyKey: `audit:roster.swap_approved:${req.id}`,
     });
+    const fromEmp = employees.find((e) => e.id === req.fromEmployeeId);
+    const toEmp = req.toEmployeeId ? employees.find((e) => e.id === req.toEmployeeId) : undefined;
+    if (fromEmp) {
+      await emitEmployeeNotification(fromEmp, {
+        kind: "shift",
+        title: "Swap approved — you are off this shift",
+        body: shift.roleTitle,
+        href: employeeScheduleHref({ employment: fromEmp.id, shiftId: shift.id, highlight: req.id }),
+        section: "my_job",
+        sourceKey,
+        idempotencyKey: `swap.approved:${req.id}:from`,
+      });
+    }
+    if (toEmp && approved.newAssignment) {
+      await emitEmployeeNotification(toEmp, {
+        kind: "shift",
+        title:
+          approved.newAssignment.status === "confirmed"
+            ? "Cover confirmed on your roster"
+            : "Cover assigned — waiting for confirmation path",
+        body: `${shift.roleTitle} · ${shift.workplaceLabel}`,
+        href: employeeScheduleHref({
+          employment: toEmp.id,
+          shiftId: shift.id,
+          assignmentId: approved.newAssignment.id,
+          highlight: req.id,
+        }),
+        section: "my_job",
+        sourceKey,
+        idempotencyKey: `swap.approved:${req.id}:to`,
+      });
+    }
+    await clearWorkplaceNotificationSource(sourceKey);
     revalidatePath("/employer/roster");
     revalidatePath("/employer/payroll/timesheets");
     revalidatePath("/employer/requests");
@@ -722,7 +738,16 @@ export async function withdrawShiftSwap(swapId: string): Promise<ActionResult> {
     } catch (err) {
       mapStorageUserError(err, "Could not withdraw swap.");
     }
-    demoSideEffect(() => workforceAudit(req!.orgId, session.user.id, "roster.swap_withdrawn", req!.id, ""));
+    await recordWorkplaceAudit({
+      orgId: req.orgId,
+      actorId: session.user.id,
+      action: "roster.swap_withdrawn",
+      targetType: "workforce",
+      targetId: req.id,
+      detail: "",
+      idempotencyKey: `audit:roster.swap_withdrawn:${req.id}`,
+    });
+    await clearWorkplaceNotificationSource(swapSourceKey(req.id));
     revalidatePath("/candidate/employee");
     revalidatePath("/employer/roster");
     revalidatePath("/employer/requests");
@@ -758,7 +783,16 @@ export async function expireShiftSwap(swapId: string): Promise<ActionResult> {
     } catch (err) {
       mapStorageUserError(err, "Could not expire swap.");
     }
-    demoSideEffect(() => workforceAudit(ctx.org.id, ctx.user.id, "roster.swap_expired", req.id, ""));
+    await recordWorkplaceAudit({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "roster.swap_expired",
+      targetType: "workforce",
+      targetId: req.id,
+      detail: "",
+      idempotencyKey: `audit:roster.swap_expired:${req.id}`,
+    });
+    await clearWorkplaceNotificationSource(swapSourceKey(req.id));
     revalidatePath("/employer/roster");
     revalidatePath("/employer/requests");
     revalidatePath("/candidate/employee");

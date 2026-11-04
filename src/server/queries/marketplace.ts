@@ -8,6 +8,7 @@ import { evaluateApplication } from "@/lib/matching/evaluate";
 import { hoursFit, type HoursFit } from "@/lib/matching/hours-fit";
 import { compareVacancyRank } from "@/lib/matching/rank";
 import { isWithinPast } from "@/lib/utils";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
 import { hasActivePlus } from "@/server/services/entitlements";
 import { evaluateOptions } from "@/server/services/matching";
@@ -121,12 +122,12 @@ export interface MarketplaceSearchResult {
   previews: CandidatePreview[];
 }
 
-function filterCandidates(orgId: string, f: MarketplaceFilters) {
-  const state = db();
-  const pool = f.pool ? state.talentPools.find((p) => p.id === f.pool && p.orgId === orgId) : undefined;
+async function filterCandidates(orgId: string, f: MarketplaceFilters) {
+  const repo = getHiringRepo();
+  const pool = f.pool ? await repo.getTalentPool(orgId, f.pool) : null;
   const inPool = pool ? new Set(pool.candidateIds) : null;
   const q = f.q?.toLowerCase().trim();
-  const all = state.candidates.filter((c) => isDiscoverableBy(c, orgId));
+  const all = await repo.listDiscoverableCandidates({ viewerOrgId: orgId });
   const cities = [...new Set(all.map((c) => c.location.city))].sort();
   const filtered = all.filter((c) => {
     if (inPool && !inPool.has(c.id)) return false;
@@ -139,13 +140,13 @@ function filterCandidates(orgId: string, f: MarketplaceFilters) {
     }
     return true;
   });
-  return { state, pool, all, cities, filtered };
+  return { pool, all, cities, filtered };
 }
 
 /** Rank discoverable candidates against a vacancy's essentials, preferences, and hours. */
 export function rankMarketplaceForJob(orgId: string, job: Job, candidates: Candidate[]) {
-  const state = db();
   const opts = evaluateOptions(job);
+  const plusLookup = dataMode() === "demo" ? db() : null;
   return candidates.map((c) => {
     const match = evaluateApplication(
       {
@@ -162,15 +163,16 @@ export function rankMarketplaceForJob(orgId: string, job: Job, candidates: Candi
       preferredHours: c.preferences.weeklyHours,
       availability: c.availability,
     });
-    const promoted = c.userId ? hasActivePlus(state, c.userId) : false;
+    const promoted = plusLookup && c.userId ? hasActivePlus(plusLookup, c.userId) : false;
     return { candidate: c, match, hoursFit: fit, promoted };
   });
 }
 
-export function searchMarketplace(orgId: string, f: MarketplaceFilters): MarketplaceSearchResult {
-  const { state, pool, all, cities, filtered } = filterCandidates(orgId, f);
+export async function searchMarketplace(orgId: string, f: MarketplaceFilters): Promise<MarketplaceSearchResult> {
+  const { pool, all, cities, filtered } = await filterCandidates(orgId, f);
   const pageSize = Math.min(60, Math.max(1, f.pageSize ?? MARKETPLACE_PAGE_SIZE));
-  const job = f.jobId ? state.jobs.find((j) => j.id === f.jobId && j.orgId === orgId && j.status === "open") : undefined;
+  const jobRow = f.jobId ? await getHiringRepo().getJob(orgId, f.jobId) : null;
+  const job = jobRow?.status === "open" ? jobRow : undefined;
 
   if (job) {
     const rankedRows = rankMarketplaceForJob(orgId, job, filtered)

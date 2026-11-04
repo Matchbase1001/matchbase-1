@@ -12,6 +12,16 @@ import type {
   ShiftSwapRequest,
   Timesheet,
 } from "@/lib/domain/workforce";
+import {
+  contractToRow,
+  mapContractRow,
+  mapOfferRow,
+  mapOnboardingTaskRow,
+  mapPayrollProfileRow,
+  offerToRow,
+  onboardingTaskToRow,
+  payrollProfileToRow,
+} from "@/lib/workforce/offer-map";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { StorageError } from "./errors";
 import type {
@@ -1062,6 +1072,187 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
         .single();
       if (error) throwFromPostgrest(error, "update scheduled_workforce_jobs");
       return scheduledJobFromRow(data as Record<string, unknown>);
+    },
+
+    async listOffers(orgId, opts) {
+      const sb = await client(useServiceRole);
+      let q = sb.from("offers").select("*").eq("org_id", orgId);
+      if (opts?.applicationId) q = q.eq("application_id", opts.applicationId);
+      const { data, error } = await q;
+      if (error) throwFromPostgrest(error, "list offers");
+      return (data ?? []).map((r) => mapOfferRow(r as Record<string, unknown>));
+    },
+    async getOffer(orgId, offerId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("offers").select("*").eq("id", offerId).eq("org_id", orgId).maybeSingle();
+      if (error) throwFromPostgrest(error, "get offer");
+      return data ? mapOfferRow(data as Record<string, unknown>) : null;
+    },
+    async getOfferById(offerId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("offers").select("*").eq("id", offerId).maybeSingle();
+      if (error) throwFromPostgrest(error, "get offer by id");
+      return data ? mapOfferRow(data as Record<string, unknown>) : null;
+    },
+    async insertOffer(offer) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("offers").insert(offerToRow(offer)).select("*").single();
+      if (error) throwFromPostgrest(error, "insert offer");
+      return mapOfferRow(data as Record<string, unknown>);
+    },
+    async upsertOffer(offer) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("offers").upsert(offerToRow(offer), { onConflict: "id" }).select("*").single();
+      if (error) throwFromPostgrest(error, "upsert offer");
+      return mapOfferRow(data as Record<string, unknown>);
+    },
+    async withdrawIssuedOffersForApplication(orgId, applicationId, at) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("offers")
+        .update({ status: "withdrawn", updated_at: at })
+        .eq("org_id", orgId)
+        .eq("application_id", applicationId)
+        .eq("status", "issued")
+        .select("id");
+      if (error) throwFromPostgrest(error, "withdraw issued offers");
+      return data?.length ?? 0;
+    },
+
+    async listContracts(orgId, opts) {
+      const sb = await client(useServiceRole);
+      let q = sb.from("contracts").select("*").eq("org_id", orgId);
+      if (opts?.offerId) q = q.eq("offer_id", opts.offerId);
+      const { data, error } = await q;
+      if (error) throwFromPostgrest(error, "list contracts");
+      return (data ?? []).map((r) => mapContractRow(r as Record<string, unknown>));
+    },
+    async getContract(orgId, contractId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("contracts").select("*").eq("id", contractId).eq("org_id", orgId).maybeSingle();
+      if (error) throwFromPostgrest(error, "get contract");
+      return data ? mapContractRow(data as Record<string, unknown>) : null;
+    },
+    async getContractById(contractId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("contracts").select("*").eq("id", contractId).maybeSingle();
+      if (error) throwFromPostgrest(error, "get contract by id");
+      return data ? mapContractRow(data as Record<string, unknown>) : null;
+    },
+    async insertContract(contract) {
+      const sb = await client(useServiceRole);
+      const { data: existing } = await sb
+        .from("contracts")
+        .select("*")
+        .eq("offer_id", contract.offerId)
+        .eq("offer_revision", contract.offerRevision)
+        .neq("status", "revoked")
+        .maybeSingle();
+      if (existing) return { contract: mapContractRow(existing as Record<string, unknown>), created: false };
+      const { data, error } = await sb.from("contracts").insert(contractToRow(contract)).select("*").single();
+      if (error) {
+        if (error.code === "23505") {
+          const { data: again } = await sb
+            .from("contracts")
+            .select("*")
+            .eq("offer_id", contract.offerId)
+            .eq("offer_revision", contract.offerRevision)
+            .neq("status", "revoked")
+            .maybeSingle();
+          if (again) return { contract: mapContractRow(again as Record<string, unknown>), created: false };
+        }
+        throwFromPostgrest(error, "insert contract");
+      }
+      return { contract: mapContractRow(data as Record<string, unknown>), created: true };
+    },
+    async upsertContract(contract) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("contracts").upsert(contractToRow(contract), { onConflict: "id" }).select("*").single();
+      if (error) throwFromPostgrest(error, "upsert contract");
+      return mapContractRow(data as Record<string, unknown>);
+    },
+
+    async listOnboardingTasks(orgId, opts) {
+      const sb = await client(useServiceRole);
+      let q = sb.from("onboarding_tasks").select("*").eq("org_id", orgId);
+      if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
+      const { data, error } = await q;
+      if (error) throwFromPostgrest(error, "list onboarding tasks");
+      return (data ?? []).map((r) => mapOnboardingTaskRow(r as Record<string, unknown>));
+    },
+    async getOnboardingTask(orgId, taskId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb.from("onboarding_tasks").select("*").eq("id", taskId).eq("org_id", orgId).maybeSingle();
+      if (error) throwFromPostgrest(error, "get onboarding task");
+      return data ? mapOnboardingTaskRow(data as Record<string, unknown>) : null;
+    },
+    async upsertOnboardingTask(task) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("onboarding_tasks")
+        .upsert(onboardingTaskToRow(task), { onConflict: "id" })
+        .select("*")
+        .single();
+      if (error) throwFromPostgrest(error, "upsert onboarding task");
+      return mapOnboardingTaskRow(data as Record<string, unknown>);
+    },
+
+    async getPayrollProfile(orgId, employeeId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("payroll_profiles")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("employee_id", employeeId)
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "get payroll profile");
+      return data ? mapPayrollProfileRow(data as Record<string, unknown>) : null;
+    },
+    async upsertPayrollProfile(profile) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("payroll_profiles")
+        .upsert(payrollProfileToRow(profile), { onConflict: "employee_id" })
+        .select("*")
+        .single();
+      if (error) throwFromPostgrest(error, "upsert payroll profile");
+      return mapPayrollProfileRow(data as Record<string, unknown>);
+    },
+
+    async findEmployeeBySourceOffer(orgId, offerId) {
+      const sb = await client(useServiceRole);
+      const { data, error } = await sb
+        .from("employees")
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("source_offer_id", offerId)
+        .maybeSingle();
+      if (error) throwFromPostgrest(error, "find employee by source offer");
+      return data ? rowToCamel<Employee>(data as Record<string, unknown>) : null;
+    },
+
+    async commitOnboardingFromOffer(input) {
+      const sb = await client(useServiceRole);
+      const existing = await this.findEmployeeBySourceOffer(input.employee.orgId, input.employee.sourceOfferId!);
+      if (existing) {
+        if (input.signedContractId) {
+          await sb.from("contracts").update({ employee_id: existing.id }).eq("id", input.signedContractId);
+        }
+        return { employee: existing, idempotent: true };
+      }
+
+      const employee = await this.upsertEmployee(input.employee);
+      if (input.mode === "create") {
+        for (const task of input.tasks) {
+          await this.upsertOnboardingTask({ ...task, employeeId: employee.id });
+        }
+        await this.upsertPayrollProfile({ ...input.payrollProfile, employeeId: employee.id });
+      }
+      if (input.signedContractId) {
+        const { error } = await sb.from("contracts").update({ employee_id: employee.id }).eq("id", input.signedContractId);
+        if (error) throwFromPostgrest(error, "attach contract to employee");
+      }
+      return { employee, idempotent: false };
     },
   };
 }

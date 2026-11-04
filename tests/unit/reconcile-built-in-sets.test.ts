@@ -9,7 +9,8 @@ import {
   applyAccessReviewDecision,
   reconcileBuiltInPermissionSets,
 } from "@/lib/access/reconcile-built-in-sets";
-import type { PermissionSet } from "@/lib/domain/types";
+import { resolveAccess } from "@/lib/access/member-access";
+import type { OrgMember, PermissionSet } from "@/lib/domain/types";
 
 const id = (orgId: string, key: string) => `pset_${orgId}_${key}`;
 let n = 0;
@@ -139,5 +140,33 @@ describe("reconcileBuiltInPermissionSets", () => {
     const recruiter = applied.sets.find((s) => s.builtIn === "recruiter")!;
     expect(recruiter.permissions).not.toContain("roster:edit");
     expect(applied.item.status).toBe("accepted_proposed");
+  });
+
+  it("accepting proposed removes the privilege from members still on that set", () => {
+    const { sets, result } = reconcileBuiltInPermissionSets({
+      orgId: "org_a",
+      sets: [set({ builtIn: "recruiter", permissions: [...ROLE_PERMISSIONS.recruiter, "roster:edit"] })],
+      newId,
+      builtInSetId: id,
+    });
+    const item = result.reviewItems.find((r) => r.status === "pending_owner_review")!;
+    const recruiterSet = sets.find((s) => s.builtIn === "recruiter")!;
+    const member: OrgMember = {
+      id: "mem_recruiter",
+      orgId: "org_a",
+      userId: "usr_recruiter",
+      role: "recruiter",
+      title: "Recruiter",
+      permissionSetId: recruiterSet.id,
+      assignedJobIds: [],
+      locations: "all",
+      joinedAt: "2026-01-01T00:00:00.000Z",
+    };
+    expect(resolveAccess(member, sets).permissions).toContain("roster:edit");
+
+    const applied = applyAccessReviewDecision(sets, item, { kind: "accepted_proposed" });
+    const after = resolveAccess(member, applied.sets);
+    expect(after.permissions).not.toContain("roster:edit");
+    expect(after.permissions).toEqual(expect.arrayContaining([...ROLE_PERMISSIONS.recruiter]));
   });
 });

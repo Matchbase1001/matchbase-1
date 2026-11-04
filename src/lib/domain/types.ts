@@ -1025,6 +1025,14 @@ export interface Notification {
   section?: NotificationSection;
   /** Employer should act (approve leave, confirm shift, etc.). Sorted first in the inbox. */
   actionRequired?: boolean;
+  /**
+   * Groups action-required alerts for one underlying request (leave/swap/…).
+   * Cleared when the source resolves — does not invent delivery.
+   */
+  sourceKey?: string;
+  /** Stable write key so retries do not create duplicate inbox rows. */
+  idempotencyKey?: string;
+  orgId?: ID;
   readAt?: ISODate;
   createdAt: ISODate;
 }

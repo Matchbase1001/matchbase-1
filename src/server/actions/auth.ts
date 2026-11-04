@@ -11,6 +11,7 @@ import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { emptyAvailability } from "@/lib/domain/time";
 import type { Candidate, Organisation, OrganisationClaim, User } from "@/lib/domain/types";
 import { lookupAbn } from "@/server/abr/client";
+import { bootstrapSupabaseAccount, supabaseEmailTaken } from "@/server/auth/account-bootstrap";
 import { linkIdentity } from "@/server/auth/oauth-accounts";
 import { clearPendingSignup, readPendingSignup } from "@/server/auth/oauth-signup";
 import type { OAuthProvider } from "@/server/auth/oidc";
@@ -28,7 +29,7 @@ import { endSession, getEmployerContext, getSessionUser, homeFor, homeForAsync, 
 import { loadSupabaseSessionUser } from "@/server/auth/supabase-context";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { commit, db } from "@/server/demo/store";
-import { dataMode } from "@/server/db";
+import { dataMode, getHiringRepo, isStorageError } from "@/server/db";
 import { audit } from "@/server/services/audit";
 import { userClient } from "@/server/supabase/clients";
 import { newId } from "@/server/util/ids";
@@ -103,14 +104,16 @@ const PERSONAS: Record<string, { userId: string; orgId?: string }> = {
 };
 
 /** One-click persona sign-in. Only available while running on the demo data adapter. */
-export async function demoLogin(form: FormData) {
+export async function demoLogin(form: FormData | { persona: string; next?: string }) {
   if (env.APP_DATA_MODE !== "demo") throw new Error("Demo sign-in is disabled outside demo mode.");
-  const persona = PERSONAS[String(form.get("persona"))];
+  const personaKey = form instanceof FormData ? String(form.get("persona") ?? "") : form.persona;
+  const nextRaw = form instanceof FormData ? form.get("next") : form.next;
+  const persona = PERSONAS[personaKey];
   if (!persona) throw new Error("Unknown demo persona.");
   const user = db().users.find((u) => u.id === persona.userId);
   if (!user) throw new Error("Demo persona is missing from the demo data. Reset the demo data and try again.");
   await startSession(user.id, persona.orgId);
-  redirect(safeNext(form.get("next")) ?? homeFor(user));
+  redirect(safeNext(nextRaw) ?? homeFor(user));
 }
 
 export async function logout() {
@@ -149,7 +152,11 @@ async function checkAbn(v: { abn?: string; organisation?: string; tradingName?: 
   const lookup = await lookupAbn(v.abn ?? "");
   const typed = { organisation: v.organisation ?? "", tradingName: v.tradingName };
   const view = toCheckView(lookup, typed);
-  view.heldElsewhere = abnHeldByVerifiedOrganisation(db().organisations, view.abn);
+  if (dataMode() === "supabase") {
+    view.heldElsewhere = await getHiringRepo().abnHeldByVerifiedOrganisation(view.abn);
+  } else {
+    view.heldElsewhere = abnHeldByVerifiedOrganisation(db().organisations, view.abn);
+  }
   return { lookup, view };
 }
 
@@ -202,8 +209,10 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
   const v = parsed.data;
   const employer = v.accountType === "employer";
   // confirmPassword matched and is dropped here. It is never hashed or stored.
-  const state = db();
-  const emailTaken = state.users.some((u) => u.email.toLowerCase() === v.email);
+  const emailTaken =
+    dataMode() === "supabase"
+      ? await supabaseEmailTaken(v.email)
+      : db().users.some((u) => u.email.toLowerCase() === v.email);
 
   if (intent === "code") {
     const delivery = signupCodeDeliveryAvailable();
@@ -242,6 +251,28 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
   const check = consumeSignupCode(v.email, code);
   if (check !== "ok") return { fieldErrors: { verificationCode: signupCodeError(check) }, verification: { email: v.email } };
 
+  if (dataMode() === "supabase") {
+    try {
+      const { user, orgId } = await bootstrapSupabaseAccount({
+        accountType: v.accountType,
+        name: v.name,
+        email: v.email,
+        password: v.password,
+        organisation: v.organisation,
+        tradingName: v.tradingName,
+        workplace: v.workplace,
+        business,
+      });
+      await startSession(user.id, orgId);
+      redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
+    } catch (err) {
+      if (isStorageError(err) && err.code === "conflict") {
+        return { fieldErrors: { email: err.message }, verification: { email: v.email } };
+      }
+      throw err;
+    }
+  }
+
   const { user, orgId } = createAccount({ ...v, passwordHash: hashPassword(v.password), business });
   await startSession(user.id, orgId);
   redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
@@ -268,6 +299,13 @@ async function completeOAuthSignup(accountType: "employer" | "candidate", _prev:
   if (!pending) return { error: "Your Google or Apple sign-in has expired. Go back to sign in and try again." };
   const rawIntent = form.get("intent");
   const intent = rawIntent === "abn" || rawIntent === "code" || rawIntent === "link" ? rawIntent : "create";
+
+  // Production: OAuth identity lives in Supabase Auth. Profile/org/candidate bootstrap
+  // requires an authenticated Auth user from the provider callback — never the demo store.
+  if (dataMode() === "supabase") {
+    return completeSupabaseOAuthSignup(accountType, _prev, form, pending, intent);
+  }
+
   const state = db();
 
   if (state.authIdentities?.some((i) => i.provider === pending.provider && i.subject === pending.subject)) {
@@ -357,6 +395,98 @@ async function completeOAuthSignup(accountType: "employer" | "candidate", _prev:
   await clearPendingSignup();
   await startSession(user.id, orgId);
   redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
+}
+
+/**
+ * Finish Google/Apple signup against Supabase Auth.
+ * Requires the Auth session from the provider callback (existingAuthUserId).
+ * Live provider project credentials remain a B (ops) gap; this path is the D adapter.
+ */
+async function completeSupabaseOAuthSignup(
+  accountType: "employer" | "candidate",
+  _prev: FormState,
+  form: FormData,
+  pending: { provider: OAuthProvider; subject: string; email?: string },
+  intent: "abn" | "code" | "link" | "create",
+): Promise<FormState> {
+  const sb = await userClient();
+  const { data: authData } = await sb.auth.getUser();
+  const authUser = authData.user;
+  if (!authUser) {
+    return {
+      error:
+        "Sign in with Google or Apple through Supabase Auth first, then finish account setup. Provider credentials must be configured in the Supabase project.",
+    };
+  }
+
+  if (intent === "abn") {
+    const fields = new FormData();
+    for (const [key, value] of form) fields.append(key, value);
+    fields.set("terms", "on");
+    const parsed = readOAuthSignupFields(fields);
+    if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error) };
+    if (parsed.data.accountType !== "employer") return {};
+    const checked = await checkAbn(parsed.data);
+    return "error" in checked ? { error: checked.error } : { abn: checked.view };
+  }
+
+  if (intent === "link" || intent === "code") {
+    return {
+      error: "Connect an existing email via password sign-in, then link the provider in account settings. Signup linking of typed emails is demo-only.",
+    };
+  }
+
+  const providerEmail = pending.email ?? authUser.email ?? undefined;
+  let email = providerEmail;
+  if (!email) {
+    const typed = z
+      .email("Enter a valid email address")
+      .max(120)
+      .safeParse(
+        String(form.get("email") ?? "")
+          .trim()
+          .toLowerCase(),
+      );
+    if (!typed.success) return { fieldErrors: { email: typed.error.issues[0]?.message ?? "Enter a valid email address" } };
+    email = typed.data;
+  }
+
+  if (await supabaseEmailTaken(email)) {
+    return { error: "An account with this email already exists. Go back and sign in instead." };
+  }
+
+  const parsed = readOAuthSignupFields(form);
+  if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error) };
+  const v = parsed.data;
+
+  let business: Extract<DecideOutcome, { ok: true }> | undefined;
+  if (v.accountType === "employer") {
+    const decided = await decideBusiness(v, form);
+    if (!decided.ok) return decided.state;
+    business = decided.business;
+  }
+
+  try {
+    const { user, orgId } = await bootstrapSupabaseAccount({
+      accountType: v.accountType,
+      name: v.name,
+      email,
+      organisation: v.organisation,
+      tradingName: v.tradingName,
+      workplace: v.workplace,
+      business,
+      existingAuthUserId: authUser.id,
+      identity: { provider: pending.provider, subject: pending.subject },
+    });
+    await clearPendingSignup();
+    await startSession(user.id, orgId);
+    redirect(v.accountType === "employer" ? "/employer/dashboard?welcome=1" : "/candidate/dashboard?welcome=1");
+  } catch (err) {
+    if (isStorageError(err) && err.code === "conflict") {
+      return { error: err.message };
+    }
+    throw err;
+  }
 }
 
 /** Uses up the emailed code for a typed email. Returns an error state, or null when the code was right. */

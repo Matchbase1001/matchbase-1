@@ -10,6 +10,7 @@ import {
 import { sendChatMessage } from "@/server/actions/chat";
 import { openTeamDirect, sendTeamMessage } from "@/server/actions/team-chat";
 import { canAccessRoom, canUseTeamChat } from "@/lib/chat/team-auth";
+import { MESSAGING_DENIAL, classifyMessagingDenial } from "@/lib/chat/messaging-denial";
 import { authSnapshotFromDemo } from "@/server/services/team-chat";
 
 const jar = new Map<string, string>();
@@ -136,6 +137,11 @@ describe("getMessagingRepo team idempotency + authz (demo)", () => {
 
     const res = await sendTeamMessage(opened.data!.conversationId, "still here?", "client-after-end");
     expect(res.ok).toBe(false);
+    if (!res.ok) {
+      // Team rooms stay enumeration-safe: revoked looks like not-found.
+      expect(res.error).toBe(MESSAGING_DENIAL.notFound);
+      expect(classifyMessagingDenial(res.error)).toBe("notFound");
+    }
   });
 
   it("rejects a stranger guessing a conversation id", async () => {
@@ -147,9 +153,29 @@ describe("getMessagingRepo team idempotency + authz (demo)", () => {
     expect(opened.ok).toBe(true);
     if (!opened.ok) return;
 
+    if (!s.users.some((u) => u.id === "usr_stranger_msg_repo")) {
+      s.users.push({
+        id: "usr_stranger_msg_repo",
+        name: "Stranger",
+        email: "stranger.msg@test.demo",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        isDemo: true,
+      });
+    }
     signInAs("usr_stranger_msg_repo", orgId);
     const res = await sendTeamMessage(opened.data!.conversationId, "intruder", "x");
     expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toBe(MESSAGING_DENIAL.notFound);
+  });
+
+  it("denies team send when the session expired (reconnect path)", async () => {
+    jar.clear();
+    const res = await sendTeamMessage("tch_missing", "hello", "client-expired");
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toBe(MESSAGING_DENIAL.sessionExpired);
+      expect(classifyMessagingDenial(res.error)).toBe("sessionExpired");
+    }
   });
 });
 
@@ -176,5 +202,48 @@ describe("hiring chat idempotency via messaging repo (demo)", () => {
     expect(first.ok && second.ok).toBe(true);
     const after = (await getMessagingRepo().getHiringConversation(conv.id))?.messages.filter((m) => m.clientId === "hire-client-1") ?? [];
     expect(after.length).toBe(before + 1);
+  });
+
+  it("denies hiring send when session expired", async () => {
+    jar.clear();
+    const form = new FormData();
+    form.set("conversationId", "chat_any");
+    form.set("body", "hi");
+    form.set("clientId", "hire-expired");
+    const res = await sendChatMessage(form);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toBe(MESSAGING_DENIAL.sessionExpired);
+      expect(classifyMessagingDenial(res.error)).toBe("sessionExpired");
+    }
+  });
+
+  it("denies hiring send after employer membership is revoked", async () => {
+    const s = state();
+    const conv = (s.conversations ?? [])[0];
+    expect(conv).toBeTruthy();
+    if (!conv) return;
+    const member = s.members.find((m) => m.orgId === conv.orgId);
+    expect(member).toBeTruthy();
+    if (!member) return;
+    signInAs(member.userId, conv.orgId);
+
+    // Soft-revoke: drop membership for this request (restored after assert).
+    const kept = s.members.filter((m) => !(m.orgId === conv.orgId && m.userId === member.userId));
+    const removed = s.members.filter((m) => m.orgId === conv.orgId && m.userId === member.userId);
+    s.members = kept;
+
+    const form = new FormData();
+    form.set("conversationId", conv.id);
+    form.set("body", "still chatting?");
+    form.set("clientId", "hire-revoked");
+    const res = await sendChatMessage(form);
+    s.members = [...kept, ...removed];
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toBe(MESSAGING_DENIAL.revokedAccess);
+      expect(classifyMessagingDenial(res.error)).toBe("revokedAccess");
+    }
   });
 });

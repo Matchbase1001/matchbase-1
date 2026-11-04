@@ -508,8 +508,174 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       commit();
       return live;
     },
+
+    async listOffers(orgId, opts) {
+      const state = wf();
+      return (state.offers ?? []).filter((o) => {
+        if (o.orgId !== orgId) return false;
+        if (opts?.applicationId && o.applicationId !== opts.applicationId) return false;
+        return true;
+      });
+    },
+    async getOffer(orgId, offerId) {
+      const state = wf();
+      return (state.offers ?? []).find((o) => o.id === offerId && o.orgId === orgId) ?? null;
+    },
+    async getOfferById(offerId) {
+      const state = wf();
+      return (state.offers ?? []).find((o) => o.id === offerId) ?? null;
+    },
+    async insertOffer(offer) {
+      const state = wf();
+      state.offers ??= [];
+      state.offers.unshift(offer);
+      commit();
+      return offer;
+    },
+    async upsertOffer(offer) {
+      const state = wf();
+      state.offers ??= [];
+      const idx = state.offers.findIndex((o) => o.id === offer.id);
+      if (idx >= 0) state.offers[idx] = offer;
+      else state.offers.unshift(offer);
+      commit();
+      return offer;
+    },
+    async withdrawIssuedOffersForApplication(orgId, applicationId, at) {
+      const state = wf();
+      let n = 0;
+      for (const o of state.offers ?? []) {
+        if (o.orgId === orgId && o.applicationId === applicationId && o.status === "issued") {
+          o.status = "withdrawn";
+          o.updatedAt = at;
+          n++;
+        }
+      }
+      if (n) commit();
+      return n;
+    },
+
+    async listContracts(orgId, opts) {
+      const state = wf();
+      return (state.contracts ?? []).filter((c) => {
+        if (c.orgId !== orgId) return false;
+        if (opts?.offerId && c.offerId !== opts.offerId) return false;
+        return true;
+      });
+    },
+    async getContract(orgId, contractId) {
+      const state = wf();
+      return (state.contracts ?? []).find((c) => c.id === contractId && c.orgId === orgId) ?? null;
+    },
+    async getContractById(contractId) {
+      const state = wf();
+      return (state.contracts ?? []).find((c) => c.id === contractId) ?? null;
+    },
+    async insertContract(contract) {
+      const state = wf();
+      state.contracts ??= [];
+      const existing = state.contracts.find(
+        (c) => c.offerId === contract.offerId && c.offerRevision === contract.offerRevision && c.status !== "revoked",
+      );
+      if (existing) return { contract: existing, created: false };
+      state.contracts.unshift(contract);
+      commit();
+      return { contract, created: true };
+    },
+    async upsertContract(contract) {
+      const state = wf();
+      state.contracts ??= [];
+      const idx = state.contracts.findIndex((c) => c.id === contract.id);
+      if (idx >= 0) state.contracts[idx] = contract;
+      else state.contracts.unshift(contract);
+      commit();
+      return contract;
+    },
+
+    async listOnboardingTasks(orgId, opts) {
+      const state = wf();
+      return (state.onboardingTasks ?? []).filter((t) => {
+        if (t.orgId !== orgId) return false;
+        if (opts?.employeeId && t.employeeId !== opts.employeeId) return false;
+        return true;
+      });
+    },
+    async getOnboardingTask(orgId, taskId) {
+      const state = wf();
+      return (state.onboardingTasks ?? []).find((t) => t.id === taskId && t.orgId === orgId) ?? null;
+    },
+    async upsertOnboardingTask(task) {
+      const state = wf();
+      state.onboardingTasks ??= [];
+      const idx = state.onboardingTasks.findIndex((t) => t.id === task.id);
+      if (idx >= 0) state.onboardingTasks[idx] = task;
+      else state.onboardingTasks.push(task);
+      commit();
+      return task;
+    },
+
+    async getPayrollProfile(orgId, employeeId) {
+      const state = wf();
+      return (state.payrollProfiles ?? []).find((p) => p.orgId === orgId && p.employeeId === employeeId) ?? null;
+    },
+    async upsertPayrollProfile(profile) {
+      const state = wf();
+      state.payrollProfiles ??= [];
+      const idx = state.payrollProfiles.findIndex((p) => p.id === profile.id || (p.orgId === profile.orgId && p.employeeId === profile.employeeId));
+      if (idx >= 0) state.payrollProfiles[idx] = profile;
+      else state.payrollProfiles.push(profile);
+      commit();
+      return profile;
+    },
+
+    async findEmployeeBySourceOffer(orgId, offerId) {
+      const state = wf();
+      return (state.employees ?? []).find((e) => e.orgId === orgId && e.sourceOfferId === offerId) ?? null;
+    },
+
+    async commitOnboardingFromOffer(input) {
+      const state = wf();
+      state.employees ??= [];
+      state.onboardingTasks ??= [];
+      state.payrollProfiles ??= [];
+      state.contracts ??= [];
+
+      const existing = state.employees.find((e) => e.orgId === input.employee.orgId && e.sourceOfferId === input.employee.sourceOfferId);
+      if (existing) {
+        if (input.signedContractId) {
+          const contract = state.contracts.find((c) => c.id === input.signedContractId);
+          if (contract) contract.employeeId = existing.id;
+        }
+        commit();
+        return { employee: existing, idempotent: true };
+      }
+
+      if (input.mode === "link") {
+        const idx = state.employees.findIndex((e) => e.id === input.employee.id && e.orgId === input.employee.orgId);
+        if (idx >= 0) state.employees[idx] = input.employee;
+        else state.employees.unshift(input.employee);
+      } else {
+        state.employees.unshift(input.employee);
+        for (const task of input.tasks) {
+          if (!state.onboardingTasks.some((t) => t.employeeId === task.employeeId && t.kind === task.kind)) {
+            state.onboardingTasks.push(task);
+          }
+        }
+        if (!state.payrollProfiles.some((p) => p.employeeId === input.payrollProfile.employeeId)) {
+          state.payrollProfiles.push(input.payrollProfile);
+        }
+      }
+
+      if (input.signedContractId) {
+        const contract = state.contracts.find((c) => c.id === input.signedContractId);
+        if (contract) contract.employeeId = input.employee.id;
+      }
+      commit();
+      return { employee: input.employee, idempotent: false };
+    },
   };
 }
+
 
 /** Eager singleton for demo mode (same in-memory store as db()). */
 export const demoWorkforceRepo: WorkforceRepo = createDemoWorkforceRepo();

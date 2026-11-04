@@ -177,16 +177,18 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
   }
 
   const orgIds = [...new Set(members.map((m) => m.orgId))];
-  const [{ data: orgs, error: orgError }, { data: sets, error: setError }, { data: subs, error: subError }] =
+  const [{ data: orgs, error: orgError }, { data: sets, error: setError }, { data: subs, error: subError }, { data: workplaces, error: wpError }] =
     await Promise.all([
       sb.from("organisations").select("*").in("id", orgIds),
       sb.from("permission_sets").select("*").in("org_id", orgIds),
       sb.from("subscriptions").select("*").in("org_id", orgIds),
+      sb.from("org_workplaces").select("id, org_id, label").in("org_id", orgIds),
     ]);
 
   if (orgError) throw new StorageError(`Failed to load organisations: ${orgError.message}`, "unavailable", { cause: orgError });
   if (setError) throw new StorageError(`Failed to load permission sets: ${setError.message}`, "unavailable", { cause: setError });
   if (subError) throw new StorageError(`Failed to load subscriptions: ${subError.message}`, "unavailable", { cause: subError });
+  if (wpError) throw new StorageError(`Failed to load workplaces: ${wpError.message}`, "unavailable", { cause: wpError });
 
   const subscriptionsByOrg = new Map<string, Subscription>();
   for (const row of subs ?? []) {
@@ -194,12 +196,22 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
     subscriptionsByOrg.set(sub.orgId, sub);
   }
 
+  const workplacesByOrg = new Map<string, { id: string; label: string }[]>();
+  for (const row of workplaces ?? []) {
+    const orgId = String((row as { org_id: string }).org_id);
+    const list = workplacesByOrg.get(orgId) ?? [];
+    list.push({ id: String((row as { id: string }).id), label: String((row as { label: string }).label) });
+    workplacesByOrg.set(orgId, list);
+  }
+
   const orgById = new Map<string, Organisation>();
   for (const row of orgs ?? []) {
     const raw = row as Record<string, unknown>;
     const id = String(raw.id);
     const planId = subscriptionsByOrg.get(id)?.planId ?? "free";
-    orgById.set(id, mapOrganisation(raw, planId));
+    const org = mapOrganisation(raw, planId);
+    org.workplaces = workplacesByOrg.get(id) ?? [];
+    orgById.set(id, org);
   }
 
   const memberships = members

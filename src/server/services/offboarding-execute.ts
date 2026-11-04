@@ -5,8 +5,9 @@ import { employeeJobHref } from "@/lib/workforce/workplace-hrefs";
 import { dataMode, getWorkforceRepo } from "@/server/db";
 import type { WorkforceRepo } from "@/server/db/workforce-repo";
 import { commit, db } from "@/server/demo/store";
-import { notify } from "@/server/services/audit";
-import { wf, workforceAudit } from "@/server/services/workforce";
+import { emitNotification, recordAuditEvent } from "@/server/services/notifications";
+import { offboardingSourceKey } from "@/lib/notifications/idempotency";
+import { wf } from "@/server/services/workforce";
 import { newId } from "@/server/util/ids";
 
 const nowIso = () => new Date().toISOString();
@@ -148,16 +149,15 @@ export async function applyOffboardingTermination(args: {
           memberId: removed?.id,
         };
         membershipRevoked = false;
-        // Demo audit store only — supabase mode records retention on the case.
-        if (dataMode() === "demo") {
-          workforceAudit(
-            case_.orgId,
-            actorUserId,
-            "offboarding.membership_retained_sole_owner",
-            case_.id,
-            employee.fullName,
-          );
-        }
+        await recordAuditEvent({
+          orgId: case_.orgId,
+          actorId: actorUserId,
+          action: "offboarding.membership_retained_sole_owner",
+          targetType: "workforce",
+          targetId: case_.id,
+          detail: employee.fullName,
+          idempotencyKey: `audit:offboarding.membership_retained_sole_owner:${case_.id}`,
+        });
       } else {
         const result = await repo.revokeOrgMembership(case_.orgId, employee.userId);
         membershipRevoked = result.revoked;
@@ -224,32 +224,35 @@ export async function applyOffboardingTermination(args: {
     await heartbeat();
   }
 
-  if (dataMode() === "demo" && !resumed) {
-    if (employee.userId) {
-      notify({
-        userId: employee.userId,
-        kind: "employment",
-        title: "Employment ended",
-        body: `Your employment with ${orgName} ended on ${case_.effectiveEndDate}. Historical pay remains available.`,
-        href: employeeJobHref({ employment: employee.id, view: "overview" }),
-        section: "my_job",
-      });
-    }
-    const payslipsRetained = (state?.payslips ?? []).filter(
-      (p) => p.employeeId === employee.id && p.orgId === case_.orgId,
-    ).length;
-    workforceAudit(
-      case_.orgId,
-      actorUserId,
-      "offboarding.executed",
-      case_.id,
-      `${employee.fullName} · withdrew ${withdrawn.withdrawn} future assignment(s) · membershipRevoked=${membershipRevoked} · payslips retained ${payslipsRetained}`,
-    );
-    // Demo-only side effects (assignments, leave, jobs, audit/notify) need an explicit commit.
-    commit();
-  } else if (dataMode() === "demo") {
-    commit();
+  // Durable notify/audit after case is marked executed (idempotent on case id).
+  // Runs in demo + supabase; never fabricates email delivery.
+  const payslipsRetained =
+    dataMode() === "demo"
+      ? (state?.payslips ?? []).filter((p) => p.employeeId === employee.id && p.orgId === case_.orgId).length
+      : undefined;
+  if (employee.userId) {
+    await emitNotification({
+      userId: employee.userId,
+      orgId: case_.orgId,
+      kind: "employment",
+      title: "Employment ended",
+      body: `Your employment with ${orgName} ended on ${case_.effectiveEndDate}. Historical pay remains available.`,
+      href: employeeJobHref({ employment: employee.id, view: "overview" }),
+      section: "my_job",
+      sourceKey: offboardingSourceKey(case_.id),
+      idempotencyKey: `offboarding.executed:${case_.id}:emp`,
+    });
   }
+  await recordAuditEvent({
+    orgId: case_.orgId,
+    actorId: actorUserId,
+    action: "offboarding.executed",
+    targetType: "workforce",
+    targetId: case_.id,
+    detail: `${employee.fullName} · withdrew ${withdrawn.withdrawn} future assignment(s) · membershipRevoked=${membershipRevoked}${payslipsRetained !== undefined ? ` · payslips retained ${payslipsRetained}` : ""}`,
+    idempotencyKey: `audit:offboarding.executed:${case_.id}`,
+  });
+  if (dataMode() === "demo") commit();
 
   return { withdrawnAssignments: withdrawn.withdrawn, membershipRevoked, resumed };
 }

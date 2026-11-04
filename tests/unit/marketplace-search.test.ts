@@ -53,7 +53,7 @@ describe("compareVacancyRank", () => {
     ).toBeLessThan(0);
   });
 
-  it("applies promotion only among equal preference scores", () => {
+  it("applies promotion only among equal preference scores", async () => {
     const a = { essential: "meets" as const, preferenceScore: 86, promoted: true, hoursFit: "unknown" as const, profileUpdatedAt: "2026-01-01T00:00:00Z" };
     const b = { essential: "meets" as const, preferenceScore: 87, promoted: false, hoursFit: "unknown" as const, profileUpdatedAt: "2026-01-01T00:00:00Z" };
     const c = { essential: "meets" as const, preferenceScore: 86, promoted: false, hoursFit: "unknown" as const, profileUpdatedAt: "2026-01-01T00:00:00Z" };
@@ -63,23 +63,23 @@ describe("compareVacancyRank", () => {
 });
 
 describe("searchMarketplace", () => {
-  it("paginates the directory without a hard 60-only cap when no vacancy is selected", () => {
+  it("paginates the directory without a hard 60-only cap when no vacancy is selected", async () => {
     const orgId = db().organisations[0]!.id;
-    const page1 = searchMarketplace(orgId, { page: 1, pageSize: 10 });
+    const page1 = await searchMarketplace(orgId, { page: 1, pageSize: 10 });
     expect(page1.ranked).toBe(false);
     expect(page1.previews.length).toBeLessThanOrEqual(10);
     expect(page1.total).toBeGreaterThanOrEqual(page1.previews.length);
     expect(page1.pages).toBe(Math.max(1, Math.ceil(page1.total / 10)));
     if (page1.pages > 1) {
-      const page2 = searchMarketplace(orgId, { page: 2, pageSize: 10 });
+      const page2 = await searchMarketplace(orgId, { page: 2, pageSize: 10 });
       expect(page2.previews[0]?.id).not.toBe(page1.previews[0]?.id);
     }
   });
 
-  it("requires an open vacancy for role-specific ranking and separates essential tiers", () => {
+  it("requires an open vacancy for role-specific ranking and separates essential tiers", async () => {
     const orgId = db().organisations.find((o) => o.id === "org_northwind")?.id ?? db().organisations[0]!.id;
     const job = openJob(orgId);
-    const ranked = searchMarketplace(orgId, { jobId: job.id, page: 1, pageSize: 20 });
+    const ranked = await searchMarketplace(orgId, { jobId: job.id, page: 1, pageSize: 20 });
     expect(ranked.ranked).toBe(true);
     expect(ranked.job?.id).toBe(job.id);
     expect(ranked.previews.every((p) => p.match && p.rank)).toBe(true);
@@ -108,28 +108,28 @@ describe("searchMarketplace", () => {
     }
   });
 
-  it("respects paused discovery and hidden-employer visibility", () => {
+  it("respects paused discovery and hidden-employer visibility", async () => {
     const state = db();
     const orgId = state.organisations[0]!.id;
     const visible = state.candidates.find((c) => c.marketplace.discoverable && !c.marketplace.paused && !c.applicantOnly)!;
-    const before = searchMarketplace(orgId, { pageSize: 100 });
+    const before = await searchMarketplace(orgId, { pageSize: 100 });
     expect(before.previews.some((p) => p.id === visible.id) || before.total > 0).toBe(true);
 
     visible.marketplace.paused = true;
-    const paused = searchMarketplace(orgId, { pageSize: 200 });
+    const paused = await searchMarketplace(orgId, { pageSize: 200 });
     expect(paused.previews.some((p) => p.id === visible.id)).toBe(false);
 
     visible.marketplace.paused = false;
     visible.marketplace.hiddenOrgIds = [orgId];
-    const hidden = searchMarketplace(orgId, { pageSize: 200 });
+    const hidden = await searchMarketplace(orgId, { pageSize: 200 });
     expect(hidden.previews.some((p) => p.id === visible.id)).toBe(false);
   });
 
-  it("does not treat missing essentials as a hard filter unless requested", () => {
+  it("does not treat missing essentials as a hard filter unless requested", async () => {
     const orgId = db().organisations[0]!.id;
     const job = openJob(orgId);
-    const all = searchMarketplace(orgId, { jobId: job.id, pageSize: 50 });
-    const meetsOnly = searchMarketplace(orgId, { jobId: job.id, essential: "meets", pageSize: 50 });
+    const all = await searchMarketplace(orgId, { jobId: job.id, pageSize: 50 });
+    const meetsOnly = await searchMarketplace(orgId, { jobId: job.id, essential: "meets", pageSize: 50 });
     expect(all.total).toBeGreaterThanOrEqual(meetsOnly.total);
     if (all.previews.some((p) => p.match?.essential === "insufficient_info")) {
       expect(meetsOnly.previews.every((p) => p.match?.essential === "meets")).toBe(true);
@@ -138,7 +138,7 @@ describe("searchMarketplace", () => {
 });
 
 describe("marketplace ranking with synthetic candidates", () => {
-  it("ranks a clear meets-essentials candidate above unknown evidence for the same vacancy", () => {
+  it("ranks a clear meets-essentials candidate above unknown evidence for the same vacancy", async () => {
     const state = db();
     const org = state.organisations.find((o) => o.id === "org_northwind") ?? state.organisations[0]!;
     const job = openJob(org.id);
@@ -179,7 +179,7 @@ describe("marketplace ranking with synthetic candidates", () => {
     }
     state.candidates.push(strong, unknown);
 
-    const result = searchMarketplace(org.id, { jobId: job.id, city, pageSize: 20 });
+    const result = await searchMarketplace(org.id, { jobId: job.id, city, pageSize: 20 });
     const strongRow = result.previews.find((p) => p.id === strong.id);
     const unknownRow = result.previews.find((p) => p.id === unknown.id);
     expect(strongRow?.match?.essential).toBeDefined();

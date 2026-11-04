@@ -26,6 +26,12 @@ import { StorageError } from "@/server/db/errors";
 import { commit, db } from "@/server/demo/store";
 import { orgPermissionSets } from "@/server/queries/team";
 import { audit } from "@/server/services/audit";
+import {
+  emitOrgMemberNotifications,
+  recordAuditEvent,
+  resolveNotificationSource,
+} from "@/server/services/notifications";
+import { accessReviewSourceKey } from "@/lib/notifications/idempotency";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 
@@ -209,18 +215,37 @@ export async function runAccessReconciliation(): Promise<
         updatedSetIds: result.updatedSetIds,
         createdSets,
       });
-      audit({
+      const pending = result.reviewItems.filter((r) => r.status === "pending_owner_review");
+      await recordAuditEvent({
         orgId: ctx.org.id,
         actorId: ctx.user.id,
         action: "team.access_reconciled",
         targetType: "organisation",
         targetId: ctx.org.id,
-        detail: `v${BUILT_IN_DEFAULTS_VERSION}; updated=${result.updatedSetIds.length}; created=${result.createdSetIds.length}; reviews=${result.reviewItems.filter((r) => r.status === "pending_owner_review").length}`,
+        detail: `v${BUILT_IN_DEFAULTS_VERSION}; updated=${result.updatedSetIds.length}; created=${result.createdSetIds.length}; reviews=${pending.length}`,
+        idempotencyKey: `audit:team.access_reconciled:${ctx.org.id}:v${BUILT_IN_DEFAULTS_VERSION}:${result.updatedSetIds.join(",")}:${pending.map((r) => r.id).join(",")}`,
       });
+      for (const review of pending) {
+        await emitOrgMemberNotifications({
+          orgId: ctx.org.id,
+          exceptUserId: ctx.user.id,
+          requirePermission: "team:manage",
+          entry: {
+            kind: "system",
+            section: "workplace",
+            title: `Access review needed: ${review.setName}`,
+            body: "Permission set defaults changed — review proposed access (no secret values included).",
+            href: "/employer/team/permissions",
+            actionRequired: true,
+            sourceKey: accessReviewSourceKey(review.id),
+            idempotencyKey: `access_review.pending:${review.id}:mgr`,
+          },
+        });
+      }
       revalidatePath("/employer", "layout");
       return {
         summary: result.summary,
-        pendingReviews: result.reviewItems.filter((r) => r.status === "pending_owner_review").length,
+        pendingReviews: pending.length,
       };
     }
     const state = db();
@@ -228,19 +253,38 @@ export async function runAccessReconciliation(): Promise<
     for (const m of state.members.filter((x) => x.orgId === ctx.org.id && x.role !== "owner")) {
       syncMembers(m.permissionSetId ?? "");
     }
-    audit({
+    const pending = result.reviewItems.filter((r) => r.status === "pending_owner_review");
+    await recordAuditEvent({
       orgId: ctx.org.id,
       actorId: ctx.user.id,
       action: "team.access_reconciled",
       targetType: "organisation",
       targetId: ctx.org.id,
-      detail: `v${BUILT_IN_DEFAULTS_VERSION}; updated=${result.updatedSetIds.length}; created=${result.createdSetIds.length}; reviews=${result.reviewItems.filter((r) => r.status === "pending_owner_review").length}`,
+      detail: `v${BUILT_IN_DEFAULTS_VERSION}; updated=${result.updatedSetIds.length}; created=${result.createdSetIds.length}; reviews=${pending.length}`,
+      idempotencyKey: `audit:team.access_reconciled:${ctx.org.id}:v${BUILT_IN_DEFAULTS_VERSION}:${result.updatedSetIds.join(",")}:${pending.map((r) => r.id).join(",")}`,
     });
+    for (const review of pending) {
+      await emitOrgMemberNotifications({
+        orgId: ctx.org.id,
+        exceptUserId: ctx.user.id,
+        requirePermission: "team:manage",
+        entry: {
+          kind: "system",
+          section: "workplace",
+          title: `Access review needed: ${review.setName}`,
+          body: "Permission set defaults changed — review proposed access (no secret values included).",
+          href: "/employer/team/permissions",
+          actionRequired: true,
+          sourceKey: accessReviewSourceKey(review.id),
+          idempotencyKey: `access_review.pending:${review.id}:mgr`,
+        },
+      });
+    }
     commit();
     revalidatePath("/employer", "layout");
     return {
       summary: result.summary,
-      pendingReviews: result.reviewItems.filter((r) => r.status === "pending_owner_review").length,
+      pendingReviews: pending.length,
     };
   });
 }
@@ -316,21 +360,38 @@ export async function resolveAccessReviewItem(
               ? { fromSetId: item.setId, toSetId: decision.alternativeSetId }
               : undefined,
         });
-        audit({
+        const action =
+          decision.kind === "accepted_proposed"
+            ? "team.access_review_accepted"
+            : decision.kind === "kept_custom"
+              ? "team.access_review_kept_custom"
+              : decision.kind === "reassigned"
+                ? "team.access_review_reassigned"
+                : "team.access_review_dismissed";
+        await recordAuditEvent({
           orgId: ctx.org.id,
           actorId: ctx.user.id,
-          action:
-            decision.kind === "accepted_proposed"
-              ? "team.access_review_accepted"
-              : decision.kind === "kept_custom"
-                ? "team.access_review_kept_custom"
-                : decision.kind === "reassigned"
-                  ? "team.access_review_reassigned"
-                  : "team.access_review_dismissed",
+          action,
           targetType: "permission_set",
           targetId: item.setId,
           detail: `${item.setName}; note=${applied.item.resolutionNote ?? ""}; moved=${moved}`,
+          idempotencyKey: `audit:${action}:${reviewId}`,
         });
+        await emitOrgMemberNotifications({
+          orgId: ctx.org.id,
+          exceptUserId: ctx.user.id,
+          requirePermission: "team:manage",
+          entry: {
+            kind: "system",
+            section: "workplace",
+            title: `Access review resolved: ${item.setName}`,
+            body: `${decision.kind.replace(/_/g, " ")} · no permission values included`,
+            href: "/employer/team/permissions",
+            sourceKey: accessReviewSourceKey(reviewId),
+            idempotencyKey: `access_review.resolved:${reviewId}:mgr`,
+          },
+        });
+        await resolveNotificationSource(accessReviewSourceKey(reviewId));
         revalidatePath("/employer", "layout");
         return { moved: moved || undefined };
       } catch (err) {
@@ -383,21 +444,38 @@ export async function resolveAccessReviewItem(
       syncMembers(item.setId);
     }
 
-    audit({
+    const action =
+      decision.kind === "accepted_proposed"
+        ? "team.access_review_accepted"
+        : decision.kind === "kept_custom"
+          ? "team.access_review_kept_custom"
+          : decision.kind === "reassigned"
+            ? "team.access_review_reassigned"
+            : "team.access_review_dismissed";
+    await recordAuditEvent({
       orgId: ctx.org.id,
       actorId: ctx.user.id,
-      action:
-        decision.kind === "accepted_proposed"
-          ? "team.access_review_accepted"
-          : decision.kind === "kept_custom"
-            ? "team.access_review_kept_custom"
-            : decision.kind === "reassigned"
-              ? "team.access_review_reassigned"
-              : "team.access_review_dismissed",
+      action,
       targetType: "permission_set",
       targetId: item.setId,
       detail: `${item.setName}; note=${item.resolutionNote ?? ""}; moved=${moved}`,
+      idempotencyKey: `audit:${action}:${reviewId}`,
     });
+    await emitOrgMemberNotifications({
+      orgId: ctx.org.id,
+      exceptUserId: ctx.user.id,
+      requirePermission: "team:manage",
+      entry: {
+        kind: "system",
+        section: "workplace",
+        title: `Access review resolved: ${item.setName}`,
+        body: `${decision.kind.replace(/_/g, " ")} · no permission values included`,
+        href: "/employer/team/permissions",
+        sourceKey: accessReviewSourceKey(reviewId),
+        idempotencyKey: `access_review.resolved:${reviewId}:mgr`,
+      },
+    });
+    await resolveNotificationSource(accessReviewSourceKey(reviewId));
     commit();
     revalidatePath("/employer", "layout");
     return { moved: moved || undefined };

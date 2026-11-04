@@ -24,7 +24,11 @@ const SUPABASE_STUBS = `
   create role authenticated nologin;
   create role service_role nologin bypassrls;
   create schema auth;
-  create table auth.users (id uuid primary key);
+  create table auth.users (
+    id uuid primary key,
+    email text,
+    raw_user_meta_data jsonb not null default '{}'::jsonb
+  );
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth to anon, authenticated, service_role;
   grant execute on function auth.uid() to anon, authenticated, service_role;
@@ -49,11 +53,14 @@ const settings = JSON.stringify({
 });
 
 const FIXTURES = `
-  insert into auth.users (id) values ('${U.maya}'), ('${U.daniel}'), ('${U.priya}'), ('${U.grace}'), ('${U.sam}'), ('${U.alex}');
+  insert into auth.users (id, email) values
+    ('${U.maya}', 'maya@a.test'), ('${U.daniel}', 'daniel@a.test'), ('${U.priya}', 'priya@a.test'),
+    ('${U.grace}', 'grace@b.test'), ('${U.sam}', 'sam@c.test'), ('${U.alex}', 'alex@platform.test');
   insert into public.profiles (id, email, name, platform_role) values
     ('${U.maya}', 'maya@a.test', 'Maya', null), ('${U.daniel}', 'daniel@a.test', 'Daniel', null),
     ('${U.priya}', 'priya@a.test', 'Priya', null), ('${U.grace}', 'grace@b.test', 'Grace', null),
-    ('${U.sam}', 'sam@c.test', 'Sam', null), ('${U.alex}', 'alex@platform.test', 'Alex', 'platform_admin');
+    ('${U.sam}', 'sam@c.test', 'Sam', null), ('${U.alex}', 'alex@platform.test', 'Alex', 'platform_admin')
+  on conflict (id) do update set email = excluded.email, name = excluded.name, platform_role = excluded.platform_role;
   insert into public.organisations (id, name, slug, settings, abn, verification_status, verification_source) values
     ('org_a', 'Org A', 'org-a', '${settings}', '51000000680', 'business_verified', 'manual'),
     -- Publish gate requires business_verified for open jobs (20261026000001).
@@ -332,5 +339,184 @@ describe("anonymous access", () => {
     expect(ads.map((a) => a.id)).toEqual(["job_a1", "job_a2", "job_b1"]);
     await expect(as(null, "select id from public.jobs")).rejects.toThrow(/permission denied/);
     await expect(as(null, "select id from public.candidates")).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("access_review_items resolution schema (0010)", () => {
+  it("accepts uuid resolved_by and reassign/dismiss statuses without duplicate pending", async () => {
+    // Built-in sets are created by migration/service paths (authenticated insert forbids built_in).
+    await db.exec(`
+      insert into public.permission_sets (id, org_id, name, level, permissions, built_in, defaults_version, assigned_jobs_only, created_at)
+      values
+        ('ps_wm_custom', 'org_a', 'Workplace manager', 'enhanced',
+         array['roster:view','roster:edit','employees:offboard'], 'workplace_manager', 1, false, now()),
+        ('ps_wm_alt', 'org_a', 'Workplace manager alt', 'standard',
+         array['roster:view','employees:view'], 'workplace_manager', 3, false, now())
+      on conflict (id) do nothing;
+    `);
+
+    const pending = await as<{ id: string }>(
+      U.maya,
+      `insert into public.access_review_items (
+         id, org_id, set_id, set_name, built_in, status,
+         current_permissions, proposed_permissions,
+         current_assigned_jobs_only, proposed_assigned_jobs_only, reason, expected_fingerprint
+       ) values (
+         'arv_wm_1', 'org_a', 'ps_wm_custom', 'Workplace manager', 'workplace_manager', 'pending_owner_review',
+         array['roster:view','roster:edit','employees:offboard'],
+         array['roster:view','roster:edit','requests:submit','requests:approve','employees:view','employees:edit','timesheets:approve','timesheets:create','onboarding:review','analytics:view'],
+         false, false, 'Ambiguous customisation', 'fp_test'
+       ) returning id`,
+    );
+    expect(pending).toEqual([{ id: "arv_wm_1" }]);
+
+    // Unique pending (org_id, set_id) — second pending for same set must fail.
+    await expect(
+      as(
+        U.maya,
+        `insert into public.access_review_items (
+           org_id, set_id, set_name, built_in, status,
+           current_permissions, proposed_permissions, reason
+         ) values (
+           'org_a', 'ps_wm_custom', 'Workplace manager', 'workplace_manager', 'pending_owner_review',
+           array['roster:view'], array['roster:view'], 'dup'
+         )`,
+      ),
+    ).rejects.toThrow(/duplicate|unique/i);
+
+    // Resolve with uuid reviewer FK (profiles.id).
+    const resolved = await as<{ status: string; resolved_by: string }>(
+      U.maya,
+      `update public.access_review_items
+       set status = 'reassigned',
+           resolved_at = now(),
+           resolved_by = $1::uuid,
+           resolution_note = 'Move members to narrowed set',
+           alternative_set_id = 'ps_wm_alt'
+       where id = 'arv_wm_1' and status = 'pending_owner_review'
+       returning status, resolved_by::text`,
+      [U.maya],
+    );
+    expect(resolved[0]?.status).toBe("reassigned");
+    expect(resolved[0]?.resolved_by).toBe(U.maya);
+
+    // Cross-org isolation: org_b owner cannot read org_a reviews.
+    expect(await as(U.grace, "select id from public.access_review_items where org_id = 'org_a'")).toEqual([]);
+  });
+});
+
+describe("shift swap atomic approve RPC (0008)", () => {
+  it("rejects stale assignment version and succeeds atomically when versions match", async () => {
+    // Minimal workforce fixtures for swap approve.
+    await db.exec(`
+      insert into public.employees (
+        id, org_id, user_id, full_name, email, workplace_ids, role_title,
+        skills, qualifications, employment_types, start_date, status, leave, version, created_at, updated_at
+      ) values
+        ('emp_swap_from', 'org_a', '${U.sam}', 'Sam From', 'sam-from@a.test', '{}', 'Barista',
+         '{}', '{}', '{casual}', '2026-01-01', 'active', '[]', 1, now(), now()),
+        ('emp_swap_to', 'org_a', null, 'Cover Person', 'cover@a.test', '{}', 'Barista',
+         '{}', '{}', '{casual}', '2026-01-01', 'active', '[]', 1, now(), now())
+      on conflict (id) do nothing;
+    `);
+
+    // Workplace + shift + assignment (column sets vary; use only required).
+    const shiftCols = await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+       where table_schema = 'public' and table_name = 'shift_demands'`,
+    );
+    const shiftNames = new Set(shiftCols.rows.map((r) => r.column_name));
+    expect(shiftNames.has("id")).toBe(true);
+
+    await db.exec(`
+      insert into public.shift_demands (
+        id, org_id, workplace_id, workplace_label, role_title,
+        required_skills, preferred_skills, required_qualifications,
+        starts_at, ends_at, timezone, required_headcount, breaks, status, revision, created_at, updated_at
+      ) values (
+        'shift_swap_1', 'org_a', 'wp_a1', 'Store A', 'Barista',
+        '{}', '{}', '{}',
+        '2026-11-10T09:00:00+11:00', '2026-11-10T17:00:00+11:00', 'Australia/Sydney',
+        1, '[]', 'published', 1, now(), now()
+      ) on conflict (id) do nothing;
+
+      insert into public.shift_assignments (
+        id, org_id, shift_id, employee_id, starts_at, ends_at, status, version, created_at, updated_at
+      ) values (
+        'asn_swap_1', 'org_a', 'shift_swap_1', 'emp_swap_from',
+        '2026-11-10T09:00:00+11:00', '2026-11-10T17:00:00+11:00', 'accepted', 3, now(), now()
+      ) on conflict (id) do nothing;
+
+      insert into public.shift_swap_requests (
+        id, org_id, assignment_id, shift_id, from_employee_id, to_employee_id,
+        status, from_assignment_version, version, created_at, updated_at
+      ) values (
+        'swap_1', 'org_a', 'asn_swap_1', 'shift_swap_1', 'emp_swap_from', 'emp_swap_to',
+        'accepted', 3, 1, now(), now()
+      ) on conflict (id) do nothing;
+    `);
+
+    const staleRaw = await as<{ result: { ok: boolean; code?: string; error?: string } }>(
+      U.maya,
+      `select public.approve_shift_swap_atomic('swap_1', 'org_a', $1::uuid, 1, 2, null) as result`,
+      [U.maya],
+    );
+    expect(staleRaw[0]?.result.ok).toBe(false);
+    expect(staleRaw[0]?.result.code === "conflict" || /conflict|changed/i.test(staleRaw[0]?.result.error ?? "")).toBe(
+      true,
+    );
+
+    const okRaw = await as<{ result: { ok: boolean; idempotent?: boolean } }>(
+      U.maya,
+      `select public.approve_shift_swap_atomic(
+         'swap_1', 'org_a', $1::uuid, 1, 3,
+         jsonb_build_object(
+           'id', 'asn_swap_cover',
+           'starts_at', '2026-11-10T09:00:00+11:00',
+           'ends_at', '2026-11-10T17:00:00+11:00',
+           'status', 'accepted',
+           'version', 1
+         )
+       ) as result`,
+      [U.maya],
+    );
+    expect(okRaw[0]?.result.ok).toBe(true);
+
+    const asn = await as<{ status: string }>(
+      U.maya,
+      `select status from public.shift_assignments where id = 'asn_swap_1'`,
+    );
+    expect(asn[0]?.status).toBe("withdrawn");
+
+    const swap = await as<{ status: string; resulting_assignment_id: string | null }>(
+      U.maya,
+      `select status, resulting_assignment_id from public.shift_swap_requests where id = 'swap_1'`,
+    );
+    expect(swap[0]?.status).toBe("approved");
+    expect(swap[0]?.resulting_assignment_id).toBe("asn_swap_cover");
+
+    // Idempotent retry
+    const again = await as<{ result: { ok: boolean; idempotent?: boolean } }>(
+      U.maya,
+      `select public.approve_shift_swap_atomic('swap_1', 'org_a', $1::uuid, 1, 3, null) as result`,
+      [U.maya],
+    );
+    expect(again[0]?.result.ok).toBe(true);
+    expect(again[0]?.result.idempotent).toBe(true);
+  });
+});
+
+describe("sensitive vault schema (0011)", () => {
+  it("has encrypted vault tables without plaintext secret columns", async () => {
+    const cols = await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+       where table_schema = 'public' and table_name = 'sensitive_vault_items'
+       order by column_name`,
+    );
+    const names = cols.rows.map((r) => r.column_name);
+    expect(names).toContain("ciphertext");
+    expect(names).not.toContain("plaintext");
+    expect(names).not.toContain("tfn");
+    expect(names).not.toContain("account_number");
   });
 });

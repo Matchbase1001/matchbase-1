@@ -58,6 +58,8 @@ Marketing pages are static. Everything else is dynamically rendered per request 
 
 **Scheduled offboarding:** durable jobs on `scheduled_workforce_jobs` with atomic `claim_scheduled_workforce_job`. Execution is via `src/server/jobs/offboarding-runner.ts` and `POST /api/internal/offboarding/run` (Bearer `OFFBOARDING_JOB_SECRET` or `CRON_SECRET`), using `getJobsWorkforceRepo()` (service-role) for all job/employee/case/membership/assignment writes. Cases track `executionProgress` so retries finish revoke/withdraw after a partial crash; stuck `running` jobs recover after lease TTL (`20261104000004_offboarding_worker_recovery.sql`). The former server action `processDueOffboardingJobs` refuses to process jobs.
 
+**Durable notifications / audit:** `getNotificationsRepo()` (demo + supabase) enqueues `notification_outbox` rows with idempotency keys, creates in-app `notifications` (section / action_required / source_key), and never claims email delivered without a provider acceptance id. Process due rows via `processDueNotificationOutbox` / `POST /api/internal/notifications/run` (same cron secret family). Resolving a request clears `actionRequired` and cancels pending outbox reminders (`resolve_notification_source`). Migration `20261104000013_durable_notifications.sql`. Sync `notify()` / `audit()` remain demo-store only and throw under supabase.
+
 **Attendance corrections + shift self-read:** `attendance_corrections` columns match domain (`related_event_ids`, `requested_by`, …) via `20261104000005_attendance_corrections_domain_and_shift_self_read.sql`. Repo methods `list/get/insert/upsertAttendanceCorrection` and `markPayRunNeedsRecalculation` (service-role for pay-run status). Employees can SELECT their own `shift_demands` / `shift_assignments` without org membership.
 
 **Built-in permission reconciliation:** Catalog version `BUILT_IN_DEFAULTS_VERSION` (v3). Untouched historical fingerprints are auto-narrowed; ambiguous built-in customisations become `access_review_items` (never silently claimed migrated). Payroll operator / approver / desk presets are first-class built-ins. See `src/lib/access/reconcile-built-in-sets.ts` and migration `20261104000007`.
@@ -90,7 +92,7 @@ Uploaded documents are stored under `.data/uploads` and only served through acce
 
 Attendance, offboarding cases/jobs, and core workforce list/upsert paths use `getWorkforceRepo()`. Employer Schedule / My Team / Timesheets / Payroll overview / Notifications layout reads go through `loadOrgWorkforce` / `listNotificationsForUser` (mode-aware). Remaining production cutover work:
 
-1. Replace remaining query/action data access (pay runs, invitations, employee portal extras) with the repo / Supabase clients. Hiring + team messaging use `getMessagingRepo()` (migration `20261104000009`); apply RLS live with project auth. Attachments still local private disk; no realtime channel.
+1. Replace remaining query/action data access (pay runs, invitations, employee portal extras) with the repo / Supabase clients. Hiring + team messaging use `getMessagingRepo()` (migration `20261104000009`); attachments prefer private Storage `chat-attachments` with DB fallback (`20261104000012`); notify/audit persist under supabase. Apply RLS/Storage live with project auth (**B**). No realtime channel.
 2. Seed and verify live Supabase Auth orgs/memberships/employment for Workplace journeys.
 3. Move document storage to the `application-documents` bucket.
 4. Move the rate limiter and Stripe webhook de-duplication to Postgres (`stripe_events` table exists).
