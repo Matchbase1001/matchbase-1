@@ -684,7 +684,7 @@ export function CoverPlanPanel({ shiftId }: { shiftId: string }) {
       {data ? (
         <div className="mt-2 space-y-2 text-sm">
           <p>
-            {Math.round((data.uncoveredWorkerMinutes / 60) * 10) / 10} uncovered worker-hours across {data.gaps.length} interval{data.gaps.length > 1 ? "s" : ""}. Internal staff are considered first,
+            Confirmed shortage: {Math.round((data.uncoveredWorkerMinutes / 60) * 10) / 10} uncovered worker-hours across {data.gaps.length} interval{data.gaps.length > 1 ? "s" : ""}. People already confirmed or proposed are not counted again. Internal staff are considered first,
             then opted-in candidates. Ranking uses coverage, eligibility and preference fit only — never protected characteristics. The search is a transparent heuristic, not a guaranteed optimum.
           </p>
           <p className="text-muted-foreground">{data.plan.why}</p>
@@ -694,7 +694,7 @@ export function CoverPlanPanel({ shiftId }: { shiftId: string }) {
                 <span className="font-medium">{c.name}</span>
                 <span>{c.kind === "internal" ? "existing staff" : "opted-in candidate"}</span>
                 <span>{Math.round(c.minutes)} min</span>
-                {c.contingent ? <span className="text-warning-fg">contingent — needs response/acceptance</span> : <span className="text-positive-fg">confirmed-eligible interval</span>}
+                {c.contingent ? <span className="text-warning-fg">potential cover — needs a response</span> : <span className="text-muted-foreground">potential cover — not confirmed staffing</span>}
               </li>
             ))}
           </ul>
@@ -704,7 +704,7 @@ export function CoverPlanPanel({ shiftId }: { shiftId: string }) {
               publishing stays a separate step.
             </p>
           ) : (
-            <p className="text-positive-fg">This plan covers everything once proposals are accepted and confirmed. Proposals alone do not remove the gap.</p>
+            <p className="text-muted-foreground">Potential cover matches the confirmed shortage only after people accept and a manager confirms. Proposals do not remove the gap.</p>
           )}
           <p className="text-xs text-muted-foreground">Cost: not verified (no reviewed rates/awards applied). Candidate acceptance and employer approval remain explicit.</p>
         </div>

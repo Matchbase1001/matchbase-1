@@ -10,6 +10,7 @@ import { dataMode } from "@/server/db";
 import type { DemoState } from "@/server/demo/state";
 import { db } from "@/server/demo/store";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
+import { OPERATIONAL_COVERAGE_STATUSES } from "@/lib/workforce/coverage";
 import { internalOptions, shiftGaps, wf } from "@/server/services/workforce";
 import {
   ExtraHoursEmployerActions,
@@ -28,11 +29,15 @@ import { summariseAvailability } from "@/lib/domain/time";
 
 export const metadata: Metadata = { title: "Schedule" };
 
-function formatUncoveredHours(minutes: number) {
-  if (minutes <= 0) return "0h uncovered";
+function formatHours(minutes: number) {
+  if (minutes <= 0) return "0h";
   const hours = minutes / 60;
   const rounded = hours >= 10 ? Math.round(hours) : Math.round(hours * 10) / 10;
-  return `${rounded}h uncovered`;
+  return `${rounded}h`;
+}
+
+function formatUncoveredHours(minutes: number) {
+  return `${formatHours(minutes)} uncovered`;
 }
 
 function formatAud(cents: number) {
@@ -119,10 +124,18 @@ export default async function RosterPage({
   const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending");
 
   const shiftsThisWeek = rows.length;
-  const gapRows = rows.filter(({ gaps }) => gaps.length > 0);
+  const confirmedRows = shiftGaps(state, ctx.org.id, { assignmentStatuses: [...OPERATIONAL_COVERAGE_STATUSES] }).filter(({ shift }) => {
+    const startDay = shiftLocalDay(shift);
+    if (startDay < weekMonday || startDay > weekEnd) return false;
+    if (workplaceId && shift.workplaceId !== workplaceId) return false;
+    return true;
+  });
+  const gapRows = confirmedRows.filter(({ gaps }) => gaps.length > 0);
   const unfilledShifts = gapRows.length;
   const unfilledHeadcount = gapRows.reduce((sum, { gaps }) => sum + Math.max(...gaps.map((g) => g.missing), 0), 0);
-  const uncoveredWorkerMinutes = rows.reduce((sum, row) => sum + (row.uncoveredWorkerMinutes ?? 0), 0);
+  const uncoveredWorkerMinutes = confirmedRows.reduce((sum, row) => sum + (row.uncoveredWorkerMinutes ?? 0), 0);
+  const proposedUncovered = rows.reduce((sum, row) => sum + (row.uncoveredWorkerMinutes ?? 0), 0);
+  const proposedOnlyMinutes = Math.max(0, uncoveredWorkerMinutes - proposedUncovered);
   const gapsHref = `/employer/roster?week=${weekMonday}${workplaceId ? `&workplaceId=${workplaceId}` : ""}&gaps=1`;
 
   let drawerShift: ScheduleDrawerShift | null = null;
@@ -209,7 +222,8 @@ export default async function RosterPage({
           </span>
           <span className="text-muted-foreground">
             {" "}
-            · {unfilledHeadcount} headcount · {formatUncoveredHours(uncoveredWorkerMinutes)}
+            · {unfilledHeadcount} headcount · {formatHours(uncoveredWorkerMinutes)} confirmed shortage
+            {proposedOnlyMinutes > 0 ? ` · ${formatHours(proposedOnlyMinutes)} of that is only proposed, not confirmed cover` : ""}
           </span>
         </ExceptionStrip>
       ) : null}
@@ -223,9 +237,13 @@ export default async function RosterPage({
             </>
           ) : null}
           <MetricTile
-            label="Est. week labor"
-            value={formatAud(model.labor.estimatedCents)}
-            sub={model.labor.missingRates > 0 ? `Incomplete: ${model.labor.missingRates} missing rate${model.labor.missingRates === 1 ? "" : "s"}` : "From known hourly rates"}
+            label="Known labour cost"
+            value={model.labor.ratedMinutes > 0 ? formatAud(model.labor.estimatedCents) : "Incomplete"}
+            sub={
+              model.labor.missingRates > 0
+                ? `Missing ${model.labor.missingRates} hourly rate${model.labor.missingRates === 1 ? "" : "s"} · ${Math.round(model.labor.unratedMinutes / 60)}h not costed. Not approved pay.`
+                : "Known hourly rates on planned hours. Not approved pay."
+            }
             alert={model.labor.missingRates > 0}
           />
         </MetricTileGrid>

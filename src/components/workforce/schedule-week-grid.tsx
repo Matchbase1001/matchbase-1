@@ -88,7 +88,7 @@ function ChipCard({
   dragging,
   swapHover,
   onArmDrag,
-  suppressClick,
+  suppressClickRef,
 }: {
   chip: ScheduleChip;
   weekMonday: string;
@@ -98,7 +98,7 @@ function ChipCard({
   dragging: boolean;
   swapHover: { valid: boolean; reason: string | null } | null;
   onArmDrag: (chip: ScheduleChip, event: ReactPointerEvent<HTMLButtonElement>) => void;
-  suppressClick: { current: boolean };
+  suppressClickRef: { current: boolean };
 }) {
   const router = useRouter();
   const selection = useOptionalScheduleSelection();
@@ -163,8 +163,8 @@ function ChipCard({
         onArmDrag(chip, e);
       }}
       onClick={() => {
-        if (suppressClick.current) {
-          suppressClick.current = false;
+        if (suppressClickRef.current) {
+          suppressClickRef.current = false;
           return;
         }
         router.replace(href, { scroll: false });
@@ -199,7 +199,7 @@ export function ScheduleWeekGrid({
   const dragRef = useRef<ScheduleChip | null>(null);
   const pendingRef = useRef<Record<string, PendingPlace>>({});
   const savingRef = useRef(false);
-  const suppressClick = useRef(false);
+  const suppressClickRef = useRef(false);
   const arm = useRef<{ pointerId: number; x: number; y: number; chip: ScheduleChip; active: boolean } | null>(null);
   const hoverLive = useRef<Hover>(null);
   const chipsRef = useRef<ScheduleChip[]>([]);
@@ -211,30 +211,22 @@ export function ScheduleWeekGrid({
   });
   const [pending, setPending] = useState<Record<string, PendingPlace>>({});
   const [dragId, setDragId] = useState<string | null>(null);
-  const [hover, setHover] = useState<Hover>(null);
+  const [hover, setHover] = useState<Hover | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; label: string } | null>(null);
-  const placed = placeChips(model, pending);
-  chipsRef.current = [...placed.values()].flat();
-
-  useEffect(() => {
-    pendingRef.current = pending;
-  }, [pending]);
-
-  useEffect(() => {
-    setPending((cur) => {
-      let changed = false;
-      const next = { ...cur };
-      for (const [id, place] of Object.entries(cur)) {
-        const row = model.employees.find((e) => e.id === place.employeeId);
-        const chip = row?.cells[place.day]?.find((c) => c.assignmentId === id);
-        if (chip && chip.employeeId === place.employeeId && chip.startsAt === place.startsAt) {
-          delete next[id];
-          changed = true;
-        }
+  const activePending = (() => {
+    let changed = false;
+    const next = { ...pending };
+    for (const [id, place] of Object.entries(pending)) {
+      const row = model.employees.find((e) => e.id === place.employeeId);
+      const chip = row?.cells[place.day]?.find((c) => c.assignmentId === id);
+      if (chip && chip.employeeId === place.employeeId && chip.startsAt === place.startsAt) {
+        delete next[id];
+        changed = true;
       }
-      return changed ? next : cur;
-    });
-  }, [model]);
+    }
+    return changed ? next : pending;
+  })();
+  const placed = placeChips(model, activePending);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -270,13 +262,13 @@ export function ScheduleWeekGrid({
       if (!session.active && Math.hypot(e.clientX - session.x, e.clientY - session.y) < 6) return;
       if (!session.active) {
         session.active = true;
-        suppressClick.current = true;
+        suppressClickRef.current = true;
         dragRef.current = session.chip;
         setDragId(session.chip.assignmentId ?? session.chip.shiftId);
       }
       setGhost({ x: e.clientX, y: e.clientY, label: `${session.chip.timeLabel}` });
       const hit = hitAt(e.clientX, e.clientY, session.chip.assignmentId);
-      let next: Hover = null;
+      let next: Hover | null = null;
       if (hit?.kind === "chip") {
         const target = chipsRef.current.find((c) => c.assignmentId === hit.id);
         if (target) {
@@ -311,9 +303,9 @@ export function ScheduleWeekGrid({
       setGhost(null);
       setHover(null);
       if (!active) return;
-      suppressClick.current = true;
+      suppressClickRef.current = true;
       window.setTimeout(() => {
-        suppressClick.current = false;
+        suppressClickRef.current = false;
       }, 0);
       dragRef.current = session.chip;
       if (landing?.kind === "swap" && landing.valid) {
@@ -485,7 +477,11 @@ export function ScheduleWeekGrid({
     router.refresh();
   }
 
-  actions.current = { explainMove, explainSwap, onMoveDrop, onSwapDrop };
+  useEffect(() => {
+    pendingRef.current = activePending;
+    chipsRef.current = [...placed.values()].flat();
+    actions.current = { explainMove, explainSwap, onMoveDrop, onSwapDrop };
+  });
 
   function renderCell(row: ScheduleEmployeeRow, day: string) {
     const chips = placed.get(`${row.id}:${day}`) ?? [];
@@ -517,7 +513,7 @@ export function ScheduleWeekGrid({
               dragging={dragId != null && dragId === (chip.assignmentId ?? chip.shiftId)}
               swapHover={swapHover}
               onArmDrag={armDrag}
-              suppressClick={suppressClick}
+              suppressClickRef={suppressClickRef}
             />
           );
         })}
@@ -573,7 +569,7 @@ export function ScheduleWeekGrid({
                         dragging={dragId != null && dragId === (chip.assignmentId ?? chip.shiftId)}
                         swapHover={hover?.kind === "swap" && hover.assignmentId === (chip.assignmentId ?? chip.shiftId) ? hover : null}
                         onArmDrag={armDrag}
-                        suppressClick={suppressClick}
+                        suppressClickRef={suppressClickRef}
                       />
                     ))}
                   </div>

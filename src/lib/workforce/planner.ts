@@ -22,6 +22,13 @@ export interface PlannerPerson {
   coveredIntervals: InstantInterval[];
   /** Breaks/leave inside covered time: never counted as covered. */
   unavailableIntervals?: InstantInterval[];
+  /**
+   * Time this person is already counted in the staffing baseline
+   * (confirmed, accepted, or proposed on this demand). Subtracted before
+   * any marginal gain, so an existing assignment adds zero extra capacity.
+   * A genuine extension is only the part of coveredIntervals outside this set.
+   */
+  baselineIntervals?: InstantInterval[];
   preferenceFit?: string;
 }
 
@@ -55,7 +62,13 @@ function subtractIntervals(base: InstantInterval[], cuts: InstantInterval[]): In
   return out.filter((i) => intervalMs(i) > 0);
 }
 
-const effective = (p: PlannerPerson) => subtractIntervals(p.coveredIntervals, p.unavailableIntervals ?? []);
+const effective = (p: PlannerPerson) =>
+  subtractIntervals(p.coveredIntervals, [...(p.unavailableIntervals ?? []), ...(p.baselineIntervals ?? [])]);
+
+/** Parts of `wanted` that are not already inside `baseline`. Used for extensions and retry checks. */
+export function intervalsBeyondBaseline(wanted: InstantInterval[], baseline: InstantInterval[]): InstantInterval[] {
+  return subtractIntervals(wanted, baseline);
+}
 
 interface Micro { startsAt: number; endsAt: number; required: number; assigned: number }
 
@@ -118,7 +131,7 @@ function evaluate(chosen: PlannerPerson[], demand: PlannerDemand[], usable: Plan
     why: contributions.length > 1 && coveredWorkerMinutes > bestSingle
       ? `Together they remove ${Math.round(coveredWorkerMinutes)} uncovered worker-minutes — more than the best single person (${Math.round(bestSingle)}) — because their available intervals complement each other.`
       : "This is the strongest single available option; no combination adds more coverage.",
-    method: `Deterministic greedy search over ${usable.length} eligible people (internal first on ties). Heuristic — not a guaranteed global optimum. Potential cover only: nothing is staffed until proposals are accepted and confirmed.`,
+    method: `Internal-first policy: existing staff are exhausted before any external candidate is added. Within each group, selection is greedy by uncovered minutes added. Heuristic — not a guaranteed global optimum. Potential cover only: nothing is staffed until proposals are accepted and confirmed.`,
   };
 }
 
@@ -126,18 +139,21 @@ export function buildCoverPlans(demand: PlannerDemand[], people: PlannerPerson[]
   const usable = people.filter((p) => p.status !== "unavailable" && effective(p).length > 0);
   const micros = microSegments(demand, usable);
   const chosen: PlannerPerson[] = [];
-  const pool = [...usable];
-  for (;;) {
-    let bestP: PlannerPerson | undefined, bestGain = 0;
-    for (const p of pool) {
-      const gain = marginalGain(p, micros) + (p.kind === "internal" ? 0.001 : 0);
-      if (gain > bestGain) { bestGain = gain; bestP = p; }
+  const pickFrom = (pool: PlannerPerson[]) => {
+    for (;;) {
+      let bestP: PlannerPerson | undefined, bestGain = 0;
+      for (const p of pool) {
+        const gain = marginalGain(p, micros);
+        if (gain > bestGain) { bestGain = gain; bestP = p; }
+      }
+      if (!bestP || bestGain <= 0) break;
+      chosen.push(bestP);
+      pool.splice(pool.indexOf(bestP), 1);
+      for (const m of micros) if (m.assigned < m.required && covers(bestP, m)) m.assigned += 1;
     }
-    if (!bestP || bestGain <= 0.001) break;
-    chosen.push(bestP);
-    pool.splice(pool.indexOf(bestP), 1);
-    for (const m of micros) if (m.assigned < m.required && covers(bestP, m)) m.assigned += 1;
-  }
+  };
+  pickFrom(usable.filter((p) => p.kind === "internal"));
+  pickFrom(usable.filter((p) => p.kind !== "internal"));
   const best = evaluate(chosen, demand, usable);
   const alternatives: CoverPlan[] = [];
   const ranked = [...usable].sort((a, b) => marginalGain(b, microSegments(demand, [b])) - marginalGain(a, microSegments(demand, [a])));

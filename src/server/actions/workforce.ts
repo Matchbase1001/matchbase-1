@@ -8,7 +8,7 @@ import { commit } from "@/server/demo/store";
 import { dataMode, getHiringRepo, getWorkforceRepo, isStorageError } from "@/server/db";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 import { planAwardBreaks } from "@/lib/workforce/award-breaks";
-import { fatalPlacementReason, internalOption } from "@/lib/workforce/coverage";
+import { baselineIntervalsForPerson, fatalPlacementReason, internalOption, OPERATIONAL_COVERAGE_STATUSES } from "@/lib/workforce/coverage";
 import { decideExtraHoursAtomic, validateExtraHoursRequestCreate, withdrawExtraHoursRequest } from "@/lib/workforce/extra-hours";
 import { assertWorkplaceRosterScope } from "@/lib/workforce/workplace-scope";
 import { builtInSetId, ensureBuiltInSets } from "@/server/demo/access-backfill";
@@ -37,7 +37,7 @@ import { extraHoursSourceKey, leaveSourceKey, offerSourceKey, recipientIdempoten
 import { calculatePayWithPack, SYNTHETIC_RULE_PACK, UnsupportedPayrollCase } from "@/lib/payroll/calc";
 import { resolveRulePack, selectablePayRunPacks } from "@/lib/payroll/rule-packs/registry";
 import { packForcesSyntheticPayRun, type PayEmploymentCategory } from "@/lib/payroll/rule-packs/types";
-import { buildCoverPlans, type PlannerPerson } from "@/lib/workforce/planner";
+import { buildCoverPlans, intervalsBeyondBaseline, type PlannerPerson } from "@/lib/workforce/planner";
 import { strictDatedCoverage } from "@/lib/workforce/coverage";
 import { addDaysToDate, zonedParts, zonedTimeToUtc } from "@/lib/workforce/intervals";
 import { unavailabilityConflict } from "@/lib/workforce/schedule-placement";
@@ -3322,9 +3322,10 @@ export async function getCoverPlan(shiftId: string): Promise<
     const state = wf();
     const shift = findShift(ctx.org.id, shiftId);
     if (!shift) throw new UserFacingError("Shift not found.");
-    const gapRow = shiftGaps(state, ctx.org.id).find((g) => g.shift.id === shiftId);
+    const gapRow = shiftGaps(state, ctx.org.id, { assignmentStatuses: [...OPERATIONAL_COVERAGE_STATUSES] }).find((g) => g.shift.id === shiftId);
     const gaps = gapRow?.gaps ?? [];
     if (!gaps.length) throw new UserFacingError("This shift is already fully covered by confirmed assignments.");
+    const shiftAssignments = (state.shiftAssignments ?? []).filter((a) => a.shiftId === shift.id && a.orgId === ctx.org.id);
     const people: PlannerPerson[] = internalOptions(state, shift).map((o) => ({
       id: o.employeeId,
       name: o.name,
@@ -3340,6 +3341,7 @@ export async function getCoverPlan(shiftId: string): Promise<
                 ? "unverified"
                 : "unavailable",
       coveredIntervals: o.coverage.coveredIntervals,
+      baselineIntervals: baselineIntervalsForPerson(shiftAssignments, o.employeeId, shift),
     }));
     // External suggestions go through the SAME marketplace policies as
     // discovery: permission + opt-in/pause/hidden-org/applicant-only, and
@@ -3388,11 +3390,17 @@ export async function getCoverPlan(shiftId: string): Promise<
  * contributors and creates/links ONE recruitment request for the remaining
  * gap. Publishing and hiring stay explicit separate steps. Retry-safe.
  */
-export async function approveCoverPlan(shiftId: string): Promise<ActionResult<{ requestId?: string; proposed: number; failures: string[] }>> {
+export async function approveCoverPlan(
+  shiftId: string,
+  expectedRevision?: number,
+): Promise<ActionResult<{ requestId?: string; proposed: number; failures: string[]; confirmedUncoveredWorkerMinutes: number; potentialRemainingWorkerMinutes: number }>> {
   return run(async () => {
     const ctx = await requireEmployer("roster:edit");
     const shift = findShift(ctx.org.id, shiftId);
     if (!shift) throw new UserFacingError("Shift not found.");
+    if (expectedRevision !== undefined && shift.revision !== expectedRevision) {
+      throw new UserFacingError("This shift changed since the plan was reviewed. Review the cover plan again before approving.");
+    }
     const planRes = await getCoverPlan(shiftId);
     if (!planRes.ok || !planRes.data) throw new UserFacingError(planRes.ok ? "No cover plan available." : planRes.error);
     const plan = planRes.data.plan;
@@ -3401,15 +3409,49 @@ export async function approveCoverPlan(shiftId: string): Promise<ActionResult<{ 
     const st = wf();
     for (const c of plan.contributions) {
       if (c.kind !== "internal") continue;
-      // Idempotent retry: a live proposal for this person already counts as done.
-      const existing = (st.shiftAssignments ?? []).some((a) => a.shiftId === shiftId && a.employeeId === c.personId && a.status !== "declined" && a.status !== "withdrawn");
-      if (existing) {
+      const employee = findEmployee(ctx.org.id, c.personId);
+      if (!employee) {
+        failures.push(`Proposal for ${c.name} failed: employee not found.`);
+        continue;
+      }
+      const option = internalOptions(st, shift).find((o) => o.employeeId === c.personId);
+      const blocked = option ? fatalPlacementReason(option) : "Not eligible.";
+      if (blocked) {
+        failures.push(`Proposal for ${c.name} failed: ${blocked}`);
+        continue;
+      }
+      const live = (st.shiftAssignments ?? []).filter(
+        (a) => a.shiftId === shiftId && a.employeeId === c.personId && a.status !== "declined" && a.status !== "withdrawn",
+      );
+      const fresh = intervalsBeyondBaseline(c.intervals, live);
+      if (!fresh.length) {
         proposed++;
         continue;
       }
-      const r = await assignInternal(shiftId, c.personId, shift.revision);
-      if (r.ok) proposed++;
-      else failures.push(`Proposal for ${c.name} failed: ${r.error}`);
+      for (const interval of fresh) {
+        st.shiftAssignments!.unshift({
+          id: newId("asn"),
+          orgId: ctx.org.id,
+          shiftId,
+          employeeId: c.personId,
+          startsAt: interval.startsAt,
+          endsAt: interval.endsAt,
+          status: "proposed",
+          version: 1,
+          createdAt: now(),
+          updatedAt: now(),
+        });
+      }
+      proposed++;
+      workforceAudit(ctx.org.id, ctx.user.id, "roster.cover_proposed", shift.id, `${employee.fullName} ${fresh.map((i) => `${i.startsAt}–${i.endsAt}`).join(", ")}`);
+      notifyEmployee(employee, {
+        kind: "shift",
+        title: `Shift proposed: ${shift.roleTitle}`,
+        body: `${shift.workplaceLabel} · Review and respond. Accepting does not confirm the shift.`,
+        href: employeeScheduleHref({ employment: employee.id, shiftId: shift.id }),
+        section: "my_job",
+        actionRequired: true,
+      });
     }
     // External candidate cover is NEVER confirmed staffing. Any candidate in
     // the plan — even one who could cover every minute — creates/links the
@@ -3429,7 +3471,15 @@ export async function approveCoverPlan(shiftId: string): Promise<ActionResult<{ 
     commit();
     revalidatePath("/employer/roster");
     if (failures.length && proposed === 0 && !requestId) throw new UserFacingError(`Nothing could be prepared: ${failures.join(" ")}`);
-    return { requestId, proposed, failures };
+    const confirmedUncoveredWorkerMinutes =
+      shiftGaps(st, ctx.org.id, { assignmentStatuses: [...OPERATIONAL_COVERAGE_STATUSES] }).find((g) => g.shift.id === shiftId)?.uncoveredWorkerMinutes ?? 0;
+    return {
+      requestId,
+      proposed,
+      failures,
+      confirmedUncoveredWorkerMinutes,
+      potentialRemainingWorkerMinutes: plan.remainingWorkerMinutes,
+    };
   });
 }
 

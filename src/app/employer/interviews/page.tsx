@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Interviews" };
 
 const STATUS: Record<InterviewStatus, { label: string; tone: "neutral" | "positive" | "warning" | "danger" | "primary" }> = {
   proposed: { label: "Awaiting confirmation", tone: "neutral" },
-  confirmed: { label: "Confirmed", tone: "positive" },
+  confirmed: { label: "Interview scheduled", tone: "positive" },
   reschedule_requested: { label: "Reschedule requested", tone: "warning" },
   completed: { label: "Completed", tone: "primary" },
   cancelled: { label: "Cancelled", tone: "danger" },

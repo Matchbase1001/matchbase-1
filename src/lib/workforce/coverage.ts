@@ -4,6 +4,41 @@ import { WEEKDAYS } from "@/lib/domain/types";
 import { intervalMs, mergeIntervals, overlaps, localInstant, nextLocalMidnight, zonedParts, type InstantInterval } from "./intervals";
 import type { CoverageSegment } from "@/lib/domain/workforce";
 
+/**
+ * Baseline policy for one person's already-counted time versus confirmed shortage.
+ *
+ * - confirmed, accepted: operational cover. They reduce canonical shortage and consume that person's further capacity.
+ * - proposed: potential cover only. It does not reduce confirmed shortage, but it consumes that person's capacity so the planner cannot credit them again.
+ * - withdrawn, declined, cancelled: neither cover nor a capacity hold.
+ */
+export const OPERATIONAL_COVERAGE_STATUSES = ["confirmed", "accepted"] as const;
+export const PLANNER_BASELINE_STATUSES = ["confirmed", "accepted", "proposed"] as const;
+
+export function assignmentCountsAsOperationalCover(status: string | undefined): boolean {
+  return status === "confirmed" || status === "accepted";
+}
+
+export function assignmentConsumesPlannerCapacity(status: string | undefined): boolean {
+  return status === "confirmed" || status === "accepted" || status === "proposed";
+}
+
+export function baselineIntervalsForPerson(
+  assignments: { employeeId: string; startsAt: string; endsAt: string; status?: string }[],
+  personId: string,
+  window?: InstantInterval,
+): InstantInterval[] {
+  const raw = assignments
+    .filter((a) => a.employeeId === personId && assignmentConsumesPlannerCapacity(a.status))
+    .map((a) => {
+      if (!window) return { startsAt: a.startsAt, endsAt: a.endsAt };
+      const startsAt = new Date(Math.max(new Date(a.startsAt).getTime(), new Date(window.startsAt).getTime())).toISOString();
+      const endsAt = new Date(Math.min(new Date(a.endsAt).getTime(), new Date(window.endsAt).getTime())).toISOString();
+      return { startsAt, endsAt };
+    })
+    .filter((i) => new Date(i.endsAt).getTime() > new Date(i.startsAt).getTime());
+  return mergeIntervals(raw);
+}
+
 /** Sweep-line coverage: at each instant, distinct assigned people vs required headcount. */
 export function computeCoverage(shift: Pick<ShiftDemand, "startsAt" | "endsAt" | "requiredHeadcount">, assignments: { employeeId: string; startsAt: string; endsAt: string }[]): { segments: CoverageSegment[]; gaps: CoverageSegment[]; assignedPeople: number; uncoveredWorkerMinutes: number } {
   const byEmployee = new Map<string, InstantInterval[]>();

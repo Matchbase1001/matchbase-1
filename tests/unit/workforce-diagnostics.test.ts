@@ -278,3 +278,101 @@ describe("D8–D9 payroll input integrity", () => {
     s.payRuns = s.payRuns!.filter((p) => p.id !== runId);
   });
 });
+
+describe("cover approval uses the current shortage and does not duplicate", () => {
+  beforeEach(() => jar.clear());
+  const shiftId = "diag_shift_baseline";
+  const skill = "DiagBaselineSkill";
+
+  function emp(id: string, name: string, from: number, to: number): Employee {
+    return {
+      id,
+      orgId: "org_northwind",
+      fullName: name,
+      email: "",
+      workplaceIds: ["wp_northwind_sydney"],
+      roleTitle: "Retail Team Member",
+      skills: [skill],
+      qualifications: [],
+      employmentTypes: ["casual"],
+      startDate: "2026-01-01",
+      status: "active",
+      availability: (() => {
+        const av = emptyAvailability(TZ);
+        av.days.sat = { status: "available", blocks: [{ start: hm(from), end: hm(to) }] };
+        return av;
+      })(),
+      leave: [],
+      maxWeeklyHours: 38,
+      rulesVerified: true,
+      version: 1,
+      createdAt: "2026-01-01",
+      updatedAt: "2026-01-01",
+    };
+  }
+
+  function cleanup() {
+    const s = state();
+    s.employees = s.employees!.filter((e) => !e.id.startsWith("diag_base_"));
+    s.shiftDemands = s.shiftDemands!.filter((d) => d.id !== shiftId);
+    s.shiftAssignments = s.shiftAssignments!.filter((a) => a.shiftId !== shiftId);
+    s.recruitmentRequests = s.recruitmentRequests!.filter((r) => !r.gapShiftIds.includes(shiftId));
+  }
+
+  it("does not credit Ava again, extends only new cover, and retries stay idempotent", async () => {
+    const s = state();
+    cleanup();
+    s.employees!.push(emp("diag_base_ava", "Ava Baseline", 9, 17), emp("diag_base_ben", "Ben Baseline", 9, 13), emp("diag_base_new", "New Cover", 13, 17));
+    s.shiftDemands!.push({
+      id: shiftId,
+      orgId: "org_northwind",
+      workplaceId: "wp_northwind_sydney",
+      workplaceLabel: "Sydney CBD",
+      roleTitle: "Retail Team Member",
+      requiredSkills: [skill],
+      preferredSkills: [],
+      requiredQualifications: [],
+      startsAt: iv("2026-10-24", 9, 17).startsAt,
+      endsAt: iv("2026-10-24", 9, 17).endsAt,
+      timezone: TZ,
+      requiredHeadcount: 3,
+      breaks: [],
+      status: "published",
+      revision: 1,
+      createdBy: "usr_maya",
+      createdAt: "2026-01-01",
+      updatedAt: "2026-01-01",
+    });
+    s.shiftAssignments!.push(
+      { id: "diag_asn_ava", orgId: "org_northwind", shiftId, employeeId: "diag_base_ava", ...iv("2026-10-24", 9, 17), status: "confirmed", version: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01" },
+      { id: "diag_asn_ben", orgId: "org_northwind", shiftId, employeeId: "diag_base_ben", ...iv("2026-10-24", 9, 13), status: "confirmed", version: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01" },
+    );
+    signInAs("usr_maya", "org_northwind");
+    const preview = await getCoverPlan(shiftId);
+    expect(preview.ok).toBe(true);
+    if (!preview.ok || !preview.data) return;
+    expect(preview.data.uncoveredWorkerMinutes).toBe(12 * 60);
+    expect(preview.data.plan.contributions.map((c) => c.personId)).toEqual(["diag_base_new"]);
+    expect(preview.data.plan.coveredWorkerMinutes).toBe(4 * 60);
+    expect(preview.data.plan.remainingWorkerMinutes).toBe(8 * 60);
+
+    const first = await approveCoverPlan(shiftId, 1);
+    const second = await approveCoverPlan(shiftId, 1);
+    expect(first.ok && second.ok).toBe(true);
+    const created = s.shiftAssignments!.filter((a) => a.shiftId === shiftId && a.employeeId === "diag_base_new");
+    expect(created).toHaveLength(1);
+    expect(created[0]!.status).toBe("proposed");
+    expect(created[0]!.startsAt).toBe(iv("2026-10-24", 13, 17).startsAt);
+    const reqs = s.recruitmentRequests!.filter((r) => r.gapShiftIds.includes(shiftId) && r.status !== "cancelled" && r.status !== "rejected");
+    expect(reqs).toHaveLength(1);
+    if (first.ok && first.data) expect(first.data.confirmedUncoveredWorkerMinutes).toBe(12 * 60);
+
+    s.shiftDemands!.find((d) => d.id === shiftId)!.revision = 2;
+    s.shiftDemands!.find((d) => d.id === shiftId)!.requiredHeadcount = 4;
+    const stale = await approveCoverPlan(shiftId, 1);
+    expect(stale.ok).toBe(false);
+    if (!stale.ok) expect(stale.error).toMatch(/changed since the plan was reviewed/);
+    expect(s.shiftAssignments!.filter((a) => a.shiftId === shiftId && a.employeeId === "diag_base_new")).toHaveLength(1);
+    cleanup();
+  });
+});

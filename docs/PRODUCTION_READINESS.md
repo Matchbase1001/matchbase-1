@@ -1,0 +1,84 @@
+# Production readiness
+
+Checked on 2026-11-05 against `afe0eb0b310e15e0ad44939883fc5f22c63c9992` plus uncommitted Stage A edits. This is a local engineering record. It is not a staging sign-off.
+
+## Commands actually run
+
+| Command | Result |
+| --- | --- |
+| `git rev-parse HEAD` | `afe0eb0b310e15e0ad44939883fc5f22c63c9992` on `main` |
+| `npx tsc --noEmit` | Exit 0. The five `schedule-week-grid.tsx` hover errors are gone |
+| `npx eslint` on the Stage A files | Exit 0 after moving drag refs out of render |
+| `npx vitest run tests/unit/cover-baseline.test.ts tests/unit/workforce-diagnostics.test.ts tests/unit/workforce-invariants.test.ts` | 35 passed after the internal-first ranking change |
+| `npx vitest run` | 686 passed, 16 failed, 702 total. Failures are listed below and were not introduced by the cover-plan change |
+| `npm run build` | Not run |
+| Playwright `tests/e2e/workforce-flow.spec.ts` | Not run. The spec still looks for a heading named Roster and for `missing 1` / `Fill these hours` on the week page. The page heading is now Schedule, and Fill these hours opens from a shift |
+| Supabase / staging | Not run. Demo mode only |
+
+Route types did not need a separate generate step. `tsc --noEmit` passed with the existing Next.js types.
+
+## Pre-existing test failures
+
+These failed in the full Vitest run and do not assert cover planning. They were not edited in Stage A.
+
+- `tests/unit/employment-invitations.test.ts` — inviting `cand_sam` returns "Jonah Kim is already on your team (active)". The fixture assumes that person is not already employed.
+- `tests/unit/hiring-onboarding-repo.test.ts` — `startOnboarding` returned `ok: false` for the seeded offer.
+- `tests/unit/invitation-delivery.test.ts` — sending the invitation returned `ok: false` before the email-honesty assertions.
+- `tests/unit/weekly-timesheet-permissions.test.ts` — `saveWeeklyTimesheet` returned `ok: false` on the first save.
+
+`tests/unit/workforce-invariants.test.ts` needed a unique `candidateId` on its partial-cover employee. Duplicate-employee consolidation now removes a second open employment that reuses the seeded candidate, so `assignInternal` could not find that row. The scenario itself still checks proposal, acceptance, confirmation, and timesheet prefill.
+
+## Stage A checkpoint
+
+What changed:
+
+- Cover plans subtract time a person already has as confirmed, accepted, or proposed. Withdrawn, declined, and cancelled time is ignored.
+- Confirmed shortage stays separate from potential cover. The Ava 09:00–17:00 plus Ben 09:00–13:00 case stays at 12 worker-hours. One new 13:00–17:00 worker leaves 8.
+- Approving a plan proposes only the extra intervals, refuses a stale shift revision, and does not insert a duplicate on retry.
+- The schedule shows `Incomplete` when hourly rates are missing, and the shortage banner names confirmed hours separately from proposed hours.
+- Confirmed interviews are labelled `Interview scheduled` while calendar sync is disconnected.
+
+Files:
+
+- `src/lib/workforce/planner.ts`
+- `src/lib/workforce/coverage.ts`
+- `src/server/actions/workforce.ts`
+- `src/app/employer/roster/page.tsx`
+- `src/components/workforce/actions.tsx`
+- `src/components/workforce/schedule-week-grid.tsx`
+- `src/app/employer/interviews/page.tsx`
+- `tests/unit/cover-baseline.test.ts`
+- `tests/unit/workforce-diagnostics.test.ts`
+- `tests/unit/workforce-invariants.test.ts`
+- `docs/IMPLEMENTATION_ROADMAP.md`
+
+No migration was added.
+
+Browser, demo, Hybe, week of 2026-11-02:
+
+- Labour tile: `Known labour cost`, value `Incomplete`, detail `Missing 2 hourly rates · 24h not costed. Not approved pay.`
+- Shortage banner includes `confirmed shortage` and `only proposed, not confirmed cover`.
+
+Remaining defects:
+
+- `getCoverPlan` and `approveCoverPlan` still read and write the demo store. They are not durable in Supabase mode.
+- Full Vitest suite is not green.
+- Production build and Playwright were not run.
+- Stages B, C, and D are not started. Entitlements stay blocked on real Stripe price IDs.
+
+## External items still required
+
+Do not treat any of these as done because a local simulator exists.
+
+- Supabase project with migrations applied, for restart and RLS checks.
+- Email provider selection and credentials. Outbox delivery is not live.
+- Payroll provider choice before a provider-specific adapter. Synthetic PAYG, sandbox STP, and sandbox super are not live lodgement or payment.
+- Bank ABA acceptance before any payment file is treated as payable.
+- Stripe price IDs and a policy for organisations that already have both products.
+- Independent payroll review before live wage calculation.
+- Vault KMS before TFN, bank, or super capture is unlocked.
+- `OFFBOARDING_JOB_SECRET` or `CRON_SECRET` in the environment that runs the worker.
+
+## Next step
+
+Move cover planning and roster shortage reads onto `getWorkforceRepo()` inside a transaction, with the demo store forbidden when `APP_DATA_MODE=supabase`. Then re-check the employee portal's Supabase branch for offers, contracts, onboarding, and pay records. Update this file with the command and the result. Do not mark that work `verified in staging` from a demo run.
