@@ -8,7 +8,7 @@ import { commit } from "@/server/demo/store";
 import { dataMode, getHiringRepo, getWorkforceRepo, isStorageError } from "@/server/db";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 import { planAwardBreaks } from "@/lib/workforce/award-breaks";
-import { internalOption } from "@/lib/workforce/coverage";
+import { fatalPlacementReason, internalOption } from "@/lib/workforce/coverage";
 import { decideExtraHoursAtomic, validateExtraHoursRequestCreate, withdrawExtraHoursRequest } from "@/lib/workforce/extra-hours";
 import { assertWorkplaceRosterScope } from "@/lib/workforce/workplace-scope";
 import { builtInSetId, ensureBuiltInSets } from "@/server/demo/access-backfill";
@@ -40,6 +40,7 @@ import { packForcesSyntheticPayRun, type PayEmploymentCategory } from "@/lib/pay
 import { buildCoverPlans, type PlannerPerson } from "@/lib/workforce/planner";
 import { strictDatedCoverage } from "@/lib/workforce/coverage";
 import { addDaysToDate, zonedParts, zonedTimeToUtc } from "@/lib/workforce/intervals";
+import { unavailabilityConflict } from "@/lib/workforce/schedule-placement";
 import { isSalariedArrangement, resolvePayArrangement } from "@/lib/workforce/payable-time";
 import { generateAba } from "@/lib/payroll/aba";
 import { createJob } from "./jobs";
@@ -90,10 +91,11 @@ export async function createShift(input: {
 }): Promise<ActionResult<{ shiftId: string; assignmentId?: string; outsideAvailability?: boolean }>> {
   return run(async () => {
     const ctx = await requireEmployer("roster:edit");
-    const { zonedTimeToUtc } = await import("@/lib/workforce/intervals");
+    const { addDaysToDate: addDays, zonedTimeToUtc } = await import("@/lib/workforce/intervals");
     const tz = ctx.org.settings.timezone || "Australia/Sydney";
     const startsAt = zonedTimeToUtc(input.date, input.startMinutes, tz).toISOString();
-    const endsAt = zonedTimeToUtc(input.date, input.endMinutes, tz).toISOString();
+    const endOffset = Math.floor(input.endMinutes / 1440);
+    const endsAt = zonedTimeToUtc(addDays(input.date, endOffset), input.endMinutes % 1440, tz).toISOString();
     if (new Date(endsAt) <= new Date(startsAt)) {
       throw new UserFacingError("Shift end must be after start (use the next day's date handling for overnight shifts).");
     }
@@ -113,6 +115,14 @@ export async function createShift(input: {
       if (employee.status !== "active" && employee.status !== "onboarding") {
         throw new UserFacingError("Only active or onboarding team members can be scheduled.");
       }
+      const unavailable = unavailabilityConflict({
+        employeeName: employee.fullName,
+        availability: employee.availability,
+        startsAt,
+        endsAt,
+        timeZone: tz,
+      });
+      if (unavailable) throw new UserFacingError(unavailable);
       const probe: ShiftDemand = {
         id: "probe",
         orgId: ctx.org.id,
@@ -284,6 +294,21 @@ export async function updateShift(input: {
     const startsAt = zonedTimeToUtc(input.date, input.startMinutes, tz).toISOString();
     const endsAt = zonedTimeToUtc(input.date, input.endMinutes, tz).toISOString();
     if (new Date(endsAt) <= new Date(startsAt)) throw new UserFacingError("Shift end must be after start.");
+    const assigneesNow = (wf().shiftAssignments ?? []).filter((a) => a.shiftId === shift.id && a.status !== "declined" && a.status !== "withdrawn");
+    for (const a of assigneesNow) {
+      const emp = findEmployee(ctx.org.id, a.employeeId);
+      if (!emp) continue;
+      const unavailable = unavailabilityConflict({
+        employeeName: emp.fullName,
+        availability: emp.availability,
+        startsAt,
+        endsAt,
+        timeZone: tz,
+      });
+      if (unavailable) throw new UserFacingError(unavailable);
+      const blocked = fatalPlacementReason(internalOption(emp, { ...shift, startsAt, endsAt }, wf().shiftAssignments ?? []));
+      if (blocked) throw new UserFacingError(`${emp.fullName.split(/\s+/)[0] || emp.fullName}: ${blocked}`);
+    }
     shift.workplaceId = input.workplaceId || shift.workplaceId;
     shift.workplaceLabel = input.workplaceLabel || shift.workplaceLabel;
     shift.roleTitle = input.roleTitle.trim() || shift.roleTitle;

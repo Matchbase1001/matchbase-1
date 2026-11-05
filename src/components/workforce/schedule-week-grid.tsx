@@ -1,35 +1,106 @@
 "use client";
 
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { WeeklyAvailability } from "@/lib/domain/types";
 import {
   chipTone,
   type ScheduleChip,
   type ScheduleEmployeeRow,
   type ScheduleWeekModel,
 } from "@/lib/workforce/schedule-week";
+import {
+  assignmentOverlapMessage,
+  isAllDayUnavailable,
+  formatUnavailableWindow,
+  placementConflict,
+  retimedInterval,
+  unavailableWindowsOnDate,
+  unavailabilityConflict,
+} from "@/lib/workforce/schedule-placement";
 import { employerScheduleHref } from "@/lib/workforce/workplace-hrefs";
 import { useOptionalScheduleSelection } from "@/components/workforce/schedule-selection";
+import { moveDraftShift, swapDraftShifts } from "@/server/actions/schedule-draft";
+import { readScheduleScroll, rememberCreateTrigger, saveScheduleScroll } from "@/components/workforce/schedule-create-focus";
 
 function dayHeading(iso: string) {
   const d = new Date(`${iso}T12:00:00Z`);
   return new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(d);
 }
 
-function ChipLink({
+type PendingPlace = { employeeId: string; day: string; startsAt: string; endsAt: string };
+
+type Hover =
+  | { kind: "move"; employeeId: string; day: string; valid: boolean; reason: string | null }
+  | { kind: "swap"; assignmentId: string; valid: boolean; reason: string | null };
+
+function UnavailableMarks({ availability, date }: { availability?: WeeklyAvailability; date: string }) {
+  const windows = unavailableWindowsOnDate(availability, date);
+  if (!windows.length) return null;
+  return (
+    <div className="space-y-1">
+      {windows.map((w) => (
+        <div key={`${w.start}-${w.end}`} className="rounded-md bg-rose-50 px-1.5 py-1 text-[11px] leading-snug text-rose-800">
+          <span className="block font-medium">Unavailable</span>
+          <span className="block">{formatUnavailableWindow(w)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function placeChips(model: ScheduleWeekModel, pending: Record<string, PendingPlace>) {
+  const map = new Map<string, ScheduleChip[]>();
+  for (const row of model.employees) {
+    for (const day of model.dayColumns) map.set(`${row.id}:${day}`, []);
+  }
+  for (const row of model.employees) {
+    for (const [day, chips] of Object.entries(row.cells)) {
+      for (const chip of chips) {
+        const placed = chip.assignmentId ? pending[chip.assignmentId] : undefined;
+        const employeeId = placed?.employeeId ?? chip.employeeId ?? row.id;
+        const destDay = placed?.day ?? chip.day ?? day;
+        const next: ScheduleChip = placed
+          ? { ...chip, employeeId, day: destDay, startsAt: placed.startsAt, endsAt: placed.endsAt }
+          : { ...chip, employeeId, day: destDay };
+        const key = `${employeeId}:${destDay}`;
+        const list = map.get(key);
+        if (list) list.push(next);
+      }
+    }
+  }
+  for (const list of map.values()) list.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  return map;
+}
+
+function ChipCard({
   chip,
   weekMonday,
   workplaceId,
   focused,
+  draggable,
+  dragging,
+  swapHover,
+  onArmDrag,
+  suppressClick,
 }: {
   chip: ScheduleChip;
   weekMonday: string;
   workplaceId?: string;
   focused?: boolean;
+  draggable: boolean;
+  dragging: boolean;
+  swapHover: { valid: boolean; reason: string | null } | null;
+  onArmDrag: (chip: ScheduleChip, event: ReactPointerEvent<HTMLButtonElement>) => void;
+  suppressClick: { current: boolean };
 }) {
+  const router = useRouter();
   const selection = useOptionalScheduleSelection();
   const selected = selection?.isSelected(chip.shiftId) ?? false;
   const selecting = selection?.selectionMode ?? false;
@@ -38,6 +109,10 @@ function ChipLink({
     "block w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-snug transition-colors hover:border-primary",
     focused || selected ? "border-primary bg-primary-soft" : "border-border bg-surface",
     chip.hasGap && !focused && !selected && "border-danger/40",
+    dragging && "pointer-events-none opacity-40",
+    draggable && "cursor-grab touch-none active:cursor-grabbing",
+    swapHover?.valid && "ring-2 ring-amber-500",
+    swapHover && !swapHover.valid && "ring-2 ring-rose-500",
   );
 
   const body = (
@@ -53,64 +128,50 @@ function ChipLink({
     </>
   );
 
+  const href = employerScheduleHref({
+    week: weekMonday,
+    workplaceId,
+    shiftId: chip.shiftId,
+    assignmentId: chip.assignmentId,
+    date: chip.day,
+  });
+
   if (selecting && selection) {
     return (
-      <button
-        type="button"
-        className={className}
-        title={`${selected ? "Deselect" : "Select"} · ${chip.roleTitle}`}
-        aria-pressed={selected}
-        onClick={() => selection.toggle(chip.shiftId)}
-      >
+      <button type="button" className={className} aria-pressed={selected} onClick={() => selection.toggle(chip.shiftId)}>
         {body}
       </button>
     );
   }
 
+  if (!draggable) {
+    return (
+      <Link href={href} scroll={false} className={className} title={`${chip.roleTitle} · ${chip.workplaceLabel} · ${chip.status}`}>
+        {body}
+      </Link>
+    );
+  }
+
   return (
-    <Link
-      href={employerScheduleHref({
-        week: weekMonday,
-        workplaceId,
-        shiftId: chip.shiftId,
-        assignmentId: chip.assignmentId,
-        date: chip.day,
-      })}
+    <button
+      type="button"
+      data-shift-chip={chip.assignmentId}
       className={className}
-      title={`${chip.roleTitle} · ${chip.workplaceLabel} · ${chip.status}`}
+      title={swapHover?.reason ?? `${chip.roleTitle} · ${chip.workplaceLabel} · drag to move`}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        onArmDrag(chip, e);
+      }}
+      onClick={() => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          return;
+        }
+        router.replace(href, { scroll: false });
+      }}
     >
       {body}
-    </Link>
-  );
-}
-
-function EmptyCellLink({
-  employeeId,
-  date,
-  weekMonday,
-  workplaceId,
-}: {
-  employeeId?: string;
-  date: string;
-  weekMonday: string;
-  workplaceId?: string;
-}) {
-  return (
-    <Link
-      href={employerScheduleHref({
-        week: weekMonday,
-        workplaceId,
-        employeeId,
-        date,
-        start: "09:00",
-        end: "17:00",
-        view: "new",
-      })}
-      className="flex min-h-10 items-center justify-center rounded-md border border-dashed border-transparent text-[10px] text-muted-foreground/50 transition-colors hover:border-border hover:bg-surface-subtle hover:text-muted-foreground"
-      aria-label={employeeId ? `Add shift for ${date}` : `Add unfilled shift for ${date}`}
-    >
-      +
-    </Link>
+    </button>
   );
 }
 
@@ -120,81 +181,418 @@ export function ScheduleWeekGrid({
   workplaceId,
   focusShiftId,
   selectedDay,
+  timeZone,
+  canEdit = false,
 }: {
   model: ScheduleWeekModel;
   weekMonday: string;
   workplaceId?: string;
   focusShiftId?: string;
   selectedDay: string;
+  timeZone: string;
+  canEdit?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<ScheduleChip | null>(null);
+  const pendingRef = useRef<Record<string, PendingPlace>>({});
+  const savingRef = useRef(false);
+  const suppressClick = useRef(false);
+  const arm = useRef<{ pointerId: number; x: number; y: number; chip: ScheduleChip; active: boolean } | null>(null);
+  const hoverLive = useRef<Hover>(null);
+  const chipsRef = useRef<ScheduleChip[]>([]);
+  const actions = useRef({
+    explainMove: (_chip: ScheduleChip, _employeeId: string, _day: string): string | null => null,
+    explainSwap: (_source: ScheduleChip, _target: ScheduleChip): string | null => null,
+    onMoveDrop: async (_employeeId: string, _day: string) => {},
+    onSwapDrop: async (_target: ScheduleChip) => {},
+  });
+  const [pending, setPending] = useState<Record<string, PendingPlace>>({});
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [hover, setHover] = useState<Hover>(null);
+  const [ghost, setGhost] = useState<{ x: number; y: number; label: string } | null>(null);
+  const placed = placeChips(model, pending);
+  chipsRef.current = [...placed.values()].flat();
+
+  useEffect(() => {
+    pendingRef.current = pending;
+  }, [pending]);
+
+  useEffect(() => {
+    setPending((cur) => {
+      let changed = false;
+      const next = { ...cur };
+      for (const [id, place] of Object.entries(cur)) {
+        const row = model.employees.find((e) => e.id === place.employeeId);
+        const chip = row?.cells[place.day]?.find((c) => c.assignmentId === id);
+        if (chip && chip.employeeId === place.employeeId && chip.startsAt === place.startsAt) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : cur;
+    });
+  }, [model]);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    const save = () => saveScheduleScroll(el?.scrollLeft ?? 0, window.scrollY);
+    el?.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("scroll", save, { passive: true });
+    return () => {
+      el?.removeEventListener("scroll", save);
+      window.removeEventListener("scroll", save);
+    };
+  }, []);
+
+  useEffect(() => {
+    function hitAt(x: number, y: number, sourceId: string | undefined) {
+      for (const node of document.elementsFromPoint(x, y)) {
+        if (!(node instanceof Element)) continue;
+        const chipEl = node.closest("[data-shift-chip]");
+        const chipId = chipEl instanceof HTMLElement ? chipEl.dataset.shiftChip : undefined;
+        if (chipId && chipId !== sourceId) return { kind: "chip" as const, id: chipId };
+        const cell = node.closest("[data-shift-cell]");
+        const raw = cell instanceof HTMLElement ? cell.dataset.shiftCell : undefined;
+        if (!raw) continue;
+        const split = raw.indexOf("|");
+        if (split <= 0) continue;
+        return { kind: "cell" as const, employeeId: raw.slice(0, split), day: raw.slice(split + 1) };
+      }
+      return null;
+    }
+
+    function onMove(e: PointerEvent) {
+      const session = arm.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+      if (!session.active && Math.hypot(e.clientX - session.x, e.clientY - session.y) < 6) return;
+      if (!session.active) {
+        session.active = true;
+        suppressClick.current = true;
+        dragRef.current = session.chip;
+        setDragId(session.chip.assignmentId ?? session.chip.shiftId);
+      }
+      setGhost({ x: e.clientX, y: e.clientY, label: `${session.chip.timeLabel}` });
+      const hit = hitAt(e.clientX, e.clientY, session.chip.assignmentId);
+      let next: Hover = null;
+      if (hit?.kind === "chip") {
+        const target = chipsRef.current.find((c) => c.assignmentId === hit.id);
+        if (target) {
+          const reason = actions.current.explainSwap(session.chip, target);
+          next = { kind: "swap", assignmentId: hit.id, valid: !reason, reason };
+        }
+      } else if (hit?.kind === "cell") {
+        const reason = actions.current.explainMove(session.chip, hit.employeeId, hit.day);
+        const same = session.chip.employeeId === hit.employeeId && session.chip.day === hit.day;
+        next = { kind: "move", employeeId: hit.employeeId, day: hit.day, valid: same || !reason, reason: same ? null : reason };
+      }
+      hoverLive.current = next;
+      setHover(next);
+      const scroller = scrollerRef.current;
+      if (scroller) {
+        const rect = scroller.getBoundingClientRect();
+        if (e.clientX > rect.right - 56) scroller.scrollLeft += 18;
+        else if (e.clientX < rect.left + 56) scroller.scrollLeft -= 18;
+      }
+      if (e.clientY > window.innerHeight - 28) window.scrollBy(0, 14);
+      else if (e.clientY < 28) window.scrollBy(0, -14);
+    }
+
+    function onUp(e: PointerEvent) {
+      const session = arm.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+      const active = session.active;
+      const landing = hoverLive.current;
+      arm.current = null;
+      hoverLive.current = null;
+      setDragId(null);
+      setGhost(null);
+      setHover(null);
+      if (!active) return;
+      suppressClick.current = true;
+      window.setTimeout(() => {
+        suppressClick.current = false;
+      }, 0);
+      dragRef.current = session.chip;
+      if (landing?.kind === "swap" && landing.valid) {
+        const target = chipsRef.current.find((c) => c.assignmentId === landing.assignmentId);
+        if (target) void actions.current.onSwapDrop(target);
+      } else if (landing?.kind === "move" && landing.valid) {
+        void actions.current.onMoveDrop(landing.employeeId, landing.day);
+      } else if (landing && !landing.valid && landing.reason) {
+        toast.error(landing.reason);
+      }
+      dragRef.current = null;
+    }
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
+
+  const spKey = sp.toString();
+  useLayoutEffect(() => {
+    const saved = readScheduleScroll();
+    if (!saved) return;
+    if (scrollerRef.current) scrollerRef.current.scrollLeft = saved.x;
+    if (Math.abs(window.scrollY - saved.y) > 1) window.scrollTo(0, saved.y);
+  }, [spKey]);
 
   function setDay(day: string) {
     const params = new URLSearchParams(sp.toString());
     params.set("date", day);
     params.set("week", weekMonday);
-    router.replace(`${pathname}?${params.toString()}`);
+    saveScheduleScroll(scrollerRef.current?.scrollLeft ?? 0, window.scrollY);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }
+
+  function rowById(id: string) {
+    return model.employees.find((e) => e.id === id);
+  }
+
+  function othersFor(employeeId: string, ignoreShiftIds: string[]) {
+    const out: { startsAt: string; endsAt: string }[] = [];
+    const seen = new Set<string>();
+    for (const chips of placed.values()) {
+      for (const chip of chips) {
+        const key = chip.assignmentId ?? chip.shiftId;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (chip.employeeId === employeeId && !ignoreShiftIds.includes(chip.shiftId)) out.push(chip);
+      }
+    }
+    return out;
+  }
+
+  function explainMove(chip: ScheduleChip, employeeId: string, day: string): string | null {
+    if (chip.shiftStatus === "cancelled" || !chip.assignmentId) return "That shift can't be moved.";
+    const row = rowById(employeeId);
+    if (!row) return "That person isn't on this schedule.";
+    if (chip.employeeId === employeeId && chip.day === day) return null;
+    const next = retimedInterval(chip.startsAt, chip.endsAt, day, timeZone);
+    return placementConflict({
+      employeeName: row.fullName,
+      availability: row.availability,
+      startsAt: next.startsAt,
+      endsAt: next.endsAt,
+      timeZone,
+      others: othersFor(employeeId, [chip.shiftId]),
+    });
+  }
+
+  function explainSwap(source: ScheduleChip, target: ScheduleChip): string | null {
+    if (source.assignmentId === target.assignmentId) return null;
+    if (source.shiftStatus === "cancelled" || target.shiftStatus === "cancelled" || !source.assignmentId || !target.assignmentId) {
+      return "That shift can't be swapped.";
+    }
+    const sourceRow = source.employeeId ? rowById(source.employeeId) : undefined;
+    const targetRow = target.employeeId ? rowById(target.employeeId) : undefined;
+    if (!sourceRow || !targetRow) return "That person isn't on this schedule.";
+    const sourceNext = retimedInterval(source.startsAt, source.endsAt, target.day, timeZone);
+    const targetNext = retimedInterval(target.startsAt, target.endsAt, source.day, timeZone);
+    const sourceMsg = placementConflict({
+      employeeName: targetRow.fullName,
+      availability: targetRow.availability,
+      startsAt: sourceNext.startsAt,
+      endsAt: sourceNext.endsAt,
+      timeZone,
+      others: othersFor(targetRow.id, [source.shiftId, target.shiftId]),
+    });
+    if (sourceMsg) return sourceMsg;
+    const targetMsg =
+      unavailabilityConflict({
+        employeeName: sourceRow.fullName,
+        availability: sourceRow.availability,
+        startsAt: targetNext.startsAt,
+        endsAt: targetNext.endsAt,
+        timeZone,
+      }) ?? assignmentOverlapMessage(sourceRow.fullName, targetNext.startsAt, targetNext.endsAt, othersFor(sourceRow.id, [source.shiftId, target.shiftId]));
+    if (targetMsg) return targetMsg;
+    if (source.employeeId !== target.employeeId) return null;
+    return assignmentOverlapMessage(sourceRow.fullName, sourceNext.startsAt, sourceNext.endsAt, [targetNext]);
+  }
+
+  function armDrag(chip: ScheduleChip, event: ReactPointerEvent<HTMLButtonElement>) {
+    if (!canEdit || !chip.assignmentId || chip.shiftStatus === "cancelled") return;
+    arm.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, chip, active: false };
+  }
+
+  async function onMoveDrop(employeeId: string, day: string) {
+    const source = dragRef.current;
+    setHover(null);
+    if (!source?.assignmentId || savingRef.current) return;
+    if (source.employeeId === employeeId && source.day === day) return;
+    const reason = explainMove(source, employeeId, day);
+    if (reason) {
+      toast.error(reason);
+      return;
+    }
+    const next = retimedInterval(source.startsAt, source.endsAt, day, timeZone);
+    const prev = pendingRef.current;
+    const updated = {
+      ...prev,
+      [source.assignmentId]: { employeeId, day, startsAt: next.startsAt, endsAt: next.endsAt },
+    };
+    pendingRef.current = updated;
+    setPending(updated);
+    savingRef.current = true;
+    const res = await moveDraftShift({ assignmentId: source.assignmentId, toEmployeeId: employeeId, toDate: day });
+    savingRef.current = false;
+    if (!res.ok) {
+      pendingRef.current = prev;
+      setPending(prev);
+      toast.error(res.error);
+      return;
+    }
+    router.refresh();
+  }
+
+  async function onSwapDrop(target: ScheduleChip) {
+    const source = dragRef.current;
+    setHover(null);
+    if (!source?.assignmentId || !target.assignmentId || source.assignmentId === target.assignmentId || savingRef.current) return;
+    const reason = explainSwap(source, target);
+    if (reason) {
+      toast.error(reason);
+      return;
+    }
+    const sourceNext = retimedInterval(source.startsAt, source.endsAt, target.day, timeZone);
+    const targetNext = retimedInterval(target.startsAt, target.endsAt, source.day, timeZone);
+    const prev = pendingRef.current;
+    const updated = {
+      ...prev,
+      [source.assignmentId]: { employeeId: target.employeeId ?? source.employeeId!, day: target.day, startsAt: sourceNext.startsAt, endsAt: sourceNext.endsAt },
+      [target.assignmentId]: { employeeId: source.employeeId ?? target.employeeId!, day: source.day, startsAt: targetNext.startsAt, endsAt: targetNext.endsAt },
+    };
+    pendingRef.current = updated;
+    setPending(updated);
+    savingRef.current = true;
+    const res = await swapDraftShifts({ assignmentId: source.assignmentId, ontoAssignmentId: target.assignmentId });
+    savingRef.current = false;
+    if (!res.ok) {
+      pendingRef.current = prev;
+      setPending(prev);
+      toast.error(res.error);
+      return;
+    }
+    router.refresh();
+  }
+
+  actions.current = { explainMove, explainSwap, onMoveDrop, onSwapDrop };
+
+  function renderCell(row: ScheduleEmployeeRow, day: string) {
+    const chips = placed.get(`${row.id}:${day}`) ?? [];
+    const allDay = isAllDayUnavailable(unavailableWindowsOnDate(row.availability, day));
+    const moveHover = hover?.kind === "move" && hover.employeeId === row.id && hover.day === day ? hover : null;
+    return (
+      <div
+        key={`${row.id}-${day}`}
+        data-shift-cell={`${row.id}|${day}`}
+        className={cn(
+          "min-h-14 space-y-1 border-r border-border p-1.5 last:border-r-0",
+          allDay && "bg-rose-50/80",
+          moveHover?.valid && "bg-primary/5 ring-2 ring-inset ring-primary",
+          moveHover && !moveHover.valid && "bg-rose-50 ring-2 ring-inset ring-rose-500",
+        )}
+        title={moveHover?.reason ?? undefined}
+      >
+        <UnavailableMarks availability={row.availability} date={day} />
+        {chips.map((chip) => {
+          const swapHover = hover?.kind === "swap" && hover.assignmentId === (chip.assignmentId ?? chip.shiftId) ? hover : null;
+          return (
+            <ChipCard
+              key={chip.assignmentId ?? `${chip.shiftId}-${row.id}`}
+              chip={chip}
+              weekMonday={weekMonday}
+              workplaceId={workplaceId}
+              focused={focusShiftId === chip.shiftId}
+              draggable={canEdit && chip.shiftStatus !== "cancelled" && Boolean(chip.assignmentId)}
+              dragging={dragId != null && dragId === (chip.assignmentId ?? chip.shiftId)}
+              swapHover={swapHover}
+              onArmDrag={armDrag}
+              suppressClick={suppressClick}
+            />
+          );
+        })}
+        {!chips.length && !allDay ? (
+          <AddShiftButton employeeId={row.id} date={day} weekMonday={weekMonday} workplaceId={workplaceId} />
+        ) : null}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-3">
-      {/* Mobile day picker */}
       <div className="flex gap-1 overflow-x-auto md:hidden">
         {model.dayColumns.map((d) => (
-          <Button
-            key={d}
-            type="button"
-            size="sm"
-            variant={d === selectedDay ? "primary" : "secondary"}
-            className="shrink-0"
-            onClick={() => setDay(d)}
-          >
+          <Button key={d} type="button" size="sm" variant={d === selectedDay ? "primary" : "secondary"} className="shrink-0" onClick={() => setDay(d)}>
             {dayHeading(d)}
           </Button>
         ))}
       </div>
 
-      {/* Mobile agenda */}
       <div className="space-y-3 md:hidden">
         {model.employees.length === 0 ? (
           <p className="text-sm text-muted-foreground">No employees match these filters.</p>
         ) : (
           model.employees.map((row) => {
-            const chips = row.cells[selectedDay] ?? [];
+            const chips = placed.get(`${row.id}:${selectedDay}`) ?? [];
             return (
-              <section key={row.id} className="rounded-xl border border-border bg-surface p-3">
+              <section
+                key={row.id}
+                data-shift-cell={`${row.id}|${selectedDay}`}
+                className={cn(
+                  "rounded-xl border border-border bg-surface p-3",
+                  hover?.kind === "move" && hover.employeeId === row.id && hover.day === selectedDay && hover.valid && "ring-2 ring-primary",
+                  hover?.kind === "move" && hover.employeeId === row.id && hover.day === selectedDay && !hover.valid && "ring-2 ring-rose-500",
+                )}
+              >
                 <div className="mb-2">
                   <p className="text-sm font-semibold">{row.fullName}</p>
                   <p className="truncate text-xs text-muted-foreground">{row.roleTitle}</p>
-                  {row.employmentLabel ? (
-                    <p className="truncate text-xs text-muted-foreground">({row.employmentLabel})</p>
-                  ) : null}
+                  {row.employmentLabel ? <p className="truncate text-xs text-muted-foreground">({row.employmentLabel})</p> : null}
                 </div>
+                <UnavailableMarks availability={row.availability} date={selectedDay} />
                 {chips.length ? (
-                  <div className="space-y-1.5">
+                  <div className="mt-1.5 space-y-1.5">
                     {chips.map((chip) => (
-                      <ChipLink
+                      <ChipCard
                         key={`m-${chip.assignmentId ?? chip.shiftId}`}
                         chip={chip}
                         weekMonday={weekMonday}
                         workplaceId={workplaceId}
                         focused={focusShiftId === chip.shiftId}
+                        draggable={canEdit && chip.shiftStatus !== "cancelled" && Boolean(chip.assignmentId)}
+                        dragging={dragId != null && dragId === (chip.assignmentId ?? chip.shiftId)}
+                        swapHover={hover?.kind === "swap" && hover.assignmentId === (chip.assignmentId ?? chip.shiftId) ? hover : null}
+                        onArmDrag={armDrag}
+                        suppressClick={suppressClick}
                       />
                     ))}
                   </div>
-                ) : (
-                  <EmptyCellLink employeeId={row.id} date={selectedDay} weekMonday={weekMonday} workplaceId={workplaceId} />
-                )}
+                ) : !isAllDayUnavailable(unavailableWindowsOnDate(row.availability, selectedDay)) ? (
+                  <div className="mt-1.5">
+                    <AddShiftButton employeeId={row.id} date={selectedDay} weekMonday={weekMonday} workplaceId={workplaceId} />
+                  </div>
+                ) : null}
               </section>
             );
           })
         )}
       </div>
 
-      {/* Desktop grid */}
-      <div className="hidden overflow-x-auto rounded-xl border border-border bg-surface md:block">
+      <div
+        ref={scrollerRef}
+        data-schedule-scroller
+        className="hidden overflow-x-auto rounded-xl border border-border bg-surface md:block"
+      >
         <div className="grid min-w-[880px] grid-cols-[9rem_repeat(7,minmax(0,1fr))] border-b border-border text-center text-xs font-medium text-muted-foreground">
           <div className="border-r border-border px-2 py-2 text-left">People</div>
           {model.dayColumns.map((d) => (
@@ -207,55 +605,71 @@ export function ScheduleWeekGrid({
         {model.employees.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">No employees match these filters.</p>
         ) : (
-          model.employees.map((row) => <EmployeeGridRow key={row.id} row={row} days={model.dayColumns} weekMonday={weekMonday} workplaceId={workplaceId} focusShiftId={focusShiftId} />)
+          model.employees.map((row) => (
+            <div key={row.id} className="grid min-w-[880px] grid-cols-[9rem_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0">
+              <div className="border-r border-border px-2 py-2 text-left">
+                <p className="truncate text-sm font-medium text-foreground">{row.fullName}</p>
+                <p className="truncate text-[11px] text-muted-foreground">{row.roleTitle}</p>
+                {row.employmentLabel ? <p className="truncate text-[11px] text-muted-foreground">({row.employmentLabel})</p> : null}
+              </div>
+              {model.dayColumns.map((d) => renderCell(row, d))}
+            </div>
+          ))
         )}
       </div>
+      {ghost && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="pointer-events-none fixed z-[70] rounded-md border border-primary bg-surface px-2 py-1 text-[11px] font-medium shadow-md"
+              style={{ left: ghost.x + 12, top: ghost.y + 12 }}
+            >
+              {ghost.label}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
 
-function EmployeeGridRow({
-  row,
-  days,
+function AddShiftButton({
+  employeeId,
+  date,
   weekMonday,
   workplaceId,
-  focusShiftId,
 }: {
-  row: ScheduleEmployeeRow;
-  days: string[];
+  employeeId?: string;
+  date: string;
   weekMonday: string;
   workplaceId?: string;
-  focusShiftId?: string;
 }) {
+  const router = useRouter();
+  const key = `${employeeId ?? "none"}:${date}`;
   return (
-    <div className="grid min-w-[880px] grid-cols-[9rem_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0">
-      <div className="border-r border-border px-2 py-2 text-left">
-        <p className="truncate text-sm font-medium text-foreground">{row.fullName}</p>
-        <p className="truncate text-[11px] text-muted-foreground">{row.roleTitle}</p>
-        {row.employmentLabel ? (
-          <p className="truncate text-[11px] text-muted-foreground">({row.employmentLabel})</p>
-        ) : null}
-      </div>
-      {days.map((d) => {
-        const chips = row.cells[d] ?? [];
-        return (
-          <div key={`${row.id}-${d}`} className="min-h-14 space-y-1 border-r border-border p-1.5 last:border-r-0">
-            {chips.length ? (
-              chips.map((chip) => (
-                <ChipLink
-                  key={chip.assignmentId ?? `${chip.shiftId}-${row.id}`}
-                  chip={chip}
-                  weekMonday={weekMonday}
-                  workplaceId={workplaceId}
-                  focused={focusShiftId === chip.shiftId}
-                />
-              ))
-            ) : (
-              <EmptyCellLink employeeId={row.id} date={d} weekMonday={weekMonday} workplaceId={workplaceId} />
-            )}
-          </div>
+    <button
+      type="button"
+      data-create-trigger={key}
+      className="flex min-h-10 w-full items-center justify-center rounded-md border border-dashed border-transparent text-[10px] text-muted-foreground/50 transition-colors hover:border-border hover:bg-surface-subtle hover:text-muted-foreground"
+      aria-label={employeeId ? `Add shift for ${date}` : `Add shift for ${date}`}
+      onClick={() => {
+        rememberCreateTrigger(key);
+        const scroller = document.querySelector("[data-schedule-scroller]");
+        saveScheduleScroll(scroller instanceof HTMLElement ? scroller.scrollLeft : 0, window.scrollY);
+        router.replace(
+          employerScheduleHref({
+            week: weekMonday,
+            workplaceId,
+            employeeId,
+            date,
+            start: "09:00",
+            end: "17:00",
+            view: "new",
+          }),
+          { scroll: false },
         );
-      })}
-    </div>
+      }}
+    >
+      +
+    </button>
   );
 }

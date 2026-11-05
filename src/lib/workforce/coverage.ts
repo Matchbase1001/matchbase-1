@@ -134,6 +134,20 @@ export interface InternalOption {
 
 const FATAL: OptionCode[] = ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict", "weekly_max"];
 
+/** First hard eligibility failure, if this placement must be rejected. */
+export function fatalPlacementReason(option: InternalOption): string | null {
+  if (option.codes.includes("approved_leave")) return "Approved leave covers this time.";
+  if (option.codes.includes("conflict")) return "Already assigned to an overlapping shift.";
+  if (option.codes.includes("wrong_workplace")) return "Not assigned to this workplace.";
+  if (option.codes.includes("missing_skill")) return option.reasons.find((r) => r.startsWith("Missing required skill")) ?? "Missing a required skill.";
+  if (option.codes.includes("qualification_expired")) return option.reasons.find((r) => r.startsWith("Qualification expired")) ?? "A required qualification has expired.";
+  if (option.codes.includes("qualification_missing")) return option.reasons.find((r) => r.startsWith("Required qualification")) ?? "A required qualification is missing.";
+  if (option.codes.includes("weekly_max")) return option.reasons.find((r) => r.startsWith("Weekly maximum")) ?? "Weekly maximum would be exceeded.";
+  if (option.codes.includes("not_active")) return option.reasons.find((r) => r.includes("not active")) ?? "This person is not active.";
+  if (option.codes.includes("employment_dates")) return "Employment dates do not cover this shift.";
+  return null;
+}
+
 /** Monday of the workplace-local week containing an instant, as a date key. */
 export function localWeekKey(iso: string, tz: string): string {
   const p = zonedParts(iso, tz);

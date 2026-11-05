@@ -21,7 +21,6 @@ import { ScheduleWeekToolbar } from "@/components/workforce/schedule-week-toolba
 import { ScheduleWeekGrid } from "@/components/workforce/schedule-week-grid";
 import { ScheduleShiftDrawer, type ScheduleDrawerShift } from "@/components/workforce/schedule-shift-drawer";
 import { ScheduleSecondaryActions } from "@/components/workforce/schedule-secondary-actions";
-import { ScheduleSelectionProvider } from "@/components/workforce/schedule-selection";
 import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@/lib/workforce/schedule-week";
 import { addDaysToDate } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
@@ -175,8 +174,6 @@ export default async function RosterPage({
 
   const canEdit = ctx.can("roster:edit");
   const openCreate = sp.view === "new" || Boolean(sp.employeeId && sp.date && !focusShiftId);
-  const openSwap = sp.view === "swap";
-  const highlightSwapId = sp.highlight;
   const createEmployee = sp.employeeId
     ? (state.employees ?? []).find((e) => e.id === sp.employeeId && e.orgId === ctx.org.id)
     : undefined;
@@ -191,42 +188,8 @@ export default async function RosterPage({
       }
     : null;
 
-  const templates = (state.scheduleTemplates ?? [])
-    .filter((t) => t.orgId === ctx.org.id)
-    .map((t) => ({
-      id: t.id,
-      name: t.name,
-      description: t.description,
-      slotCount: t.slots.length,
-      sourceWeekMonday: t.sourceWeekMonday,
-    }));
-
-  const filterShiftIds = [...new Set(rows.map((r) => r.shift.id))];
-
-  const openSwaps = (state.shiftSwapRequests ?? [])
-    .filter((r) => r.orgId === ctx.org.id)
-    .filter((r) => r.status === "requested" || r.status === "accepted" || r.id === highlightSwapId)
-    .map((r) => {
-      const from = (state.employees ?? []).find((e) => e.id === r.fromEmployeeId);
-      const to = r.toEmployeeId ? (state.employees ?? []).find((e) => e.id === r.toEmployeeId) : undefined;
-      const shift = (state.shiftDemands ?? []).find((s) => s.id === r.shiftId);
-      return {
-        id: r.id,
-        status: r.status,
-        fromName: from?.fullName ?? r.fromEmployeeId,
-        toName: to?.fullName,
-        roleTitle: shift?.roleTitle ?? "Shift",
-        workplaceLabel: shift?.workplaceLabel ?? "",
-        startsAt: shift?.startsAt ?? r.createdAt,
-        assignmentId: r.assignmentId,
-        shiftId: r.shiftId,
-        note: r.note,
-      };
-    })
-    .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
-
   return (
-    <ScheduleSelectionProvider>
+    <>
       <SectionSubnav label="Schedule views" items={[{ href: "/employer/roster", label: "Schedule" }, { href: "/employer/payroll/timesheets", label: "Timesheets" }]} />
       <PageHeader
         eyebrow="Workplace"
@@ -293,11 +256,6 @@ export default async function RosterPage({
           defaultStart={sp.start}
           defaultEnd={sp.end}
           openCreate={openCreate}
-          templates={templates}
-          filterShiftIds={filterShiftIds}
-          swaps={openSwaps}
-          highlightSwapId={highlightSwapId}
-          openSwap={openSwap}
           workplaceId={workplaceId}
           createForEmployee={createForEmployee}
           timezone={tz}
@@ -352,6 +310,8 @@ export default async function RosterPage({
             workplaceId={workplaceId}
             focusShiftId={focusShiftId}
             selectedDay={selectedDay}
+            timeZone={tz}
+            canEdit={canEdit}
           />
         </Suspense>
       )}
@@ -359,6 +319,6 @@ export default async function RosterPage({
       <Suspense fallback={null}>
         <ScheduleShiftDrawer shift={drawerShift} workplaces={workplaces} canEdit={canEdit} weekMonday={weekMonday} />
       </Suspense>
-    </ScheduleSelectionProvider>
+    </>
   );
 }

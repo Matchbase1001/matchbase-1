@@ -4,30 +4,18 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { RosterDraftPanel } from "@/components/workforce/actions";
 import { CreateShiftSheet } from "@/components/workforce/create-shift-sheet";
+import { restoreCreateTriggerFocus } from "@/components/workforce/schedule-create-focus";
 import { copyRosterWeek } from "@/server/actions/workforce";
-import { ScheduleTemplatesPanel, type ScheduleTemplateListItem } from "@/components/workforce/schedule-templates-panel";
-import { ScheduleBulkEditSheet } from "@/components/workforce/schedule-bulk-edit-sheet";
-import { ScheduleSwapPanel, type ScheduleSwapListItem } from "@/components/workforce/schedule-swap-panel";
-import { useScheduleSelection } from "@/components/workforce/schedule-selection";
-
-type Panel = "templates" | "draft" | "swap" | null;
 
 export function ScheduleSecondaryActions({
   workplaces,
   canEdit,
   weekMonday,
-  weekEnd,
   defaultDate,
   defaultStart,
   defaultEnd,
   openCreate,
-  templates,
-  filterShiftIds,
-  swaps,
-  highlightSwapId,
-  openSwap,
   workplaceId,
   createForEmployee,
   timezone,
@@ -43,11 +31,6 @@ export function ScheduleSecondaryActions({
   defaultEnd?: string;
   /** Open create panel from empty-cell deep link (`view=new`). */
   openCreate?: boolean;
-  templates: ScheduleTemplateListItem[];
-  filterShiftIds: string[];
-  swaps: ScheduleSwapListItem[];
-  highlightSwapId?: string;
-  openSwap?: boolean;
   workplaceId?: string;
   createForEmployee?: { id: string; fullName: string; roleTitle: string; availabilitySummary?: string } | null;
   timezone?: string;
@@ -57,53 +40,51 @@ export function ScheduleSecondaryActions({
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const { selectionMode, setSelectionMode, selectedCount } = useScheduleSelection();
-  const [panel, setPanel] = useState<Panel>(openSwap ? "swap" : null);
   const [createOpen, setCreateOpen] = useState(Boolean(openCreate && canEdit));
-  const [bulkOpen, setBulkOpen] = useState(false);
   const [copyPending, startCopy] = useTransition();
-  const createAnchorRef = useRef<HTMLDivElement>(null);
+  const newShiftRef = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<number | null>(null);
 
   useEffect(() => {
     if (openCreate && canEdit) setCreateOpen(true);
   }, [openCreate, canEdit, createForEmployee?.id, defaultDate]);
 
-  function toggle(next: Panel) {
-    setPanel((cur) => (cur === next ? null : next));
-  }
+  useEffect(() => () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+  }, []);
 
   function closeCreate() {
     setCreateOpen(false);
-    const params = new URLSearchParams(sp.toString());
-    params.delete("view");
-    params.delete("employeeId");
-    params.delete("start");
-    params.delete("end");
-    // Keep week / date / workplace so the grid position is preserved.
-    if (!params.get("week")) params.set("week", weekMonday);
-    const q = params.toString();
-    router.replace(q ? `${pathname}?${q}` : pathname);
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    closeTimer.current = window.setTimeout(() => {
+      const params = new URLSearchParams(sp.toString());
+      params.delete("view");
+      params.delete("employeeId");
+      params.delete("start");
+      params.delete("end");
+      if (!params.get("week")) params.set("week", weekMonday);
+      const q = params.toString();
+      router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
+      window.setTimeout(() => {
+        if (!restoreCreateTriggerFocus()) {
+          const button = newShiftRef.current?.querySelector("button");
+          if (button instanceof HTMLButtonElement) button.focus({ preventScroll: true });
+        }
+      }, 50);
+    }, reduce ? 0 : 280);
   }
 
   if (!canEdit) return null;
 
   return (
-    <div className="mb-4 space-y-3" ref={createAnchorRef}>
+    <div className="mb-4">
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={createOpen ? "primary" : "secondary"}
-          onClick={() => setCreateOpen(true)}
-        >
-          New shift
-        </Button>
-        <Button type="button" size="sm" variant={panel === "draft" ? "primary" : "secondary"} onClick={() => toggle("draft")}>
-          Generate draft
-        </Button>
-        <Button type="button" size="sm" variant={panel === "templates" ? "primary" : "secondary"} onClick={() => toggle("templates")}>
-          Templates
-        </Button>
+        <div ref={newShiftRef}>
+          <Button type="button" size="sm" variant={createOpen ? "primary" : "secondary"} onClick={() => setCreateOpen(true)}>
+            New shift
+          </Button>
+        </div>
         <Button
           type="button"
           size="sm"
@@ -123,29 +104,10 @@ export function ScheduleSecondaryActions({
         >
           {copyPending ? "Copying…" : "Copy week →"}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={selectionMode || bulkOpen ? "primary" : "secondary"}
-          onClick={() => {
-            if (!selectionMode) setSelectionMode(true);
-            setBulkOpen(true);
-          }}
-        >
-          Bulk edit{selectedCount ? ` (${selectedCount})` : ""}
-        </Button>
-        <Button type="button" size="sm" variant={panel === "swap" ? "primary" : "secondary"} onClick={() => toggle("swap")}>
-          Swap{swaps.some((s) => s.status === "requested" || s.status === "accepted") ? " ·" : ""}
-        </Button>
-        {selectionMode ? (
-          <Button type="button" size="sm" variant="ghost" onClick={() => setSelectionMode(false)}>
-            Done selecting
-          </Button>
-        ) : null}
       </div>
 
       <CreateShiftSheet
-        key={`${createForEmployee?.id ?? "open"}-${defaultDate ?? ""}-${defaultStart ?? ""}-${defaultEnd ?? ""}-${createOpen}`}
+        key={`${createForEmployee?.id ?? "open"}-${defaultDate ?? ""}-${defaultStart ?? ""}-${defaultEnd ?? ""}`}
         open={createOpen}
         onOpenChange={(next) => {
           if (!next) closeCreate();
@@ -165,35 +127,6 @@ export function ScheduleSecondaryActions({
         industry={industry}
         teamMembers={teamMembers}
       />
-
-      {panel === "draft" ? (
-        <div className="rounded-xl border border-border bg-surface p-4">
-          <p className="mb-1 text-sm font-semibold">Generate draft</p>
-          <p className="mb-3 text-xs text-muted-foreground">
-            Builds proposals from demand, availability, leave and conditions. Confirmation stays separate. Suggested range: {weekMonday} – {weekEnd}.
-          </p>
-          <RosterDraftPanel canEdit={canEdit} defaultFrom={weekMonday} defaultTo={weekEnd} />
-        </div>
-      ) : null}
-
-      {panel === "templates" ? (
-        <div className="rounded-xl border border-border bg-surface p-4">
-          <ScheduleTemplatesPanel
-            templates={templates}
-            weekMonday={weekMonday}
-            workplaceId={workplaceId}
-          />
-        </div>
-      ) : null}
-
-      {panel === "swap" ? (
-        <div className="rounded-xl border border-border bg-surface p-4">
-          <p className="mb-3 text-sm font-semibold">Swap / cover</p>
-          <ScheduleSwapPanel swaps={swaps} highlightId={highlightSwapId} />
-        </div>
-      ) : null}
-
-      <ScheduleBulkEditSheet open={bulkOpen} onOpenChange={setBulkOpen} filterShiftIds={filterShiftIds} />
     </div>
   );
 }

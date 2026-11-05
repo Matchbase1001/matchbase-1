@@ -1,4 +1,5 @@
 import { formatEmploymentTypes } from "@/lib/domain/labels";
+import type { WeeklyAvailability } from "@/lib/domain/types";
 import type { AssignmentStatus, Employee, ShiftAssignment, ShiftDemand, ShiftStatus } from "@/lib/domain/workforce";
 import { addDaysToDate, intervalMs, zonedParts } from "@/lib/workforce/intervals";
 
@@ -30,6 +31,7 @@ export type ScheduleEmployeeRow = {
   employmentLabel: string;
   hourlyRateCents?: number;
   workplaceIds: string[];
+  availability?: WeeklyAvailability;
   cells: Record<string, ScheduleChip[]>;
 };
 
@@ -177,6 +179,7 @@ export function buildScheduleWeekModel(input: {
         employmentLabel: formatEmploymentTypes(e.employmentTypes),
         hourlyRateCents: e.hourlyRateCents,
         workplaceIds: e.workplaceIds,
+        availability: e.availability,
         cells,
       };
     });

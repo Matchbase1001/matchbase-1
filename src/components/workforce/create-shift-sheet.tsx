@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Bell,
   CalendarDays,
-  CheckCircle2,
   CircleHelp,
   Coffee,
   EyeOff,
@@ -15,12 +15,12 @@ import {
   Plus,
   Repeat2,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form-controls";
 import { formatAwardBreakSummary, planAwardBreaks } from "@/lib/workforce/award-breaks";
-import { Sheet, SheetContent } from "@/components/ui/overlay";
 import { Checkbox, Switch } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { createShift, setShiftStatus } from "@/server/actions/workforce";
@@ -62,9 +62,15 @@ function formatDuration(start: string, end: string, allDay: boolean) {
 
 function formatHeaderDate(isoDate: string) {
   if (!isoDate) return "Select a date";
-  const d = new Date(`${isoDate}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return isoDate;
-  return d.toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "short", year: "numeric" });
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  return new Intl.DateTimeFormat("en-AU", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
 function shiftSpanMinutes(start: string, end: string, allDay: boolean) {
@@ -148,11 +154,8 @@ export function CreateShiftSheet({
       return;
     }
     const startMinutes = allDay ? 0 : toMin(from);
-    const endMinutes = allDay ? 24 * 60 - 1 : toMin(to);
-    if (!allDay && endMinutes <= startMinutes) {
-      toast.error("End time must be after start time.");
-      return;
-    }
+    let endMinutes = allDay ? 24 * 60 - 1 : toMin(to);
+    if (!allDay && endMinutes <= startMinutes) endMinutes += 24 * 60;
     start(async () => {
       const primary = assignees[0];
       const res = await createShift({
@@ -192,15 +195,71 @@ export function CreateShiftSheet({
       params.set("date", date);
       if (wp) params.set("workplaceId", wp);
       if (shiftId) params.set("shiftId", shiftId);
-      router.replace(`/employer/roster?${params.toString()}`);
+      router.replace(`/employer/roster?${params.toString()}`, { scroll: false });
       router.refresh();
     });
   }
 
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent title={formatHeaderDate(date)} className="max-w-xl">
-        <div className="flex min-h-full flex-col">
+  const panelRef = useRef<HTMLElement>(null);
+  const [shown, setShown] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      setShown(false);
+      return;
+    }
+    const id = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(id);
+  }, [open]);
+
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    if (open) {
+      el.removeAttribute("inert");
+      const id = requestAnimationFrame(() => el.focus({ preventScroll: true }));
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") onOpenChange(false);
+      };
+      window.addEventListener("keydown", onKey);
+      return () => {
+        cancelAnimationFrame(id);
+        window.removeEventListener("keydown", onKey);
+      };
+    }
+    const timer = window.setTimeout(() => el.setAttribute("inert", ""), 300);
+    return () => window.clearTimeout(timer);
+  }, [open, onOpenChange]);
+
+  const panel = (
+    <aside
+      ref={panelRef}
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="create-shift-title"
+      aria-hidden={!open}
+      inert={!open}
+      tabIndex={-1}
+      className={cn(
+        "fixed inset-y-0 right-0 z-50 flex h-dvh w-full max-w-xl translate-x-full flex-col border-l border-border bg-surface shadow-xl outline-none transition-transform duration-300 ease-out motion-reduce:transition-none",
+        shown && open && "translate-x-0",
+        !open && "pointer-events-none",
+      )}
+    >
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-4">
+        <h2 id="create-shift-title" className="text-base font-semibold">
+          {formatHeaderDate(date)}
+        </h2>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" onClick={() => onOpenChange(false)}>
+          <X className="size-4" />
+        </Button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col">
           <nav className="flex gap-5 border-b border-border px-5" aria-label="Shift sections">
             {(
               [
@@ -223,7 +282,7 @@ export function CreateShiftSheet({
             ))}
           </nav>
 
-          <div className="flex-1 px-5 py-4">
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
             {tab === "details" ? (
               <div className="space-y-5">
                 <div className="flex flex-wrap items-end gap-4">
@@ -489,18 +548,10 @@ export function CreateShiftSheet({
             <Button type="button" variant="secondary" className="border-danger-fg/40 text-danger-fg hover:bg-danger/10" aria-label="Discard" onClick={resetAndClose}>
               <Trash2 className="size-4" />
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              className="ml-auto gap-1.5"
-              onClick={() => toast.message("Use Templates on the schedule toolbar to save a week pattern after publishing.")}
-            >
-              <CheckCircle2 className="size-4" aria-hidden />
-              Save as template
-            </Button>
           </div>
         </div>
-      </SheetContent>
-    </Sheet>
+    </aside>
   );
+  if (mounted) return createPortal(panel, document.body);
+  return panel;
 }

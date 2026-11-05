@@ -258,6 +258,24 @@ export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoS
       });
     }
   }
+  for (const emp of state.employees) {
+    if (emp.availability) continue;
+    if (emp.fullName === "Freya Walsh") {
+      const av = emptyAvailability("Australia/Sydney");
+      av.days.tue = { status: "unavailable", blocks: [] };
+      emp.availability = av;
+    } else if (emp.fullName === "Sophie Tan") {
+      const av = emptyAvailability("Australia/Sydney");
+      av.days.tue = {
+        status: "available",
+        blocks: [
+          { start: 9 * 60, end: 14 * 60 },
+          { start: 18 * 60, end: 24 * 60 },
+        ],
+      };
+      emp.availability = av;
+    }
+  }
   if (resetTeamLayout) state.teamDemoRevision = TEAM_DEMO_REVISION;
 
   // Ensure every employee has a minimal payroll profile stub for exception surfaces.
