@@ -7,6 +7,7 @@ import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
 import { dataMode, getHiringRepo, getWorkforceRepo, isStorageError } from "@/server/db";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
+import { planAwardBreaks } from "@/lib/workforce/award-breaks";
 import { internalOption } from "@/lib/workforce/coverage";
 import { decideExtraHoursAtomic, validateExtraHoursRequestCreate, withdrawExtraHoursRequest } from "@/lib/workforce/extra-hours";
 import { assertWorkplaceRosterScope } from "@/lib/workforce/workplace-scope";
@@ -124,7 +125,7 @@ export async function createShift(input: {
         startsAt,
         endsAt,
         timezone: tz,
-        requiredHeadcount: Math.max(1, input.requiredHeadcount),
+        requiredHeadcount: 1,
         breaks: [],
         status: "draft",
         revision: 1,
@@ -150,6 +151,8 @@ export async function createShift(input: {
         option.coverage.status === "partly_covers";
     }
 
+    const shiftMinutes = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000);
+    const breakPlan = planAwardBreaks({ industry: ctx.org.industry, roleTitle: input.roleTitle, shiftMinutes });
     const shift: ShiftDemand = {
       id: newId("shf"),
       orgId: ctx.org.id,
@@ -162,8 +165,13 @@ export async function createShift(input: {
       startsAt,
       endsAt,
       timezone: tz,
-      requiredHeadcount: Math.max(1, input.requiredHeadcount),
-      breaks: [],
+      // A named person fills the shift. Headcount above 1 is what leaves an unfilled row.
+      requiredHeadcount: input.employeeId ? 1 : Math.max(1, input.requiredHeadcount),
+      breaks: breakPlan.breaks.map((b) => ({
+        startsAt: new Date(new Date(startsAt).getTime() + b.startOffsetMinutes * 60_000).toISOString(),
+        endsAt: new Date(new Date(startsAt).getTime() + (b.startOffsetMinutes + b.durationMinutes) * 60_000).toISOString(),
+        paid: b.paid,
+      })),
       status: "draft",
       revision: 1,
       createdBy: ctx.user.id,
@@ -322,7 +330,9 @@ export async function setShiftStatus(shiftId: string, status: "published" | "can
       idempotencyKey: `audit:roster.shift_${status}:${shift.id}@r${shift.revision}`,
     });
     const state = wf();
-    if (status === "published") queueGapAlerts(state, ctx.org.id);
+    if (status === "published") {
+      queueGapAlerts(state, ctx.org.id, { assignmentStatuses: ["proposed", "accepted", "confirmed"] });
+    }
     if (status === "cancelled") {
       voidRosterTimesheetsForShift(state, ctx.org.id, shiftId, ctx.user.id, "Shift cancelled on roster — payroll hours voided");
     }

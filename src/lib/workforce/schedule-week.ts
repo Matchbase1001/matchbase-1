@@ -1,3 +1,4 @@
+import { formatEmploymentTypes } from "@/lib/domain/labels";
 import type { AssignmentStatus, Employee, ShiftAssignment, ShiftDemand, ShiftStatus } from "@/lib/domain/workforce";
 import { addDaysToDate, intervalMs, zonedParts } from "@/lib/workforce/intervals";
 
@@ -25,6 +26,8 @@ export type ScheduleEmployeeRow = {
   id: string;
   fullName: string;
   roleTitle: string;
+  /** Display label such as "Part-time". Empty when the person has no type set. */
+  employmentLabel: string;
   hourlyRateCents?: number;
   workplaceIds: string[];
   cells: Record<string, ScheduleChip[]>;
@@ -171,6 +174,7 @@ export function buildScheduleWeekModel(input: {
         id: e.id,
         fullName: e.fullName,
         roleTitle: e.roleTitle,
+        employmentLabel: formatEmploymentTypes(e.employmentTypes),
         hourlyRateCents: e.hourlyRateCents,
         workplaceIds: e.workplaceIds,
         cells,

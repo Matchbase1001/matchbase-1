@@ -31,6 +31,7 @@ export function ScheduleSecondaryActions({
   workplaceId,
   createForEmployee,
   timezone,
+  industry,
   teamMembers,
 }: {
   workplaces: { id: string; label: string }[];
@@ -50,6 +51,7 @@ export function ScheduleSecondaryActions({
   workplaceId?: string;
   createForEmployee?: { id: string; fullName: string; roleTitle: string; availabilitySummary?: string } | null;
   timezone?: string;
+  industry?: string;
   teamMembers?: { id: string; fullName: string; roleTitle: string }[];
 }) {
   const router = useRouter();
@@ -160,6 +162,7 @@ export function ScheduleSecondaryActions({
         employeeName={createForEmployee?.fullName}
         employeeRole={createForEmployee?.roleTitle}
         availabilitySummary={createForEmployee?.availabilitySummary}
+        industry={industry}
         teamMembers={teamMembers}
       />
 

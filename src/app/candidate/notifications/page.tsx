@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { NotificationsInbox } from "@/components/candidate/notifications-inbox";
 import { PageHeader } from "@/components/ui/misc";
 import { candidateNotificationSection, type CandidateNotificationSection } from "@/lib/chat/candidate-notifications";
+import { userHasActiveTeam } from "@/server/auth/candidate-teams";
 import { getSessionUser } from "@/server/auth/session";
+import { TEAMS_LOCKED_HREF } from "@/lib/products/routing";
 import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "Notifications" };
@@ -17,6 +19,8 @@ export default async function CandidateNotificationsPage({
   if (!session) redirect("/login");
   const params = await searchParams;
   const requested = params.section === "my_job" || params.section === "job_search" ? params.section : undefined;
+  const teamsUnlocked = await userHasActiveTeam(session.user);
+  if (requested === "my_job" && !teamsUnlocked) redirect(TEAMS_LOCKED_HREF);
 
   const items = db()
     .notifications.filter((n) => n.userId === session.user.id)
@@ -36,7 +40,7 @@ export default async function CandidateNotificationsPage({
 
   const initialSection: CandidateNotificationSection =
     requested ??
-    (items.some((n) => !n.read && n.section === "my_job") && !items.some((n) => !n.read && n.section === "job_search")
+    (teamsUnlocked && items.some((n) => !n.read && n.section === "my_job") && !items.some((n) => !n.read && n.section === "job_search")
       ? "my_job"
       : "job_search");
 

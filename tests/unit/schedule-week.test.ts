@@ -51,7 +51,7 @@ describe("buildScheduleWeekModel", () => {
     const monday = zonedTimeToUtc(WEEK, 9 * 60, TZ).toISOString();
     const mondayEnd = zonedTimeToUtc(WEEK, 17 * 60, TZ).toISOString();
     const s1 = shift({ id: "shf_1", startsAt: monday, endsAt: mondayEnd, requiredHeadcount: 2 });
-    const alice = emp({ id: "emp_a", fullName: "Alice", hourlyRateCents: 3200 });
+    const alice = emp({ id: "emp_a", fullName: "Alice", hourlyRateCents: 3200, employmentTypes: ["part_time"] });
     const bob = emp({ id: "emp_b", fullName: "Bob" });
     const assignment: ShiftAssignment = {
       id: "asg_1",
@@ -75,6 +75,7 @@ describe("buildScheduleWeekModel", () => {
 
     expect(weekDayColumns(WEEK)).toHaveLength(7);
     expect(model.employees).toHaveLength(2);
+    expect(model.employees[0]!.employmentLabel).toBe("Part-time");
     expect(model.employees[0]!.cells[WEEK]).toHaveLength(1);
     expect(model.employees[0]!.cells[WEEK]![0]!.status).toBe("confirmed");
     expect(model.openLane[WEEK]).toHaveLength(1);

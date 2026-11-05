@@ -216,6 +216,7 @@ export function EmployerSidebar({
   hidden,
   orgName,
   planName,
+  userId,
   badges = {},
   availableProducts = ["hiring", "teams"],
 }: {
@@ -223,6 +224,7 @@ export function EmployerSidebar({
   hidden: NavKey[];
   orgName: string;
   planName: string;
+  userId: string;
   badges?: Partial<Record<BadgeKey, number>>;
   availableProducts?: readonly ProductId[];
 }) {
@@ -261,7 +263,7 @@ export function EmployerSidebar({
         <NavList items={ADMIN} hidden={hidden} locked={locked} badges={badges} collapsed={collapsed} pathname={pathname} />
       </nav>
       <div className="space-y-1 border-t border-sidebar-border p-2.5">
-        <SwitchProductControl current={product} available={available} collapsed={collapsed} />
+        <SwitchProductControl current={product} available={available} userId={userId} collapsed={collapsed} />
         <button
           type="button"
           onClick={() => setCollapsed(!collapsed)}
@@ -281,10 +283,12 @@ export function EmployerSidebar({
 
 export function EmployerMobileNav({
   hidden,
+  userId,
   badges = {},
   availableProducts = ["hiring", "teams"],
 }: {
   hidden: NavKey[];
+  userId: string;
   badges?: Partial<Record<BadgeKey, number>>;
   availableProducts?: readonly ProductId[];
 }) {
@@ -296,7 +300,7 @@ export function EmployerMobileNav({
     <nav aria-label={`${PRODUCT_LABELS[product]} navigation`} className="border-b border-border bg-surface px-3 py-2 lg:hidden">
       <div className="mb-2 flex items-center justify-between gap-2">
         <ProductIdentity current={product} tone="surface" />
-        <SwitchProductControl current={product} available={available} tone="surface" />
+        <SwitchProductControl current={product} available={available} userId={userId} tone="surface" />
       </div>
       <div className="flex gap-1 overflow-x-auto">
         {[...ITEMS[product], ...SHARED, ...ADMIN]

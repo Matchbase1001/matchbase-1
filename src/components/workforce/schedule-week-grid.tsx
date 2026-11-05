@@ -138,8 +138,6 @@ export function ScheduleWeekGrid({
     router.replace(`${pathname}?${params.toString()}`);
   }
 
-  const openCount = model.dayColumns.reduce((n, d) => n + (model.openLane[d]?.length ?? 0), 0);
-
   return (
     <div className="space-y-3">
       {/* Mobile day picker */}
@@ -160,15 +158,6 @@ export function ScheduleWeekGrid({
 
       {/* Mobile agenda */}
       <div className="space-y-3 md:hidden">
-        <section className="rounded-xl border border-border bg-surface p-3">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Unfilled</p>
-          <div className="space-y-1.5">
-            {(model.openLane[selectedDay] ?? []).map((chip) => (
-              <ChipLink key={`m-open-${chip.shiftId}`} chip={chip} weekMonday={weekMonday} workplaceId={workplaceId} focused={focusShiftId === chip.shiftId} />
-            ))}
-            <EmptyCellLink date={selectedDay} weekMonday={weekMonday} workplaceId={workplaceId} />
-          </div>
-        </section>
         {model.employees.length === 0 ? (
           <p className="text-sm text-muted-foreground">No employees match these filters.</p>
         ) : (
@@ -176,9 +165,12 @@ export function ScheduleWeekGrid({
             const chips = row.cells[selectedDay] ?? [];
             return (
               <section key={row.id} className="rounded-xl border border-border bg-surface p-3">
-                <div className="mb-2 flex items-baseline justify-between gap-2">
+                <div className="mb-2">
                   <p className="text-sm font-semibold">{row.fullName}</p>
                   <p className="truncate text-xs text-muted-foreground">{row.roleTitle}</p>
+                  {row.employmentLabel ? (
+                    <p className="truncate text-xs text-muted-foreground">({row.employmentLabel})</p>
+                  ) : null}
                 </div>
                 {chips.length ? (
                   <div className="space-y-1.5">
@@ -212,20 +204,6 @@ export function ScheduleWeekGrid({
           ))}
         </div>
 
-        <div className="grid min-w-[880px] grid-cols-[9rem_repeat(7,minmax(0,1fr))] border-b border-border bg-danger/5">
-          <div className="border-r border-border px-2 py-2 text-left text-xs font-semibold text-danger-fg">
-            Unfilled{openCount ? ` · ${openCount}` : ""}
-          </div>
-          {model.dayColumns.map((d) => (
-            <div key={`open-${d}`} className="min-h-14 space-y-1 border-r border-border p-1.5 last:border-r-0">
-              {(model.openLane[d] ?? []).map((chip) => (
-                <ChipLink key={`open-${chip.shiftId}`} chip={chip} weekMonday={weekMonday} workplaceId={workplaceId} focused={focusShiftId === chip.shiftId} />
-              ))}
-              <EmptyCellLink date={d} weekMonday={weekMonday} workplaceId={workplaceId} />
-            </div>
-          ))}
-        </div>
-
         {model.employees.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">No employees match these filters.</p>
         ) : (
@@ -254,6 +232,9 @@ function EmployeeGridRow({
       <div className="border-r border-border px-2 py-2 text-left">
         <p className="truncate text-sm font-medium text-foreground">{row.fullName}</p>
         <p className="truncate text-[11px] text-muted-foreground">{row.roleTitle}</p>
+        {row.employmentLabel ? (
+          <p className="truncate text-[11px] text-muted-foreground">({row.employmentLabel})</p>
+        ) : null}
       </div>
       {days.map((d) => {
         const chips = row.cells[d] ?? [];

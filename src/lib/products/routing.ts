@@ -20,10 +20,47 @@ export const TEAMS_MANAGE_HOME = "/employer/teams";
 export const TEAMS_MY_WORK_HOME = "/candidate/employee?view=overview";
 export const JOB_SEARCH_HOME = "/candidate/dashboard";
 
+/** Shown when Teams is locked, and when a direct Teams link is refused. */
+export const TEAMS_LOCKED_MESSAGE =
+  "Matchbase Teams will be available once you’ve been hired and added to an employer’s team.";
+
+export const TEAMS_LOCKED_HREF = "/candidate/dashboard?teams=locked";
+
+/**
+ * Active team membership only. Applications, interviews, pending offers,
+ * and employments that are still onboarding do not unlock Teams.
+ */
+export function hasActiveTeamMembership(statuses: readonly (string | undefined | null)[]): boolean {
+  return statuses.some((status) => status === "active");
+}
+
 export const PRODUCT_LAST_PATH_KEY: Record<ProductId, string> = {
   hiring: "mf-product-last-hiring",
   teams: "mf-product-last-teams",
 };
+
+/** Last path is per person. A shared key restores another account's page after a demo switch. */
+export function productLastPathStorageKey(product: ProductId, userId: string): string {
+  return `${PRODUCT_LAST_PATH_KEY[product]}:${userId}`;
+}
+
+/**
+ * Organisation members with no live job and no job-seeker profile do not belong
+ * in the candidate shell — that shell labels them as a candidate.
+ * Returns the employer destination, or null when the candidate shell is correct.
+ */
+export function redirectEmployerAwayFromCandidateShell(input: {
+  hasLiveEmployment: boolean;
+  candidateId?: string | null;
+  hasEmployerContext: boolean;
+  canManageTeams: boolean;
+  canAccessHiring: boolean;
+}): string | null {
+  if (!input.hasEmployerContext || input.hasLiveEmployment || input.candidateId) return null;
+  if (input.canManageTeams) return TEAMS_MANAGE_HOME;
+  if (input.canAccessHiring) return PRODUCT_HOME.hiring;
+  return "/employer/dashboard";
+}
 
 /** Signup/setup intent carried from public CTAs (not an entitlement). */
 export const PRODUCT_INTENT_KEY = "mf-product-intent";
@@ -99,6 +136,17 @@ export function resolveSavedProductDestination(product: ProductId, saved: string
     return saved;
   }
   return PRODUCT_HOME[product];
+}
+
+/** Candidate shell homes. Hiring is Job Search; Teams is the personal workplace, not employer payroll. */
+export function candidateProductDestination(product: ProductId, saved: string | null | undefined): string {
+  const fallback = product === "hiring" ? JOB_SEARCH_HOME : TEAMS_MY_WORK_HOME;
+  if (!saved || !saved.startsWith("/") || saved.startsWith("//")) return fallback;
+  const pathOnly = saved.split("?")[0] ?? saved;
+  const search = saved.includes("?") ? `?${saved.split("?")[1]}` : "";
+  if (product === "hiring" && isJobSearchPath(pathOnly, search)) return saved;
+  if (product === "teams" && isTeamsMyWorkPath(pathOnly, search)) return saved;
+  return fallback;
 }
 
 export function parseProductIntent(raw: string | null | undefined): ProductId | "both" | null {

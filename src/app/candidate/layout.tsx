@@ -2,12 +2,13 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { env } from "@/config/env";
 import { Logo } from "@/components/brand/logo";
-import { CandidateBottomBar, CandidateNav, CandidateSidebar, type CandidateStage } from "@/components/shell/candidate-nav";
+import { CandidateBottomBar, CandidateNav, CandidateProductBar, CandidateSidebar, type CandidateStage } from "@/components/shell/candidate-nav";
 import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
 import { ThemeToggle } from "@/components/theme";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { memberHasHiringAccess, memberHasTeamsManageAccess, orgProductEntitlements } from "@/lib/products/access";
+import { redirectEmployerAwayFromCandidateShell } from "@/lib/products/routing";
 import { getEmployerContext, getSessionUser } from "@/server/auth/session";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
@@ -34,6 +35,8 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     myJobNotifications: 0,
   };
   let stage: CandidateStage = "seeking";
+  let hasLiveEmployment = false;
+  let teamsUnlocked = false;
 
   if (mode === "demo") {
     const state = db();
@@ -66,6 +69,8 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     };
     const employments = (state.employees ?? []).filter((e) => e.userId === user.id || (candidate && e.candidateId === candidate.id));
     const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
+    hasLiveEmployment = liveEmployments.length > 0;
+    teamsUnlocked = liveEmployments.some((e) => e.status === "active");
     const acceptedOffer = candidate
       ? (state.offers ?? []).some((o) => o.status === "accepted" && state.applications.some((a) => a.id === o.applicationId && a.candidateId === candidate.id))
       : false;
@@ -107,6 +112,8 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
       myJobNotifications: unreadBySection.myJob,
     };
     const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
+    hasLiveEmployment = liveEmployments.length > 0;
+    teamsUnlocked = liveEmployments.some((e) => e.status === "active");
     stage = liveEmployments.some((e) => e.status === "active")
       ? "working"
       : liveEmployments.length
@@ -123,25 +130,33 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     !!employerCtx && !!entitlements?.teams && memberHasTeamsManageAccess(employerCtx.access.permissions);
   const canAccessHiring =
     !!employerCtx && !!entitlements?.hiring && memberHasHiringAccess(employerCtx.access.permissions);
-  const inTeams = stage === "working" || stage === "getting_started";
-
+  const awayFromCandidateShell = redirectEmployerAwayFromCandidateShell({
+    hasLiveEmployment,
+    candidateId: user.candidateId,
+    hasEmployerContext: !!employerCtx,
+    canManageTeams,
+    canAccessHiring,
+  });
+  if (awayFromCandidateShell) redirect(awayFromCandidateShell);
   return (
     <div className="min-h-screen bg-background lg:flex">
       <Suspense fallback={<aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-sidebar-border bg-sidebar lg:block" aria-hidden />}>
         <CandidateSidebar
           name={candidateName ?? user.name}
           subtitle={stageLabel}
+          userId={user.id}
           badges={badges}
           stage={stage}
           canManageTeams={canManageTeams}
           canAccessHiring={canAccessHiring}
+          teamsUnlocked={teamsUnlocked}
         />
       </Suspense>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <span className="lg:hidden">
-              <Logo href={inTeams ? "/candidate/employee?view=overview" : "/candidate/dashboard"} />
+              <Logo href="/candidate/dashboard" />
             </span>
             <span className="hidden lg:block" aria-hidden />
             <div className="flex items-center gap-1">
@@ -156,13 +171,16 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
                 currentPersona="candidate"
                 profileHref="/candidate/profile"
                 avatarSrc={candidatePhotoUploadedAt ? `/candidate/profile/photo?v=${encodeURIComponent(candidatePhotoUploadedAt)}` : undefined}
-                jobSearchHref={inTeams ? "/candidate/dashboard" : undefined}
-                teamsMyWorkHref={inTeams ? "/candidate/employee?view=overview" : undefined}
+                jobSearchHref={teamsUnlocked ? "/candidate/dashboard" : undefined}
+                teamsMyWorkHref={teamsUnlocked ? "/candidate/employee?view=overview" : undefined}
                 teamsManageHref={canManageTeams ? "/app/teams" : undefined}
                 hiringHref={canAccessHiring ? "/app/hiring" : undefined}
               />
             </div>
           </div>
+          <Suspense fallback={null}>
+            <CandidateProductBar userId={user.id} teamsUnlocked={teamsUnlocked} />
+          </Suspense>
           <div className="mx-auto max-w-6xl px-2 sm:px-4">
             <Suspense fallback={null}>
               <CandidateNav badges={badges} stage={stage} canManageTeams={canManageTeams} />

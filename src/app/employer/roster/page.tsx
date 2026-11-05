@@ -89,7 +89,7 @@ export default async function RosterPage({
   const statusFilter = sp.status?.trim() || undefined;
   const qFilter = sp.q?.trim() || undefined;
 
-  const allGaps = shiftGaps(state, ctx.org.id);
+  const allGaps = shiftGaps(state, ctx.org.id, { assignmentStatuses: ["proposed", "accepted", "confirmed"] });
   const rows = allGaps
     .filter(({ shift }) => {
       const startDay = shiftLocalDay(shift);
@@ -301,6 +301,7 @@ export default async function RosterPage({
           workplaceId={workplaceId}
           createForEmployee={createForEmployee}
           timezone={tz}
+          industry={ctx.org.industry}
           teamMembers={employees.map((e) => ({ id: e.id, fullName: e.fullName, roleTitle: e.roleTitle }))}
         />
       </Suspense>

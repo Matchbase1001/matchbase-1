@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/ui/misc";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { messagePreview } from "@/lib/chat/message";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
+import { redirectUnlessActiveTeam } from "@/server/auth/candidate-teams";
 import { getSessionUser } from "@/server/auth/session";
 import { redirect } from "next/navigation";
 import { listConversations } from "@/server/services/chat";
@@ -49,6 +50,7 @@ export default async function MessagesPage({
         : null;
   const sp = await searchParams;
   const view = sp.view === "team" || sp.about ? "team" : "hiring";
+  if (view === "team") await redirectUnlessActiveTeam(user);
   const wantsEnquiry = !!(sp.about && sp.aboutId);
   const enquiry = wantsEnquiry
     ? await loadAuthorisedRecordEnquiry({

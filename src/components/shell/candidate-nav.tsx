@@ -26,12 +26,13 @@ import { ProductIdentity, SwitchProductControl, TeamsResponsibilitySwitch } from
 import { Tooltip } from "@/components/ui/primitives";
 import { ME_VIEWS } from "@/components/shell/section-subnav";
 import type { ProductId } from "@/lib/products/types";
+import { TEAMS_LOCKED_MESSAGE } from "@/lib/products/routing";
 import { cn } from "@/lib/utils";
 
 /**
  * Product vs personal contexts (not three competing tab sets):
  *  - Matchbase Teams → My work: Home · Schedule · Pay · Messages · More
- *  - Personal Job Search: Today · Find work · Messages · Me (account menu when employed)
+ *  - Matchbase Hiring: Today · Find work · Messages · Me
  *  - Teams → Manage team: employer shell (when the person also has management access)
  * Alerts live in the header bell.
  */
@@ -257,31 +258,29 @@ const ME_ICONS: Record<string, typeof House> = {
 export function CandidateSidebar({
   name,
   subtitle,
+  userId,
   badges,
-  stage = "seeking",
   canManageTeams = false,
-  canAccessHiring = false,
+  teamsUnlocked = false,
 }: {
   name: string;
   subtitle: string;
+  userId: string;
   badges: CandidateBadges;
   stage?: CandidateStage;
   canManageTeams?: boolean;
-  /** Employer Hiring access (membership + entitlement) — enables Switch product. */
+  /** Employer Hiring access (membership + entitlement) — account-menu link only. */
   canAccessHiring?: boolean;
+  /** Active employment on an employer team. Offers and applications do not count. */
+  teamsUnlocked?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const collapsed = useSyncExternalStore(subscribeSidebar, getSidebarCollapsed, () => false);
   const section = sectionForPath(pathname, searchParams.toString());
-  const employed = stage === "working" || stage === "getting_started";
-  /** Employed people stay in Teams My work unless they opened Job Search deliberately. */
-  const showMyWorkNav = employed ? section === "myjob" : section === "myjob";
-  const inTeamsChrome = employed && showMyWorkNav;
-  const availableProducts: ProductId[] = [
-    ...(canAccessHiring ? (["hiring"] as const) : []),
-    ...(inTeamsChrome || canManageTeams ? (["teams"] as const) : []),
-  ];
+  const showMyWorkNav = teamsUnlocked && section === "myjob";
+  const inTeamsChrome = showMyWorkNav;
+  const product: ProductId = inTeamsChrome ? "teams" : "hiring";
   const meActiveHref = ME_VIEWS.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   const itemClass = (active: boolean) =>
@@ -320,27 +319,27 @@ export function CandidateSidebar({
         "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 lg:flex",
         collapsed ? "w-16" : "w-60",
       )}
-      aria-label={inTeamsChrome ? "Teams · My work" : "Job Search"}
+      aria-label={inTeamsChrome ? "Matchbase Teams" : "Matchbase Hiring"}
     >
       <div className={cn("flex h-14 items-center gap-2.5 border-b border-sidebar-border px-3", collapsed && "justify-center px-0")}>
         <LogoMark className="size-7 shrink-0" />
         {!collapsed ? (
           <div className="min-w-0 flex-1">
-            {inTeamsChrome ? <ProductIdentity current="teams" /> : <p className="truncate text-sm font-semibold text-white">Job Search</p>}
+            <ProductIdentity current={product} />
             <p className="truncate text-[11px] text-sidebar-muted">
               {name} · {subtitle}
             </p>
           </div>
-        ) : inTeamsChrome ? (
-          <ProductIdentity current="teams" collapsed />
-        ) : null}
+        ) : (
+          <ProductIdentity current={product} collapsed />
+        )}
       </div>
       {inTeamsChrome && canManageTeams ? (
         <div className="px-2.5 pt-3">
           <TeamsResponsibilitySwitch current="my_work" showMyWork showManage tone="sidebar" />
         </div>
       ) : null}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label={showMyWorkNav ? "My work" : "Job Search"}>
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label={showMyWorkNav ? "My work" : "Matchbase Hiring"}>
         {showMyWorkNav ? (
           <Suspense
             fallback={
@@ -366,7 +365,14 @@ export function CandidateSidebar({
         </ul>
       </nav>
       <div className="space-y-1 border-t border-sidebar-border p-2.5">
-        {inTeamsChrome ? <SwitchProductControl current="teams" available={availableProducts} collapsed={collapsed} /> : null}
+        <SwitchProductControl
+          current={product}
+          available={["hiring", "teams"]}
+          locked={teamsUnlocked ? undefined : { teams: TEAMS_LOCKED_MESSAGE }}
+          userId={userId}
+          scope="candidate"
+          collapsed={collapsed}
+        />
         <button
           type="button"
           onClick={() => setSidebarCollapsed(!collapsed)}
@@ -415,6 +421,27 @@ function CandidateSidebarMyJobItems({
       <li className="my-2 border-t border-sidebar-border/60" aria-hidden />
       {MY_JOB_SECONDARY.map((item) => renderItem(item.view, q(item.view), item.label, item.icon, !onTeamMessages && view === item.view))}
     </ul>
+  );
+}
+
+/** Phone and tablet product switch. Desktop uses the sidebar control. */
+export function CandidateProductBar({ userId, teamsUnlocked = false }: { userId: string; teamsUnlocked?: boolean }) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const section = sectionForPath(pathname, searchParams.toString());
+  const product: ProductId = teamsUnlocked && section === "myjob" ? "teams" : "hiring";
+  return (
+    <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2 lg:hidden">
+      <ProductIdentity current={product} tone="surface" />
+      <SwitchProductControl
+        current={product}
+        available={["hiring", "teams"]}
+        locked={teamsUnlocked ? undefined : { teams: TEAMS_LOCKED_MESSAGE }}
+        userId={userId}
+        scope="candidate"
+        tone="surface"
+      />
+    </div>
   );
 }
 

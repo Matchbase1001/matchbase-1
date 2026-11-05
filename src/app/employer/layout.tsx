@@ -24,6 +24,7 @@ const PERSONA_BY_USER: Record<string, string> = {
   [DEMO_IDS.maya]: "owner",
   [DEMO_IDS.daniel]: "recruiter",
   [DEMO_IDS.priya]: "hiring_manager",
+  [DEMO_IDS.andy]: "hybe_owner",
 };
 
 export default async function EmployerLayout({ children }: LayoutProps<"/employer">) {
@@ -132,6 +133,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
           hidden={hidden}
           orgName={ctx.org.name}
           planName={ctx.plan.name}
+          userId={ctx.user.id}
           badges={badges}
           availableProducts={availableProducts.length ? availableProducts : entitlements.hiring ? ["hiring"] : entitlements.teams ? ["teams"] : ["hiring"]}
         />
@@ -168,6 +170,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
         <Suspense fallback={null}>
           <EmployerMobileNav
             hidden={hidden}
+            userId={ctx.user.id}
             badges={badges}
             availableProducts={availableProducts.length ? availableProducts : entitlements.hiring ? ["hiring"] : entitlements.teams ? ["teams"] : ["hiring"]}
           />

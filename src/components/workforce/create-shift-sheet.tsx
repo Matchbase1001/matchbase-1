@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/form-controls";
+import { Input, Select } from "@/components/ui/form-controls";
+import { formatAwardBreakSummary, planAwardBreaks } from "@/lib/workforce/award-breaks";
 import { Sheet, SheetContent } from "@/components/ui/overlay";
 import { Checkbox, Switch } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -34,7 +35,14 @@ const ROLE_OPTIONS = [
 
 const TAG_OPTIONS = ["Opening", "Closing", "Training", "Busy period", "Cover"] as const;
 
-const ROLE_COLORS = ["#e11d48", "#2563eb", "#059669", "#d97706", "#7c3aed", "#0891b2"] as const;
+const ROLE_COLORS = [
+  { label: "Rose", hex: "#e11d48" },
+  { label: "Blue", hex: "#2563eb" },
+  { label: "Green", hex: "#059669" },
+  { label: "Amber", hex: "#d97706" },
+  { label: "Violet", hex: "#7c3aed" },
+  { label: "Cyan", hex: "#0891b2" },
+] as const;
 
 type TabId = "details" | "tasks" | "activity";
 
@@ -59,12 +67,11 @@ function formatHeaderDate(isoDate: string) {
   return d.toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "short", year: "numeric" });
 }
 
-function formatBreakLabel(minutes: number) {
-  if (minutes <= 0) return "No breaks";
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  const time = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-  return `1 Unpaid break ${time}`;
+function shiftSpanMinutes(start: string, end: string, allDay: boolean) {
+  if (allDay) return 24 * 60 - 1;
+  let mins = toMin(end) - toMin(start);
+  if (mins <= 0) mins += 24 * 60;
+  return mins;
 }
 
 export function CreateShiftSheet({
@@ -81,6 +88,7 @@ export function CreateShiftSheet({
   employeeName,
   employeeRole,
   availabilitySummary,
+  industry = "",
   teamMembers = [],
 }: {
   open: boolean;
@@ -96,6 +104,8 @@ export function CreateShiftSheet({
   employeeName?: string;
   employeeRole?: string;
   availabilitySummary?: string;
+  /** Organisation sector. Retail businesses and retail jobs use MA000004 breaks. */
+  industry?: string;
   teamMembers?: { id: string; fullName: string; roleTitle: string }[];
 }) {
   const router = useRouter();
@@ -105,8 +115,7 @@ export function CreateShiftSheet({
   const [allDay, setAllDay] = useState(false);
   const [from, setFrom] = useState(defaultStart);
   const [to, setTo] = useState(defaultEnd);
-  const [breakMinutes, setBreakMinutes] = useState(30);
-  const [editingBreaks, setEditingBreaks] = useState(false);
+  const [showBreakRule, setShowBreakRule] = useState(false);
   const [role, setRole] = useState(employeeRole || ROLE_OPTIONS[0]);
   const [roleColor, setRoleColor] = useState(0);
   const [wp, setWp] = useState(defaultWorkplaceId ?? workplaces[0]?.id ?? "wp_main");
@@ -120,6 +129,11 @@ export function CreateShiftSheet({
   const [notifyOnPublish, setNotifyOnPublish] = useState(true);
 
   const durationLabel = useMemo(() => formatDuration(from, to, allDay), [from, to, allDay]);
+  const breakPlan = useMemo(
+    () => planAwardBreaks({ industry, roleTitle: role, shiftMinutes: shiftSpanMinutes(from, to, allDay) }),
+    [industry, role, from, to, allDay],
+  );
+  const lockedToEmployee = Boolean(employeeId && employeeName);
   const qualifiedCount = teamMembers.length || (assignees.length ? 1 : 0);
 
   const availableToAdd = teamMembers.filter((m) => !assignees.some((a) => a.id === m.id));
@@ -148,7 +162,7 @@ export function CreateShiftSheet({
         date,
         startMinutes,
         endMinutes,
-        requiredHeadcount: Math.max(1, assignees.length || 1),
+        requiredHeadcount: 1,
         requiredSkills: ["Customer service"],
         employeeId: primary?.id,
       });
@@ -230,11 +244,11 @@ export function CreateShiftSheet({
                   <div className="flex flex-wrap items-end gap-4">
                     <label className="space-y-1.5 text-sm">
                       <span className="font-medium">Start</span>
-                      <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} className="w-[7.5rem]" />
+                      <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} className="w-[12.5rem] min-w-[12.5rem] shrink-0" />
                     </label>
                     <label className="space-y-1.5 text-sm">
                       <span className="font-medium">End</span>
-                      <Input type="time" value={to} onChange={(e) => setTo(e.target.value)} className="w-[7.5rem]" />
+                      <Input type="time" value={to} onChange={(e) => setTo(e.target.value)} className="w-[12.5rem] min-w-[12.5rem] shrink-0" />
                     </label>
                     <p className="pb-2 text-sm font-semibold tabular-nums text-foreground">{durationLabel}</p>
                   </div>
@@ -242,26 +256,44 @@ export function CreateShiftSheet({
                   <p className="text-sm font-semibold tabular-nums text-foreground">{durationLabel}</p>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-subtle px-3 py-2.5 text-sm">
-                  <Coffee className="size-4 text-muted-foreground" aria-hidden />
-                  <span className="min-w-0 flex-1 text-foreground">{formatBreakLabel(breakMinutes)}</span>
-                  <button type="button" className="font-medium text-primary hover:underline" onClick={() => setEditingBreaks((v) => !v)}>
-                    Edit breaks
-                  </button>
+                <div className="space-y-2 rounded-lg bg-surface-subtle px-3 py-2.5 text-sm">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <Coffee className="mt-0.5 size-4 text-muted-foreground" aria-hidden />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-foreground">{formatAwardBreakSummary(breakPlan)}</p>
+                      {breakPlan.awardId ? (
+                        <p className="text-xs text-muted-foreground">
+                          Paid {breakPlan.paidMinutes} min · Unpaid {breakPlan.unpaidMinutes} min · {breakPlan.basis}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">{breakPlan.basis}</p>
+                      )}
+                    </div>
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => setShowBreakRule((v) => !v)}>
+                      {showBreakRule ? "Hide rule" : "Break rule"}
+                    </button>
+                  </div>
+                  {showBreakRule ? (
+                    <div className="space-y-1 border-t border-border pt-2 text-xs leading-relaxed text-muted-foreground">
+                      {breakPlan.awardId ? (
+                        <>
+                          <p>
+                            {breakPlan.awardLabel}. Changing the start or end time updates these breaks. Paid rest and unpaid meal breaks are kept separate, outside the first and last hour.
+                          </p>
+                          <ul className="list-disc space-y-0.5 pl-4">
+                            <li>Under 4 hours: no break</li>
+                            <li>4 hours up to 5: 10 min paid rest</li>
+                            <li>More than 5 and under 7: 10 min paid rest and 30 min unpaid meal</li>
+                            <li>7 hours up to 10: two 10 min paid rests and 30 min unpaid meal</li>
+                            <li>10 hours or more: two 10 min paid rests and two 30 min unpaid meals</li>
+                          </ul>
+                        </>
+                      ) : (
+                        <p>This shift is not on the General Retail Industry Award, so breaks are not filled in automatically.</p>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
-                {editingBreaks ? (
-                  <label className="flex items-center gap-2 text-sm">
-                    <span className="text-muted-foreground">Unpaid break (minutes)</span>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={180}
-                      value={breakMinutes}
-                      onChange={(e) => setBreakMinutes(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-24"
-                    />
-                  </label>
-                ) : null}
 
                 <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
                   <button type="button" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline" onClick={() => toast.message("Recurring shifts are not enabled yet — create each occurrence for now.")}>
@@ -291,13 +323,16 @@ export function CreateShiftSheet({
                         ))}
                       </select>
                     </label>
-                    <button
-                      type="button"
-                      className="mt-6 size-8 shrink-0 rounded-full border border-border"
-                      style={{ backgroundColor: ROLE_COLORS[roleColor % ROLE_COLORS.length] }}
-                      aria-label="Change job colour"
-                      onClick={() => setRoleColor((c) => (c + 1) % ROLE_COLORS.length)}
-                    />
+                    <label className="w-40 space-y-1.5 text-sm">
+                      <span className="font-medium">Colour</span>
+                      <Select value={String(roleColor)} onChange={(e) => setRoleColor(Number(e.target.value))} aria-label="Job colour">
+                        {ROLE_COLORS.map((c, i) => (
+                          <option key={c.hex} value={i}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
                   </div>
                   <div className="flex items-center justify-between rounded-md border border-border bg-surface-subtle px-3 py-2 text-sm">
                     <span className="text-muted-foreground">Job details</span>
@@ -323,35 +358,34 @@ export function CreateShiftSheet({
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-sm font-medium">Users</p>
+                  <p className="text-sm font-medium">User</p>
                   <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface px-2 py-1.5">
                     {assignees.map((a) => (
                       <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2.5 py-1 text-sm">
                         {a.fullName}
-                        <button
-                          type="button"
-                          className="text-muted-foreground hover:text-foreground"
-                          aria-label={`Remove ${a.fullName}`}
-                          onClick={() => setAssignees((prev) => prev.filter((x) => x.id !== a.id))}
-                        >
-                          ×
-                        </button>
+                        {lockedToEmployee ? null : (
+                          <button
+                            type="button"
+                            className="text-muted-foreground hover:text-foreground"
+                            aria-label={`Remove ${a.fullName}`}
+                            onClick={() => setAssignees([])}
+                          >
+                            ×
+                          </button>
+                        )}
                       </span>
                     ))}
-                    <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-primary hover:bg-primary-soft/40" onClick={() => setAddOpen((v) => !v)}>
-                      <Plus className="size-3.5" aria-hidden />
-                      Add users
-                    </button>
-                    <button
-                      type="button"
-                      className="ml-auto rounded-md p-1.5 text-muted-foreground hover:bg-surface-subtle hover:text-danger-fg"
-                      aria-label="Clear users"
-                      onClick={() => setAssignees([])}
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
+                    {lockedToEmployee || assignees.length > 0 ? null : (
+                      <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-primary hover:bg-primary-soft/40" onClick={() => setAddOpen((v) => !v)}>
+                        <Plus className="size-3.5" aria-hidden />
+                        Add user
+                      </button>
+                    )}
                   </div>
-                  {addOpen ? (
+                  {lockedToEmployee ? (
+                    <p className="text-xs text-muted-foreground">This shift is only for {employeeName}. It is published on their row.</p>
+                  ) : null}
+                  {!lockedToEmployee && addOpen && assignees.length === 0 ? (
                     <ul className="max-h-40 overflow-y-auto rounded-md border border-border bg-surface text-sm">
                       {availableToAdd.length ? (
                         availableToAdd.map((m) => (
@@ -360,7 +394,7 @@ export function CreateShiftSheet({
                               type="button"
                               className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-surface-subtle"
                               onClick={() => {
-                                setAssignees((prev) => [...prev, { id: m.id, fullName: m.fullName }]);
+                                setAssignees([{ id: m.id, fullName: m.fullName }]);
                                 setAddOpen(false);
                               }}
                             >
@@ -370,7 +404,7 @@ export function CreateShiftSheet({
                           </li>
                         ))
                       ) : (
-                        <li className="px-3 py-2 text-muted-foreground">No more team members to add for this location.</li>
+                        <li className="px-3 py-2 text-muted-foreground">No team members to add for this location.</li>
                       )}
                     </ul>
                   ) : null}

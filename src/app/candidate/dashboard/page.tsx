@@ -5,11 +5,12 @@ import { ArrowRight, CalendarClock, Inbox, MessageCircleQuestion } from "lucide-
 import { PageHeader } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { MetricTile, MetricTileGrid, SidebarHero } from "@/components/shell/app-page";
+import { ExceptionStrip, MetricTile, MetricTileGrid, SidebarHero } from "@/components/shell/app-page";
 import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { candidateApplications } from "@/server/queries/candidate";
+import { TEAMS_LOCKED_MESSAGE } from "@/lib/products/routing";
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -18,13 +19,26 @@ export const metadata: Metadata = { title: "Today" };
  * shortcuts. The editable profile lives under Me → Profile and availability
  * under Me → Availability — they are not embedded here.
  */
-export default async function CandidateToday() {
+export default async function CandidateToday({ searchParams }: { searchParams: Promise<{ teams?: string }> }) {
   const session = await getSessionUser();
   if (!session) redirect("/login");
   const user = session.user;
+  const teamsLocked = (await searchParams).teams === "locked";
   const state = wf(db());
   const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
-  if (!candidate) redirect("/candidate/employee"); // employee-only users land on My Job
+  if (!candidate) {
+    if (teamsLocked) {
+      return (
+        <div className="space-y-6">
+          <PageHeader eyebrow="Matchbase Hiring" title="Today" description="Your job search stays available while you wait to join a team." />
+          <ExceptionStrip>
+            <span role="status">{TEAMS_LOCKED_MESSAGE}</span>
+          </ExceptionStrip>
+        </div>
+      );
+    }
+    redirect("/candidate/employee"); // employee-only users land on My Job
+  }
 
   const apps = candidateApplications(candidate);
   const active = apps.filter((a) => a.stage !== "closed" && a.stage !== "hired");
@@ -55,6 +69,11 @@ export default async function CandidateToday() {
         title={`Today, ${firstName}`}
         description="What needs you next — clarifications, interviews, invitations, and your next shift."
       />
+      {teamsLocked ? (
+        <ExceptionStrip>
+          <span role="status">{TEAMS_LOCKED_MESSAGE}</span>
+        </ExceptionStrip>
+      ) : null}
 
       {(pending.length > 0 || nextShift || nextInterview?.nextInterview) ? (
         <SidebarHero>
