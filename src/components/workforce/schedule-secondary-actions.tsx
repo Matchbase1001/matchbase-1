@@ -32,10 +32,21 @@ export function ScheduleSecondaryActions({
   /** Open create panel from empty-cell deep link (`view=new`). */
   openCreate?: boolean;
   workplaceId?: string;
-  createForEmployee?: { id: string; fullName: string; roleTitle: string; availabilitySummary?: string } | null;
+  createForEmployee?: {
+    id: string;
+    fullName: string;
+    roleTitle: string;
+    availabilitySummary?: string;
+    instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
+  } | null;
   timezone?: string;
   industry?: string;
-  teamMembers?: { id: string; fullName: string; roleTitle: string }[];
+  teamMembers?: {
+    id: string;
+    fullName: string;
+    roleTitle: string;
+    instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
+  }[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -125,6 +136,7 @@ export function ScheduleSecondaryActions({
         employeeRole={createForEmployee?.roleTitle}
         availabilitySummary={createForEmployee?.availabilitySummary}
         industry={industry}
+        instrumentConfirmation={createForEmployee?.instrumentConfirmation}
         teamMembers={teamMembers}
       />
     </div>

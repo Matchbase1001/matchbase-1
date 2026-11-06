@@ -162,7 +162,14 @@ export async function createShift(input: {
     }
 
     const shiftMinutes = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000);
-    const breakPlan = planAwardBreaks({ industry: ctx.org.industry, roleTitle: input.roleTitle, shiftMinutes });
+    const breakPlan = planAwardBreaks({
+      shiftMinutes,
+      assigned: Boolean(employee),
+      confirmation: employee?.instrumentConfirmation ?? null,
+    });
+    if (!breakPlan.complete) {
+      throw new UserFacingError(breakPlan.exception ?? "A required break could not be placed on this shift.");
+    }
     const shift: ShiftDemand = {
       id: newId("shf"),
       orgId: ctx.org.id,
@@ -181,7 +188,9 @@ export async function createShift(input: {
         startsAt: new Date(new Date(startsAt).getTime() + b.startOffsetMinutes * 60_000).toISOString(),
         endsAt: new Date(new Date(startsAt).getTime() + (b.startOffsetMinutes + b.durationMinutes) * 60_000).toISOString(),
         paid: b.paid,
+        kind: b.kind,
       })),
+      breakPlanNote: breakPlan.basis,
       status: "draft",
       revision: 1,
       createdBy: ctx.user.id,

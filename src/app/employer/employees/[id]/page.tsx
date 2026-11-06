@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { InstrumentConfirmationForm } from "@/components/workforce/instrument-confirmation-form";
 import { TeamMemberShell } from "@/components/workforce/team-member-shell";
 import {
   AvailabilityPanel,
@@ -126,15 +127,24 @@ export default async function TeamMemberPage({
       }
     >
       {tab === "employment" ? (
-        <EmploymentPanel
-          employmentType={employmentType}
-          roleTitle={employee.roleTitle}
-          startDate={employee.startDate}
-          endDate={employee.endDate}
-          maxWeeklyHours={employee.maxWeeklyHours}
-          hourlyRateCents={canViewPayroll ? employee.hourlyRateCents : undefined}
-          canViewPayroll={canViewPayroll}
-        />
+        <div className="space-y-4">
+          <EmploymentPanel
+            employmentType={employmentType}
+            roleTitle={employee.roleTitle}
+            startDate={employee.startDate}
+            endDate={employee.endDate}
+            maxWeeklyHours={employee.maxWeeklyHours}
+            hourlyRateCents={canViewPayroll ? employee.hourlyRateCents : undefined}
+            canViewPayroll={canViewPayroll}
+          />
+          <InstrumentConfirmationForm
+            employeeId={employee.id}
+            confirmation={employee.instrumentConfirmation}
+            policy={employee.contractPolicy}
+            changes={employee.classificationChanges}
+            canEdit={ctx.can("roster:edit") || ctx.can("payroll:manage_data")}
+          />
+        </div>
       ) : null}
       {tab === "history" ? <HistoryPanel lastLoginAt={employee.lastLoginAt} assignments={assignments} events={timeline} /> : null}
       {tab === "time_off" ? <TimeOffPanel leave={employee.leave ?? []} /> : null}

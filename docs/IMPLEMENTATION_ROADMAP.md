@@ -46,9 +46,23 @@ Status values: `not started`, `in progress`, `implemented locally`, `verified in
 | Verified Work Passport | Eligibility | Qualifications can be stored. Upload is not verification | Issuer, expiry, sharing, revocation | Issuer or attester model | Revocation changes eligibility. Upload is not labelled verified | Not started | not started |
 | Workforce costing and forecasting | Schedule cost | Known-rate subtotal is labelled incomplete when rates are missing. No forecast model | Instrumentation first. No fictional forecast | Reviewed rates or a provider costing capability | Missing inputs stay visible. Forecasts stay unpublished until backtested | Label only. Forecasting not started | not started |
 
+## Award confirmation, breaks, and rates
+
+Checked locally on 2026-11-05. Not verified in staging. The Fair Work Commission pay database is not connected.
+
+| Requirement | Current behaviour | Remaining | Acceptance already met | Evidence | Status |
+| --- | --- | --- | --- | --- | --- |
+| Award is confirmed, not inferred | A job title or industry label does not select MA000004. Unknown coverage stays unresolved. Enterprise agreements, shiftwork, apprentices, trainees, and juniors do not receive the ordinary retail break table or a guessed wage | Search by duties, source links, and a review queue for more awards | Store manager without a confirmation gets no retail breaks | `tests/unit/award-breaks.test.ts` | implemented locally |
+| Official rate ingestion | Import rows are validated. A repeated event id does not insert twice. `imported` rows are not live wages. No API client is labelled live | Registered MAPD credential, scheduled sync, and admin notification when a real feed exists | Malformed rows are rejected and do not replace the catalogue | `tests/unit/pay-rate.test.ts` | implemented locally as an import path, not a live integration |
+| Automatic break plan | Confirmed ordinary MA000004 uses clause 16 Table 3. A required break that cannot be placed returns no breaks and `complete: false`. Creating that shift is refused | Employee schedule, attendance, and timesheet screens still need the same summary | Paid and unpaid minutes match the table for 4, 5, 6, 8, and 10 hour shifts | `tests/unit/award-breaks.test.ts` | implemented locally for shift create |
+| Actual breaks | Planned unpaid meals are not copied onto the roster timesheet. `reconcileBreaks` deducts only recorded or attested unpaid time, once | Attendance UI for missed, interrupted, and manager-reviewed breaks | A planned meal alone deducts 0 minutes. A paid rest is not converted to unpaid | `tests/unit/pay-rate.test.ts` | implemented locally for the deduction rule |
+| Rate selection and promotions | Casual loading is applied once. An above-award agreed rate is kept. A future classification change does not affect an earlier date. Duplicate keys do not add a second change. Higher duties stay unresolved | Offer, labour-cost, and payroll export do not yet call `rateOnDate`. No official minimum is stored | 2000 cents plus 25% casual loading resolves to 2500, not 3125 | `tests/unit/pay-rate.test.ts` | implemented locally |
+| Employer confirmation UI | Team member employment tab can save a confirmation and a classification change. Cross-organisation writes are rejected | Employee notification of the change. Browser pass of the form | Server checks organisation and permissions | Code in `src/server/actions/instrument.ts`. Browser pass not recorded yet | implemented locally |
+
 ## Continuation
 
-1. Keep the uncommitted Stage A diff. Do not reset it.
-2. Re-run `npx tsc --noEmit` and `npx vitest run tests/unit/cover-baseline.test.ts tests/unit/workforce-diagnostics.test.ts` before editing the planner again.
-3. Start Stage B at the cover-plan and roster read path: `getCoverPlan` / `approveCoverPlan` still use `wf()`. Move that path onto `getWorkforceRepo()` with a transaction before migrating unrelated screens.
-4. Do not mark a row `verified in staging` until the command, environment, and result are written into `docs/PRODUCTION_READINESS.md`.
+1. Do not reset this working tree.
+2. The Fair Work pay database still needs a real credential before any rate is called official. Do not fill the catalogue with a guessed current rate.
+3. `getCoverPlan` and `approveCoverPlan` still use `wf()`. Move that path onto `getWorkforceRepo()` before calling the major update durable.
+4. Wire `rateOnDate` and `reconcileBreaks` into timesheet approval and payroll export so the screens cannot diverge.
+5. Do not mark a row `verified in staging` until the command, environment, and result are written into `docs/PRODUCTION_READINESS.md`.

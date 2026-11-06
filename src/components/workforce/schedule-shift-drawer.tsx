@@ -43,7 +43,8 @@ export type ScheduleDrawerShift = {
   timezone: string;
   requiredHeadcount: number;
   status: string;
-  breaks: { startsAt: string; endsAt: string; paid: boolean }[];
+  breaks: { startsAt: string; endsAt: string; paid: boolean; kind?: "rest" | "meal" }[];
+  breakPlanNote?: string;
   hasGap: boolean;
   peakShort: number;
   uncoveredWorkerMinutes: number;
@@ -123,17 +124,22 @@ export function ScheduleShiftDrawer({
               ))}
             </ul>
 
-            {shift.breaks.length ? (
+            {shift.breaks.length || shift.breakPlanNote ? (
               <div>
-                <p className="mb-1 text-sm font-semibold">Breaks</p>
-                <ul className="space-y-1 text-sm text-muted-foreground">
-                  {shift.breaks.map((b, i) => (
-                    <li key={`${b.startsAt}-${i}`}>
-                      {fmt(b.startsAt, shift.timezone)} – {fmt(b.endsAt, shift.timezone)}
-                      {b.paid ? " · paid" : " · unpaid"}
-                    </li>
-                  ))}
-                </ul>
+                <p className="mb-1 text-sm font-semibold">Planned breaks</p>
+                {shift.breakPlanNote ? <p className="mb-1 text-sm text-muted-foreground">{shift.breakPlanNote}</p> : null}
+                {shift.breaks.length ? (
+                  <ul className="space-y-1 text-sm text-muted-foreground">
+                    {shift.breaks.map((b, i) => (
+                      <li key={`${b.startsAt}-${i}`}>
+                        {fmt(b.startsAt, shift.timezone)} – {fmt(b.endsAt, shift.timezone)}
+                        {b.kind === "meal" ? " · meal" : b.kind === "rest" ? " · rest" : ""}
+                        {b.paid ? " · paid" : " · unpaid"}
+                        {" · planned, not recorded as taken"}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             ) : null}
 

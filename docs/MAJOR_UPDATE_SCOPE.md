@@ -174,9 +174,21 @@ The major update is not complete.
 | Docs match behaviour | This file, `docs/IMPLEMENTATION_ROADMAP.md`, `docs/PRODUCTION_READINESS.md` |
 | No inert success | Live ABA, STP, super, and calendar sync stay blocked or labelled disconnected |
 
+## Award, breaks, rates, and promotions
+
+Local only. Not staging. The major update is still not complete.
+
+| Capability | What exists | Works end to end? | Missing | Status |
+| --- | --- | --- | --- | --- |
+| Confirmed instrument | Employee field, server action, employment-tab form, organisation check | Demo write path. Supabase column is in a migration that has not been applied here | Duty search, source links, review queue, employee notification | 3 |
+| MA000004 ordinary breaks | Clause 16 Table 3 after confirmation. Incomplete placement is refused | Shift create and the create-sheet preview. Other screens do not yet show the same plan | Attendance recording of missed or interrupted breaks | 3 |
+| Actual versus planned breaks | Planned meals are not copied onto the timesheet. Reconciliation deducts recorded or attested unpaid time once | Unit-tested. Not walked in the browser | Manager review UI | 3 |
+| Rate catalogue | Validated import, effective dates, one casual loading, above-award retention | No live Fair Work feed. Unreviewed rows do not become wages | Credential, scheduler, affected-employee preview | 3 for the import. 5 for the live API |
+| Promotions | Effective-dated approved changes, duplicate key ignored, higher duties unresolved | Does not rewrite payslips. Does not yet feed payroll export | Notification and impact preview on future shifts | 3 |
+
 ## Next implementation
 
 1. Move `getCoverPlan` and `approveCoverPlan` onto `getWorkforceRepo()` so Supabase mode does not touch the demo store.
-2. Add the durable approved-hours export batch with no payment claim.
+2. Add the durable approved-hours export batch with no payment claim, using `reconcileBreaks` and `rateOnDate`.
 3. Saved jobs can wait until notification delivery has an adapter and tests.
-4. Do not add a forecast model, a verification provider, or a second messaging inbox.
+4. Do not add a forecast model, a verification provider, a guessed award rate, or a second messaging inbox.

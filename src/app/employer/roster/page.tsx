@@ -157,6 +157,7 @@ export default async function RosterPage({
         requiredHeadcount: shift.requiredHeadcount,
         status: shift.status,
         breaks: shift.breaks ?? [],
+        breakPlanNote: shift.breakPlanNote,
         hasGap: gaps.length > 0,
         peakShort: gaps.length ? Math.max(...gaps.map((g) => g.missing)) : 0,
         uncoveredWorkerMinutes: shiftUncovered ?? 0,
@@ -195,6 +196,7 @@ export default async function RosterPage({
         id: createEmployee.id,
         fullName: createEmployee.fullName,
         roleTitle: createEmployee.roleTitle,
+        instrumentConfirmation: createEmployee.instrumentConfirmation,
         availabilitySummary: createEmployee.availability
           ? summariseAvailability(createEmployee.availability)
           : "No availability submitted yet — proposing will ask them to confirm.",
@@ -278,7 +280,12 @@ export default async function RosterPage({
           createForEmployee={createForEmployee}
           timezone={tz}
           industry={ctx.org.industry}
-          teamMembers={employees.map((e) => ({ id: e.id, fullName: e.fullName, roleTitle: e.roleTitle }))}
+          teamMembers={employees.map((e) => ({
+            id: e.id,
+            fullName: e.fullName,
+            roleTitle: e.roleTitle,
+            instrumentConfirmation: e.instrumentConfirmation,
+          }))}
         />
       </Suspense>
 

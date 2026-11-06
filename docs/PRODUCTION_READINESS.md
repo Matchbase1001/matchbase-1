@@ -79,6 +79,31 @@ Do not treat any of these as done because a local simulator exists.
 - Vault KMS before TFN, bank, or super capture is unlocked.
 - `OFFBOARDING_JOB_SECRET` or `CRON_SECRET` in the environment that runs the worker.
 
+## Award slice, 2026-11-05
+
+`npx tsc --noEmit` exit 0.
+
+`npx vitest run tests/unit/award-breaks.test.ts tests/unit/pay-rate.test.ts` — 27 passed.
+
+Browser, demo, signed in as Andy at Hybe: Ava Nguyen's employment tab saved MA000004 Retail Employee Level 1, part time, from 2026-07-01, and the page then read "No live minimum is attached." A new 09:00–17:00 shift for Ava showed "2 × 10 min paid rest · 30 min unpaid meal". An unassigned Store Manager shift showed that the job title was not used. No shift was saved.
+
+Full Vitest, production build, Playwright, and Supabase were not re-run for this slice.
+
+What this slice does:
+
+- Shift breaks come from a confirmed MA000004 ordinary arrangement. Job title and industry do not select the award.
+- A break plan that cannot place every required break is incomplete and is not saved.
+- Roster confirmation does not copy planned breaks onto the timesheet as time taken.
+- Pay selection refuses unreviewed catalogue rows, applies casual loading once, and keeps a higher agreed rate.
+- Classification changes are effective-dated and idempotent. Higher duties are stored and not calculated.
+- Migration `supabase/migrations/20261105000001_instrument_confirmation.sql` adds the columns. It has not been applied to a database.
+
+What this slice does not do:
+
+- It does not call the Fair Work Commission API. There is no credential and no invented endpoint.
+- It does not finish portal parity, notification delivery, payroll export, or the rest of Phases 1–3.
+- It does not make the major update complete.
+
 ## Next step
 
-Move cover planning and roster shortage reads onto `getWorkforceRepo()` inside a transaction, with the demo store forbidden when `APP_DATA_MODE=supabase`. Then re-check the employee portal's Supabase branch for offers, contracts, onboarding, and pay records. Update this file with the command and the result. Do not mark that work `verified in staging` from a demo run.
+Move cover planning and roster shortage reads onto `getWorkforceRepo()` inside a transaction, with the demo store forbidden when `APP_DATA_MODE=supabase`. Then re-check the employee portal's Supabase branch for offers, contracts, onboarding, and pay records. Connect `rateOnDate` to labour cost and payroll export only for dates covered by a validated catalogue row. Update this file with the command and the result. Do not mark that work `verified in staging` from a demo run.

@@ -95,6 +95,7 @@ export function CreateShiftSheet({
   employeeRole,
   availabilitySummary,
   industry = "",
+  instrumentConfirmation = null,
   teamMembers = [],
 }: {
   open: boolean;
@@ -110,9 +111,15 @@ export function CreateShiftSheet({
   employeeName?: string;
   employeeRole?: string;
   availabilitySummary?: string;
-  /** Organisation sector. Retail businesses and retail jobs use MA000004 breaks. */
+  /** Kept so callers can pass the organisation sector. It does not select an award. */
   industry?: string;
-  teamMembers?: { id: string; fullName: string; roleTitle: string }[];
+  instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
+  teamMembers?: {
+    id: string;
+    fullName: string;
+    roleTitle: string;
+    instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
+  }[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -135,10 +142,31 @@ export function CreateShiftSheet({
   const [notifyOnPublish, setNotifyOnPublish] = useState(true);
 
   const durationLabel = useMemo(() => formatDuration(from, to, allDay), [from, to, allDay]);
-  const breakPlan = useMemo(
-    () => planAwardBreaks({ industry, roleTitle: role, shiftMinutes: shiftSpanMinutes(from, to, allDay) }),
-    [industry, role, from, to, allDay],
-  );
+  const breakPlan = useMemo(() => {
+    const minutes = shiftSpanMinutes(from, to, allDay);
+    if (!assignees.length) return planAwardBreaks({ shiftMinutes: minutes, assigned: false, industry, roleTitle: role });
+    const plans = assignees.map((person) => {
+      const member = teamMembers.find((m) => m.id === person.id);
+      const confirmation = person.id === employeeId ? instrumentConfirmation : member?.instrumentConfirmation;
+      return planAwardBreaks({ shiftMinutes: minutes, assigned: true, confirmation, industry, roleTitle: role });
+    });
+    const first = plans[0]!;
+    const different = plans.some(
+      (plan) => plan.basis !== first.basis || plan.paidMinutes !== first.paidMinutes || plan.unpaidMinutes !== first.unpaidMinutes,
+    );
+    if (!different) return first;
+    return {
+      ...first,
+      awardId: null,
+      breaks: [],
+      paidMinutes: 0,
+      unpaidMinutes: 0,
+      complete: true,
+      provisional: false,
+      exception: null,
+      basis: "People on this shift have different confirmed arrangements. Breaks are planned per person when the shift is saved, not from the job title.",
+    };
+  }, [assignees, employeeId, from, to, allDay, industry, instrumentConfirmation, role, teamMembers]);
   const lockedToEmployee = Boolean(employeeId && employeeName);
   const qualifiedCount = teamMembers.length || (assignees.length ? 1 : 0);
 
@@ -348,7 +376,7 @@ export function CreateShiftSheet({
                           </ul>
                         </>
                       ) : (
-                        <p>This shift is not on the General Retail Industry Award, so breaks are not filled in automatically.</p>
+                        <p>{breakPlan.basis}</p>
                       )}
                     </div>
                   ) : null}

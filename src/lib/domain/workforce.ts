@@ -78,11 +78,79 @@ export interface Employee {
   maxWeeklyHours?: number;
   /** Effective-dated employment conditions used by the roster builder. Hard constraints are enforced; targets are preferences. */
   conditions?: EmploymentConditions;
+  /**
+   * Employer-confirmed instrument. Never inferred from industry or job title.
+   * Unknown coverage stays unresolved.
+   */
+  instrumentConfirmation?: InstrumentConfirmation;
+  /** How pay relates to the supported minimum. Absent means the rate is not derived from an award. */
+  contractPolicy?: ContractPolicy;
+  /** Approved classification and pay changes. Historical payslips are not rewritten from this list. */
+  classificationChanges?: ClassificationChange[];
   /** False/absent means hours/rest compliance is unverified, never assumed compliant. */
   rulesVerified?: boolean;
   version: number;
   createdAt: ISODate;
   updatedAt: ISODate;
+}
+
+export type InstrumentKind = "modern_award" | "enterprise_agreement" | "other" | "unresolved";
+
+export type InstrumentEmploymentCategory =
+  | "full_time"
+  | "part_time"
+  | "casual"
+  | "apprentice"
+  | "trainee"
+  | "junior";
+
+export type InstrumentReviewStatus = "unconfirmed" | "confirmed" | "review_required";
+
+/** What the employer confirmed. A job title is not a coverage decision. */
+export interface InstrumentConfirmation {
+  kind: InstrumentKind;
+  /** Only MA000004 is interpreted. Other codes stay unresolved. */
+  awardCode?: "MA000004";
+  classificationId?: string;
+  employmentCategory?: InstrumentEmploymentCategory;
+  /** Award-defined shiftwork. The ordinary retail break table does not apply. */
+  shiftwork?: boolean;
+  /** Date the confirmation takes effect (YYYY-MM-DD). Not the publication timestamp. */
+  effectiveFrom: string;
+  reviewStatus: InstrumentReviewStatus;
+  supportingNotes?: string;
+  confirmedAt?: string;
+  confirmedBy?: string;
+}
+
+export type ContractPolicyKind = "award_minimum" | "fixed_agreed" | "minimum_plus_cents" | "minimum_plus_percent";
+
+/**
+ * How the contractual hourly rate relates to the supported minimum.
+ * A fixed agreed rate is the rate to pay. Casual loading is not added to it again.
+ */
+export interface ContractPolicy {
+  kind: ContractPolicyKind;
+  agreedHourlyCents?: number;
+  extraCents?: number;
+  /** Percentage points in basis points. 1000 = 10%. Applied to the ordinary minimum before casual loading. */
+  extraPercentBps?: number;
+}
+
+export interface ClassificationChange {
+  id: ID;
+  idempotencyKey: string;
+  effectiveFrom: string;
+  classificationId: string;
+  employmentCategory: InstrumentEmploymentCategory;
+  shiftwork: boolean;
+  policy: ContractPolicy;
+  /** Recorded when requested. The higher-duties rate is not calculated. */
+  temporaryHigherDuties?: boolean;
+  reason: string;
+  status: "approved";
+  createdAt: ISODate;
+  createdBy: ID;
 }
 
 export interface EmploymentConditions {
@@ -304,6 +372,7 @@ export interface ShiftBreak {
   startsAt: ISODate;
   endsAt: ISODate;
   paid: boolean;
+  kind?: "rest" | "meal";
 }
 
 export interface ShiftDemand {
@@ -322,6 +391,8 @@ export interface ShiftDemand {
   timezone: string;
   requiredHeadcount: number;
   breaks: ShiftBreak[];
+  /** Why breaks are present, missing, or not planned. Empty breaks are not a taken meal. */
+  breakPlanNote?: string;
   status: ShiftStatus;
   revision: number;
   createdBy: ID;

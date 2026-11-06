@@ -1,12 +1,17 @@
 /**
- * Roster break entitlements from the business sector.
+ * Break entitlements for a confirmed instrument.
  *
- * General Retail Industry Award 2020 (MA000004) clause 16, Table 3:
+ * General Retail Industry Award 2020 (MA000004) clause 16, Table 3, ordinary hours:
  * https://awards.fairwork.gov.au/MA000004.html
  * Rest breaks are paid. Meal breaks are unpaid (minimum 30 minutes).
- * Breaks are not rostered in the first or last hour, and a rest break is not
- * combined with a meal break. A meal break starts before five hours of work.
+ * Breaks are not rostered in the first or last hour, a rest break is not
+ * combined with a meal break, and a meal break starts before five hours of work.
+ *
+ * Industry and job title do not select this table. Shiftwork, apprentices,
+ * trainees and juniors are not given the ordinary table.
  */
+
+import type { InstrumentConfirmation } from "@/lib/domain/workforce";
 
 export type AwardId = "MA000004";
 
@@ -26,23 +31,16 @@ export interface AwardBreakPlan {
   breaks: PlannedBreak[];
   paidMinutes: number;
   unpaidMinutes: number;
+  /** False when a required break could not be placed. The breaks array is then empty, not a partial plan. */
+  complete: boolean;
+  /** True only for an unassigned shift. It is not this person's entitlement. */
+  provisional: boolean;
+  exception: string | null;
 }
 
 const RETAIL_LABEL = "General Retail Industry Award (MA000004)";
 
-/** Retail award when the business sector is retail, or a mixed business is scheduling a retail job. */
-export function resolveBreakAward(industry: string, roleTitle: string): AwardId | null {
-  const sector = industry.toLowerCase();
-  const role = roleTitle.toLowerCase();
-  const sectorIsRetail = /\bretail\b/.test(sector) || sector.includes("ma000004") || sector.includes("ma00004");
-  const mixed =
-    /\bmulti-sector\b/.test(sector) ||
-    (sectorIsRetail && /\b(hospitality|health|healthcare|logistics|manufacturing|education)\b/.test(sector));
-  const roleIsRetail = /\bretail\b/.test(role) || /\b(store manager|shift supervisor|merchandiser|stock controller)\b/.test(role);
-  if (!mixed && sectorIsRetail) return "MA000004";
-  if (roleIsRetail) return "MA000004";
-  return null;
-}
+const ORDINARY_CATEGORIES = new Set(["full_time", "part_time", "casual"]);
 
 interface Spec {
   durationMinutes: number;
@@ -77,9 +75,10 @@ export function retailBreakSpecs(shiftMinutes: number): Spec[] {
   ];
 }
 
+/** Not combined: breaks must not overlap or abut. No extra spacing interval is added. */
 function conflicts(placed: PlannedBreak[], start: number, duration: number) {
-  const gap = 15;
-  return placed.some((p) => start < p.startOffsetMinutes + p.durationMinutes + gap && start + duration + gap > p.startOffsetMinutes);
+  const end = start + duration;
+  return placed.some((p) => start <= p.startOffsetMinutes + p.durationMinutes && end >= p.startOffsetMinutes);
 }
 
 function tryPlace(placed: PlannedBreak[], start: number, spec: Spec, earliest: number, latestEnd: number): boolean {
@@ -103,59 +102,153 @@ function scan(placed: PlannedBreak[], spec: Spec, from: number, to: number, pref
   }
 }
 
-/** Place Table 3 breaks inside the shift under clause 16.5. */
-export function placeRetailBreaks(shiftMinutes: number): PlannedBreak[] {
-  const specs = retailBreakSpecs(shiftMinutes);
-  if (!specs.length) return [];
-  const earliest = 60;
-  const latestEnd = shiftMinutes - 60;
-  if (latestEnd - earliest < 10) return [];
-
-  const placed: PlannedBreak[] = [];
-  const meals = specs.filter((s) => s.kind === "meal");
-  meals.forEach((meal, index) => {
-    const maxStart = Math.min(latestEnd - meal.durationMinutes, index === 0 ? 5 * 60 - meal.durationMinutes : latestEnd - meal.durationMinutes);
-    const preferred = index === 0 ? Math.floor(shiftMinutes * 0.45) : Math.floor(shiftMinutes * 0.72);
-    scan(placed, meal, earliest, Math.max(earliest, maxStart), preferred, earliest, latestEnd);
-  });
-
-  for (const rest of specs.filter((s) => s.kind === "rest")) {
-    const mid = Math.floor(shiftMinutes / 2);
-    const from = rest.half === "second" ? Math.max(earliest, mid) : earliest;
-    const to = rest.half === "first" ? Math.min(latestEnd - rest.durationMinutes, mid - rest.durationMinutes) : latestEnd - rest.durationMinutes;
-    const preferred = rest.half === "second" ? Math.floor(shiftMinutes * 0.75) : Math.floor(shiftMinutes * 0.28);
-    scan(placed, rest, from, Math.max(from, to), preferred, earliest, latestEnd);
-  }
-
-  return placed.sort((a, b) => a.startOffsetMinutes - b.startOffsetMinutes);
+export interface BreakPlacementResult {
+  ok: boolean;
+  breaks: PlannedBreak[];
+  required: number;
+  missing: number;
+  reason: string | null;
 }
 
-export function planAwardBreaks(input: { industry: string; roleTitle: string; shiftMinutes: number }): AwardBreakPlan {
-  const awardId = resolveBreakAward(input.industry, input.roleTitle);
-  if (awardId !== "MA000004") {
+/**
+ * Place Table 3 breaks. `bounds` is for tests that need a window too small to hold a required break.
+ * A failed placement returns no breaks, so a partial list cannot be treated as the entitlement.
+ */
+export function placeRetailBreaksChecked(
+  shiftMinutes: number,
+  bounds?: { earliest: number; latestEnd: number },
+): BreakPlacementResult {
+  const specs = retailBreakSpecs(shiftMinutes);
+  if (!specs.length) return { ok: true, breaks: [], required: 0, missing: 0, reason: null };
+  const earliest = bounds?.earliest ?? 60;
+  const latestEnd = bounds?.latestEnd ?? shiftMinutes - 60;
+  const placed: PlannedBreak[] = [];
+  if (latestEnd - earliest >= 10) {
+    const meals = specs.filter((s) => s.kind === "meal");
+    meals.forEach((meal, index) => {
+      const maxStart = Math.min(latestEnd - meal.durationMinutes, index === 0 ? 5 * 60 - meal.durationMinutes : latestEnd - meal.durationMinutes);
+      const preferred = index === 0 ? Math.floor(shiftMinutes * 0.45) : Math.floor(shiftMinutes * 0.72);
+      scan(placed, meal, earliest, Math.max(earliest, maxStart), preferred, earliest, latestEnd);
+    });
+
+    for (const rest of specs.filter((s) => s.kind === "rest")) {
+      const mid = Math.floor(shiftMinutes / 2);
+      const from = rest.half === "second" ? Math.max(earliest, mid) : earliest;
+      const to = rest.half === "first" ? Math.min(latestEnd - rest.durationMinutes, mid - rest.durationMinutes) : latestEnd - rest.durationMinutes;
+      const preferred = rest.half === "second" ? Math.floor(shiftMinutes * 0.75) : Math.floor(shiftMinutes * 0.28);
+      scan(placed, rest, from, Math.max(from, to), preferred, earliest, latestEnd);
+    }
+  }
+  const missing = specs.length - placed.length;
+  if (missing > 0) {
     return {
-      awardId: null,
-      awardLabel: "No award break table",
-      basis: input.industry.trim() || "Unspecified sector",
+      ok: false,
+      breaks: [],
+      required: specs.length,
+      missing,
+      reason: `Could not place ${missing} of ${specs.length} required breaks inside the shift without putting one in the first or last hour or combining a rest with a meal. Shorten the shift or change the times, then plan again.`,
+    };
+  }
+  return {
+    ok: true,
+    breaks: placed.sort((a, b) => a.startOffsetMinutes - b.startOffsetMinutes),
+    required: specs.length,
+    missing: 0,
+    reason: null,
+  };
+}
+
+/** Place Table 3 breaks inside the shift under clause 16.5. Returns [] when placement is incomplete. */
+export function placeRetailBreaks(shiftMinutes: number): PlannedBreak[] {
+  return placeRetailBreaksChecked(shiftMinutes).breaks;
+}
+
+function emptyPlan(basis: string, provisional: boolean): AwardBreakPlan {
+  return {
+    awardId: null,
+    awardLabel: "No award break table",
+    basis,
+    breaks: [],
+    paidMinutes: 0,
+    unpaidMinutes: 0,
+    complete: true,
+    provisional,
+    exception: null,
+  };
+}
+
+function ordinaryRetailConfirmed(confirmation: InstrumentConfirmation | null | undefined): boolean {
+  if (!confirmation || confirmation.reviewStatus !== "confirmed") return false;
+  if (confirmation.kind !== "modern_award" || confirmation.awardCode !== "MA000004") return false;
+  if (confirmation.shiftwork) return false;
+  return ORDINARY_CATEGORIES.has(confirmation.employmentCategory ?? "");
+}
+
+export function planAwardBreaks(input: {
+  shiftMinutes: number;
+  confirmation?: InstrumentConfirmation | null;
+  assigned?: boolean;
+  /** Ignored. Coverage is not inferred from a sector name or a job title. */
+  industry?: string;
+  roleTitle?: string;
+}): AwardBreakPlan {
+  const confirmation = input.confirmation ?? null;
+  if (!ordinaryRetailConfirmed(confirmation)) {
+    if (!input.assigned) {
+      return emptyPlan(
+        "Unassigned shift. No break entitlement is planned until the person assigned has a confirmed instrument. The job title was not used.",
+        true,
+      );
+    }
+    if (confirmation?.kind === "enterprise_agreement") {
+      return emptyPlan("An enterprise agreement is confirmed. Its break rules are not interpreted here.", false);
+    }
+    if (confirmation?.shiftwork) {
+      return emptyPlan("Award-defined shiftwork is confirmed. The ordinary MA000004 break table was not applied.", false);
+    }
+    if (confirmation?.employmentCategory && !ORDINARY_CATEGORIES.has(confirmation.employmentCategory)) {
+      return emptyPlan(
+        `${confirmation.employmentCategory} employees are not covered by the ordinary MA000004 break table implemented here.`,
+        false,
+      );
+    }
+    if (confirmation?.kind === "other") {
+      return emptyPlan("Another arrangement is confirmed. Its break rules are not interpreted here.", false);
+    }
+    return emptyPlan("This employee's award, agreement or other arrangement is not confirmed. No break entitlement was guessed.", false);
+  }
+
+  const placed = placeRetailBreaksChecked(input.shiftMinutes);
+  if (!placed.ok) {
+    return {
+      awardId: "MA000004",
+      awardLabel: RETAIL_LABEL,
+      basis: placed.reason ?? "A required break could not be placed.",
       breaks: [],
       paidMinutes: 0,
       unpaidMinutes: 0,
+      complete: false,
+      provisional: false,
+      exception: placed.reason,
     };
   }
-  const breaks = placeRetailBreaks(input.shiftMinutes);
-  const sectorRetail = /\bretail\b/i.test(input.industry) || /ma000004/i.test(input.industry);
+  const breaks = placed.breaks;
   return {
-    awardId,
+    awardId: "MA000004",
     awardLabel: RETAIL_LABEL,
-    basis: sectorRetail ? `Business sector · ${input.industry.trim()}` : `Job · ${input.roleTitle.trim()}`,
+    basis: "Confirmed MA000004 ordinary hours, clause 16 Table 3. Paid rest stays paid. The unpaid meal is planned, not evidence it was taken.",
     breaks,
     paidMinutes: breaks.filter((b) => b.paid).reduce((sum, b) => sum + b.durationMinutes, 0),
     unpaidMinutes: breaks.filter((b) => !b.paid).reduce((sum, b) => sum + b.durationMinutes, 0),
+    complete: true,
+    provisional: false,
+    exception: null,
   };
 }
 
 export function formatAwardBreakSummary(plan: AwardBreakPlan): string {
-  if (!plan.awardId) return `No automatic breaks for ${plan.basis}.`;
+  if (plan.exception) return plan.exception;
+  if (!plan.awardId) return plan.basis;
   if (!plan.breaks.length) return `No breaks · under 4 hours · ${plan.awardLabel}`;
   const paidRests = plan.breaks.filter((b) => b.paid);
   const meals = plan.breaks.filter((b) => !b.paid);

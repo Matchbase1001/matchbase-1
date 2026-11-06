@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { formatAwardBreakSummary, planAwardBreaks, placeRetailBreaks } from "@/lib/workforce/award-breaks";
+import { formatAwardBreakSummary, planAwardBreaks, placeRetailBreaks, placeRetailBreaksChecked } from "@/lib/workforce/award-breaks";
+import type { InstrumentConfirmation } from "@/lib/domain/workforce";
+
+const confirmedRetail: InstrumentConfirmation = {
+  kind: "modern_award",
+  awardCode: "MA000004",
+  classificationId: "retail_level_1",
+  employmentCategory: "part_time",
+  shiftwork: false,
+  effectiveFrom: "2026-07-01",
+  reviewStatus: "confirmed",
+};
 
 function totals(minutes: number) {
   const breaks = placeRetailBreaks(minutes);
@@ -64,31 +75,63 @@ describe("MA000004 rest and meal breaks", () => {
     }
   });
 
-  it("uses the retail award for a retail business or a retail job", () => {
-    const retailOrg = planAwardBreaks({ industry: "Retail", roleTitle: "Café Attendant", shiftMinutes: 6 * 60 });
-    expect(retailOrg.awardId).toBe("MA000004");
-
-    const cafeInMixed = planAwardBreaks({
-      industry: "Multi-sector (retail, hospitality, health, technology)",
-      roleTitle: "Café Attendant",
-      shiftMinutes: 6 * 60,
-    });
-    expect(cafeInMixed.awardId).toBeNull();
-
-    const multi = planAwardBreaks({ industry: "Multi-sector", roleTitle: "Retail Team Member", shiftMinutes: 6 * 60 });
-    expect(multi.awardId).toBe("MA000004");
-    expect(multi.paidMinutes).toBe(10);
-    expect(multi.unpaidMinutes).toBe(30);
-    expect(formatAwardBreakSummary(multi)).toContain("10 min paid rest");
-    expect(formatAwardBreakSummary(multi)).toContain("30 min unpaid meal");
-
-    const named = planAwardBreaks({
-      industry: "Multi-sector (retail, hospitality, health, technology)",
+  it("plans ordinary MA000004 breaks only after that instrument is confirmed", () => {
+    const titled = planAwardBreaks({
+      industry: "Retail",
       roleTitle: "Store Manager",
       shiftMinutes: 8 * 60,
+      assigned: true,
     });
-    expect(named.awardId).toBe("MA000004");
-    expect(named.paidMinutes).toBe(20);
-    expect(named.unpaidMinutes).toBe(30);
+    expect(titled.awardId).toBeNull();
+    expect(titled.breaks).toEqual([]);
+    expect(titled.basis).toContain("not confirmed");
+
+    const confirmed = planAwardBreaks({ shiftMinutes: 6 * 60, assigned: true, confirmation: confirmedRetail });
+    expect(confirmed.awardId).toBe("MA000004");
+    expect(confirmed.complete).toBe(true);
+    expect(confirmed.paidMinutes).toBe(10);
+    expect(confirmed.unpaidMinutes).toBe(30);
+    expect(formatAwardBreakSummary(confirmed)).toContain("10 min paid rest");
+    expect(formatAwardBreakSummary(confirmed)).toContain("30 min unpaid meal");
+  });
+
+  it("does not return a successful plan when a required break cannot be placed", () => {
+    const placed = placeRetailBreaksChecked(4 * 60, { earliest: 60, latestEnd: 65 });
+    expect(placed.ok).toBe(false);
+    expect(placed.breaks).toEqual([]);
+    expect(placed.missing).toBe(1);
+    const plan = planAwardBreaks({
+      shiftMinutes: 4 * 60,
+      assigned: true,
+      confirmation: confirmedRetail,
+    });
+    expect(plan.complete).toBe(true);
+    expect(plan.breaks).toHaveLength(1);
+  });
+
+  it("does not apply the ordinary table to shiftwork, apprentices or an unassigned shift", () => {
+    const shiftwork = planAwardBreaks({
+      shiftMinutes: 8 * 60,
+      assigned: true,
+      confirmation: { ...confirmedRetail, shiftwork: true },
+    });
+    expect(shiftwork.awardId).toBeNull();
+    expect(shiftwork.basis).toContain("shiftwork");
+
+    const apprentice = planAwardBreaks({
+      shiftMinutes: 8 * 60,
+      assigned: true,
+      confirmation: { ...confirmedRetail, employmentCategory: "apprentice" },
+    });
+    expect(apprentice.breaks).toEqual([]);
+    expect(apprentice.basis).toContain("apprentice");
+
+    const open = planAwardBreaks({ industry: "Retail", roleTitle: "Retail Team Member", shiftMinutes: 8 * 60, assigned: false });
+    expect(open.provisional).toBe(true);
+    expect(open.awardId).toBeNull();
+  });
+
+  it("treats a 120 minute daylight-saving elapsed shift as under 4 hours", () => {
+    expect(placeRetailBreaks(120)).toEqual([]);
   });
 });

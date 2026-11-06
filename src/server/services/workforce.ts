@@ -162,7 +162,8 @@ export function syncTimesheetFromConfirmedAssignment(
     timezone: shift.timezone,
     startsAt: assignment.startsAt,
     endsAt: assignment.endsAt,
-    breaks: shift.breaks.map((b) => ({ ...b })),
+    // Planned roster breaks are not evidence the break was taken, so they are not copied onto payable time.
+    breaks: [],
     unpaidBreakMinutes: undefined as number | undefined,
     unrostered: false,
     status,
