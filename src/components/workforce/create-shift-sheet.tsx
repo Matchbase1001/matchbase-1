@@ -144,11 +144,11 @@ export function CreateShiftSheet({
   const durationLabel = useMemo(() => formatDuration(from, to, allDay), [from, to, allDay]);
   const breakPlan = useMemo(() => {
     const minutes = shiftSpanMinutes(from, to, allDay);
-    if (!assignees.length) return planAwardBreaks({ shiftMinutes: minutes, assigned: false, industry, roleTitle: role });
+    if (!assignees.length) return planAwardBreaks({ shiftMinutes: minutes, assigned: false, industry, roleTitle: role, onDate: date });
     const plans = assignees.map((person) => {
       const member = teamMembers.find((m) => m.id === person.id);
       const confirmation = person.id === employeeId ? instrumentConfirmation : member?.instrumentConfirmation;
-      return planAwardBreaks({ shiftMinutes: minutes, assigned: true, confirmation, industry, roleTitle: role });
+      return planAwardBreaks({ shiftMinutes: minutes, assigned: true, confirmation, industry, roleTitle: role, onDate: date });
     });
     const first = plans[0]!;
     const different = plans.some(
@@ -166,7 +166,7 @@ export function CreateShiftSheet({
       exception: null,
       basis: "People on this shift have different confirmed arrangements. Breaks are planned per person when the shift is saved, not from the job title.",
     };
-  }, [assignees, employeeId, from, to, allDay, industry, instrumentConfirmation, role, teamMembers]);
+  }, [assignees, date, employeeId, from, to, allDay, industry, instrumentConfirmation, role, teamMembers]);
   const lockedToEmployee = Boolean(employeeId && employeeName);
   const qualifiedCount = teamMembers.length || (assignees.length ? 1 : 0);
 

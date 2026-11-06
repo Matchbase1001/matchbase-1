@@ -40,8 +40,8 @@ export default async function CandidateSettingsPage() {
             </p>
             <p className="text-[13px] text-muted-foreground">
               Profile details, qualifications, and availability live on{" "}
-              <Link href="/candidate/dashboard" className="text-primary hover:underline">
-                My Dashboard
+              <Link href="/candidate/profile" className="text-primary hover:underline">
+                Profile
               </Link>
               . Manage visibility and data on the{" "}
               <Link href="/candidate/privacy" className="text-primary hover:underline">

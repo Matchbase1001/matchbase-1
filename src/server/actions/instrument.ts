@@ -2,22 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 import type { ContractPolicy, InstrumentConfirmation, InstrumentEmploymentCategory, InstrumentKind } from "@/lib/domain/workforce";
-import { appendClassificationChange, assertSameOrg } from "@/lib/workforce/pay-rate";
+import { appendClassificationChange, assertSameOrg, isCalendarDate, wageChangeAppliesOn } from "@/lib/workforce/pay-rate";
 import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
 import { wf, workforceAudit } from "@/server/services/workforce";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CATEGORIES: InstrumentEmploymentCategory[] = ["full_time", "part_time", "casual", "apprentice", "trainee", "junior"];
 
-function requirePayAccess() {
+function requireInstrumentAccess() {
   return requireEmployer().then((ctx) => {
-    if (!ctx.can("roster:edit") && !ctx.can("payroll:manage_data")) {
-      throw new AuthorizationError("Your access doesn't include confirming an award or changing pay.");
+    const canEditPay = ctx.can("payroll:manage_data");
+    const canEditCoverage = canEditPay || ctx.can("roster:edit");
+    if (!canEditCoverage) {
+      throw new AuthorizationError("Your access doesn't include confirming an award.");
     }
-    return ctx;
+    return { ctx, canEditPay };
   });
 }
 
@@ -38,15 +39,15 @@ export async function confirmEmployeeInstrument(
   },
 ): Promise<ActionResult> {
   return run<undefined>(async () => {
-    const ctx = await requirePayAccess();
-    if (!DATE.test(input.effectiveFrom)) throw new UserFacingError("Enter the date this confirmation takes effect.");
+    const { ctx, canEditPay } = await requireInstrumentAccess();
+    if (!isCalendarDate(input.effectiveFrom)) throw new UserFacingError("Enter the date this confirmation takes effect.");
     if (input.kind === "modern_award" && input.awardCode !== "MA000004") {
       throw new UserFacingError("Only MA000004 can be confirmed as a modern award in this version. Leave coverage unresolved if another award applies.");
     }
     if (input.employmentCategory && !CATEGORIES.includes(input.employmentCategory)) {
       throw new UserFacingError("That employment category is not recognised.");
     }
-    const policy = readPolicy(input);
+    const policy = canEditPay ? readPolicy(input) : null;
     const state = wf();
     const employee = (state.employees ?? []).find((e) => e.id === employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
@@ -65,10 +66,37 @@ export async function confirmEmployeeInstrument(
       confirmedAt: new Date().toISOString(),
       confirmedBy: ctx.user.id,
     };
-    employee.instrumentConfirmation = confirmation;
-    employee.contractPolicy = policy;
-    if (policy.kind === "fixed_agreed" && policy.agreedHourlyCents != null) {
-      employee.hourlyRateCents = policy.agreedHourlyCents;
+    const today = new Date().toISOString().slice(0, 10);
+    const inForce =
+      employee.instrumentConfirmation?.reviewStatus === "confirmed" &&
+      employee.instrumentConfirmation.effectiveFrom <= today;
+    if (inForce && !wageChangeAppliesOn(input.effectiveFrom, today)) {
+      if (!canEditPay || !policy) {
+        throw new UserFacingError("A future change to a current arrangement needs payroll access. Today's coverage and wage were left as they are.");
+      }
+      if (!confirmation.employmentCategory) throw new UserFacingError("Choose the employment category for this change.");
+      const scheduled = appendClassificationChange(employee.classificationChanges, {
+        id: newId("cls"),
+        idempotencyKey: `confirm:${employee.id}:${input.effectiveFrom}:${confirmation.classificationId ?? ""}:${policy.kind}`,
+        effectiveFrom: input.effectiveFrom,
+        classificationId: confirmation.classificationId || employee.instrumentConfirmation?.classificationId || "unspecified",
+        employmentCategory: confirmation.employmentCategory,
+        shiftwork: Boolean(confirmation.shiftwork),
+        policy,
+        reason: confirmation.supportingNotes || "Future award confirmation",
+        status: "approved",
+        createdAt: new Date().toISOString(),
+        createdBy: ctx.user.id,
+      });
+      employee.classificationChanges = scheduled.changes;
+    } else {
+      employee.instrumentConfirmation = confirmation;
+      if (policy && wageChangeAppliesOn(input.effectiveFrom, today)) {
+        employee.contractPolicy = policy;
+        if (policy.kind === "fixed_agreed" && policy.agreedHourlyCents != null) {
+          employee.hourlyRateCents = policy.agreedHourlyCents;
+        }
+      }
     }
     employee.version += 1;
     employee.updatedAt = new Date().toISOString();
@@ -96,8 +124,9 @@ export async function approveClassificationChange(
   },
 ): Promise<ActionResult> {
   return run<undefined>(async () => {
-    const ctx = await requirePayAccess();
-    if (!DATE.test(input.effectiveFrom)) throw new UserFacingError("Enter the date this change takes effect.");
+    const { ctx, canEditPay } = await requireInstrumentAccess();
+    if (!canEditPay) throw new AuthorizationError("Changing classification or pay needs payroll access.");
+    if (!isCalendarDate(input.effectiveFrom)) throw new UserFacingError("Enter the date this change takes effect.");
     if (!input.classificationId.trim()) throw new UserFacingError("Enter the classification that matches the duties.");
     if (!input.reason.trim()) throw new UserFacingError("Record why the classification is changing.");
     if (!CATEGORIES.includes(input.employmentCategory)) throw new UserFacingError("That employment category is not recognised.");
@@ -137,8 +166,10 @@ export async function approveClassificationChange(
       createdBy: ctx.user.id,
     });
     employee.classificationChanges = next.changes;
-    if (!next.duplicate && input.effectiveFrom <= new Date().toISOString().slice(0, 10) && policy.kind === "fixed_agreed" && policy.agreedHourlyCents != null) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (!next.duplicate && wageChangeAppliesOn(input.effectiveFrom, today) && policy.kind === "fixed_agreed" && policy.agreedHourlyCents != null) {
       employee.hourlyRateCents = policy.agreedHourlyCents;
+      employee.contractPolicy = policy;
     }
     employee.version += 1;
     employee.updatedAt = new Date().toISOString();

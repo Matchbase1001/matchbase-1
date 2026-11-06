@@ -117,7 +117,7 @@ export function AttendanceClockPanel({
   // Server evidence + unsynced local ops. Pending never claimed as server-saved.
   const derived = deriveAttendanceState([...serverEvents, ...localHints]);
 
-  const punch = (kind: AttendanceEventKind) => {
+  const punch = (kind: AttendanceEventKind, breakPaid?: boolean) => {
     const valid = validateAttendanceOp(derived, kind);
     if (!valid.ok) {
       toast.error(valid.error);
@@ -130,7 +130,7 @@ export function AttendanceClockPanel({
         kind,
         assignmentId,
         workplaceId,
-        breakPaid: kind === "break_start" ? false : undefined,
+        breakPaid: kind === "break_start" ? breakPaid === true : undefined,
       });
       refreshLocal();
       toast.message(
@@ -139,7 +139,9 @@ export function AttendanceClockPanel({
           : kind === "clock_out"
             ? "Clock out queued"
             : kind === "break_start"
-              ? "Break start queued"
+              ? breakPaid
+                ? "Paid rest queued"
+                : "Unpaid meal queued"
               : "Break end queued",
         { description: navigator.onLine ? "Syncing…" : "Will sync when you are back online. Not server-saved yet." },
       );
@@ -172,11 +174,25 @@ export function AttendanceClockPanel({
         </p>
         <p className="text-xs text-muted-foreground">Timezone: {timezone.replace(/_/g, " ")}</p>
         <div className="flex flex-wrap gap-2 pt-1">
-          {(ACTION_FOR_STATE[derived] ?? []).map((a) => (
-            <Button key={a.kind} size="sm" variant="secondary" disabled={pending} onClick={() => punch(a.kind)}>
-              {a.label}
-            </Button>
-          ))}
+          {derived === "clocked_in" ? (
+            <>
+              <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("break_start", true)}>
+                Start paid rest
+              </Button>
+              <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("break_start", false)}>
+                Start unpaid meal
+              </Button>
+              <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("clock_out")}>
+                Clock out
+              </Button>
+            </>
+          ) : (
+            (ACTION_FOR_STATE[derived] ?? []).map((a) => (
+              <Button key={a.kind} size="sm" variant="secondary" disabled={pending} onClick={() => punch(a.kind)}>
+                {a.label}
+              </Button>
+            ))
+          )}
           <Button size="sm" variant="ghost" asChild>
             <Link href={timeViewHref}>Time history</Link>
           </Button>
@@ -200,11 +216,25 @@ export function AttendanceClockPanel({
         Workplace time · {timezone.replace(/_/g, " ")}. Queued punches are not server-saved until sync succeeds.
       </p>
       <div className="flex flex-wrap gap-2">
-        {(ACTION_FOR_STATE[derived] ?? []).map((a) => (
-          <Button key={a.kind} size="sm" disabled={pending} onClick={() => punch(a.kind)}>
-            {pending ? "Working…" : a.label}
-          </Button>
-        ))}
+        {derived === "clocked_in" ? (
+          <>
+            <Button size="sm" disabled={pending} onClick={() => punch("break_start", true)}>
+              Start paid rest
+            </Button>
+            <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("break_start", false)}>
+              Start unpaid meal
+            </Button>
+            <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("clock_out")}>
+              Clock out
+            </Button>
+          </>
+        ) : (
+          (ACTION_FOR_STATE[derived] ?? []).map((a) => (
+            <Button key={a.kind} size="sm" disabled={pending} onClick={() => punch(a.kind)}>
+              {pending ? "Working…" : a.label}
+            </Button>
+          ))
+        )}
         <Button size="sm" variant="secondary" asChild>
           <Link href={timeViewHref}>Planned vs actual</Link>
         </Button>

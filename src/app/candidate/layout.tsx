@@ -8,7 +8,7 @@ import { ThemeToggle } from "@/components/theme";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { memberHasHiringAccess, memberHasTeamsManageAccess, orgProductEntitlements } from "@/lib/products/access";
-import { redirectEmployerAwayFromCandidateShell } from "@/lib/products/routing";
+import { hasWorkPortalMembership, redirectEmployerAwayFromCandidateShell } from "@/lib/products/routing";
 import { getEmployerContext, getSessionUser } from "@/server/auth/session";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
@@ -70,7 +70,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     const employments = (state.employees ?? []).filter((e) => e.userId === user.id || (candidate && e.candidateId === candidate.id));
     const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
     hasLiveEmployment = liveEmployments.length > 0;
-    teamsUnlocked = liveEmployments.some((e) => e.status === "active");
+    teamsUnlocked = hasWorkPortalMembership(employments.map((e) => e.status));
     const acceptedOffer = candidate
       ? (state.offers ?? []).some((o) => o.status === "accepted" && state.applications.some((a) => a.id === o.applicationId && a.candidateId === candidate.id))
       : false;
@@ -113,7 +113,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     };
     const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
     hasLiveEmployment = liveEmployments.length > 0;
-    teamsUnlocked = liveEmployments.some((e) => e.status === "active");
+    teamsUnlocked = hasWorkPortalMembership(employments.map((e) => e.status));
     stage = liveEmployments.some((e) => e.status === "active")
       ? "working"
       : liveEmployments.length

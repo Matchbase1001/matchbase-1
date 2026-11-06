@@ -104,6 +104,29 @@ What this slice does not do:
 - It does not finish portal parity, notification delivery, payroll export, or the rest of Phases 1–3.
 - It does not make the major update complete.
 
+## Access and destination slice, 2026-11-06
+
+Local only. Not staging.
+
+`npx tsc --noEmit` exit 0.
+
+`npx vitest run tests/unit/award-breaks.test.ts tests/unit/pay-rate.test.ts tests/unit/today-tasks.test.ts tests/unit/work-portal.test.ts` — 34 passed.
+
+What this slice does:
+
+- My work opens for onboarding, pending, ended, and inactive employment. Workplace chat still requires an active employment.
+- Pay policy and classification changes require `payroll:manage_data`. A future confirmation does not replace today's wage or an in-force arrangement.
+- Break planning and rate selection ignore a confirmation before its effective date. Shift edits replan breaks. Copying a week does not copy the previous person's breaks onto an unassigned draft.
+- Clocking offers a paid rest and an unpaid meal instead of one unpaid break.
+- Teams search opens grouped people, shifts, and requests. Time & attendance stays on `/employer/time`. The requirement simulator opens on `/employer/simulator` in demo mode. Profile mounts CV upload and no longer links Message to the person's own inbox. Settings links Profile, not the dashboard.
+- One understaffed shift is one Team overview task, linked with `shiftId`.
+
+What this slice does not do:
+
+- It does not finish UX-001 through UX-077. See `docs/UX_IMPLEMENTATION_MATRIX.md`.
+- It does not move supported journeys off the demo store.
+- Full Vitest, production build, Playwright, and Supabase were not re-run.
+
 ## Next step
 
-Move cover planning and roster shortage reads onto `getWorkforceRepo()` inside a transaction, with the demo store forbidden when `APP_DATA_MODE=supabase`. Then re-check the employee portal's Supabase branch for offers, contracts, onboarding, and pay records. Connect `rateOnDate` to labour cost and payroll export only for dates covered by a validated catalogue row. Update this file with the command and the result. Do not mark that work `verified in staging` from a demo run.
+Continue the matrix from the incomplete rows: four-workspace shell, All tools, the four homes, and then production reads that do not call `db()` or `wf()` when `APP_DATA_MODE=supabase`. Do not mark that work verified in staging from a demo run.

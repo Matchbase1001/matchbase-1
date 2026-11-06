@@ -51,6 +51,19 @@ export interface RateImportResult {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** A real calendar date, not only a YYYY-MM-DD shape. */
+export function isCalendarDate(value: string): boolean {
+  if (!DATE.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month! - 1 && date.getUTCDate() === day;
+}
+
+/** A future effective date must not replace the wage used today. */
+export function wageChangeAppliesOn(effectiveFrom: string, today: string): boolean {
+  return isCalendarDate(effectiveFrom) && isCalendarDate(today) && effectiveFrom <= today;
+}
+
 export function assertSameOrg(actorOrgId: string, employeeOrgId: string): { ok: true } | { ok: false; error: string } {
   if (actorOrgId !== employeeOrgId) return { ok: false, error: "That employee is in another organisation." };
   return { ok: true };
@@ -135,7 +148,10 @@ export function selectHourlyRate(input: {
   }
   if (!confirmation.classificationId) return unresolved("Classification is missing. No wage was guessed.");
   if (!input.policy) return unresolved("A contractual policy is missing. No wage was guessed.");
-  if (!DATE.test(input.onDate)) return unresolved("The work date is not a calendar date. Today's rate was not used.");
+  if (!isCalendarDate(input.onDate)) return unresolved("The work date is not a calendar date. Today's rate was not used.");
+  if (confirmation.effectiveFrom > input.onDate) {
+    return unresolved("This confirmation starts later. The current wage was not changed.");
+  }
 
   const entry = catalogueEntryOn(input.entries, confirmation.classificationId, category, input.onDate);
   const agreedOnly =

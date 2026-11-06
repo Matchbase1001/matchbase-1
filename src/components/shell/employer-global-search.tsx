@@ -20,7 +20,7 @@ export function EmployerGlobalSearch() {
 
   return (
     <form
-      action={teams ? "/employer/employees" : "/employer/candidates"}
+      action={teams ? "/employer/search" : "/employer/candidates"}
       role="search"
       className="relative max-w-md flex-1"
     >

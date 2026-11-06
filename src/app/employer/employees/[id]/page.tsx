@@ -140,9 +140,10 @@ export default async function TeamMemberPage({
           <InstrumentConfirmationForm
             employeeId={employee.id}
             confirmation={employee.instrumentConfirmation}
-            policy={employee.contractPolicy}
-            changes={employee.classificationChanges}
+            policy={canViewPayroll ? employee.contractPolicy : undefined}
+            changes={canViewPayroll ? employee.classificationChanges : undefined}
             canEdit={ctx.can("roster:edit") || ctx.can("payroll:manage_data")}
+            canEditPay={ctx.can("payroll:manage_data")}
           />
         </div>
       ) : null}

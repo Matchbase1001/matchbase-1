@@ -129,6 +129,15 @@ describe("MA000004 rest and meal breaks", () => {
     const open = planAwardBreaks({ industry: "Retail", roleTitle: "Retail Team Member", shiftMinutes: 8 * 60, assigned: false });
     expect(open.provisional).toBe(true);
     expect(open.awardId).toBeNull();
+
+    const beforeStart = planAwardBreaks({
+      shiftMinutes: 8 * 60,
+      assigned: true,
+      confirmation: confirmedRetail,
+      onDate: "2026-06-01",
+    });
+    expect(beforeStart.breaks).toEqual([]);
+    expect(beforeStart.basis).toContain("2026-07-01");
   });
 
   it("treats a 120 minute daylight-saving elapsed shift as under 4 hours", () => {

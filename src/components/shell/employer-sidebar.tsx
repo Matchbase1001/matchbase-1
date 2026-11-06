@@ -71,15 +71,15 @@ const ITEMS: Record<ProductId, NavItem[]> = {
   hiring: [
     { key: "dashboard", label: "Home", icon: LayoutDashboard, href: "/employer/dashboard" },
     { key: "jobs", label: "Jobs", icon: BriefcaseBusiness },
-    { key: "candidates", label: "Candidates", icon: UsersRound, activePrefixes: ["/employer/talent-pool", "/employer/candidates"] },
+    { key: "candidates", label: "Applicants", icon: UsersRound, activePrefixes: ["/employer/talent-pool", "/employer/candidates"] },
     { key: "interviews", label: "Interviews", icon: CalendarDays },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages", exact: true },
   ],
   teams: [
     { key: "teams-home", label: "Home", icon: LayoutDashboard, href: "/employer/teams" },
     { key: "roster", label: "Schedule", icon: CalendarDays },
-    { key: "employees", label: "My Team", icon: UsersRound },
-    { key: "time", label: "Time", icon: Clock, href: "/employer/time", activePrefixes: ["/employer/timesheets", "/employer/time"] },
+    { key: "employees", label: "People", icon: UsersRound },
+    { key: "time", label: "Time & attendance", icon: Clock, href: "/employer/time", activePrefixes: ["/employer/timesheets", "/employer/time"] },
     { key: "payroll", label: "Payroll", icon: CreditCard, activePrefixes: ["/employer/payroll"] },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages/team", badgeKey: "teamMessages" },
     { key: "requests", label: "Requests", icon: ClipboardList, href: "/employer/requests?tab=workplace" },

@@ -27,11 +27,20 @@ export const TEAMS_LOCKED_MESSAGE =
 export const TEAMS_LOCKED_HREF = "/candidate/dashboard?teams=locked";
 
 /**
- * Active team membership only. Applications, interviews, pending offers,
- * and employments that are still onboarding do not unlock Teams.
+ * Live roster, clocking, and workplace chat. Onboarding and ended employments do not qualify.
  */
 export function hasActiveTeamMembership(statuses: readonly (string | undefined | null)[]): boolean {
   return statuses.some((status) => status === "active");
+}
+
+/**
+ * My work portal: getting started, active work, or past employment.
+ * This does not grant workplace chat or live roster actions.
+ */
+export function hasWorkPortalMembership(statuses: readonly (string | undefined | null)[]): boolean {
+  return statuses.some(
+    (status) => status === "active" || status === "onboarding" || status === "pending" || status === "ended" || status === "inactive",
+  );
 }
 
 export const PRODUCT_LAST_PATH_KEY: Record<ProductId, string> = {
@@ -76,7 +85,7 @@ export function isHiringPath(pathname: string, search = ""): boolean {
   if (pathname.startsWith("/employer/requests")) {
     return new URLSearchParams(search.replace(/^\?/, "")).get("tab") === "hiring";
   }
-  return /^\/employer\/(hiring|dashboard|jobs|candidates|talent-pool|interviews|messages)(\/|$)/.test(pathname);
+  return /^\/employer\/(hiring|dashboard|jobs|candidates|talent-pool|interviews|messages|simulator)(\/|$)/.test(pathname);
 }
 
 /** Paths that belong to Teams → Manage team (employer). */
@@ -90,7 +99,7 @@ export function isTeamsManagePath(pathname: string, search = ""): boolean {
   if (pathname.startsWith("/employer/requests")) {
     return new URLSearchParams(search.replace(/^\?/, "")).get("tab") !== "hiring";
   }
-  return /^\/employer\/(teams|roster|employees|timesheets|time|payroll)(\/|$)/.test(pathname);
+  return /^\/employer\/(teams|roster|employees|timesheets|time|payroll|search)(\/|$)/.test(pathname);
 }
 
 /** Personal Job Search (candidate) — independent of employer products. */

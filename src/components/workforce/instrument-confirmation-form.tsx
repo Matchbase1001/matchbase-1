@@ -32,12 +32,15 @@ export function InstrumentConfirmationForm({
   policy,
   changes,
   canEdit,
+  canEditPay = false,
 }: {
   employeeId: string;
   confirmation?: InstrumentConfirmation;
   policy?: ContractPolicy;
   changes?: ClassificationChange[];
   canEdit: boolean;
+  /** Payroll data permission. Roster editing can confirm coverage and must not see or write pay. */
+  canEditPay?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -147,23 +150,31 @@ export function InstrumentConfirmationForm({
               <Field label="Effective from" htmlFor="instrument-from">
                 <Input id="instrument-from" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
               </Field>
-              <Field label="Contractual policy" htmlFor="instrument-policy">
-                <Select id="instrument-policy" value={policyKind} onChange={(e) => setPolicyKind(e.target.value as ContractPolicy["kind"])}>
-                  <option value="award_minimum">Supported minimum, when validated</option>
-                  <option value="fixed_agreed">Fixed agreed hourly rate</option>
-                  <option value="minimum_plus_cents">Minimum plus a fixed amount</option>
-                  <option value="minimum_plus_percent">Minimum plus a percentage</option>
-                </Select>
-              </Field>
-              <Field label="Agreed hourly rate (AUD)" htmlFor="instrument-rate">
-                <Input id="instrument-rate" inputMode="decimal" value={agreed} onChange={(e) => setAgreed(e.target.value)} placeholder="Leave blank unless agreed" />
-              </Field>
-              <Field label="Extra amount (AUD per hour)" htmlFor="instrument-extra">
-                <Input id="instrument-extra" inputMode="decimal" value={extraDollars} onChange={(e) => setExtraDollars(e.target.value)} placeholder="For minimum plus an amount" />
-              </Field>
-              <Field label="Extra percent" htmlFor="instrument-percent">
-                <Input id="instrument-percent" inputMode="decimal" value={extraPercent} onChange={(e) => setExtraPercent(e.target.value)} placeholder="For minimum plus a percentage" />
-              </Field>
+              {canEditPay ? (
+                <Field label="Contractual policy" htmlFor="instrument-policy">
+                  <Select id="instrument-policy" value={policyKind} onChange={(e) => setPolicyKind(e.target.value as ContractPolicy["kind"])}>
+                    <option value="award_minimum">Supported minimum, when validated</option>
+                    <option value="fixed_agreed">Fixed agreed hourly rate</option>
+                    <option value="minimum_plus_cents">Minimum plus a fixed amount</option>
+                    <option value="minimum_plus_percent">Minimum plus a percentage</option>
+                  </Select>
+                </Field>
+              ) : null}
+              {canEditPay && policyKind === "fixed_agreed" ? (
+                <Field label="Agreed hourly rate (AUD)" htmlFor="instrument-rate">
+                  <Input id="instrument-rate" inputMode="decimal" value={agreed} onChange={(e) => setAgreed(e.target.value)} />
+                </Field>
+              ) : null}
+              {canEditPay && policyKind === "minimum_plus_cents" ? (
+                <Field label="Extra amount (AUD per hour)" htmlFor="instrument-extra">
+                  <Input id="instrument-extra" inputMode="decimal" value={extraDollars} onChange={(e) => setExtraDollars(e.target.value)} />
+                </Field>
+              ) : null}
+              {canEditPay && policyKind === "minimum_plus_percent" ? (
+                <Field label="Extra percent" htmlFor="instrument-percent">
+                  <Input id="instrument-percent" inputMode="decimal" value={extraPercent} onChange={(e) => setExtraPercent(e.target.value)} />
+                </Field>
+              ) : null}
             </div>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={shiftwork} onChange={(e) => setShiftwork(e.target.checked)} />
@@ -176,15 +187,19 @@ export function InstrumentConfirmationForm({
               <Button type="button" disabled={pending} onClick={save}>
                 {pending ? "Saving…" : "Save coverage"}
               </Button>
-              <Button type="button" variant="secondary" disabled={pending || !confirmation || confirmation.reviewStatus !== "confirmed"} onClick={approveChange}>
-                Record classification change
-              </Button>
+              {canEditPay ? (
+                <Button type="button" variant="secondary" disabled={pending || !confirmation || confirmation.reviewStatus !== "confirmed"} onClick={approveChange}>
+                  Record classification change
+                </Button>
+              ) : (
+                <p className="text-sm text-muted-foreground">Pay policy and classification changes need payroll access. Coverage can be confirmed without seeing the wage.</p>
+              )}
             </div>
           </>
         ) : (
           <p className="text-sm text-muted-foreground">You can view this confirmation. Changing it needs roster or payroll access.</p>
         )}
-        {changes?.length ? (
+        {canEditPay && changes?.length ? (
           <ul className="space-y-1 text-sm text-muted-foreground">
             {changes.map((change) => (
               <li key={change.id}>
@@ -209,5 +224,19 @@ function describe(confirmation?: InstrumentConfirmation, policy?: ContractPolicy
       : "No live minimum is attached.";
   if (confirmation.kind === "enterprise_agreement") return `Enterprise agreement confirmed from ${confirmation.effectiveFrom}. Award rates are not applied. ${policyLabel}`;
   if (confirmation.kind === "other") return `Another arrangement is confirmed from ${confirmation.effectiveFrom}. ${policyLabel}`;
-  return `MA000004 ${confirmation.classificationId ?? "classification not set"} · ${confirmation.employmentCategory ?? "category not set"} from ${confirmation.effectiveFrom}. ${policyLabel}`;
+  const classification = CLASSIFICATIONS.find((item) => item.id === confirmation.classificationId)?.label ?? "classification not set";
+  const category =
+    confirmation.employmentCategory === "full_time"
+      ? "full time"
+      : confirmation.employmentCategory === "part_time"
+        ? "part time"
+        : confirmation.employmentCategory === "casual"
+          ? "casual"
+          : confirmation.employmentCategory === "apprentice" || confirmation.employmentCategory === "trainee" || confirmation.employmentCategory === "junior"
+            ? confirmation.employmentCategory
+            : "category not set";
+  const [year, month, day] = confirmation.effectiveFrom.split("-");
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const when = year && month && day ? `${Number(day)} ${months[Number(month) - 1] ?? month} ${year}` : confirmation.effectiveFrom;
+  return `MA000004 ${classification}, ${category}, from ${when}. ${policyLabel}`;
 }

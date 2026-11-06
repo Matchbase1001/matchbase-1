@@ -43,7 +43,10 @@ export default async function TeamsHomePage() {
   const mode = dataMode();
   const workforce = await loadOrgWorkforce(ctx.org.id);
   // Derived workplace tasks only (gaps, cover, time, starters, payroll). Demo read model for now.
-  const todayTasks = mode === "demo" ? employerTodayTasks(db(), ctx.org.id).filter((t) => t.kind !== "request_to_decide") : [];
+  const canSeePay = ctx.can("payroll:view") || ctx.can("payroll:manage_data");
+  const todayTasks = mode === "demo"
+    ? employerTodayTasks(db(), ctx.org.id).filter((t) => t.kind !== "request_to_decide" && (t.kind !== "payroll_blocked" || canSeePay))
+    : [];
 
   const openRequests =
     workforce != null
@@ -71,21 +74,25 @@ export default async function TeamsHomePage() {
     <>
       <PageHeader
         eyebrow="Matchbase Teams"
-        title="Today"
-        description="Shifts, requests, new starters and time that need a decision — Hiring stays in Matchbase Hiring."
+        title="Team overview"
+        description={`${ctx.org.name}. Shifts, requests, new starters and time that need a decision. Hiring stays in Hire people.`}
       />
 
       <SurfaceSection className="mb-6" title="What needs you" description="One row, one next action. Scheduling, attendance and payroll stay on their own records.">
-        {todayTasks.length === 0 && openRequests.length === 0 && starters.length === 0 && pendingTime.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing needs attention right now. Gaps, requests and time exceptions will appear here as they happen.</p>
+        {mode !== "demo" && workforce == null ? (
+          <p className="text-sm text-muted-foreground">Team records are not available in this data mode. This is not the same as a clear day.</p>
+        ) : todayTasks.length === 0 && openRequests.length === 0 && starters.length === 0 && pendingTime.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing needs attention right now. The schedule is the place to add the next shift.</p>
         ) : (
           <ul className="divide-y divide-border">
             {todayTasks.slice(0, 6).map((task) => (
               <li key={task.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                <Badge tone={task.severity === "high" ? "danger" : "neutral"}>{task.kind.replaceAll("_", " ")}</Badge>
+                <Badge tone={task.severity === "high" ? "danger" : "neutral"}>
+                  {task.kind === "shift_at_risk" ? "Needs cover" : task.kind === "time_to_approve" ? "Time" : task.kind === "payroll_blocked" ? "Payroll" : "Action"}
+                </Badge>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{task.title}</span>
-                  <span className="block truncate text-[13px] text-muted-foreground">{task.detail}</span>
+                  <span className="block text-sm font-medium">{task.title}</span>
+                  <span className="block text-sm text-muted-foreground">{task.detail}</span>
                 </span>
                 <Button asChild size="sm" variant="secondary">
                   <Link href={task.href}>{task.actionLabel}</Link>
@@ -96,8 +103,8 @@ export default async function TeamsHomePage() {
               <li key={r.id} className="flex flex-wrap items-center gap-3 py-2.5">
                 <Badge tone="warning">{r.kindLabel}</Badge>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{r.subjectLabel}</span>
-                  <span className="block truncate text-[13px] text-muted-foreground">{r.nextAction}</span>
+                  <span className="block text-sm font-medium">{r.subjectLabel}</span>
+                  <span className="block text-sm text-muted-foreground">{r.nextAction}</span>
                 </span>
                 <Button asChild size="sm" variant="secondary">
                   <Link href="/employer/requests?tab=workplace">Open requests</Link>
@@ -126,20 +133,6 @@ export default async function TeamsHomePage() {
         )}
       </SurfaceSection>
 
-      <div className="flex flex-wrap gap-2">
-        <Button asChild variant="secondary" size="sm">
-          <Link href="/employer/roster">Schedule</Link>
-        </Button>
-        <Button asChild variant="secondary" size="sm">
-          <Link href="/employer/employees">My Team</Link>
-        </Button>
-        <Button asChild variant="secondary" size="sm">
-          <Link href="/employer/time">Time</Link>
-        </Button>
-        <Button asChild variant="secondary" size="sm">
-          <Link href="/employer/payroll">Payroll</Link>
-        </Button>
-      </div>
     </>
   );
 }

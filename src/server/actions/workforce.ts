@@ -166,6 +166,7 @@ export async function createShift(input: {
       shiftMinutes,
       assigned: Boolean(employee),
       confirmation: employee?.instrumentConfirmation ?? null,
+      onDate: input.date,
     });
     if (!breakPlan.complete) {
       throw new UserFacingError(breakPlan.exception ?? "A required break could not be placed on this shift.");
@@ -324,6 +325,34 @@ export async function updateShift(input: {
     shift.startsAt = startsAt;
     shift.endsAt = endsAt;
     shift.requiredHeadcount = Math.max(1, input.requiredHeadcount);
+    const shiftMinutes = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000);
+    const people = assigneesNow
+      .map((a) => findEmployee(ctx.org.id, a.employeeId))
+      .filter((emp): emp is NonNullable<typeof emp> => Boolean(emp));
+    const plans = people.length
+      ? people.map((emp) =>
+          planAwardBreaks({
+            shiftMinutes,
+            assigned: true,
+            confirmation: emp.instrumentConfirmation,
+            onDate: input.date,
+          }),
+        )
+      : [planAwardBreaks({ shiftMinutes, assigned: false, onDate: input.date })];
+    const blocked = plans.find((plan) => !plan.complete);
+    if (blocked) throw new UserFacingError(blocked.exception ?? "A required break could not be placed on this shift.");
+    const first = plans[0]!;
+    const shared = plans.every((plan) => plan.basis === first.basis && plan.paidMinutes === first.paidMinutes && plan.unpaidMinutes === first.unpaidMinutes);
+    const chosen = shared ? first : null;
+    shift.breaks = (chosen?.breaks ?? []).map((b) => ({
+      startsAt: new Date(new Date(startsAt).getTime() + b.startOffsetMinutes * 60_000).toISOString(),
+      endsAt: new Date(new Date(startsAt).getTime() + (b.startOffsetMinutes + b.durationMinutes) * 60_000).toISOString(),
+      paid: b.paid,
+      kind: b.kind,
+    }));
+    shift.breakPlanNote = chosen
+      ? chosen.basis
+      : "People on this shift have different arrangements. Each person's plan is kept with their assignment rather than one shared roster break.";
     shift.revision++;
     shift.updatedAt = now();
     workforceAudit(ctx.org.id, ctx.user.id, "roster.shift_updated", shift.id, `revision ${shift.revision}`);
@@ -429,7 +458,8 @@ export async function copyRosterWeek(fromWeekMonday: string): Promise<ActionResu
         endsAt,
         timezone: shift.timezone || tz,
         requiredHeadcount: shift.requiredHeadcount,
-        breaks: shift.breaks.map((b) => ({ ...b })),
+        breaks: [],
+        breakPlanNote: "Copied as an unassigned draft. Breaks are planned again when someone is assigned. The previous person's plan was not copied.",
         status: "draft",
         revision: 1,
         createdBy: ctx.user.id,

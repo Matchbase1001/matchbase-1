@@ -1,6 +1,7 @@
 import "server-only";
 import type { DemoState } from "@/server/demo/state";
 import type { Employee } from "@/lib/domain/workforce";
+import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { shiftGaps, wf } from "./workforce";
 
 /**
@@ -31,14 +32,26 @@ export function employerTodayTasks(state: DemoState, orgId: string, now = new Da
   const tasks: WorkTask[] = [];
   for (const { shift, gaps } of shiftGaps(state, orgId)) {
     if (shift.status === "cancelled") continue;
-    for (const g of gaps) {
-      if (!isActiveShiftRisk(g.endsAt, now)) continue;
+    const activeGaps = gaps.filter((g) => isActiveShiftRisk(g.endsAt, now));
+    if (activeGaps.length) {
+      const workerMinutes = activeGaps.reduce((sum, g) => {
+        const minutes = Math.max(0, Math.round((new Date(g.endsAt).getTime() - new Date(g.startsAt).getTime()) / 60_000));
+        return sum + minutes * g.missing;
+      }, 0);
+      const hours = Math.round((workerMinutes / 60) * 10) / 10;
+      const intervals = activeGaps
+        .map((g) => `${fmtT(g.startsAt, shift.timezone)} – ${fmtT(g.endsAt, shift.timezone)} (${g.missing} short)`)
+        .join("; ");
+      const week = weekMondayParam(shift.startsAt, shift.timezone);
       tasks.push({
-        id: `gap_${shift.id}_${g.startsAt}`,
+        id: `gap_${shift.id}`,
         kind: "shift_at_risk",
-        title: `${g.missing} ${g.missing === 1 ? "person" : "people"} missing — ${shift.roleTitle}`,
-        detail: `${fmtT(g.startsAt, shift.timezone)} – ${fmtT(g.endsAt, shift.timezone)} at ${shift.workplaceLabel}. Only confirmed cover reduces this.`,
-        href: "/employer/roster", actionLabel: "Review cover plan", severity: "high", dueAt: g.startsAt,
+        title: `${shift.roleTitle} · ${hours} worker-hours uncovered`,
+        detail: `${intervals} at ${shift.workplaceLabel}. Only confirmed cover reduces this.`,
+        href: `/employer/roster?week=${week}&workplaceId=${shift.workplaceId}&shiftId=${shift.id}`,
+        actionLabel: "Review cover",
+        severity: "high",
+        dueAt: activeGaps[0]?.startsAt,
       });
     }
     for (const a of (s.shiftAssignments ?? []).filter((x) => x.shiftId === shift.id && x.status === "accepted")) {
@@ -58,7 +71,7 @@ export function employerTodayTasks(state: DemoState, orgId: string, now = new Da
       id: `ts_${t.id}`, kind: "time_to_approve",
       title: `Timesheet to approve — ${emp?.fullName ?? "Employee"}`,
       detail: `${fmtT(t.startsAt, t.timezone)} – ${fmtT(t.endsAt, t.timezone)}${t.unrostered ? " · unrostered time — needs review" : ""}`,
-      href: "/employer/timesheets", actionLabel: "Review timesheet", severity: "normal", dueAt: t.startsAt,
+      href: `/employer/payroll/timesheets/${t.employeeId}`, actionLabel: "Review timesheet", severity: "normal", dueAt: t.startsAt,
     });
   }
   for (const e of (s.employees ?? []).filter((e) => e.orgId === orgId && e.status === "onboarding")) {

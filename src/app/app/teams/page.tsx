@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { orgProductEntitlements, productsAvailableToMember } from "@/lib/products/access";
 import { TEAMS_RESPONSIBILITY_PREF_KEY } from "@/lib/products/types";
-import { PRODUCT_HOME, TEAMS_LOCKED_HREF, TEAMS_MANAGE_HOME, TEAMS_MY_WORK_HOME, hasActiveTeamMembership } from "@/lib/products/routing";
+import { PRODUCT_HOME, TEAMS_LOCKED_HREF, TEAMS_MANAGE_HOME, TEAMS_MY_WORK_HOME, hasWorkPortalMembership } from "@/lib/products/routing";
 import { getEmployerContext, getSessionUser } from "@/server/auth/session";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 
@@ -36,7 +36,7 @@ export default async function AppTeamsEntryPage() {
   }
 
   const employments = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
-  const hasMyWork = hasActiveTeamMembership(employments.map((e) => e.status)) && entitlementsTeams;
+  const hasMyWork = hasWorkPortalMembership(employments.map((e) => e.status)) && entitlementsTeams;
 
   if (hasMyWork && availableManage) {
     if (responsibilityPref === "manage") redirect(TEAMS_MANAGE_HOME);

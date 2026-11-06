@@ -253,6 +253,17 @@ describe("hourly rate selection", () => {
     expect(second.entries).toHaveLength(1);
   });
 
+  it("does not use a confirmation before its effective date", () => {
+    const early = selectHourlyRate({
+      confirmation,
+      policy: { kind: "award_minimum" },
+      entries: [],
+      onDate: "2025-12-01",
+    });
+    expect(early.status).toBe("unresolved");
+    expect(early.contractualHourlyCents).toBeNull();
+  });
+
   it("refuses an employee from another organisation", () => {
     expect(assertSameOrg("org_a", "org_b").ok).toBe(false);
     expect(assertSameOrg("org_a", "org_a").ok).toBe(true);

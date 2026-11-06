@@ -123,7 +123,9 @@ describe("employerTodayTasks stale gap filter", () => {
 
     expect(ids.some((id) => id.startsWith("gap_sh_past"))).toBe(false);
     expect(ids).not.toContain("confirm_asn_past");
-    expect(ids.some((id) => id.startsWith("gap_sh_future"))).toBe(true);
+    const futureGaps = tasks.filter((task) => task.id.startsWith("gap_sh_future"));
+    expect(futureGaps).toHaveLength(1);
+    expect(futureGaps[0]?.href).toContain("shiftId=sh_future");
     expect(ids).toContain("confirm_asn_future");
   });
 });

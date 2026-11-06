@@ -177,8 +177,9 @@ function emptyPlan(basis: string, provisional: boolean): AwardBreakPlan {
   };
 }
 
-function ordinaryRetailConfirmed(confirmation: InstrumentConfirmation | null | undefined): boolean {
+function ordinaryRetailConfirmed(confirmation: InstrumentConfirmation | null | undefined, onDate?: string): boolean {
   if (!confirmation || confirmation.reviewStatus !== "confirmed") return false;
+  if (onDate && confirmation.effectiveFrom > onDate) return false;
   if (confirmation.kind !== "modern_award" || confirmation.awardCode !== "MA000004") return false;
   if (confirmation.shiftwork) return false;
   return ORDINARY_CATEGORIES.has(confirmation.employmentCategory ?? "");
@@ -191,9 +192,14 @@ export function planAwardBreaks(input: {
   /** Ignored. Coverage is not inferred from a sector name or a job title. */
   industry?: string;
   roleTitle?: string;
+  /** Calendar date of the shift. A confirmation that starts later is not applied. */
+  onDate?: string;
 }): AwardBreakPlan {
   const confirmation = input.confirmation ?? null;
-  if (!ordinaryRetailConfirmed(confirmation)) {
+  if (confirmation && input.onDate && confirmation.effectiveFrom > input.onDate) {
+    return emptyPlan(`The confirmed arrangement starts ${confirmation.effectiveFrom}. It is not used for this shift.`, false);
+  }
+  if (!ordinaryRetailConfirmed(confirmation, input.onDate)) {
     if (!input.assigned) {
       return emptyPlan(
         "Unassigned shift. No break entitlement is planned until the person assigned has a confirmed instrument. The job title was not used.",

@@ -979,7 +979,7 @@ export default async function CandidateEmployeePage({
         </>
       ) : null}
 
-      {view === "team" && employee && employmentLive ? (
+      {view === "team" && employee && employee.status === "active" ? (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
             Workplace conversations with {orgName} only — separate from hiring messages. Team chat opens once your employment is activated by your employer.
@@ -1010,10 +1010,14 @@ export default async function CandidateEmployeePage({
           )}
         </div>
       ) : null}
-      {view === "team" && employee && employmentEnded ? (
+      {view === "team" && employee && employee.status !== "active" ? (
         <EmptyState
-          title="Team messaging closed"
-          description="Active team chat is not available after employment ends. Historical pay and documents remain under Employment & Pay."
+          title={employmentEnded ? "Team messaging closed" : "Team messaging is not open yet"}
+          description={
+            employmentEnded
+              ? "Active team chat is not available after employment ends. Historical pay and documents remain under Employment."
+              : "Onboarding tasks stay on Employment. Workplace chat opens when this employment is active."
+          }
         />
       ) : null}
 

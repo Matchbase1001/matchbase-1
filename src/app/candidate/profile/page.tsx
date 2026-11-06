@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ResumeUpload } from "@/components/candidate/resume-upload";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
 import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
 import { requireCandidate } from "@/server/auth/session";
@@ -17,8 +18,16 @@ export default async function ProfilePage() {
         photoUrl={candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
         demo={user.isDemo}
         editable
-        messageHref="/candidate/messages"
       />
+      <div className="mt-4">
+        <ResumeUpload
+          current={
+            candidate.resume
+              ? { fileName: candidate.resume.fileName, sizeBytes: candidate.resume.sizeBytes, uploadedAt: candidate.resume.uploadedAt }
+              : null
+          }
+        />
+      </div>
     </>
   );
 }
