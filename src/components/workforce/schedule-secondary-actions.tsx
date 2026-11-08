@@ -38,6 +38,7 @@ export function ScheduleSecondaryActions({
     roleTitle: string;
     availabilitySummary?: string;
     instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
+    arrangementChanges?: import("@/lib/domain/workforce").ClassificationChange[];
   } | null;
   timezone?: string;
   industry?: string;
@@ -46,6 +47,7 @@ export function ScheduleSecondaryActions({
     fullName: string;
     roleTitle: string;
     instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
+    arrangementChanges?: import("@/lib/domain/workforce").ClassificationChange[];
   }[];
 }) {
   const router = useRouter();
@@ -137,6 +139,7 @@ export function ScheduleSecondaryActions({
         availabilitySummary={createForEmployee?.availabilitySummary}
         industry={industry}
         instrumentConfirmation={createForEmployee?.instrumentConfirmation}
+        arrangementChanges={createForEmployee?.arrangementChanges}
         teamMembers={teamMembers}
       />
     </div>

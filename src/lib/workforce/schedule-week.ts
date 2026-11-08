@@ -231,7 +231,10 @@ export function buildScheduleWeekModel(input: {
           onDate: day,
         })
       : null;
-    const rate = dated?.contractualHourlyCents ?? employee?.hourlyRateCents;
+    const hasArrangement = Boolean(
+      employee && (employee.instrumentConfirmation || employee.contractPolicy || employee.classificationChanges?.length),
+    );
+    const rate = dated?.contractualHourlyCents != null ? dated.contractualHourlyCents : hasArrangement ? null : employee?.hourlyRateCents;
     if (rate == null || rate <= 0) {
       missingEmployeeIds.add(a.employeeId);
       unratedMinutes += minutes;

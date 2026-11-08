@@ -199,6 +199,7 @@ export default async function RosterPage({
         fullName: createEmployee.fullName,
         roleTitle: createEmployee.roleTitle,
         instrumentConfirmation: createEmployee.instrumentConfirmation,
+        arrangementChanges: (createEmployee.classificationChanges ?? []).map((change) => ({ ...change, policy: { kind: "award_minimum" as const }, reason: "" })),
         availabilitySummary: createEmployee.availability
           ? summariseAvailability(createEmployee.availability)
           : "No availability submitted yet — proposing will ask them to confirm.",
@@ -287,6 +288,7 @@ export default async function RosterPage({
             fullName: e.fullName,
             roleTitle: e.roleTitle,
             instrumentConfirmation: e.instrumentConfirmation,
+            arrangementChanges: (e.classificationChanges ?? []).map((change) => ({ ...change, policy: { kind: "award_minimum" as const }, reason: "" })),
           }))}
         />
       </Suspense>

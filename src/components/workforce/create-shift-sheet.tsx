@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form-controls";
 import { formatAwardBreakSummary, planAwardBreaks } from "@/lib/workforce/award-breaks";
+import { confirmationOnDate } from "@/lib/workforce/pay-rate";
 import { Checkbox, Switch } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { createShift, setShiftStatus } from "@/server/actions/workforce";
@@ -96,6 +97,7 @@ export function CreateShiftSheet({
   availabilitySummary,
   industry = "",
   instrumentConfirmation = null,
+  arrangementChanges = [],
   teamMembers = [],
 }: {
   open: boolean;
@@ -114,11 +116,13 @@ export function CreateShiftSheet({
   /** Kept so callers can pass the organisation sector. It does not select an award. */
   industry?: string;
   instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
+  arrangementChanges?: import("@/lib/domain/workforce").ClassificationChange[];
   teamMembers?: {
     id: string;
     fullName: string;
     roleTitle: string;
     instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
+    arrangementChanges?: import("@/lib/domain/workforce").ClassificationChange[];
   }[];
 }) {
   const router = useRouter();
@@ -147,7 +151,11 @@ export function CreateShiftSheet({
     if (!assignees.length) return planAwardBreaks({ shiftMinutes: minutes, assigned: false, industry, roleTitle: role, onDate: date });
     const plans = assignees.map((person) => {
       const member = teamMembers.find((m) => m.id === person.id);
-      const confirmation = person.id === employeeId ? instrumentConfirmation : member?.instrumentConfirmation;
+      const confirmation = confirmationOnDate(
+        person.id === employeeId ? instrumentConfirmation : member?.instrumentConfirmation,
+        person.id === employeeId ? arrangementChanges : member?.arrangementChanges,
+        date,
+      ).confirmation;
       return planAwardBreaks({ shiftMinutes: minutes, assigned: true, confirmation, industry, roleTitle: role, onDate: date });
     });
     const first = plans[0]!;
@@ -166,7 +174,7 @@ export function CreateShiftSheet({
       exception: null,
       basis: "People on this shift have different confirmed arrangements. Breaks are planned per person when the shift is saved, not from the job title.",
     };
-  }, [assignees, date, employeeId, from, to, allDay, industry, instrumentConfirmation, role, teamMembers]);
+  }, [arrangementChanges, assignees, date, employeeId, from, to, allDay, industry, instrumentConfirmation, role, teamMembers]);
   const lockedToEmployee = Boolean(employeeId && employeeName);
   const qualifiedCount = teamMembers.length || (assignees.length ? 1 : 0);
 

@@ -782,12 +782,18 @@ export default async function CandidateEmployeePage({
                   .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
                   .map((a) => {
                     const d = demandById.get(a.shiftId);
-                    const brk = d
-                      ? d.breaks.reduce(
-                          (s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0),
-                          0,
-                        )
-                      : 0;
+                    const ownBreaks = a.plannedBreaks?.length ? a.plannedBreaks : [];
+                    const breakText = ownBreaks.length
+                      ? ownBreaks
+                          .map((b) => {
+                            const minutes = Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000));
+                            const kind = b.kind === "meal" ? "meal" : b.kind === "rest" ? "rest" : "break";
+                            return `${minutes} min ${b.paid ? "paid" : "unpaid"} ${kind}`;
+                          })
+                          .join(" + ")
+                      : a.breakPlanNote
+                        ? a.breakPlanNote
+                        : "";
                     const focused = (assignmentId && a.id === assignmentId) || (shiftId && a.shiftId === shiftId);
                     const tz = d?.timezone ?? "Australia/Sydney";
                     const canSwap =
@@ -809,7 +815,7 @@ export default async function CandidateEmployeePage({
                         <span className={d?.status === "cancelled" ? "line-through" : undefined}>
                           {fmtShift(a.startsAt, tz)} – {fmtTime(a.endsAt, tz)} · {d?.roleTitle ?? employee.roleTitle} · {d?.workplaceLabel ?? ""}
                           {d ? ` · ${tz.replace(/_/g, " ")}` : ""}
-                          {brk ? ` · ${brk}m unpaid break` : ""} · <span className="font-medium">{a.status}</span>
+                          {breakText ? ` · ${breakText}` : ""} · <span className="font-medium">{a.status === "proposed" ? "Proposed" : a.status === "accepted" ? "Accepted" : a.status === "confirmed" ? "Confirmed" : a.status}</span>
                           {d?.status === "cancelled" ? " · shift cancelled by employer" : ""}
                         </span>
                         {a.status === "proposed" && employmentLive ? <AssignmentRespondButtons assignmentId={a.id} /> : null}

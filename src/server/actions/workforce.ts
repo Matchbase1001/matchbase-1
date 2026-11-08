@@ -162,10 +162,12 @@ export async function createShift(input: {
     }
 
     const shiftMinutes = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000);
+    const { confirmationOnDate } = await import("@/lib/workforce/pay-rate");
+    const applied = employee ? confirmationOnDate(employee.instrumentConfirmation, employee.classificationChanges, input.date) : null;
     const breakPlan = planAwardBreaks({
       shiftMinutes,
       assigned: Boolean(employee),
-      confirmation: employee?.instrumentConfirmation ?? null,
+      confirmation: applied?.confirmation ?? null,
       onDate: input.date,
     });
     if (!breakPlan.complete) {
@@ -322,9 +324,13 @@ export async function updateShift(input: {
       if (blocked) throw new UserFacingError(`${emp.fullName.split(/\s+/)[0] || emp.fullName}: ${blocked}`);
     }
     const { confirmationOnDate } = await import("@/lib/workforce/pay-rate");
+    const { shiftedAssignmentWindow } = await import("@/lib/workforce/shift-move");
+    const previousShift = { startsAt: shift.startsAt, endsAt: shift.endsAt };
+    const nextShift = { startsAt, endsAt };
     const planned = assigneesNow.map((assignment) => {
       const emp = findEmployee(ctx.org.id, assignment.employeeId);
-      const minutes = Math.max(0, Math.round((new Date(assignment.endsAt).getTime() - new Date(assignment.startsAt).getTime()) / 60_000));
+      const window = shiftedAssignmentWindow(assignment, previousShift, nextShift);
+      const minutes = Math.max(0, Math.round((new Date(window.endsAt).getTime() - new Date(window.startsAt).getTime()) / 60_000));
       const applied = emp ? confirmationOnDate(emp.instrumentConfirmation, emp.classificationChanges, input.date) : null;
       const plan = planAwardBreaks({
         shiftMinutes: minutes,
@@ -332,7 +338,7 @@ export async function updateShift(input: {
         confirmation: applied?.confirmation ?? null,
         onDate: input.date,
       });
-      return { assignment, plan };
+      return { assignment, plan, window };
     });
     const openPlan = planned.length
       ? null
@@ -357,8 +363,11 @@ export async function updateShift(input: {
         kind: b.kind,
       }));
     for (const row of planned) {
-      row.assignment.plannedBreaks = materialise(row.assignment.startsAt, row.plan);
+      row.assignment.startsAt = row.window.startsAt;
+      row.assignment.endsAt = row.window.endsAt;
+      row.assignment.plannedBreaks = materialise(row.window.startsAt, row.plan);
       row.assignment.breakPlanNote = row.plan.basis;
+      row.assignment.version += 1;
       row.assignment.updatedAt = now();
     }
     const first = planned[0]?.plan ?? openPlan;

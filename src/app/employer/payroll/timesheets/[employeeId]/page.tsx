@@ -28,14 +28,14 @@ export default async function EmployeeTimesheetWeekPage({
   searchParams,
 }: {
   params: Promise<{ employeeId: string }>;
-  searchParams: Promise<{ week?: string; timesheetId?: string }>;
+  searchParams: Promise<{ week?: string; timesheetId?: string; from?: string }>;
 }) {
   const ctx = await requireEmployer();
   if (!ctx.can("timesheets:create") && !ctx.can("timesheets:approve")) {
     throw new AuthorizationError(`Your access (${ctx.access.label}) doesn't include timesheet access.`);
   }
   const { employeeId } = await params;
-  const { week: weekParam, timesheetId: focusId } = await searchParams;
+  const { week: weekParam, timesheetId: focusId, from } = await searchParams;
   const workforce = await loadOrgWorkforce(ctx.org.id);
   const employee = workforce.employees.find((e) => e.id === employeeId);
   if (!employee) notFound();
@@ -105,6 +105,11 @@ export default async function EmployeeTimesheetWeekPage({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <PayrollMenuDropdown />
         <div className="flex flex-wrap gap-3 text-[13px]">
+          {from === "time" ? (
+            <Link href="/employer/time/review" className="font-medium text-[#0052cc] hover:underline dark:text-primary">
+              Time & attendance
+            </Link>
+          ) : null}
           <Link
             href={employerTimesheetsHref()}
             className="font-medium text-[#0052cc] hover:underline dark:text-primary"

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/misc";
 import { requireEmployer } from "@/server/auth/session";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
-import { searchWorkplaceRecords } from "@/lib/workforce/workplace-search";
+import { canReadWorkplaceRequests, searchWorkplaceRecords } from "@/lib/workforce/workplace-search";
 
 export const metadata: Metadata = { title: "Search" };
 
@@ -27,10 +27,17 @@ export default async function EmployerSearchPage({ searchParams }: { searchParam
   }
   const result = searchWorkplaceRecords({
     query: q,
+    orgId: ctx.org.id,
     access: {
       canViewPeople: ctx.can("employees:view"),
       canViewRoster: ctx.can("roster:view"),
-      canViewRequests: ctx.can("roster:view") || ctx.can("requests:approve"),
+      canViewRequests: canReadWorkplaceRequests({
+        rosterView: ctx.can("roster:view"),
+        rosterEdit: ctx.can("roster:edit"),
+        onboardingReview: ctx.can("onboarding:review"),
+        payrollView: ctx.can("payroll:view"),
+        timesheetsApprove: ctx.can("timesheets:approve"),
+      }),
       locations: ctx.access.locations,
     },
     employees: workforce.employees,

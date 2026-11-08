@@ -3,6 +3,9 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/misc";
 import { requireEmployer } from "@/server/auth/session";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
+import { weekMondayDate } from "@/lib/payroll/timesheet-week";
+import type { Employee, Timesheet } from "@/lib/domain/workforce";
+import type { MemberLocations } from "@/lib/domain/types";
 
 export const metadata: Metadata = { title: "Time & attendance" };
 
@@ -14,11 +17,18 @@ export default async function TimeReviewPage() {
     return <PageHeader title="Time & attendance" description="Your access does not include timesheets." />;
   }
   const workforce = await loadOrgWorkforce(ctx.org.id);
-  const mine = workforce.employees.find((employee) => employee.userId === ctx.user.id);
-  const rows = canApprove
-    ? workforce.timesheets.filter((timesheet) => timesheet.status === "submitted")
-    : workforce.timesheets.filter((timesheet) => mine && timesheet.employeeId === mine.id);
-  const names = new Map(workforce.employees.map((employee) => [employee.id, employee.fullName]));
+  const workplaces = ctx.org.workplaces ?? [];
+  const inScope = (employee: Employee) => employeeInLocation(employee, ctx.access.locations, workplaces);
+  const visibleEmployees = workforce.employees.filter((employee) => inScope(employee));
+  const visibleIds = new Set(visibleEmployees.map((employee) => employee.id));
+  const mine = visibleEmployees.find((employee) => employee.userId === ctx.user.id);
+  const rows = (
+    canApprove
+      ? workforce.timesheets.filter((timesheet) => timesheet.status === "submitted" && visibleIds.has(timesheet.employeeId))
+      : workforce.timesheets.filter((timesheet) => mine && timesheet.employeeId === mine.id)
+  );
+  const names = new Map(visibleEmployees.map((employee) => [employee.id, employee.fullName]));
+  const tz = ctx.org.settings.timezone || "Australia/Sydney";
   return (
     <div className="space-y-4">
       <PageHeader
@@ -40,14 +50,37 @@ export default async function TimeReviewPage() {
         <ul className="space-y-2 text-sm">
           {rows.map((timesheet) => (
             <li key={timesheet.id}>
-              <Link className="font-medium text-primary hover:underline" href={`/employer/payroll/timesheets/${timesheet.employeeId}`}>
+              <Link className="font-medium text-primary hover:underline" href={timesheetHref(timesheet, tz)}>
                 {names.get(timesheet.employeeId) ?? "Team member"}
               </Link>
-              <span className="text-muted-foreground"> · {canApprove ? "Needs approval" : timesheet.status === "submitted" ? "Waiting for approval" : "Draft"}</span>
+              <span className="text-muted-foreground"> · {timesheetQueueLabel(timesheet.status)}</span>
             </li>
           ))}
         </ul>
       )}
     </div>
   );
+}
+
+function employeeInLocation(
+  employee: Employee,
+  locations: MemberLocations,
+  workplaces: readonly { id: string; label: string }[],
+): boolean {
+  if (locations === "all") return true;
+  const labels = employee.workplaceIds.map((id) => workplaces.find((workplace) => workplace.id === id)?.label ?? "");
+  return labels.some((label) => locations.some((city) => label.toLowerCase().includes(city.trim().toLowerCase())));
+}
+
+function timesheetHref(timesheet: Timesheet, timeZone: string): string {
+  const week = weekMondayDate(timesheet.startsAt, timesheet.timezone || timeZone);
+  return `/employer/payroll/timesheets/${timesheet.employeeId}?week=${week}&timesheetId=${timesheet.id}&from=time`;
+}
+
+function timesheetQueueLabel(status: Timesheet["status"]): string {
+  if (status === "submitted") return "Needs approval";
+  if (status === "approved") return "Approved";
+  if (status === "returned") return "Returned";
+  if (status === "draft") return "Draft";
+  return "Recorded";
 }

@@ -5,6 +5,23 @@ import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 const LIMIT = 8;
 const MAX_QUERY = 80;
 
+/** Workplace requests. Hiring `requests:approve` is not this permission. */
+export function canReadWorkplaceRequests(permissions: {
+  rosterView: boolean;
+  rosterEdit: boolean;
+  onboardingReview: boolean;
+  payrollView: boolean;
+  timesheetsApprove: boolean;
+}): boolean {
+  return (
+    permissions.rosterView ||
+    permissions.rosterEdit ||
+    permissions.onboardingReview ||
+    permissions.payrollView ||
+    permissions.timesheetsApprove
+  );
+}
+
 export interface WorkplaceSearchAccess {
   canViewPeople: boolean;
   canViewRoster: boolean;
@@ -50,6 +67,7 @@ function statusLabel(status: string): string {
 
 export function searchWorkplaceRecords(input: {
   query: string;
+  orgId: string;
   access: WorkplaceSearchAccess;
   employees: readonly Employee[];
   workplaces: readonly { id: string; label: string }[];
@@ -61,9 +79,11 @@ export function searchWorkplaceRecords(input: {
   const q = cleanQuery(input.query);
   const empty = { people: [], shifts: [], requests: [] };
   if (!q) return empty;
-  const names = new Map(input.employees.map((employee) => [employee.id, employee.fullName]));
+  const employees = input.employees.filter((employee) => employee.orgId === input.orgId);
+  const shiftsInOrg = input.shifts.filter((shift) => shift.orgId === input.orgId);
+  const names = new Map(employees.map((employee) => [employee.id, employee.fullName]));
   const people = input.access.canViewPeople
-    ? input.employees
+    ? employees
         .filter((employee) => employee.fullName.toLowerCase().includes(q) || employee.roleTitle.toLowerCase().includes(q))
         .filter((employee) => employeeInScope(employee, input.access.locations, input.workplaces))
         .slice(0, LIMIT)
@@ -75,7 +95,7 @@ export function searchWorkplaceRecords(input: {
         }))
     : [];
   const shifts = input.access.canViewRoster
-    ? input.shifts
+    ? shiftsInOrg
         .filter((shift) => shift.status !== "cancelled")
         .filter((shift) => labelInScope(input.access.locations, shift.workplaceLabel))
         .filter((shift) => shift.roleTitle.toLowerCase().includes(q) || shift.workplaceLabel.toLowerCase().includes(q))
@@ -88,12 +108,12 @@ export function searchWorkplaceRecords(input: {
         }))
     : [];
   const personAllowed = (employeeId: string) => {
-    const employee = input.employees.find((item) => item.id === employeeId);
+    const employee = employees.find((item) => item.id === employeeId);
     return Boolean(employee && employeeInScope(employee, input.access.locations, input.workplaces));
   };
   const requests = input.access.canViewRequests
     ? [
-        ...input.employees.filter((employee) => personAllowed(employee.id)).flatMap((employee) =>
+        ...employees.filter((employee) => personAllowed(employee.id)).flatMap((employee) =>
           (employee.leave ?? [])
             .filter((leave) => leaveMatches(leave, employee, q))
             .map((leave) => ({
@@ -104,7 +124,7 @@ export function searchWorkplaceRecords(input: {
             })),
         ),
         ...input.swaps
-          .filter((swap) => personAllowed(swap.fromEmployeeId) && requestMatches(q, names.get(swap.fromEmployeeId), swap.status))
+          .filter((swap) => swap.orgId === input.orgId && personAllowed(swap.fromEmployeeId) && requestMatches(q, names.get(swap.fromEmployeeId), swap.status))
           .map((swap) => ({
             id: swap.id,
             title: "Shift swap",
@@ -112,7 +132,7 @@ export function searchWorkplaceRecords(input: {
             href: `/employer/requests?tab=workplace&highlight=${swap.id}`,
           })),
         ...input.extraHours
-          .filter((request) => personAllowed(request.employeeId) && requestMatches(q, names.get(request.employeeId), request.status))
+          .filter((request) => request.orgId === input.orgId && personAllowed(request.employeeId) && requestMatches(q, names.get(request.employeeId), request.status))
           .map((request) => ({
             id: request.id,
             title: "Extra hours",
@@ -120,7 +140,7 @@ export function searchWorkplaceRecords(input: {
             href: `/employer/requests?tab=workplace&highlight=${request.id}`,
           })),
         ...input.corrections
-          .filter((correction) => personAllowed(correction.employeeId) && requestMatches(q, names.get(correction.employeeId), correction.status))
+          .filter((correction) => correction.orgId === input.orgId && personAllowed(correction.employeeId) && requestMatches(q, names.get(correction.employeeId), correction.status))
           .map((correction) => ({
             id: correction.id,
             title: "Time correction",

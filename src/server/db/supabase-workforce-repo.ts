@@ -143,6 +143,8 @@ const SHIFT_ASSIGNMENT_COLUMNS = [
   "endsAt",
   "status",
   "version",
+  "plannedBreaks",
+  "breakPlanNote",
   "createdAt",
   "updatedAt",
 ] as const;
@@ -437,6 +439,8 @@ function assignmentToRpcPayload(assignment: ShiftAssignment): Record<string, unk
     ends_at: assignment.endsAt,
     status: assignment.status,
     version: assignment.version,
+    planned_breaks: assignment.plannedBreaks ?? [],
+    break_plan_note: assignment.breakPlanNote ?? null,
     created_at: assignment.createdAt,
     updated_at: assignment.updatedAt,
   };
