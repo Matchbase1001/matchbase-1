@@ -64,6 +64,20 @@ export function wageChangeAppliesOn(effectiveFrom: string, today: string): boole
   return isCalendarDate(effectiveFrom) && isCalendarDate(today) && effectiveFrom <= today;
 }
 
+/** Calendar date in a workplace timezone. Not UTC midnight. */
+export function localDateInZone(timeZone: string, instant = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(instant);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const day = parts.find((part) => part.type === "day")?.value;
+  return `${year}-${month}-${day}`;
+}
+
 export function assertSameOrg(actorOrgId: string, employeeOrgId: string): { ok: true } | { ok: false; error: string } {
   if (actorOrgId !== employeeOrgId) return { ok: false, error: "That employee is in another organisation." };
   return { ok: true };
@@ -212,28 +226,64 @@ export function selectHourlyRate(input: {
   };
 }
 
+function confirmationFromChange(change: ClassificationChange, base: InstrumentConfirmation | null | undefined): InstrumentConfirmation {
+  const kind = change.instrumentKind ?? base?.kind ?? "unresolved";
+  return {
+    kind,
+    awardCode: change.awardCode ?? base?.awardCode,
+    classificationId: change.classificationId,
+    employmentCategory: change.employmentCategory,
+    shiftwork: change.shiftwork,
+    effectiveFrom: change.effectiveFrom,
+    reviewStatus: kind === "unresolved" ? "unconfirmed" : "confirmed",
+    supportingNotes: change.reason,
+    confirmedAt: change.createdAt,
+    confirmedBy: change.createdBy,
+  };
+}
+
+/**
+ * Latest approved arrangement whose effective date is on or before the work date.
+ * A future row does not replace the current arrangement. Same-day rows use the later timestamp.
+ */
 export function confirmationOnDate(
   base: InstrumentConfirmation | null | undefined,
   changes: readonly ClassificationChange[] | undefined,
   onDate: string,
 ): { confirmation: InstrumentConfirmation | null; policy: ContractPolicy | null; temporaryHigherDuties: boolean } {
-  if (!base) return { confirmation: null, policy: null, temporaryHigherDuties: false };
-  const applicable = (changes ?? [])
-    .filter((change) => change.status === "approved" && change.effectiveFrom <= onDate)
-    .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1));
-  const change = applicable[0];
-  if (!change) return { confirmation: base, policy: null, temporaryHigherDuties: false };
-  return {
-    confirmation: {
-      ...base,
-      classificationId: change.classificationId,
-      employmentCategory: change.employmentCategory,
-      shiftwork: change.shiftwork,
+  const candidates: {
+    effectiveFrom: string;
+    createdAt: string;
+    confirmation: InstrumentConfirmation;
+    policy: ContractPolicy | null;
+    temporaryHigherDuties: boolean;
+  }[] = [];
+  if (base && base.reviewStatus === "confirmed" && base.effectiveFrom <= onDate) {
+    candidates.push({
+      effectiveFrom: base.effectiveFrom,
+      createdAt: base.confirmedAt ?? "",
+      confirmation: base,
+      policy: null,
+      temporaryHigherDuties: false,
+    });
+  }
+  for (const change of changes ?? []) {
+    if (change.status !== "approved" || change.effectiveFrom > onDate) continue;
+    candidates.push({
       effectiveFrom: change.effectiveFrom,
-    },
-    policy: change.policy,
-    temporaryHigherDuties: Boolean(change.temporaryHigherDuties),
-  };
+      createdAt: change.createdAt,
+      confirmation: confirmationFromChange(change, base),
+      policy: change.policy,
+      temporaryHigherDuties: Boolean(change.temporaryHigherDuties),
+    });
+  }
+  candidates.sort((a, b) => {
+    if (a.effectiveFrom !== b.effectiveFrom) return a.effectiveFrom < b.effectiveFrom ? 1 : -1;
+    return a.createdAt < b.createdAt ? 1 : -1;
+  });
+  const chosen = candidates[0];
+  if (!chosen) return { confirmation: null, policy: null, temporaryHigherDuties: false };
+  return { confirmation: chosen.confirmation, policy: chosen.policy, temporaryHigherDuties: chosen.temporaryHigherDuties };
 }
 
 export function rateOnDate(input: {
@@ -264,16 +314,33 @@ export function rateOnDate(input: {
   });
 }
 
+function arrangementPayload(change: ClassificationChange): string {
+  return JSON.stringify({
+    effectiveFrom: change.effectiveFrom,
+    classificationId: change.classificationId,
+    employmentCategory: change.employmentCategory,
+    shiftwork: change.shiftwork,
+    policy: change.policy,
+    instrumentKind: change.instrumentKind ?? null,
+    awardCode: change.awardCode ?? null,
+    temporaryHigherDuties: Boolean(change.temporaryHigherDuties),
+  });
+}
+
 export function appendClassificationChange(
   existing: readonly ClassificationChange[] | undefined,
   change: ClassificationChange,
-): { changes: ClassificationChange[]; duplicate: boolean } {
+): { changes: ClassificationChange[]; duplicate: boolean; conflict: boolean } {
   const list = existing ? [...existing] : [];
-  if (list.some((row) => row.idempotencyKey === change.idempotencyKey)) {
-    return { changes: list, duplicate: true };
+  const prior = list.find((row) => row.idempotencyKey === change.idempotencyKey);
+  if (prior) {
+    if (arrangementPayload(prior) !== arrangementPayload(change)) {
+      return { changes: list, duplicate: false, conflict: true };
+    }
+    return { changes: list, duplicate: true, conflict: false };
   }
   list.push(change);
-  return { changes: list, duplicate: false };
+  return { changes: list, duplicate: false, conflict: false };
 }
 
 interface ImportEvent {

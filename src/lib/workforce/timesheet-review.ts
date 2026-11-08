@@ -43,8 +43,9 @@ export function parseTimesheetReviewQuery(
     return Array.isArray(v) ? v[0] : v;
   };
   const statusRaw = one("status");
+  const normalised = statusRaw === "submitted" ? "pending" : statusRaw;
   const status: TimesheetFilter =
-    statusRaw && STATUS_IDS.includes(statusRaw as TimesheetFilter) ? (statusRaw as TimesheetFilter) : "all";
+    normalised && STATUS_IDS.includes(normalised as TimesheetFilter) ? (normalised as TimesheetFilter) : "all";
   const from = one("from");
   const to = one("to");
   const workplace = one("workplace")?.trim() || undefined;

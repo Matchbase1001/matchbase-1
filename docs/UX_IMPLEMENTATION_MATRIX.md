@@ -1,6 +1,26 @@
 # UX implementation matrix
 
-Local engineering record, 6 November 2026. Nothing here is verified in staging. A row marked incomplete still needs its UI, server behaviour, persistence, and acceptance test. A row marked changed means the defect named in the 6 November review was addressed in the current tree and checked with the commands in `docs/PRODUCTION_READINESS.md`. It is not a claim that the whole requirement is finished.
+Local engineering record. Nothing here is verified in staging. A row is not complete when only its label, link, or access gate changed.
+
+## Repair ledger, 8 November 2026
+
+Checked with `npx tsc --noEmit` (exit 0) and `npx vitest run tests/unit/repair-access.test.ts tests/unit/pay-rate.test.ts tests/unit/award-breaks.test.ts tests/unit/today-tasks.test.ts tests/unit/work-portal.test.ts` (39 passed). Full lint, full Vitest, and production build were not re-run.
+
+| ID | State | What is true now |
+| --- | --- | --- |
+| FIX-01 | Locally verified for the permission filter | Search uses the workforce repository and returns people, shifts, or requests only when that permission is held. Wages are not in the payload. A limited location must match the workplace label. Production search uses the same repository path as the team directory. |
+| FIX-02 | Locally verified for the resolver | A future arrangement is stored with its policy and is not applied before its date. The same idempotency key with a different amount is a conflict. Workplace timezone dates are used for “today”. The action still writes through the demo store. |
+| FIX-03 | In progress | Schedule labour estimates call the dated resolver. A validated Fair Work catalogue, setup preview, and payroll export snapshot are not connected. Live retrieval stays externally blocked. |
+| FIX-04 | Implemented, unverified in the browser | Different arrangements are saved on each assignment, and the shift drawer can show that person’s plan. Actual-break reconciliation was already separate. Offline replay and employee schedule display of the assignment plan are not finished. |
+| FIX-05 | Implemented, unverified in the browser | A scenario id loads that scenario’s requirements. A missing or wrong-job id does not claim the scenario loaded. The store is still the demo hiring store outside demo mode. |
+| FIX-06 | Implemented, unverified in the browser | Time → Timesheets needing approval stays on `/employer/time/review`. `status=submitted` opens the pending filter. Create-only users are not sent to the approval page. |
+| FIX-07 | In progress | Team overview tasks stack on a narrow screen and the explanatory “one row” copy is gone. The four homes, All tools, and the 390px pass are not done. |
+| FIX-08 | Not started | Supported production journeys still use the demo store for award writes, scenarios, and several other actions. |
+| FIX-09 | In progress | Targeted tests above passed. Full lint, full suite, and a production build were not run in this turn. |
+
+## UX catalogue
+
+The 6 November notes below remain. Changed does not mean the whole requirement passed.
 
 | ID | Status | What is true now |
 | --- | --- | --- |

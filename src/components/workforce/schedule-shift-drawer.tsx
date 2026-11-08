@@ -22,6 +22,8 @@ export type ScheduleDrawerAssignment = {
   version: number;
   startsAt: string;
   endsAt: string;
+  plannedBreaks?: { startsAt: string; endsAt: string; paid: boolean; kind?: "rest" | "meal" }[];
+  breakPlanNote?: string;
 };
 
 export type ScheduleDrawerOption = {
@@ -170,6 +172,16 @@ export function ScheduleShiftDrawer({
                         <Link href={employerTeamMessagesHref({ employeeId: a.employeeId })} className="text-primary hover:underline">
                           Message
                         </Link>
+                      ) : null}
+                      {a.plannedBreaks?.length ? (
+                        <span className="basis-full text-muted-foreground">
+                          {a.plannedBreaks
+                            .map((b) => `${Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000)} min ${b.paid ? "paid" : "unpaid"} ${b.kind === "meal" ? "meal" : "rest"}`)
+                            .join(" + ")}
+                          {" · planned, not recorded as taken"}
+                        </span>
+                      ) : a.breakPlanNote ? (
+                        <span className="basis-full text-muted-foreground">{a.breakPlanNote}</span>
                       ) : null}
                     </li>
                   ))}

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { ContractPolicy, InstrumentConfirmation, InstrumentEmploymentCategory, InstrumentKind } from "@/lib/domain/workforce";
-import { appendClassificationChange, assertSameOrg, isCalendarDate, wageChangeAppliesOn } from "@/lib/workforce/pay-rate";
+import { appendClassificationChange, assertSameOrg, isCalendarDate, localDateInZone, wageChangeAppliesOn } from "@/lib/workforce/pay-rate";
 import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
 import { wf, workforceAudit } from "@/server/services/workforce";
@@ -66,32 +66,43 @@ export async function confirmEmployeeInstrument(
       confirmedAt: new Date().toISOString(),
       confirmedBy: ctx.user.id,
     };
-    const today = new Date().toISOString().slice(0, 10);
-    const inForce =
-      employee.instrumentConfirmation?.reviewStatus === "confirmed" &&
-      employee.instrumentConfirmation.effectiveFrom <= today;
-    if (inForce && !wageChangeAppliesOn(input.effectiveFrom, today)) {
+    const today = localDateInZone(ctx.org.settings.timezone || "Australia/Sydney");
+    if (!wageChangeAppliesOn(input.effectiveFrom, today)) {
       if (!canEditPay || !policy) {
-        throw new UserFacingError("A future change to a current arrangement needs payroll access. Today's coverage and wage were left as they are.");
+        throw new UserFacingError("A future arrangement needs payroll access. Today's coverage and wage were left as they are.");
       }
       if (!confirmation.employmentCategory) throw new UserFacingError("Choose the employment category for this change.");
       const scheduled = appendClassificationChange(employee.classificationChanges, {
         id: newId("cls"),
-        idempotencyKey: `confirm:${employee.id}:${input.effectiveFrom}:${confirmation.classificationId ?? ""}:${policy.kind}`,
+        idempotencyKey: [
+          "confirm",
+          employee.id,
+          input.effectiveFrom,
+          confirmation.classificationId ?? "",
+          policy.kind,
+          policy.agreedHourlyCents ?? "",
+          policy.extraCents ?? "",
+          policy.extraPercentBps ?? "",
+        ].join(":"),
         effectiveFrom: input.effectiveFrom,
         classificationId: confirmation.classificationId || employee.instrumentConfirmation?.classificationId || "unspecified",
         employmentCategory: confirmation.employmentCategory,
         shiftwork: Boolean(confirmation.shiftwork),
+        instrumentKind: confirmation.kind,
+        awardCode: confirmation.awardCode,
         policy,
         reason: confirmation.supportingNotes || "Future award confirmation",
         status: "approved",
         createdAt: new Date().toISOString(),
         createdBy: ctx.user.id,
       });
+      if (scheduled.conflict) {
+        throw new UserFacingError("This save reused an earlier key with different terms. Nothing was changed.");
+      }
       employee.classificationChanges = scheduled.changes;
     } else {
       employee.instrumentConfirmation = confirmation;
-      if (policy && wageChangeAppliesOn(input.effectiveFrom, today)) {
+      if (policy) {
         employee.contractPolicy = policy;
         if (policy.kind === "fixed_agreed" && policy.agreedHourlyCents != null) {
           employee.hourlyRateCents = policy.agreedHourlyCents;
@@ -165,8 +176,9 @@ export async function approveClassificationChange(
       createdAt: new Date().toISOString(),
       createdBy: ctx.user.id,
     });
+    if (next.conflict) throw new UserFacingError("This save reused an earlier key with different terms. Nothing was changed.");
     employee.classificationChanges = next.changes;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateInZone(ctx.org.settings.timezone || "Australia/Sydney");
     if (!next.duplicate && wageChangeAppliesOn(input.effectiveFrom, today) && policy.kind === "fixed_agreed" && policy.agreedHourlyCents != null) {
       employee.hourlyRateCents = policy.agreedHourlyCents;
       employee.contractPolicy = policy;

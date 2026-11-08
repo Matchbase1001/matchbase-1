@@ -173,6 +173,8 @@ export default async function RosterPage({
             version: a.version,
             startsAt: a.startsAt,
             endsAt: a.endsAt,
+            plannedBreaks: a.plannedBreaks,
+            breakPlanNote: a.breakPlanNote,
           };
         }),
         options: options.map((o) => ({

@@ -24,6 +24,9 @@ export default async function SimulatorPage({ searchParams }: { searchParams: Pr
   if (!job) {
     return <PageHeader title="Test requirement changes" description="Create a job first. The test opens from that job’s requirements." />;
   }
+  const stored = sp.scenario
+    ? db().hiringScenarios.find((scenario) => scenario.id === sp.scenario && scenario.orgId === ctx.org.id && scenario.jobId === job.id)
+    : undefined;
   const scenarios = db()
     .hiringScenarios.filter((scenario) => scenario.orgId === ctx.org.id && scenario.jobId === job.id)
     .map((scenario) => ({
@@ -46,12 +49,16 @@ export default async function SimulatorPage({ searchParams }: { searchParams: Pr
           ))}
         </p>
       ) : null}
+      {sp.scenario && !stored ? (
+        <p className="text-sm">That saved scenario is not on this job. The editor is showing the live requirements, not a loaded scenario.</p>
+      ) : null}
       <SimulatorWorkbench
+        key={`${job.id}:${stored?.id ?? "live"}:${stored?.baseRequirementsVersion ?? job.requirementsVersion}`}
         jobId={job.id}
         jobTitle={job.title}
         current={job.requirements}
         version={job.requirementsVersion}
-        initial={job.requirements}
+        initial={stored?.requirements ?? job.requirements}
         ctx={{
           currency: job.salary?.currency ?? "AUD",
           period: job.salary?.period ?? "year",
@@ -61,7 +68,7 @@ export default async function SimulatorPage({ searchParams }: { searchParams: Pr
           salaryMax: job.salary?.max,
         }}
         scenarios={scenarios}
-        activeScenarioId={sp.scenario}
+        activeScenarioId={stored?.id}
         canApply={ctx.can("scenarios:apply")}
       />
     </div>

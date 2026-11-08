@@ -216,6 +216,8 @@ export async function createShift(input: {
         endsAt: interval.endsAt,
         status: "proposed",
         version: 1,
+        plannedBreaks: shift.breaks.map((b) => ({ ...b })),
+        breakPlanNote: shift.breakPlanNote,
         createdAt: now(),
         updatedAt: now(),
       });
@@ -319,40 +321,55 @@ export async function updateShift(input: {
       const blocked = fatalPlacementReason(internalOption(emp, { ...shift, startsAt, endsAt }, wf().shiftAssignments ?? []));
       if (blocked) throw new UserFacingError(`${emp.fullName.split(/\s+/)[0] || emp.fullName}: ${blocked}`);
     }
+    const { confirmationOnDate } = await import("@/lib/workforce/pay-rate");
+    const planned = assigneesNow.map((assignment) => {
+      const emp = findEmployee(ctx.org.id, assignment.employeeId);
+      const minutes = Math.max(0, Math.round((new Date(assignment.endsAt).getTime() - new Date(assignment.startsAt).getTime()) / 60_000));
+      const applied = emp ? confirmationOnDate(emp.instrumentConfirmation, emp.classificationChanges, input.date) : null;
+      const plan = planAwardBreaks({
+        shiftMinutes: minutes,
+        assigned: Boolean(emp),
+        confirmation: applied?.confirmation ?? null,
+        onDate: input.date,
+      });
+      return { assignment, plan };
+    });
+    const openPlan = planned.length
+      ? null
+      : planAwardBreaks({
+          shiftMinutes: Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000),
+          assigned: false,
+          onDate: input.date,
+        });
+    const incomplete = [...planned.map((row) => row.plan), ...(openPlan ? [openPlan] : [])].find((plan) => !plan.complete);
+    if (incomplete) throw new UserFacingError(incomplete.exception ?? "A required break could not be placed on this shift.");
     shift.workplaceId = input.workplaceId || shift.workplaceId;
     shift.workplaceLabel = input.workplaceLabel || shift.workplaceLabel;
     shift.roleTitle = input.roleTitle.trim() || shift.roleTitle;
     shift.startsAt = startsAt;
     shift.endsAt = endsAt;
     shift.requiredHeadcount = Math.max(1, input.requiredHeadcount);
-    const shiftMinutes = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000);
-    const people = assigneesNow
-      .map((a) => findEmployee(ctx.org.id, a.employeeId))
-      .filter((emp): emp is NonNullable<typeof emp> => Boolean(emp));
-    const plans = people.length
-      ? people.map((emp) =>
-          planAwardBreaks({
-            shiftMinutes,
-            assigned: true,
-            confirmation: emp.instrumentConfirmation,
-            onDate: input.date,
-          }),
-        )
-      : [planAwardBreaks({ shiftMinutes, assigned: false, onDate: input.date })];
-    const blocked = plans.find((plan) => !plan.complete);
-    if (blocked) throw new UserFacingError(blocked.exception ?? "A required break could not be placed on this shift.");
-    const first = plans[0]!;
-    const shared = plans.every((plan) => plan.basis === first.basis && plan.paidMinutes === first.paidMinutes && plan.unpaidMinutes === first.unpaidMinutes);
-    const chosen = shared ? first : null;
-    shift.breaks = (chosen?.breaks ?? []).map((b) => ({
-      startsAt: new Date(new Date(startsAt).getTime() + b.startOffsetMinutes * 60_000).toISOString(),
-      endsAt: new Date(new Date(startsAt).getTime() + (b.startOffsetMinutes + b.durationMinutes) * 60_000).toISOString(),
-      paid: b.paid,
-      kind: b.kind,
-    }));
-    shift.breakPlanNote = chosen
-      ? chosen.basis
-      : "People on this shift have different arrangements. Each person's plan is kept with their assignment rather than one shared roster break.";
+    const materialise = (startIso: string, plan: ReturnType<typeof planAwardBreaks>) =>
+      plan.breaks.map((b) => ({
+        startsAt: new Date(new Date(startIso).getTime() + b.startOffsetMinutes * 60_000).toISOString(),
+        endsAt: new Date(new Date(startIso).getTime() + (b.startOffsetMinutes + b.durationMinutes) * 60_000).toISOString(),
+        paid: b.paid,
+        kind: b.kind,
+      }));
+    for (const row of planned) {
+      row.assignment.plannedBreaks = materialise(row.assignment.startsAt, row.plan);
+      row.assignment.breakPlanNote = row.plan.basis;
+      row.assignment.updatedAt = now();
+    }
+    const first = planned[0]?.plan ?? openPlan;
+    const shared = Boolean(first) && planned.every((row) => row.plan.basis === first!.basis && row.plan.paidMinutes === first!.paidMinutes && row.plan.unpaidMinutes === first!.unpaidMinutes);
+    if (planned.length && !shared) {
+      shift.breaks = [];
+      shift.breakPlanNote = "Each person has their own break plan on this shift.";
+    } else if (first) {
+      shift.breaks = materialise(startsAt, first);
+      shift.breakPlanNote = first.basis;
+    }
     shift.revision++;
     shift.updatedAt = now();
     workforceAudit(ctx.org.id, ctx.user.id, "roster.shift_updated", shift.id, `revision ${shift.revision}`);

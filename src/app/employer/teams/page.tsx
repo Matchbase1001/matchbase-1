@@ -78,7 +78,7 @@ export default async function TeamsHomePage() {
         description={`${ctx.org.name}. Shifts, requests, new starters and time that need a decision. Hiring stays in Hire people.`}
       />
 
-      <SurfaceSection className="mb-6" title="What needs you" description="One row, one next action. Scheduling, attendance and payroll stay on their own records.">
+      <SurfaceSection className="mb-6" title="What needs you" description="Today’s cover, requests, starters and time. Open the record to decide.">
         {mode !== "demo" && workforce == null ? (
           <p className="text-sm text-muted-foreground">Team records are not available in this data mode. This is not the same as a clear day.</p>
         ) : todayTasks.length === 0 && openRequests.length === 0 && starters.length === 0 && pendingTime.length === 0 ? (
@@ -86,7 +86,7 @@ export default async function TeamsHomePage() {
         ) : (
           <ul className="divide-y divide-border">
             {todayTasks.slice(0, 6).map((task) => (
-              <li key={task.id} className="flex flex-wrap items-center gap-3 py-2.5">
+              <li key={task.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-3">
                 <Badge tone={task.severity === "high" ? "danger" : "neutral"}>
                   {task.kind === "shift_at_risk" ? "Needs cover" : task.kind === "time_to_approve" ? "Time" : task.kind === "payroll_blocked" ? "Payroll" : "Action"}
                 </Badge>

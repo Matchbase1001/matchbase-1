@@ -145,6 +145,9 @@ export interface ClassificationChange {
   employmentCategory: InstrumentEmploymentCategory;
   shiftwork: boolean;
   policy: ContractPolicy;
+  /** Present when this row schedules a whole arrangement, including the first future one. */
+  instrumentKind?: InstrumentKind;
+  awardCode?: "MA000004";
   /** Recorded when requested. The higher-duties rate is not calculated. */
   temporaryHigherDuties?: boolean;
   reason: string;
@@ -411,6 +414,9 @@ export interface ShiftAssignment {
   endsAt: ISODate;
   status: AssignmentStatus;
   version: number;
+  /** This person's planned breaks for their assigned interval. Not evidence they were taken. */
+  plannedBreaks?: ShiftBreak[];
+  breakPlanNote?: string;
   createdAt: ISODate;
   updatedAt: ISODate;
 }

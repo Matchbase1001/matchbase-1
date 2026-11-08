@@ -8,7 +8,8 @@ export const metadata: Metadata = { title: "Time & attendance" };
 
 export default async function TimeAttendancePage() {
   const ctx = await requireEmployer();
-  const canReview = ctx.can("timesheets:create") || ctx.can("timesheets:approve");
+  const canApprove = ctx.can("timesheets:approve");
+  const canCreate = ctx.can("timesheets:create");
   return (
     <div className="space-y-4">
       <PageHeader
@@ -19,9 +20,14 @@ export default async function TimeAttendancePage() {
         <Button asChild size="sm">
           <Link href="/employer/roster">Attendance on the schedule</Link>
         </Button>
-        {canReview ? (
+        {canApprove ? (
           <Button asChild size="sm" variant="secondary">
-            <Link href="/employer/payroll/timesheets?status=submitted">Timesheets</Link>
+            <Link href="/employer/time/review">Timesheets needing approval</Link>
+          </Button>
+        ) : null}
+        {canCreate && !canApprove ? (
+          <Button asChild size="sm" variant="secondary">
+            <Link href="/employer/time/review">My timesheets</Link>
           </Button>
         ) : null}
         <Button asChild size="sm" variant="secondary">

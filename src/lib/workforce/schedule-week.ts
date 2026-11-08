@@ -2,6 +2,7 @@ import { formatEmploymentTypes } from "@/lib/domain/labels";
 import type { WeeklyAvailability } from "@/lib/domain/types";
 import type { AssignmentStatus, Employee, ShiftAssignment, ShiftDemand, ShiftStatus } from "@/lib/domain/workforce";
 import { addDaysToDate, intervalMs, zonedParts } from "@/lib/workforce/intervals";
+import { rateOnDate, type RateCatalogueEntry } from "@/lib/workforce/pay-rate";
 
 export type ScheduleChipStatus = AssignmentStatus | ShiftStatus | "unfilled";
 
@@ -148,6 +149,7 @@ export function buildScheduleWeekModel(input: {
   gapRows: ShiftGapRow[];
   assignments: ShiftAssignment[];
   filters?: ScheduleWeekFilters;
+  catalogue?: readonly RateCatalogueEntry[];
 }): ScheduleWeekModel {
   const dayColumns = weekDayColumns(input.weekMonday);
   const weekEnd = dayColumns[6]!;
@@ -210,7 +212,7 @@ export function buildScheduleWeekModel(input: {
   let ratedMinutes = 0;
   let unratedMinutes = 0;
   const missingEmployeeIds = new Set<string>();
-  const rateByEmployee = new Map(input.employees.map((e) => [e.id, e.hourlyRateCents]));
+  const employeeById = new Map(input.employees.map((e) => [e.id, e]));
   for (const a of activeAssignments) {
     const row = shiftById.get(a.shiftId);
     if (!row) continue;
@@ -219,7 +221,17 @@ export function buildScheduleWeekModel(input: {
     // Estimate from proposed/accepted/confirmed — still contingent until confirmed for gaps,
     // but useful for planned labor display. Don't invent rates.
     const minutes = Math.round(intervalMs({ startsAt: a.startsAt, endsAt: a.endsAt }) / 60_000);
-    const rate = rateByEmployee.get(a.employeeId);
+    const employee = employeeById.get(a.employeeId);
+    const dated = employee
+      ? rateOnDate({
+          confirmation: employee.instrumentConfirmation,
+          policy: employee.contractPolicy,
+          changes: employee.classificationChanges,
+          entries: input.catalogue ?? [],
+          onDate: day,
+        })
+      : null;
+    const rate = dated?.contractualHourlyCents ?? employee?.hourlyRateCents;
     if (rate == null || rate <= 0) {
       missingEmployeeIds.add(a.employeeId);
       unratedMinutes += minutes;
