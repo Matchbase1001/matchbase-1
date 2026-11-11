@@ -137,6 +137,8 @@ export interface DemoState {
   autoApplyQueue?: import("@/lib/domain/workforce").AutoApplyQueueItem[];
   /** Employer invitations to join a company (acceptance creates the employment). */
   employmentInvitations?: import("@/lib/domain/workforce").EmploymentInvitation[];
+  /** Per-employment availability requests. One pending request per employment. */
+  availabilityRequests?: import("@/lib/domain/workforce").AvailabilityRequest[];
   /** Employee CSV import batches with per-row results. */
   employeeImportBatches?: EmployeeImportBatch[];
   /** Guided offboarding cases (distinct from archive/hide). */

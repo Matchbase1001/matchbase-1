@@ -281,9 +281,6 @@ export async function respondEmploymentInvitation(invitationId: string, accept: 
       employee.candidateId ??= candidate.id;
       employee.userId ??= candidate.userId ?? user.id;
       employee.sourceInvitationId ??= inv.id;
-      if (!employee.availability && candidate.availability) {
-        employee.availability = JSON.parse(JSON.stringify(candidate.availability)) as Employee["availability"];
-      }
       employee.updatedAt = now();
       employee.version++;
     } else {
@@ -297,7 +294,6 @@ export async function respondEmploymentInvitation(invitationId: string, accept: 
         employmentTypes: job?.employmentTypes?.length ? [...job.employmentTypes] : candidate.preferences.employmentTypes.length ? [...candidate.preferences.employmentTypes] : ["casual"],
         startDate: job?.startDate ?? new Date().toISOString().slice(0, 10),
         status: "onboarding",
-        availability: candidate.availability ? JSON.parse(JSON.stringify(candidate.availability)) as Employee["availability"] : undefined,
         leave: [], version: 1, createdAt: now(), updatedAt: now(),
       };
       state.employees!.unshift(created);
@@ -316,6 +312,19 @@ export async function respondEmploymentInvitation(invitationId: string, accept: 
       href: "/employer/employees",
       actionRequired: true,
     });
+    if (!employee.availabilitySubmittedAt && !employee.availability) {
+      notify({
+        userId: candidate.userId ?? user.id,
+        kind: "employment",
+        section: "my_job",
+        title: `Welcome to ${org?.name ?? "your workplace"}`,
+        body: `You're now part of the team. Set your availability for ${inv.roleTitle} so this employer can organise shifts. This schedule stays separate from your Hiring availability.`,
+        href: `/candidate/employee?employment=${employee.id}&view=availability`,
+        actionRequired: true,
+        sourceKey: `availability:setup:${employee.id}`,
+        orgId: inv.orgId,
+      });
+    }
     workforceAudit(inv.orgId, user.id, "employment_invitation.accepted", inv.id, `employment ${employee.id}`);
     commit();
     revalidatePath("/candidate/messages");

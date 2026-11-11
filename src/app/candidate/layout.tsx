@@ -8,7 +8,7 @@ import { ThemeToggle } from "@/components/theme";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { memberHasHiringAccess, memberHasTeamsManageAccess, orgProductEntitlements } from "@/lib/products/access";
-import { hasWorkPortalMembership, redirectEmployerAwayFromCandidateShell } from "@/lib/products/routing";
+import { hasWorkPortalMembership, redirectEmployerAwayFromCandidateShell, TEAMS_MANAGE_HOME, TEAMS_MY_WORK_HOME } from "@/lib/products/routing";
 import { getEmployerContext, getSessionUser } from "@/server/auth/session";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
@@ -171,9 +171,10 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
                 currentPersona="candidate"
                 profileHref="/candidate/profile"
                 avatarSrc={candidatePhotoUploadedAt ? `/candidate/profile/photo?v=${encodeURIComponent(candidatePhotoUploadedAt)}` : undefined}
-                jobSearchHref={teamsUnlocked ? "/candidate/dashboard" : undefined}
-                teamsMyWorkHref={teamsUnlocked ? "/candidate/employee?view=overview" : undefined}
-                teamsManageHref={canManageTeams ? "/app/teams" : undefined}
+                jobSearchHref={user.candidateId ? "/candidate/dashboard" : undefined}
+                jobSearchSetupHref={!user.candidateId ? "/candidate/job-search/setup" : undefined}
+                teamsMyWorkHref={teamsUnlocked ? TEAMS_MY_WORK_HOME : undefined}
+                teamsManageHref={canManageTeams ? TEAMS_MANAGE_HOME : undefined}
                 hiringHref={canAccessHiring ? "/app/hiring" : undefined}
               />
             </div>

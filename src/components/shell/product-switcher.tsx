@@ -19,11 +19,14 @@ import {
   PRODUCT_PREF_KEY,
   PRODUCT_SHORT_LABELS,
   PRODUCT_TAGLINES,
+  TEAMS_RESPONSIBILITY_PREF_KEY,
   type ProductId,
+  type TeamsResponsibility,
 } from "@/lib/products/types";
 import {
   PRODUCT_HOME,
   candidateProductDestination,
+  explicitTeamsDestination,
   isHiringPath,
   isJobSearchPath,
   isTeamsManagePath,
@@ -32,6 +35,16 @@ import {
   resolveSavedProductDestination,
 } from "@/lib/products/routing";
 import { cn } from "@/lib/utils";
+
+/** Remember an explicit My work / Manage team choice. A later generic Teams entry may restore it. */
+export function rememberTeamsResponsibility(responsibility: TeamsResponsibility) {
+  try {
+    window.localStorage.setItem(TEAMS_RESPONSIBILITY_PREF_KEY, responsibility);
+    document.cookie = `${TEAMS_RESPONSIBILITY_PREF_KEY}=${responsibility}; path=/; max-age=31536000; samesite=lax`;
+  } catch {
+    /* storage can be blocked; the link destination is still explicit */
+  }
+}
 
 function rememberProduct(product: ProductId) {
   try {
@@ -234,8 +247,8 @@ export function TeamsResponsibilitySwitch({
   current,
   showMyWork,
   showManage,
-  myWorkHref = "/candidate/employee?view=overview",
-  manageHref = PRODUCT_HOME.teams,
+  myWorkHref = explicitTeamsDestination("my_work"),
+  manageHref = explicitTeamsDestination("manage"),
   tone = "surface",
 }: {
   current: "my_work" | "manage";
@@ -267,14 +280,7 @@ export function TeamsResponsibilitySwitch({
         href={myWorkHref}
         aria-current={current === "my_work" ? "page" : undefined}
         className={item(current === "my_work")}
-        onClick={() => {
-          try {
-            window.localStorage.setItem("mf-teams-responsibility", "my_work");
-            document.cookie = `mf-teams-responsibility=my_work; path=/; max-age=31536000; samesite=lax`;
-          } catch {
-            /* ignore */
-          }
-        }}
+        onClick={() => rememberTeamsResponsibility("my_work")}
       >
         My work
       </Link>
@@ -282,14 +288,7 @@ export function TeamsResponsibilitySwitch({
         href={manageHref}
         aria-current={current === "manage" ? "page" : undefined}
         className={item(current === "manage")}
-        onClick={() => {
-          try {
-            window.localStorage.setItem("mf-teams-responsibility", "manage");
-            document.cookie = `mf-teams-responsibility=manage; path=/; max-age=31536000; samesite=lax`;
-          } catch {
-            /* ignore */
-          }
-        }}
+        onClick={() => rememberTeamsResponsibility("manage")}
       >
         Manage team
       </Link>

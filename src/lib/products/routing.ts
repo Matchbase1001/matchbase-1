@@ -18,6 +18,11 @@ export const PRODUCT_HOME: Record<ProductId, string> = {
 export const HIRING_IMPLEMENTATION_HOME = "/employer/dashboard";
 export const TEAMS_MANAGE_HOME = "/employer/teams";
 export const TEAMS_MY_WORK_HOME = "/candidate/employee?view=overview";
+
+/** Explicit My work / Manage team destinations. `/app/teams` stays the preference-restoring entry. */
+export function explicitTeamsDestination(responsibility: TeamsResponsibility): string {
+  return responsibility === "my_work" ? TEAMS_MY_WORK_HOME : TEAMS_MANAGE_HOME;
+}
 export const JOB_SEARCH_HOME = "/candidate/dashboard";
 
 /** Shown when Teams is locked, and when a direct Teams link is refused. */

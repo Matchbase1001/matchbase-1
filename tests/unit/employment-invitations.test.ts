@@ -61,7 +61,7 @@ describe("employment invitations", () => {
     expect(res.ok).toBe(false);
   });
 
-  it("accept creates exactly one onboarding employment, copies availability, seeds onboarding; re-accept is idempotent", async () => {
+  it("accept creates one onboarding employment without copying Hiring availability", async () => {
     const id = await sendToSam();
     const cand = state().candidates.find((c) => c.id === "cand_sam")!;
     asSam();
@@ -71,12 +71,16 @@ describe("employment invitations", () => {
     expect(inv.status).toBe("accepted");
     const emps = state().employees!.filter((e) => e.sourceInvitationId === id);
     expect(emps).toHaveLength(1);
-    expect(emps[0]!.status).toBe("onboarding"); // NOT roster/payroll ready
+    expect(emps[0]!.status).toBe("onboarding");
     expect(emps[0]!.candidateId).toBe("cand_sam");
-    expect(JSON.stringify(emps[0]!.availability)).toBe(JSON.stringify(cand.availability));
+    expect(emps[0]!.availability).toBeUndefined();
+    expect(state().notifications.some((n) => n.userId === "usr_sam" && n.sourceKey === `availability:setup:${emps[0]!.id}`)).toBe(true);
+    const hiringBefore = structuredClone(cand.availability);
+    cand.availability = { ...cand.availability, timezone: "Pacific/Auckland" };
+    expect(emps[0]!.availability).toBeUndefined();
+    cand.availability = hiringBefore;
     expect(state().onboardingTasks!.some((t) => t.employeeId === emps[0]!.id)).toBe(true);
     expect(state().payrollProfiles!.some((p) => p.employeeId === emps[0]!.id)).toBe(true);
-    // Repeat accept: same employment, no duplicate.
     const again = await respondEmploymentInvitation(id, true);
     expect(again.ok).toBe(true);
     expect(state().employees!.filter((e) => e.sourceInvitationId === id)).toHaveLength(1);

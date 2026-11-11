@@ -10,6 +10,7 @@ import { demoLogin, logout, switchOrganisation } from "@/server/actions/auth";
 import { markAllNotificationsRead, markNotificationRead } from "@/server/actions/notifications";
 import { clearAttendanceQueueForUser } from "@/components/workforce/attendance-offline";
 import { formatDate, relativeTime, cn } from "@/lib/utils";
+import { rememberTeamsResponsibility } from "@/components/shell/product-switcher";
 
 /** Stable on the server; relative after hydrate (avoids clock-skew hydration warnings). */
 function NotificationTime({ iso }: { iso: string }) {
@@ -112,6 +113,7 @@ export function UserMenu({
   avatarSrc,
   userId,
   jobSearchHref,
+  jobSearchSetupHref,
   teamsMyWorkHref,
   hiringHref,
   teamsManageHref,
@@ -127,8 +129,10 @@ export function UserMenu({
   avatarSrc?: string;
   /** Clears user-scoped offline attendance queues on shared devices. */
   userId?: string;
-  /** Personal Job Search — independent of employer Hiring subscription. */
+  /** Personal Job Search — only when this account already has a candidate profile. */
   jobSearchHref?: string;
+  /** Explains how to add a job-search profile. Does not open My work. */
+  jobSearchSetupHref?: string;
   /** Teams → My work for employed people. */
   teamsMyWorkHref?: string;
   hiringHref?: string;
@@ -137,7 +141,7 @@ export function UserMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-neutral-bg focus-visible:outline-2 focus-visible:outline-ring">
+        <button type="button" aria-label={`Account menu for ${name}`} className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 hover:bg-neutral-bg focus-visible:outline-2 focus-visible:outline-ring">
           <Avatar name={name} tone="primary" src={avatarSrc} />
           <span className="hidden text-left sm:block">
             <span className="block text-[13px] leading-tight font-medium">{name}</span>
@@ -181,14 +185,14 @@ export function UserMenu({
         ) : null}
         {teamsManageHref ? (
           <DropdownMenuItem asChild>
-            <Link href={teamsManageHref}>
+            <Link href={teamsManageHref} onClick={() => rememberTeamsResponsibility("manage")}>
               <UsersRound /> Matchbase Teams · Manage
             </Link>
           </DropdownMenuItem>
         ) : null}
         {teamsMyWorkHref ? (
           <DropdownMenuItem asChild>
-            <Link href={teamsMyWorkHref}>
+            <Link href={teamsMyWorkHref} onClick={() => rememberTeamsResponsibility("my_work")}>
               <UsersRound /> Teams · My work
             </Link>
           </DropdownMenuItem>
@@ -197,6 +201,12 @@ export function UserMenu({
           <DropdownMenuItem asChild>
             <Link href={jobSearchHref}>
               <BriefcaseBusiness /> Personal Job Search
+            </Link>
+          </DropdownMenuItem>
+        ) : jobSearchSetupHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={jobSearchSetupHref}>
+              <BriefcaseBusiness /> Set up Job Search
             </Link>
           </DropdownMenuItem>
         ) : null}

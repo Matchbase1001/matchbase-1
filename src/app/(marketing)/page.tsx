@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, BriefcaseBusiness, Link2, UsersRound } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, CalendarClock, Link2, Search, TrendingUp, UserRoundPlus, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LifecycleCircle } from "@/components/marketing/lifecycle-circle";
 import { Section } from "@/components/marketing/sections";
 import { CoveragePreview, WorkforceFaq } from "@/components/marketing/workforce-story";
 
 export const metadata: Metadata = {
   title: "Matchbase | Hiring and Teams for Australian workplaces",
   description:
-    "Matchbase is one platform with two focused products: Hiring for recruitment, and Teams for scheduling, time and payroll preparation — connected when you enable both.",
+    "Matchbase is one platform for the employment lifecycle: Hiring to discover and connect people, and Teams to manage the workplace. Use one or both.",
 };
 
 export default function HomePage() {
@@ -18,13 +19,12 @@ export default function HomePage() {
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-24">
           <div>
             <p className="text-sm font-semibold text-primary">Matchbase</p>
-            <h1 className="mt-4 text-4xl leading-tight font-semibold tracking-tight text-navy sm:text-5xl lg:text-6xl">
-              Hire people.
-              <br />
-              Run the team.
+            <h1 className="mt-4 text-3xl leading-tight font-semibold tracking-tight text-navy sm:text-4xl lg:text-5xl">
+              DISCOVER. CONNECT. MANAGE. GROW.
             </h1>
-            <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
-              One account and organisation identity. Two focused products — Matchbase Hiring for recruitment, Matchbase Teams for workforce management. Use one or both.
+            <p className="mt-4 text-xl font-semibold text-navy sm:text-2xl">Hire people. Run the team.</p>
+            <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">
+              One platform for the whole employment lifecycle. Matchbase Hiring finds people. Matchbase Teams runs the workplace. Use one or both.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button asChild size="lg">
@@ -47,6 +47,38 @@ export default function HomePage() {
               </Link>
             </p>
           </div>
+          <LifecycleCircle />
+        </div>
+      </section>
+
+      <Section
+        id="lifecycle"
+        eyebrow="One loop"
+        title="Four stages. One employment lifecycle."
+        description="A business discovers a suitable person, hires them, runs the workplace, and that record makes the next match more specific."
+      >
+        <ol className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            { icon: Search, number: "01", title: "Discover", body: "Search, matching, and hiring availability help the right people and businesses find each other." },
+            { icon: UserRoundPlus, number: "02", title: "Connect", body: "Applications, invitations, interviews, and offers are how someone joins a workplace." },
+            { icon: CalendarClock, number: "03", title: "Manage", body: "Teams runs this workplace: availability, the roster, time, messages, and payroll preparation." },
+            { icon: TrendingUp, number: "04", title: "Grow", body: "The employment record stays with the person and feeds the next match." },
+          ].map((stage) => {
+            const Icon = stage.icon;
+            return (
+              <li key={stage.number}>
+                <Icon aria-hidden className="size-6 text-primary" />
+                <p className="mt-4 text-sm font-semibold text-primary">{stage.number}</p>
+                <h3 className="mt-1 text-lg font-semibold">{stage.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{stage.body}</p>
+              </li>
+            );
+          })}
+        </ol>
+      </Section>
+
+      <section className="border-y border-border bg-surface">
+        <div className="mx-auto max-w-xl px-4 py-16 sm:px-6 sm:py-20">
           <CoveragePreview />
         </div>
       </section>

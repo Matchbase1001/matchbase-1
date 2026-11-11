@@ -26,8 +26,12 @@ APP-001–APP-030 are the website plus iOS and Android release assignment. Store
 | --- | --- | --- |
 | APP-008 | Locally verified for the queue rules | A failed device write does not count as queued. A punch added while a sync request is in flight stays in the queue when that request is acknowledged. Native Keychain/Keystore storage is not built. |
 | APP-014 | In progress | Shortening a shift rejects a partial assignment that would sit outside the new times. Swap and extra-hours database inserts still omit the individual break plan. |
-| APP-016 | Locally verified for the roster preview | The schedule screen receives only the break-planning fields. Wage amounts, idempotency keys, reasons, and actor ids are not in that preview. |
+| APP-016 | Locally verified for the roster preview | The schedule screen receives only the break-planning fields. Wage amounts, idempotency keys, reasons, and actor ids are not in that preview. Same-day ordering uses the confirmation timestamp, so a newer base confirmation is not beaten by an older history row. |
 | APP-001–APP-007, APP-009–APP-013, APP-015, APP-017–APP-030 | Not started | Native projects, production auth, push, universal links, and the remaining journeys are not implemented. |
+
+## Switching, 11 November 2026
+
+Explicit account-menu choices go to `/employer/teams` and `/candidate/employee?view=overview` and store that choice. `/app/teams` remains the generic entry that can restore a saved preference. Public Employees opens `/work`. Shared pages such as `/hiring` do not mark either audience as current. A work account without a candidate profile gets Set up Job Search instead of a silent return to My work. The public menu closes on Escape, on a link, and when the route changes. These paths are not a production permission audit.
 
 ## UX catalogue
 

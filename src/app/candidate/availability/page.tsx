@@ -21,7 +21,7 @@ export default async function AvailabilityPage() {
       <PageHeader
         eyebrow="Me"
         title="When you can work"
-        description="Keep it fresh — employers see how recently this was updated."
+        description="Your general hours for job search and matching. Workplace rosters use a separate schedule."
       />
       <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
       <div className="mb-3 flex flex-wrap items-center gap-2">

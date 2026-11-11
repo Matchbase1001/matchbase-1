@@ -1234,11 +1234,6 @@ export async function startOnboarding(
         employmentTypes: offer.employmentTypes,
         startDate: offer.startDate,
         status: "onboarding",
-        // Carry hiring-profile availability into employment so roster eligibility is not blank.
-        // Open-ended hiring blocks are confirmed to 22:00 so published shifts have a finish bound.
-        // Preserve open-ended blocks (end: null). Do not invent a 22:00 finish —
-        // roster coverage treats unknown ends as needing confirmation.
-        availability: candidate?.availability ? structuredClone(candidate.availability) : undefined,
         leave: [],
         version: 1,
         createdAt: at,
@@ -1532,16 +1527,6 @@ export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateS
     const state = wf();
     const employee = findEmployee(ctx.org.id, v.employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
-    // Backfill hiring-profile availability onto employment when still blank (offer handoff gap).
-    if (!employee.availability && (employee.candidateId || employee.userId || employee.email)) {
-      const cand = (state.candidates ?? []).find(
-        (c) =>
-          (employee.candidateId && c.id === employee.candidateId) ||
-          (employee.userId && c.userId === employee.userId) ||
-          (!!employee.email && (c.email ?? "").toLowerCase() === employee.email.toLowerCase()),
-      );
-      if (cand?.availability) employee.availability = cand.availability;
-    }
     if (v.firstName || v.lastName) {
       const parts = splitExistingName(employee.fullName);
       const first = v.firstName ?? parts.firstName;
@@ -3775,21 +3760,8 @@ export async function updateTeamMemberCore(input: z.infer<typeof teamMemberCoreS
     const parsed = teamMemberCoreSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the details.");
     const v = parsed.data;
-    const state = wf();
     const employee = findEmployee(ctx.org.id, v.employeeId);
     if (!employee) throw new UserFacingError("Employee not found.");
-    if (employee.candidateId || employee.userId || employee.email) {
-      const cand = (state.candidates ?? []).find(
-        (c) =>
-          (employee.candidateId && c.id === employee.candidateId) ||
-          (employee.userId && c.userId === employee.userId) ||
-          (!!employee.email && (c.email ?? "").toLowerCase() === employee.email.toLowerCase()),
-      );
-      if (cand?.availability && !employee.availability) {
-        employee.availability = structuredClone(cand.availability);
-      }
-      // Leave open-ended blocks (end: null) untouched — coverage treats them as needs_confirmation.
-    }
     // Demo/synthetic activation does not run Fair Work rule engines — mark as reviewed for roster eligibility.
     if (employee.rulesVerified !== true && employee.maxWeeklyHours != null) {
       employee.rulesVerified = true;

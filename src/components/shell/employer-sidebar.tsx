@@ -297,12 +297,12 @@ export function EmployerMobileNav({
   const available = availableProducts.length ? availableProducts : (["hiring"] as ProductId[]);
   const product = useProduct(pathname, searchParams.toString(), available);
   return (
-    <nav aria-label={`${PRODUCT_LABELS[product]} navigation`} className="border-b border-border bg-surface px-3 py-2 lg:hidden">
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <nav aria-label={`${PRODUCT_LABELS[product]} navigation`} className="min-w-0 border-b border-border bg-surface px-3 py-2 lg:hidden">
+      <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
         <ProductIdentity current={product} tone="surface" />
         <SwitchProductControl current={product} available={available} userId={userId} tone="surface" />
       </div>
-      <div className="flex gap-1 overflow-x-auto">
+      <div className="flex min-w-0 gap-1 overflow-x-auto">
         {[...ITEMS[product], ...SHARED, ...ADMIN]
           .filter((i) => !hidden.includes(i.key))
           .map((i) => {

@@ -73,7 +73,10 @@ export interface Employee {
   /** Weekly salary cents when payArrangement is salaried / salary_and_overtime. */
   salaryCentsWeekly?: number;
   status: EmployeeStatus;
+  /** Workplace schedule for this employment only. Never the Hiring profile, and never shared with another employer. */
   availability?: WeeklyAvailability;
+  /** Set when the employee submits this workplace schedule. Absent plus a schedule means a legacy record that already counts as submitted. */
+  availabilitySubmittedAt?: ISODate;
   leave: LeaveRecord[];
   maxWeeklyHours?: number;
   /** Effective-dated employment conditions used by the roster builder. Hard constraints are enforced; targets are preferences. */
@@ -230,6 +233,20 @@ export interface EmploymentInvitation {
   lastDeliveryAttemptAt?: ISODate;
   deliveryError?: string;
   version: number;
+}
+
+export type AvailabilityRequestStatus = "pending" | "completed" | "cancelled";
+
+/** One employer asking one employment for its own schedule. Not a Hiring-profile request. */
+export interface AvailabilityRequest {
+  id: ID;
+  orgId: ID;
+  employmentId: ID;
+  requestedBy: ID;
+  status: AvailabilityRequestStatus;
+  createdAt: ISODate;
+  completedAt?: ISODate;
+  cancelledAt?: ISODate;
 }
 
 /** Guided offboarding checklist steps (order matters for the wizard). */

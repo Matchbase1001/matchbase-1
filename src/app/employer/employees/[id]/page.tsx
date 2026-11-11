@@ -153,12 +153,13 @@ export default async function TeamMemberPage({
       {tab === "forms" ? <FormsPanel files={employee.payrollFiles ?? []} /> : null}
       {tab === "availability" ? (
         <AvailabilityPanel
+          employeeId={employee.id}
+          employeeName={employee.fullName}
+          roleTitle={employee.roleTitle}
+          workplaceName={ctx.org.name}
           availability={employee.availability}
-          updatedAt={
-            employee.candidateId
-              ? (state.candidates ?? []).find((c) => c.id === employee.candidateId)?.availabilityUpdatedAt
-              : undefined
-          }
+          updatedAt={employee.availabilitySubmittedAt}
+          pendingRequest={(state.availabilityRequests ?? []).some((request) => request.employmentId === employee.id && request.status === "pending")}
         />
       ) : null}
       {tab === "payslips" && canViewPayroll ? <PayslipsPanel slips={slips} /> : null}

@@ -8,7 +8,7 @@ import type {
 /** Fields the break planner needs. Pay amounts, notes, and internal keys are not included. */
 export type BreakPlanningConfirmation = Pick<
   InstrumentConfirmation,
-  "kind" | "awardCode" | "classificationId" | "employmentCategory" | "shiftwork" | "effectiveFrom" | "reviewStatus"
+  "kind" | "awardCode" | "classificationId" | "employmentCategory" | "shiftwork" | "effectiveFrom" | "reviewStatus" | "confirmedAt"
 >;
 
 export type BreakPlanningChange = {
@@ -43,7 +43,7 @@ export function breakConfirmationOnDate(
 ): InstrumentConfirmation | null {
   const candidates: { effectiveFrom: string; createdAt: string; confirmation: InstrumentConfirmation }[] = [];
   if (base && base.reviewStatus === "confirmed" && base.effectiveFrom <= onDate) {
-    candidates.push({ effectiveFrom: base.effectiveFrom, createdAt: "", confirmation: base });
+    candidates.push({ effectiveFrom: base.effectiveFrom, createdAt: base.confirmedAt ?? "", confirmation: base });
   }
   for (const change of changes ?? []) {
     if (change.status !== "approved" || change.effectiveFrom > onDate) continue;
@@ -71,6 +71,7 @@ export function projectBreakPlanning(input: {
           shiftwork: base.shiftwork,
           effectiveFrom: base.effectiveFrom,
           reviewStatus: base.reviewStatus,
+          confirmedAt: base.confirmedAt,
         }
       : null,
     arrangementChanges: (input.classificationChanges ?? []).map((change) => ({

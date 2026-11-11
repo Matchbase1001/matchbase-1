@@ -5,6 +5,7 @@ import { Field, Input, Select } from "@/components/ui/form-controls";
 import { EmptyState } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { AvailabilityView } from "@/components/matching/availability-view";
+import { RequestAvailabilityButton } from "@/components/workforce/request-availability-button";
 import { aud, safeDateLabel } from "@/lib/payroll/display";
 import { formatTeamDate } from "@/lib/workforce/team-list";
 import { employerScheduleHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
@@ -230,29 +231,42 @@ export function FormsPanel({ files }: { files: { id: string; name: string; uploa
 }
 
 export function AvailabilityPanel({
+  employeeId,
+  employeeName,
+  roleTitle,
+  workplaceName,
   availability,
   updatedAt,
+  pendingRequest,
 }: {
+  employeeId: string;
+  employeeName: string;
+  roleTitle: string;
+  workplaceName: string;
   availability?: WeeklyAvailability;
   updatedAt?: string;
+  pendingRequest?: boolean;
 }) {
+  const submitted = Boolean(availability);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Availability</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Submitted by the worker in My work. Used when scheduling — proposing outside these times asks them to confirm.
-          {updatedAt ? ` Last updated ${formatTeamDate(updatedAt)}.` : ""}
+    <section className="rounded-xl bg-surface p-4 ring-1 ring-border sm:p-5">
+      <div className="mb-4">
+        <p className="text-sm font-semibold text-primary">{workplaceName}</p>
+        <h2 className="mt-1 text-base font-semibold text-navy">{employeeName}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {roleTitle}. These hours belong to this workplace only.
+          {submitted && updatedAt ? ` Last updated ${formatTeamDate(updatedAt)}.` : ""}
         </p>
-      </CardHeader>
-      <CardContent>
-        {!availability ? (
-          <EmptyState title="No availability submitted" description="When this person updates availability in Teams → My work, it appears here automatically." />
-        ) : (
-          <AvailabilityView availability={availability} />
-        )}
-      </CardContent>
-    </Card>
+      </div>
+      {submitted && availability ? (
+        <AvailabilityView availability={availability} />
+      ) : (
+        <EmptyState title="Availability not submitted" description="Request the hours for this workplace. Hiring availability and other employers stay private." />
+      )}
+      <div className="mt-4 border-t border-border pt-4">
+        <RequestAvailabilityButton employeeId={employeeId} pendingRequest={!!pendingRequest} hasSchedule={submitted} />
+      </div>
+    </section>
   );
 }
 

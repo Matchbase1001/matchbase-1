@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { ArrowRight, Banknote, CalendarClock, ClipboardList, Clock, MapPin, MessageSquare, Settings, UserRound } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { SurfaceSection, WorkspaceLink } from "@/components/shell/app-page";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/server/auth/session";
-import { resolveEmploymentFromList } from "@/server/auth/employee";
+import { chooseWorkplace, isLiveWorkplace, workplaceAvailabilityReady, ACTIVE_WORKPLACE_COOKIE } from "@/lib/workforce/workplace-selection";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
@@ -32,10 +33,9 @@ import {
   presentLeaveRequest,
   presentSwapRequest,
 } from "@/lib/workforce/request-tracker";
-import { AvailabilityView } from "@/components/matching/availability-view";
-import { AvailabilityPanel } from "@/components/candidate/availability-panel";
+import { WorkplaceAvailabilitySetup } from "@/components/workforce/workplace-availability-setup";
+import { WorkplaceChooser, WorkplaceSwitcher, type WorkplaceCard } from "@/components/workforce/workplace-chooser";
 import { TeamSection } from "@/components/workforce/team-section";
-import { candidateApplications } from "@/server/queries/candidate";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { gapQueue, internalOptions, wf } from "@/server/services/workforce";
 import { schedulePeriodPreview } from "@/lib/payroll/settings-defaults";
@@ -141,6 +141,7 @@ export default async function CandidateEmployeePage({
   const user = session.user;
   const mode = dataMode();
   const sp = await searchParams;
+  const rememberedWorkplace = (await cookies()).get(ACTIVE_WORKPLACE_COOKIE)?.value;
   const {
     employment: requested,
     view: viewParam,
@@ -190,7 +191,7 @@ export default async function CandidateEmployeePage({
     offers = (state.offers ?? []).filter((o) => appIds.has(o.applicationId));
     contracts = (state.contracts ?? []).filter((c) => offers.some((o) => o.id === c.offerId));
     employments = await listEmploymentsForUser(user.id, { candidateId: candidate?.id });
-    employee = resolveEmploymentFromList(employments, requested);
+    employee = chooseWorkplace(employments, requested, rememberedWorkplace).employee;
     if (employee) {
       tasks = (state.onboardingTasks ?? []).filter((t) => t.employeeId === employee!.id);
       slips = (state.payslips ?? []).filter((p) => p.employeeId === employee!.id);
@@ -260,7 +261,7 @@ export default async function CandidateEmployeePage({
       ? ((await loadSupabaseCandidate(user.id, user.candidateId)) ?? undefined)
       : undefined;
     employments = await listEmploymentsForUser(user.id, { candidateId: user.candidateId });
-    employee = resolveEmploymentFromList(employments, requested);
+    employee = chooseWorkplace(employments, requested, rememberedWorkplace).employee;
     if (employee) {
       const workforce = await loadOrgWorkforce(employee.orgId);
       orgEmployees = workforce.employees;
@@ -377,8 +378,50 @@ export default async function CandidateEmployeePage({
         })
       : null;
 
+  const selection = chooseWorkplace(employments, requested, rememberedWorkplace);
+  const liveCards: WorkplaceCard[] = selection.live.map((item) => {
+    const org = demoState?.organisations.find((entry) => entry.id === item.orgId);
+    const location =
+      org?.workplaces?.find((workplace) => item.workplaceIds.includes(workplace.id))?.label ??
+      (orgBrief?.id === item.orgId ? orgBrief.workplaces.find((workplace) => item.workplaceIds.includes(workplace.id))?.label : undefined);
+    return {
+      employmentId: item.id,
+      orgName: orgNamesById.get(item.orgId) ?? "Employer",
+      roleTitle: item.roleTitle,
+      location,
+      statusLabel: item.status === "active" ? "Active employment" : employmentStatusLabel(item.status),
+    };
+  });
+  if (selection.needsChoice) return <WorkplaceChooser workplaces={liveCards} />;
+
+  const mustSetup = !!employee && isLiveWorkplace(employee.status) && !workplaceAvailabilityReady(employee);
+  const copySources = employments
+    .filter((item) => item.id !== employee?.id && item.availability && isLiveWorkplace(item.status))
+    .map((item) => ({
+      employmentId: item.id,
+      label: `${orgNamesById.get(item.orgId) ?? "Workplace"} · ${item.roleTitle}`,
+      availability: item.availability!,
+    }));
+  if (mustSetup && employee) {
+    return (
+      <>
+        <WorkplaceSwitcher currentId={employee.id} workplaces={liveCards} />
+        <WorkplaceAvailabilitySetup
+          employmentId={employee.id}
+          orgName={orgNamesById.get(employee.orgId) ?? "your workplace"}
+          roleTitle={employee.roleTitle}
+          required
+          hiring={candidate?.availability}
+          otherWorkplaces={copySources}
+          requested={Boolean(demoState?.availabilityRequests?.some((request) => request.employmentId === employee.id && request.status === "pending"))}
+        />
+      </>
+    );
+  }
+
   return (
     <>
+      {employee ? <WorkplaceSwitcher currentId={employee.id} workplaces={liveCards} /> : null}
       <PageHeader
         eyebrow="My Job"
         title={employee && lifecycle ? lifecycle.title : "Your workplace"}
@@ -987,6 +1030,19 @@ export default async function CandidateEmployeePage({
 
       {view === "team" && employee && employee.status === "active" ? (
         <div className="space-y-3">
+          {demoState?.availabilityRequests?.some((request) => request.employmentId === employee.id && request.status === "pending") ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Availability request</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <p>{orgName} has asked you to submit the hours you can work as {employee.roleTitle}. This request is only for this workplace.</p>
+                <Button asChild>
+                  <Link href={`/candidate/employee?employment=${employee.id}&view=availability`}>Submit availability</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
           <p className="text-sm text-muted-foreground">
             Workplace conversations with {orgName} only — separate from hiring messages. Team chat opens once your employment is activated by your employer.
           </p>
@@ -1028,31 +1084,17 @@ export default async function CandidateEmployeePage({
       ) : null}
 
       {view === "availability" && employee ? (
-        <div className="mb-4 space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Managers see this when scheduling. Saving updates your Matchbase profile and every workplace you belong to.
-          </p>
-          {candidate ? (
-            <AvailabilityPanel
-              key={candidate.availabilityUpdatedAt}
-              initial={candidate.availability}
-              applications={candidateApplications(candidate)
-                .filter((a) => a.stage !== "closed" && a.stage !== "hired")
-                .map((a) => ({ id: a.id, label: `${a.jobTitle} · ${a.orgName}` }))}
-            />
-          ) : employee.availability ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>My Availability</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <AvailabilityView availability={employee.availability} />
-              </CardContent>
-            </Card>
-          ) : (
-            <p className="text-sm text-muted-foreground">No availability recorded yet — ask your manager how to set it.</p>
-          )}
-        </div>
+        <WorkplaceAvailabilitySetup
+          employmentId={employee.id}
+          orgName={orgName}
+          roleTitle={employee.roleTitle}
+          required={false}
+          hiring={candidate?.availability}
+          otherWorkplaces={copySources}
+          current={employee.availability}
+          updatedAt={employee.availabilitySubmittedAt}
+          requested={Boolean(demoState?.availabilityRequests?.some((request) => request.employmentId === employee.id && request.status === "pending"))}
+        />
       ) : null}
 
       {view === "employment" && employee ? (

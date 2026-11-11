@@ -101,6 +101,7 @@ const EMPLOYEE_COLUMNS = [
   "salaryCentsWeekly",
   "status",
   "availability",
+  "availabilitySubmittedAt",
   "leave",
   "maxWeeklyHours",
   "conditions",

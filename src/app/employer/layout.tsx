@@ -9,6 +9,7 @@ import { resolveAccess } from "@/lib/access/member-access";
 import { employerNotificationSection, isEmployerInboxNotification } from "@/lib/chat/employer-notifications";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { memberHasTeamsManageAccess, orgProductEntitlements, productsAvailableToMember } from "@/lib/products/access";
+import { hasWorkPortalMembership, TEAMS_MY_WORK_HOME } from "@/lib/products/routing";
 import type { ProductId } from "@/lib/products/types";
 import { canSeeJob, requireEmployer } from "@/server/auth/session";
 import { dataMode, getMessagingRepo } from "@/server/db";
@@ -16,7 +17,7 @@ import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
 import { messagingDockFor } from "@/server/queries/messaging-dock";
 import { loadHiringChatContext, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
-import { listNotificationsForUser } from "@/server/queries/workplace";
+import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queries/workplace";
 import { listConversations } from "@/server/services/chat";
 import { canAccessRoomOnSnapshot, unreadTeamCount } from "@/server/services/team-chat";
 
@@ -124,6 +125,8 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
     ...(unreadBySection.workplace ? { workplaceNotifications: unreadBySection.workplace } : {}),
   };
   const dock = await messagingDockFor(ctx);
+  const employments = await listEmploymentsForUser(ctx.user.id, { candidateId: ctx.user.candidateId });
+  const hasMyWork = hasWorkPortalMembership(employments.map((employment) => employment.status));
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -139,7 +142,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
         />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface px-4 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-14 min-w-0 items-center gap-2 border-b border-border bg-surface px-3 sm:gap-3 sm:px-6">
           <OrgSwitcher
             current={{ id: ctx.org.id, name: ctx.org.name }}
             orgs={ctx.memberships.map((m) => ({
@@ -151,7 +154,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
           <Suspense fallback={<div className="max-w-md flex-1" aria-hidden />}>
             <EmployerGlobalSearch />
           </Suspense>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <ThemeToggle />
             <NotificationsBell items={notifications} inboxHref="/employer/notifications" />
             <UserMenu
@@ -163,7 +166,8 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
               currentPersona={PERSONA_BY_USER[ctx.user.id]}
               accountHref="/employer/account"
               jobSearchHref={ctx.user.candidateId ? "/candidate/dashboard" : undefined}
-              teamsMyWorkHref="/app/teams"
+              jobSearchSetupHref={!ctx.user.candidateId && hasMyWork ? "/candidate/job-search/setup" : undefined}
+              teamsMyWorkHref={hasMyWork ? TEAMS_MY_WORK_HOME : undefined}
             />
           </div>
         </header>

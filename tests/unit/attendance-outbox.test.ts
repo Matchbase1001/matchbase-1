@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { commitEnqueued, commitSyncResult, emptyQueue, enqueueOp } from "@/lib/workforce/attendance-offline-queue";
-import { projectBreakPlanning } from "@/lib/workforce/break-planning-view";
+import { projectBreakPlanning, breakConfirmationOnDate } from "@/lib/workforce/break-planning-view";
+import { confirmationOnDate } from "@/lib/workforce/pay-rate";
+import { explicitTeamsDestination } from "@/lib/products/routing";
 import type { ClassificationChange, InstrumentConfirmation } from "@/lib/domain/workforce";
 
 describe("attendance outbox", () => {
@@ -74,5 +76,54 @@ describe("break planning projection", () => {
     expect(encoded).not.toContain("usr_payroll");
     expect(encoded).not.toContain("private note");
     expect(view.arrangementChanges[0]?.awardCode).toBe("MA000004");
+  });
+
+  it("orders a same-day base confirmation with its confirmedAt timestamp", () => {
+    const confirmation: InstrumentConfirmation = {
+      kind: "modern_award",
+      awardCode: "MA000004",
+      classificationId: "retail_level_1",
+      employmentCategory: "part_time",
+      shiftwork: true,
+      effectiveFrom: "2026-01-01",
+      reviewStatus: "confirmed",
+      confirmedAt: "2026-06-01T00:00:00.000Z",
+      confirmedBy: "usr_payroll",
+      supportingNotes: "private note",
+    };
+    const change: ClassificationChange = {
+      id: "cls_old",
+      idempotencyKey: "confirm:emp:2026-01-01:retail_level_1:fixed_agreed:5000::",
+      effectiveFrom: "2026-01-01",
+      classificationId: "retail_level_1",
+      employmentCategory: "part_time",
+      shiftwork: false,
+      instrumentKind: "modern_award",
+      awardCode: "MA000004",
+      policy: { kind: "fixed_agreed", agreedHourlyCents: 5000 },
+      reason: "Older arrangement",
+      status: "approved",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: "usr_payroll",
+    };
+    const view = projectBreakPlanning({ instrumentConfirmation: confirmation, classificationChanges: [change] });
+    const preview = breakConfirmationOnDate(view.instrumentConfirmation, view.arrangementChanges, "2026-11-08");
+    const server = confirmationOnDate(confirmation, [change], "2026-11-08");
+    expect(preview?.shiftwork).toBe(true);
+    expect(preview?.shiftwork).toBe(server.confirmation?.shiftwork);
+    const encoded = JSON.stringify(view);
+    expect(encoded).not.toContain("5000");
+    expect(encoded).not.toContain("usr_payroll");
+    expect(encoded).not.toContain("private note");
+    expect(encoded).not.toContain("Older arrangement");
+    expect(view.instrumentConfirmation?.confirmedAt).toBe("2026-06-01T00:00:00.000Z");
+  });
+});
+
+describe("explicit teams destinations", () => {
+  it("does not send an explicit choice through the preference launcher", () => {
+    expect(explicitTeamsDestination("my_work")).toBe("/candidate/employee?view=overview");
+    expect(explicitTeamsDestination("manage")).toBe("/employer/teams");
+    expect(explicitTeamsDestination("manage")).not.toBe("/app/teams");
   });
 });

@@ -447,14 +447,7 @@ export async function updateAvailability(input: unknown, shareWithApplicationIds
     candidate.availability = next;
     const now = new Date().toISOString();
     candidate.availabilityUpdatedAt = now;
-    // My Job reuses this one profile availability: mirror it onto the
-    // candidate's live employments so rostering and managers see the same
-    // thing. No second, disconnected availability record exists.
-    const state = db();
-    state.employees ??= [];
-    for (const e of state.employees) {
-      if ((e.candidateId === candidate.id || e.userId === user.id) && e.status !== "ended") e.availability = structuredClone(next);
-    }
+    // Hiring availability stays on the candidate profile. Workplace schedules are saved separately.
 
     const ids = new Set(Array.isArray(shareWithApplicationIds) ? shareWithApplicationIds.map(String).slice(0, 50) : []);
     const apps = activeApplications(candidate.id).filter((a) => ids.has(a.id));

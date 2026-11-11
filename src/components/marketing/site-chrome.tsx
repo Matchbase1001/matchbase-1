@@ -3,23 +3,8 @@ import { brand } from "@/config/brand";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme";
-import { cn } from "@/lib/utils";
 import { MobileNav, type NavLink } from "./mobile-nav";
-
-function AudienceLink({ href, current, children }: { href: string; current: boolean; children: string }) {
-  return (
-    <Link
-      href={href}
-      aria-current={current ? "page" : undefined}
-      className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-semibold sm:h-9 sm:px-3 sm:text-sm",
-        current ? "bg-primary-soft text-primary" : "text-muted-foreground hover:bg-neutral-bg hover:text-foreground",
-      )}
-    >
-      {children}
-    </Link>
-  );
-}
+import { AudienceSwitch } from "./audience-switch";
 
 /**
  * Platform marketing chrome. Employer-specific deep pages remain under /employers;
@@ -37,7 +22,7 @@ const PLATFORM_SITE = {
     { href: "/teams", label: "Teams" },
     { href: "/pricing", label: "Pricing" },
   ],
-  cta: { href: "/signup", label: "Looking for work" },
+    cta: { href: "/work", label: "Looking for work" },
 } as const satisfies { home: string; login: string; signup: string; nav: NavLink[]; cta: NavLink };
 
 export const SITES = {
@@ -53,7 +38,7 @@ export const SITES = {
       { href: "/pricing", label: "Pricing" },
       { href: "/employers/features", label: "Features" },
     ],
-    cta: { href: "/", label: "For job seekers" },
+    cta: { href: "/employers/signup", label: "Create an employer account" },
   },
 } satisfies Record<Site, { home: string; login: string; signup: string; nav: NavLink[]; cta: NavLink }>;
 
@@ -81,14 +66,7 @@ export function SiteHeader({ site }: { site: Site }) {
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-6 sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3 lg:gap-8">
           <Logo href={s.home} />
-          <div className="flex shrink-0 items-center gap-1">
-            <AudienceLink href="/employers" current={resolved === "employer"}>
-              Employers
-            </AudienceLink>
-            <AudienceLink href="/" current={resolved === "platform"}>
-              Employees
-            </AudienceLink>
-          </div>
+          <AudienceSwitch />
           <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
             {s.nav.map((n) => (
               <Link key={n.href} href={n.href} className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
