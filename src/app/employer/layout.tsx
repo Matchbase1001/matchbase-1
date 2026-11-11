@@ -139,7 +139,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
         />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface px-4 sm:px-6">
           <OrgSwitcher
             current={{ id: ctx.org.id, name: ctx.org.name }}
             orgs={ctx.memberships.map((m) => ({

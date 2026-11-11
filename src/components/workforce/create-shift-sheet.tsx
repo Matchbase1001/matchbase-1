@@ -21,7 +21,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form-controls";
 import { formatAwardBreakSummary, planAwardBreaks } from "@/lib/workforce/award-breaks";
-import { confirmationOnDate } from "@/lib/workforce/pay-rate";
+import { breakConfirmationOnDate, type BreakPlanningChange, type BreakPlanningConfirmation } from "@/lib/workforce/break-planning-view";
 import { Checkbox, Switch } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { createShift, setShiftStatus } from "@/server/actions/workforce";
@@ -115,14 +115,14 @@ export function CreateShiftSheet({
   availabilitySummary?: string;
   /** Kept so callers can pass the organisation sector. It does not select an award. */
   industry?: string;
-  instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
-  arrangementChanges?: import("@/lib/domain/workforce").ClassificationChange[];
+  instrumentConfirmation?: BreakPlanningConfirmation | null;
+  arrangementChanges?: BreakPlanningChange[];
   teamMembers?: {
     id: string;
     fullName: string;
     roleTitle: string;
-    instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
-    arrangementChanges?: import("@/lib/domain/workforce").ClassificationChange[];
+    instrumentConfirmation?: BreakPlanningConfirmation | null;
+    arrangementChanges?: BreakPlanningChange[];
   }[];
 }) {
   const router = useRouter();
@@ -151,11 +151,11 @@ export function CreateShiftSheet({
     if (!assignees.length) return planAwardBreaks({ shiftMinutes: minutes, assigned: false, industry, roleTitle: role, onDate: date });
     const plans = assignees.map((person) => {
       const member = teamMembers.find((m) => m.id === person.id);
-      const confirmation = confirmationOnDate(
+      const confirmation = breakConfirmationOnDate(
         person.id === employeeId ? instrumentConfirmation : member?.instrumentConfirmation,
         person.id === employeeId ? arrangementChanges : member?.arrangementChanges,
         date,
-      ).confirmation;
+      );
       return planAwardBreaks({ shiftMinutes: minutes, assigned: true, confirmation, industry, roleTitle: role, onDate: date });
     });
     const first = plans[0]!;

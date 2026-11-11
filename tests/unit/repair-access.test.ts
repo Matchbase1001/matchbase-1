@@ -3,7 +3,7 @@ import type { ClassificationChange, Employee, ShiftAssignment, ShiftDemand } fro
 import { appendClassificationChange, rateOnDate } from "@/lib/workforce/pay-rate";
 import { parseTimesheetReviewQuery } from "@/lib/workforce/timesheet-review";
 import { canReadWorkplaceRequests, searchWorkplaceRecords } from "@/lib/workforce/workplace-search";
-import { shiftedAssignmentWindow } from "@/lib/workforce/shift-move";
+import { assignmentInsideDemand, shiftedAssignmentWindow } from "@/lib/workforce/shift-move";
 import { buildScheduleWeekModel } from "@/lib/workforce/schedule-week";
 
 function employee(overrides: Partial<Employee> & Pick<Employee, "id" | "fullName" | "workplaceIds">): Employee {
@@ -153,6 +153,14 @@ describe("shift move", () => {
     );
     expect(next.startsAt).toBe("2026-11-09T22:00:00.000Z");
     expect(next.endsAt).toBe("2026-11-10T06:00:00.000Z");
+  });
+
+  it("does not treat a shortened shift as still covering a later partial assignment", () => {
+    const partial = { startsAt: "2026-11-09T02:00:00.000Z", endsAt: "2026-11-09T06:00:00.000Z" };
+    const previous = { startsAt: "2026-11-08T22:00:00.000Z", endsAt: "2026-11-09T06:00:00.000Z" };
+    const nextShift = { startsAt: "2026-11-08T22:00:00.000Z", endsAt: "2026-11-09T01:00:00.000Z" };
+    const moved = shiftedAssignmentWindow(partial, previous, nextShift);
+    expect(assignmentInsideDemand(moved, nextShift)).toBe(false);
   });
 });
 

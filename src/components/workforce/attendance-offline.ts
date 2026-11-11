@@ -9,7 +9,8 @@
 import { recordAttendanceEvent } from "@/server/actions/attendance";
 import type { AttendanceEventKind } from "@/lib/domain/workforce";
 import {
-  applySyncResult,
+  commitEnqueued,
+  commitSyncResult,
   enqueueOp,
   emptyQueue,
   markOpStatus,
@@ -37,11 +38,17 @@ export function loadAttendanceQueue(userId: string, employmentId: string): Atten
   return parseQueue(raw, userId, employmentId);
 }
 
-export function saveAttendanceQueue(queue: AttendanceOfflineQueue): void {
+export function saveAttendanceQueue(queue: AttendanceOfflineQueue): boolean {
   const s = storage();
-  if (!s) return;
+  if (!s) return false;
   const pruned = pruneSynced(queue);
-  s.setItem(queueKey(queue.userId, queue.employmentId), serializeQueue(pruned));
+  const serialized = serializeQueue(pruned);
+  try {
+    s.setItem(queueKey(queue.userId, queue.employmentId), serialized);
+    return s.getItem(queueKey(queue.userId, queue.employmentId)) === serialized;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -93,10 +100,10 @@ export function queueAttendanceOp(args: {
   workplaceId?: string;
   breakPaid?: boolean;
   clientOpId?: string;
-}): { queue: AttendanceOfflineQueue; op: QueuedAttendanceOp } {
+}): { queue: AttendanceOfflineQueue; op: QueuedAttendanceOp | null; persisted: boolean } {
   const clientOpId = args.clientOpId ?? (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `local_${Date.now()}`);
-  let queue = loadAttendanceQueue(args.userId, args.employmentId);
-  queue = enqueueOp(queue, {
+  const previous = loadAttendanceQueue(args.userId, args.employmentId);
+  const next = enqueueOp(previous, {
     clientOpId,
     kind: args.kind,
     deviceAt: args.deviceAt ?? new Date().toISOString(),
@@ -105,9 +112,9 @@ export function queueAttendanceOp(args: {
     workplaceId: args.workplaceId,
     breakPaid: args.breakPaid,
   });
-  saveAttendanceQueue(queue);
-  const op = queue.ops.find((o) => o.clientOpId === clientOpId)!;
-  return { queue, op };
+  const saved = commitEnqueued(previous, next, saveAttendanceQueue(next));
+  const op = saved.persisted ? (saved.queue.ops.find((item) => item.clientOpId === clientOpId) ?? null) : null;
+  return { queue: saved.queue, op, persisted: saved.persisted };
 }
 
 export type SyncProgress = {
@@ -129,8 +136,12 @@ export async function syncAttendanceQueue(userId: string, employmentId: string):
   const pending = opsNeedingSync(queue);
 
   for (const op of pending) {
+    queue = loadAttendanceQueue(userId, employmentId);
     queue = markOpStatus(queue, op.clientOpId, "syncing");
-    saveAttendanceQueue(queue);
+    if (!saveAttendanceQueue(queue)) {
+      failed++;
+      continue;
+    }
 
     let result: Awaited<ReturnType<typeof recordAttendanceEvent>>;
     try {
@@ -144,19 +155,22 @@ export async function syncAttendanceQueue(userId: string, employmentId: string):
         breakPaid: op.breakPaid,
       });
     } catch {
-      queue = applySyncResult(queue, op.clientOpId, { ok: false, error: "Network error — will retry when online." });
+      queue = commitSyncResult(loadAttendanceQueue(userId, employmentId), op.clientOpId, {
+        ok: false,
+        error: "Network error — will retry when online.",
+      });
       saveAttendanceQueue(queue);
       failed++;
       continue;
     }
 
     if (result.ok) {
-      queue = applySyncResult(queue, op.clientOpId, { ok: true, eventId: result.data?.eventId });
+      queue = commitSyncResult(loadAttendanceQueue(userId, employmentId), op.clientOpId, { ok: true, eventId: result.data?.eventId });
       synced++;
     } else {
       const auth = /sign in/i.test(result.error);
       const conflict = /already clocked|requires an open|only while/i.test(result.error);
-      queue = applySyncResult(queue, op.clientOpId, {
+      queue = commitSyncResult(loadAttendanceQueue(userId, employmentId), op.clientOpId, {
         ok: false,
         error: auth ? "Sign in to sync" : result.error,
         auth,

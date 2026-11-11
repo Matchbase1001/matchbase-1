@@ -13,3 +13,15 @@ export function shiftedAssignmentWindow(
     endsAt: new Date(new Date(assignment.endsAt).getTime() + delta).toISOString(),
   };
 }
+
+/** True when the whole assignment sits inside the demand, including equal ends. */
+export function assignmentInsideDemand(
+  assignment: { startsAt: string; endsAt: string },
+  demand: { startsAt: string; endsAt: string },
+): boolean {
+  const start = new Date(assignment.startsAt).getTime();
+  const end = new Date(assignment.endsAt).getTime();
+  const demandStart = new Date(demand.startsAt).getTime();
+  const demandEnd = new Date(demand.endsAt).getTime();
+  return start >= demandStart && end <= demandEnd && end > start;
+}

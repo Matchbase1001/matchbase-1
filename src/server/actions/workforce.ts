@@ -324,7 +324,7 @@ export async function updateShift(input: {
       if (blocked) throw new UserFacingError(`${emp.fullName.split(/\s+/)[0] || emp.fullName}: ${blocked}`);
     }
     const { confirmationOnDate } = await import("@/lib/workforce/pay-rate");
-    const { shiftedAssignmentWindow } = await import("@/lib/workforce/shift-move");
+    const { assignmentInsideDemand, shiftedAssignmentWindow } = await import("@/lib/workforce/shift-move");
     const previousShift = { startsAt: shift.startsAt, endsAt: shift.endsAt };
     const nextShift = { startsAt, endsAt };
     const planned = assigneesNow.map((assignment) => {
@@ -338,6 +338,12 @@ export async function updateShift(input: {
         confirmation: applied?.confirmation ?? null,
         onDate: input.date,
       });
+      if (!assignmentInsideDemand(window, nextShift)) {
+        const name = emp?.fullName.split(/\s+/)[0] || emp?.fullName || "Someone";
+        throw new UserFacingError(
+          `${name}'s times would fall outside the shorter shift. Change or remove that assignment before saving.`,
+        );
+      }
       return { assignment, plan, window };
     });
     const openPlan = planned.length

@@ -124,7 +124,7 @@ export function AttendanceClockPanel({
       return;
     }
     start(async () => {
-      queueAttendanceOp({
+      const saved = queueAttendanceOp({
         userId,
         employmentId,
         kind,
@@ -132,6 +132,10 @@ export function AttendanceClockPanel({
         workplaceId,
         breakPaid: kind === "break_start" ? breakPaid === true : undefined,
       });
+      if (!saved.persisted) {
+        toast.error("This punch was not saved on this device. Check storage and try again.");
+        return;
+      }
       refreshLocal();
       toast.message(
         kind === "clock_in"

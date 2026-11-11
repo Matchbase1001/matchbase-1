@@ -153,7 +153,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
         />
       </Suspense>
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
+        <header className="sticky top-0 z-30 border-b border-border bg-surface">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <span className="lg:hidden">
               <Logo href="/candidate/dashboard" />

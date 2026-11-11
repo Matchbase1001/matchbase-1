@@ -26,6 +26,7 @@ import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@
 import { addDaysToDate } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { summariseAvailability } from "@/lib/domain/time";
+import { projectBreakPlanning } from "@/lib/workforce/break-planning-view";
 
 export const metadata: Metadata = { title: "Schedule" };
 
@@ -193,13 +194,14 @@ export default async function RosterPage({
   const createEmployee = sp.employeeId
     ? (state.employees ?? []).find((e) => e.id === sp.employeeId && e.orgId === ctx.org.id)
     : undefined;
-  const createForEmployee = createEmployee
+  const createPlanning = createEmployee ? projectBreakPlanning(createEmployee) : null;
+  const createForEmployee = createEmployee && createPlanning
     ? {
         id: createEmployee.id,
         fullName: createEmployee.fullName,
         roleTitle: createEmployee.roleTitle,
-        instrumentConfirmation: createEmployee.instrumentConfirmation,
-        arrangementChanges: (createEmployee.classificationChanges ?? []).map((change) => ({ ...change, policy: { kind: "award_minimum" as const }, reason: "" })),
+        instrumentConfirmation: createPlanning.instrumentConfirmation,
+        arrangementChanges: createPlanning.arrangementChanges,
         availabilitySummary: createEmployee.availability
           ? summariseAvailability(createEmployee.availability)
           : "No availability submitted yet — proposing will ask them to confirm.",
@@ -283,13 +285,16 @@ export default async function RosterPage({
           createForEmployee={createForEmployee}
           timezone={tz}
           industry={ctx.org.industry}
-          teamMembers={employees.map((e) => ({
-            id: e.id,
-            fullName: e.fullName,
-            roleTitle: e.roleTitle,
-            instrumentConfirmation: e.instrumentConfirmation,
-            arrangementChanges: (e.classificationChanges ?? []).map((change) => ({ ...change, policy: { kind: "award_minimum" as const }, reason: "" })),
-          }))}
+          teamMembers={employees.map((e) => {
+            const planning = projectBreakPlanning(e);
+            return {
+              id: e.id,
+              fullName: e.fullName,
+              roleTitle: e.roleTitle,
+              instrumentConfirmation: planning.instrumentConfirmation,
+              arrangementChanges: planning.arrangementChanges,
+            };
+          })}
         />
       </Suspense>
 

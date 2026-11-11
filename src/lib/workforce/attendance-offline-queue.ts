@@ -133,6 +133,31 @@ export function applySyncResult(
   return markOpStatus(queue, clientOpId, "failed", { lastError: result.error });
 }
 
+/**
+ * Keep a newly enqueued operation only when the write succeeded.
+ * A failed write returns the previous queue so the caller cannot claim it was stored.
+ */
+export function commitEnqueued(
+  previous: AttendanceOfflineQueue,
+  next: AttendanceOfflineQueue,
+  writeOk: boolean,
+): { queue: AttendanceOfflineQueue; persisted: boolean } {
+  if (!writeOk) return { queue: previous, persisted: false };
+  return { queue: next, persisted: true };
+}
+
+/**
+ * Apply one sync result to the queue loaded after the request.
+ * Operations enqueued while the request was in flight stay in `latest`.
+ */
+export function commitSyncResult(
+  latest: AttendanceOfflineQueue,
+  clientOpId: string,
+  result: AttendanceSyncResult,
+): AttendanceOfflineQueue {
+  return applySyncResult(latest, clientOpId, result);
+}
+
 export function pendingCount(queue: AttendanceOfflineQueue): number {
   return queue.ops.filter((o) => o.status === "pending" || o.status === "syncing" || o.status === "failed").length;
 }

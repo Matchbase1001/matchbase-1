@@ -37,8 +37,8 @@ export function ScheduleSecondaryActions({
     fullName: string;
     roleTitle: string;
     availabilitySummary?: string;
-    instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
-    arrangementChanges?: import("@/lib/domain/workforce").ClassificationChange[];
+    instrumentConfirmation?: import("@/lib/workforce/break-planning-view").BreakPlanningConfirmation | null;
+    arrangementChanges?: import("@/lib/workforce/break-planning-view").BreakPlanningChange[];
   } | null;
   timezone?: string;
   industry?: string;
@@ -46,8 +46,8 @@ export function ScheduleSecondaryActions({
     id: string;
     fullName: string;
     roleTitle: string;
-    instrumentConfirmation?: import("@/lib/domain/workforce").InstrumentConfirmation | null;
-    arrangementChanges?: import("@/lib/domain/workforce").ClassificationChange[];
+    instrumentConfirmation?: import("@/lib/workforce/break-planning-view").BreakPlanningConfirmation | null;
+    arrangementChanges?: import("@/lib/workforce/break-planning-view").BreakPlanningChange[];
   }[];
 }) {
   const router = useRouter();

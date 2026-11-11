@@ -11,12 +11,23 @@ Checked with `npx tsc --noEmit` (exit 0) and `npx vitest run tests/unit/repair-a
 | FIX-01 | Locally verified for the permission filter | Workplace request search uses the same roster, onboarding, payroll, and timesheet permissions as the Requests page. Hiring `requests:approve` does not return leave. Results are limited to the organisation id passed in. |
 | FIX-02 | Locally verified for the resolver | A future arrangement is stored with its policy and is not applied before its date. The same idempotency key with a different amount is a conflict. Workplace timezone dates are used for “today”. The action still writes through the demo store. |
 | FIX-03 | In progress | An unresolved award rate is counted as missing, not replaced by a stored hourly figure. A validated Fair Work catalogue and payroll export snapshot are still not connected. |
-| FIX-04 | Locally verified for the demo lifecycle | Create and edit both resolve the arrangement for the shift date. Moving a shift moves the assignment window with it and replans from that start. The employee schedule shows that person’s paid and unpaid plan. Migration `20261108000001_assignment_break_plans.sql` adds the columns and the Supabase write list includes them. It has not been applied. Swap SQL still inserts an assignment without copying the plan. |
+| FIX-04 | Locally verified for the demo lifecycle | Create and edit both resolve the arrangement for the shift date. A partial assignment that would fall outside a shorter shift is rejected instead of being saved. Moving a shift moves a full assignment with it and replans from that start. The employee schedule shows that person’s paid and unpaid plan. Migration `20261108000001_assignment_break_plans.sql` adds the columns and the Supabase write list includes them. It has not been applied. Swap SQL still inserts an assignment without copying the plan. |
 | FIX-05 | Implemented, unverified in the browser | A scenario id loads that scenario’s requirements. A missing or wrong-job id does not claim the scenario loaded. The store is still the demo hiring store outside demo mode. |
 | FIX-06 | Locally verified for the queue link | Time review links include the week and timesheet id, and a return path to Time & attendance. Approved and returned rows keep those labels. A location-limited approver only sees people at their workplaces. The detail screen is still the payroll timesheet page. |
 | FIX-07 | In progress | Team overview tasks stack on a narrow screen and the explanatory “one row” copy is gone. The four homes, All tools, and the 390px pass are not done. |
 | FIX-08 | Not started | Supported production journeys still use the demo store for award writes, scenarios, and several other actions. |
 | FIX-09 | In progress | Targeted tests above passed. Full lint, full suite, and a production build were not run in this turn. |
+
+## App and store ledger, 8 November 2026
+
+APP-001–APP-030 are the website plus iOS and Android release assignment. Store submission has not been authorised. No iOS or Android project is in this repository. A WebView of the public site is not the mobile architecture.
+
+| ID | State | What is true now |
+| --- | --- | --- |
+| APP-008 | Locally verified for the queue rules | A failed device write does not count as queued. A punch added while a sync request is in flight stays in the queue when that request is acknowledged. Native Keychain/Keystore storage is not built. |
+| APP-014 | In progress | Shortening a shift rejects a partial assignment that would sit outside the new times. Swap and extra-hours database inserts still omit the individual break plan. |
+| APP-016 | Locally verified for the roster preview | The schedule screen receives only the break-planning fields. Wage amounts, idempotency keys, reasons, and actor ids are not in that preview. |
+| APP-001–APP-007, APP-009–APP-013, APP-015, APP-017–APP-030 | Not started | Native projects, production auth, push, universal links, and the remaining journeys are not implemented. |
 
 ## UX catalogue
 
