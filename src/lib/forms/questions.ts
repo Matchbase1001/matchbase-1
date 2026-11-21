@@ -1,7 +1,8 @@
 import { skillsRelated } from "@/lib/domain/skill-match";
-import type { AnswerValue, ApplicationQuestion, Candidate, Facts, Job, WeeklyAvailability } from "@/lib/domain/types";
+import type { AnswerValue, ApplicationQuestion, Candidate, ExperienceEntry, Facts, Job, QualificationFact, WeeklyAvailability } from "@/lib/domain/types";
 import { emptyAvailability, inputToMinutes, minutesToInput, sanitizeAvailability } from "@/lib/domain/time";
 import { jobPayBasis } from "@/lib/jobs/details";
+import { uniqueSkills } from "@/lib/profile/experience";
 
 /**
  * Builds a sensible default hosted application form from a job's requirements:
@@ -248,7 +249,6 @@ export function answersToFacts(
 export function prefillAnswers(job: Pick<Job, "salary" | "requirements" | "location">, questions: ApplicationQuestion[], c: Candidate): Record<string, AnswerValue> {
   const out: Record<string, AnswerValue> = {};
   const basis = jobPayBasis(job);
-  const lower = (s: string) => s.toLowerCase();
   for (const q of questions) {
     if (q.day && (q.type === "yes_no" || q.type === "time_range")) {
       const day = c.availability.days[q.day];
@@ -270,13 +270,13 @@ export function prefillAnswers(job: Pick<Job, "salary" | "requirements" | "locat
         if (c.experience.length || c.yearsExperience > 0) out[q.id] = c.yearsExperience;
         break;
       case "skills": {
-        const picked = (q.options ?? []).filter((option) => c.skills.some((skill) => skillsRelated(skill, option)));
+        const skills = profileSkillNames(c);
+        const picked = (q.options ?? []).filter((option) => skills.some((skill) => namesMatch(skill, option)));
         if (picked.length) out[q.id] = picked;
         break;
       }
       case "qualifications": {
-        const have = new Set(c.qualifications.map((x) => lower(x.name)));
-        const picked = (q.options ?? []).filter((o) => have.has(lower(o)));
+        const picked = (q.options ?? []).filter((option) => c.qualifications.some((item) => namesMatch(item.name, option)));
         if (picked.length) out[q.id] = picked;
         break;
       }
@@ -291,6 +291,68 @@ export function prefillAnswers(job: Pick<Job, "salary" | "requirements" | "locat
   return out;
 }
 
+/** A skill counts when it is on the profile, on a role, or on an offer the candidate accepted. */
+export function profileSkillNames(c: Pick<Candidate, "skills" | "experience" | "skillOffers">): string[] {
+  const accepted = (c.skillOffers ?? []).filter((offer) => offer.acceptedAt && !offer.declinedAt).map((offer) => offer.name);
+  return uniqueSkills([...c.skills, ...c.experience.flatMap((entry) => entry.skills ?? []), ...accepted]);
+}
+
+/** Skills an employer can treat as verified. Hidden confirmations and uploaded files do not count. */
+export function verifiedSkillNames(c: Pick<Candidate, "experience" | "skillOffers">): string[] {
+  const fromRoles = c.experience.filter(roleVerificationCounts).flatMap((entry) => entry.skills ?? []);
+  const fromOffers = (c.skillOffers ?? []).filter((offer) => offer.acceptedAt && !offer.declinedAt).map((offer) => offer.name);
+  return uniqueSkills([...fromRoles, ...fromOffers]);
+}
+
+function roleVerificationCounts(entry: ExperienceEntry): boolean {
+  const verification = entry.verification;
+  return Boolean(verification && verification.status === "verified" && !verification.hiddenFromShare && verification.method !== "evidence");
+}
+
+function namesMatch(a: string, b: string): boolean {
+  if (skillsRelated(a, b)) return true;
+  const left = a.trim().toLowerCase();
+  const right = b.trim().toLowerCase();
+  if (left.length < 3 || right.length < 3) return false;
+  return left.includes(right) || right.includes(left);
+}
+
+function sameQualification(prior: QualificationFact, name: string): boolean {
+  return namesMatch(prior.name, name);
+}
+
+/**
+ * Form answers replace the profile fact for that question.
+ * Verification still follows the profile skill or qualification the answer refers to.
+ * An application that was already stored is not passed through here.
+ */
+export function mergeProfileFacts(profile: Facts, answers: Facts): Facts {
+  const facts: Facts = { ...profile, ...answers };
+  const verified = profile.skills?.verifiedValues ?? [];
+  const answeredSkills = answers.skills?.value.kind === "choices" ? answers.skills.value.value : null;
+  if (verified.length && answeredSkills && answers.skills) {
+    const kept = verified.filter((name) => answeredSkills.some((choice) => namesMatch(name, choice)));
+    if (kept.length) facts.skills = { ...answers.skills, verifiedValues: kept };
+  }
+  const profileQualifications = profile.qualifications;
+  const priorQuals = profileQualifications?.value.kind === "qualifications" ? profileQualifications.value.value : [];
+  const answerQualifications = answers.qualifications;
+  if (priorQuals.length && answerQualifications?.value.kind === "qualifications") {
+    const items = answerQualifications.value.value;
+    facts.qualifications = {
+      ...answerQualifications,
+      value: {
+        kind: "qualifications",
+        value: items.map((item) => {
+          const prior = priorQuals.find((qualification) => sameQualification(qualification, item.name));
+          return prior ? { ...prior, name: item.name } : item;
+        }),
+      },
+    };
+  }
+  return facts;
+}
+
 /** Facts derived from a reusable candidate profile (used for marketplace matching and profile-based applications). */
 export function profileToFacts(c: Candidate): Facts {
   const meta = (updatedAt: string) => ({ source: "self_reported" as const, updatedAt });
@@ -298,7 +360,9 @@ export function profileToFacts(c: Candidate): Facts {
   const facts: Facts = {
     availability: { value: { kind: "availability", value: c.availability }, ...meta(c.availabilityUpdatedAt) },
   };
-  if (c.skills.length) facts.skills = { value: { kind: "choices", value: c.skills }, ...meta(c.profileUpdatedAt) };
+  const skills = profileSkillNames(c);
+  const verified = verifiedSkillNames(c).filter((name) => skills.some((skill) => namesMatch(skill, name)));
+  if (skills.length) facts.skills = { value: { kind: "choices", value: skills }, ...meta(c.profileUpdatedAt), ...(verified.length ? { verifiedValues: verified } : {}) };
   if (c.qualifications.length) facts.qualifications = { value: { kind: "qualifications", value: c.qualifications }, ...meta(c.profileUpdatedAt) };
   if (c.experience.length || c.yearsExperience > 0) facts.years_experience = { value: { kind: "number", value: c.yearsExperience }, ...meta(c.profileUpdatedAt) };
   if (c.location.city) facts.location = { value: { kind: "location", value: c.location }, ...meta(c.profileUpdatedAt) };

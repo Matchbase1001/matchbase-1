@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Bell,
   CalendarDays,
   CircleHelp,
   Coffee,
-  EyeOff,
   Globe,
   Paperclip,
   Pencil,
@@ -25,6 +25,9 @@ import { breakConfirmationOnDate, type BreakPlanningChange, type BreakPlanningCo
 import { Checkbox, Switch } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { createShift, setShiftStatus } from "@/server/actions/workforce";
+import type { Weekday } from "@/lib/domain/types";
+import { addDaysToDate, zonedTimeToUtc } from "@/lib/workforce/intervals";
+import { peopleForDraftShift, type DraftCoverageAssignment, type DraftCoveragePerson, type DraftPersonGroup } from "@/lib/workforce/draft-people";
 
 const ROLE_OPTIONS = [
   "Store Manager",
@@ -99,6 +102,9 @@ export function CreateShiftSheet({
   instrumentConfirmation = null,
   arrangementChanges = [],
   teamMembers = [],
+  coverageTeam = [],
+  coverageAssignments = [],
+  canSearchTalent = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -124,6 +130,9 @@ export function CreateShiftSheet({
     instrumentConfirmation?: BreakPlanningConfirmation | null;
     arrangementChanges?: BreakPlanningChange[];
   }[];
+  coverageTeam?: DraftCoveragePerson[];
+  coverageAssignments?: DraftCoverageAssignment[];
+  canSearchTalent?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -176,7 +185,30 @@ export function CreateShiftSheet({
     };
   }, [arrangementChanges, assignees, date, employeeId, from, to, allDay, industry, instrumentConfirmation, role, teamMembers]);
   const lockedToEmployee = Boolean(employeeId && employeeName);
-  const qualifiedCount = teamMembers.length || (assignees.length ? 1 : 0);
+  const draftPeople = useMemo(() => {
+    if (!date) return [];
+    const startMinutes = allDay ? 0 : toMin(from);
+    let endMinutes = allDay ? 24 * 60 - 1 : toMin(to);
+    if (!allDay && endMinutes <= startMinutes) endMinutes += 24 * 60;
+    const endOffset = Math.floor(endMinutes / 1440);
+    const startsAt = zonedTimeToUtc(date, startMinutes, timezone).toISOString();
+    const endsAt = zonedTimeToUtc(addDaysToDate(date, endOffset), endMinutes % 1440, timezone).toISOString();
+    const atWorkplace = coverageTeam.filter((person) => person.workplaceIds.length === 0 || person.workplaceIds.includes(wp));
+    return peopleForDraftShift(atWorkplace, coverageAssignments, {
+      workplaceId: wp,
+      workplaceLabel: workplaces.find((place) => place.id === wp)?.label ?? "",
+      roleTitle: role,
+      startsAt,
+      endsAt,
+      timezone,
+    });
+  }, [allDay, coverageAssignments, coverageTeam, date, from, role, timezone, to, wp, workplaces]);
+  const lockedPerson = lockedToEmployee ? draftPeople.find((person) => person.employeeId === employeeId) : undefined;
+  const openPeople = draftPeople.filter((person) => person.group !== "unavailable").length;
+  const talentHref = useMemo(() => {
+    const params = new URLSearchParams({ q: role, day: weekdayOf(date) });
+    return `/employer/talent-pool?${params.toString()}`;
+  }, [date, role]);
 
   const availableToAdd = teamMembers.filter((m) => !assignees.some((a) => a.id === m.id));
 
@@ -202,7 +234,7 @@ export function CreateShiftSheet({
         startMinutes,
         endMinutes,
         requiredHeadcount: 1,
-        requiredSkills: ["Customer service"],
+        requiredSkills: [],
         employeeId: primary?.id,
       });
       if (!res.ok) {
@@ -470,7 +502,7 @@ export function CreateShiftSheet({
                         )}
                       </span>
                     ))}
-                    {lockedToEmployee || assignees.length > 0 ? null : (
+                    {lockedToEmployee || assignees.length > 0 || coverageTeam.length > 0 ? null : (
                       <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-primary hover:bg-primary-soft/40" onClick={() => setAddOpen((v) => !v)}>
                         <Plus className="size-3.5" aria-hidden />
                         Add user
@@ -480,7 +512,7 @@ export function CreateShiftSheet({
                   {lockedToEmployee ? (
                     <p className="text-xs text-muted-foreground">This shift is only for {employeeName}. It is published on their row.</p>
                   ) : null}
-                  {!lockedToEmployee && addOpen && assignees.length === 0 ? (
+                  {!lockedToEmployee && coverageTeam.length === 0 && addOpen && assignees.length === 0 ? (
                     <ul className="max-h-40 overflow-y-auto rounded-md border border-border bg-surface text-sm">
                       {availableToAdd.length ? (
                         availableToAdd.map((m) => (
@@ -503,16 +535,18 @@ export function CreateShiftSheet({
                       )}
                     </ul>
                   ) : null}
-                  <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-                    <EyeOff className="size-3.5" aria-hidden />
-                    <span>
-                      <span className="font-semibold text-foreground">{qualifiedCount} users</span> are qualified for this shift
-                    </span>
-                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => toast.message("Qualification filters open from My Team → Availability.")}>
-                      Edit
-                    </button>
-                  </p>
-                  {availabilitySummary ? <p className="text-xs text-muted-foreground">Submitted availability: {availabilitySummary}</p> : null}
+                  <DraftPeople
+                    locked={lockedToEmployee}
+                    lockedPerson={lockedPerson}
+                    people={draftPeople}
+                    openPeople={openPeople}
+                    talentHref={canSearchTalent && openPeople === 0 ? talentHref : undefined}
+                    onChoose={(person) => {
+                      setAssignees([{ id: person.employeeId, fullName: person.name }]);
+                      setAddOpen(false);
+                    }}
+                  />
+                  {lockedToEmployee && availabilitySummary && !lockedPerson ? <p className="text-xs text-muted-foreground">Submitted availability: {availabilitySummary}</p> : null}
                   <label className="flex items-center gap-2 text-sm">
                     <Checkbox checked={claimable} onCheckedChange={(c) => setClaimable(c === true)} />
                     Enable users to claim this shift
@@ -590,4 +624,101 @@ export function CreateShiftSheet({
   );
   if (mounted) return createPortal(panel, document.body);
   return panel;
+}
+
+const PERSON_GROUPS: { id: DraftPersonGroup; label: string }[] = [
+  { id: "available", label: "Available" },
+  { id: "partly", label: "Partly available" },
+  { id: "unconfirmed", label: "Not confirmed" },
+  { id: "unavailable", label: "Unavailable" },
+];
+
+function weekdayOf(date: string): Weekday {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return (["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const)[day] ?? "mon";
+}
+
+function DraftPeople({
+  locked,
+  lockedPerson,
+  people,
+  openPeople,
+  talentHref,
+  onChoose,
+}: {
+  locked: boolean;
+  lockedPerson?: { name: string; group: DraftPersonGroup; reason: string };
+  people: { employeeId: string; name: string; roleTitle: string; group: DraftPersonGroup; reason: string; selectable: boolean }[];
+  openPeople: number;
+  talentHref?: string;
+  onChoose: (person: { employeeId: string; name: string }) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium">{locked ? "This person’s hours" : "People for these hours"}</p>
+      <p className="text-xs text-muted-foreground">Availability is not an agreement to work.</p>
+      {locked ? (
+        <p className="text-sm">
+          {lockedPerson ? (
+            <>
+              <span className="font-medium">{groupLabel(lockedPerson.group)}</span>
+              <span className="text-muted-foreground"> · {lockedPerson.reason}</span>
+            </>
+          ) : (
+            <span className="text-muted-foreground">Availability for these hours is not confirmed.</span>
+          )}
+        </p>
+      ) : (
+        <div className="max-h-64 space-y-3 overflow-y-auto rounded-md border border-border bg-surface p-2">
+          {people.length === 0 ? <p className="px-1 py-1 text-sm text-muted-foreground">No current employees at this workplace.</p> : null}
+          {PERSON_GROUPS.map((group) => {
+            const rows = people.filter((person) => person.group === group.id);
+            if (!rows.length) return null;
+            return (
+              <div key={group.id}>
+                <p className="px-1 text-xs font-medium text-muted-foreground">{group.label}</p>
+                <ul>
+                  {rows.map((person) => (
+                    <li key={person.employeeId}>
+                      {person.selectable ? (
+                        <button
+                          type="button"
+                          className="flex w-full flex-col rounded-md px-2 py-1.5 text-left hover:bg-surface-subtle"
+                          onClick={() => onChoose(person)}
+                        >
+                          <span className="text-sm">
+                            {person.name} <span className="text-muted-foreground">{person.roleTitle}</span>
+                          </span>
+                          <span className="text-xs text-muted-foreground">{person.reason}</span>
+                        </button>
+                      ) : (
+                        <div className="px-2 py-1.5">
+                          <span className="text-sm">
+                            {person.name} <span className="text-muted-foreground">{person.roleTitle}</span>
+                          </span>
+                          <span className="block text-xs text-muted-foreground">{person.reason}</span>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {talentHref && openPeople === 0 ? (
+        <p className="text-sm">
+          <Link href={talentHref} className="font-medium text-primary hover:underline">
+            Open talent search
+          </Link>
+          <span className="text-muted-foreground"> if you need someone who is not already on this team.</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function groupLabel(group: DraftPersonGroup) {
+  return PERSON_GROUPS.find((item) => item.id === group)?.label ?? "Not confirmed";
 }

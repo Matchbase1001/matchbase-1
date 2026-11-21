@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CreateShiftSheet } from "@/components/workforce/create-shift-sheet";
+import type { DraftCoverageAssignment, DraftCoveragePerson } from "@/lib/workforce/draft-people";
 import { restoreCreateTriggerFocus } from "@/components/workforce/schedule-create-focus";
 import { copyRosterWeek } from "@/server/actions/workforce";
 
@@ -21,6 +22,9 @@ export function ScheduleSecondaryActions({
   timezone,
   industry,
   teamMembers,
+  coverageTeam = [],
+  coverageAssignments = [],
+  canSearchTalent = false,
 }: {
   workplaces: { id: string; label: string }[];
   canEdit: boolean;
@@ -49,6 +53,9 @@ export function ScheduleSecondaryActions({
     instrumentConfirmation?: import("@/lib/workforce/break-planning-view").BreakPlanningConfirmation | null;
     arrangementChanges?: import("@/lib/workforce/break-planning-view").BreakPlanningChange[];
   }[];
+  coverageTeam?: DraftCoveragePerson[];
+  coverageAssignments?: DraftCoverageAssignment[];
+  canSearchTalent?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -141,6 +148,9 @@ export function ScheduleSecondaryActions({
         instrumentConfirmation={createForEmployee?.instrumentConfirmation}
         arrangementChanges={createForEmployee?.arrangementChanges}
         teamMembers={teamMembers}
+        coverageTeam={coverageTeam}
+        coverageAssignments={coverageAssignments}
+        canSearchTalent={canSearchTalent}
       />
     </div>
   );

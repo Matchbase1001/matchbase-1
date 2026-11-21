@@ -454,6 +454,11 @@ export interface Fact {
   confidence?: number;
   evidence?: string;
   updatedAt: ISODate;
+  /**
+   * Skill names on this fact that a verified role or an accepted skill offer supports.
+   * Used to explain a preferred match. It does not decide whether a requirement is met.
+   */
+  verifiedValues?: string[];
 }
 
 /**
@@ -799,6 +804,8 @@ export interface CriterionResult {
   status: CriterionStatus;
   /** 0–1 contribution for preferred criteria. */
   score: number;
+  /** Preferred criterion already met by a verified skill or qualification. Does not change essential outcome. */
+  verified?: boolean;
   explanation: string;
   evidence?: { source: EvidenceSource; detail: string };
   missing: MissingInfo[];

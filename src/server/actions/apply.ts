@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { AnswerValue, ApplicationDocument, ApplicationSource, Candidate, Job } from "@/lib/domain/types";
 import { emptyAvailability } from "@/lib/domain/time";
-import { answersToFacts, profileToFacts, validateAnswers, visibleQuestions } from "@/lib/forms/questions";
+import { answersToFacts, mergeProfileFacts, profileToFacts, validateAnswers, visibleQuestions } from "@/lib/forms/questions";
 import { APPLICANT_STATUS_PURPOSE, createToken, verifyToken } from "@/server/auth/tokens";
 import { requireCandidate } from "@/server/auth/session";
 import { dataMode, getHiringRepo } from "@/server/db";
@@ -183,7 +183,7 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
   return wrapErrors(async () => {
     const documents = await collectDocuments(job, form, validated.value, candidate.resume);
     const now = new Date();
-    const facts = { ...profileToFacts(candidate), ...answersToFacts(job, job.questions, validated.value, now, candidate.availability) };
+    const facts = mergeProfileFacts(profileToFacts(candidate), answersToFacts(job, job.questions, validated.value, now, candidate.availability));
     const invitations = await repo.listInvitations({ candidateId: candidate.id });
     const invitation = invitations.find((i) => i.jobId === job.id && (i.status === "pending" || i.status === "info_requested"));
     const result = await submitApplication({

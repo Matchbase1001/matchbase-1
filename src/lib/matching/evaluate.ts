@@ -141,24 +141,30 @@ function evaluateSpec(req: Requirement, spec: RequirementSpec, fact: Fact | unde
       }
       const choices = fact.value.value;
       const relate = req.attribute === "skills";
+      const verifiedNames = fact.verifiedValues ?? [];
       const hit = (accepted: string) => {
         if (relate) return matchedSkill(accepted, choices);
         return choices.some((skill) => norm(skill) === norm(accepted)) ? { skill: accepted, related: false } : null;
       };
+      const verifiedHits: string[] = [];
       const matched = spec.accepted.flatMap((accepted) => {
         const found = hit(accepted);
-        return found ? [found.related ? `${found.skill} (matches ${accepted})` : accepted] : [];
+        if (!found) return [];
+        if (relate && verifiedNames.some((name) => matchedSkill(name, [found.skill, accepted]))) verifiedHits.push(found.related ? found.skill : accepted);
+        return [found.related ? `${found.skill} (matches ${accepted})` : accepted];
       });
       const needed = Math.max(1, spec.minMatches);
       const score = Math.min(1, matched.length / needed);
       const status: CriterionStatus = matched.length >= needed ? "met" : matched.length > 0 ? "partial" : "not_met";
       const missingList = spec.accepted.filter((accepted) => !hit(accepted));
+      const verified = req.kind === "preferred" && status === "met" && verifiedHits.length > 0;
       return {
         status: req.kind === "essential" && status === "partial" ? "not_met" : status,
         score,
+        ...(verified ? { verified: true } : {}),
         explanation:
           matched.length > 0
-            ? `${req.label}: has ${matched.join(", ")}${missingList.length ? `; not listed: ${missingList.slice(0, 3).join(", ")}` : ""}.`
+            ? `${req.label}: has ${matched.join(", ")}${missingList.length ? `; not listed: ${missingList.slice(0, 3).join(", ")}` : ""}${verified ? `. Verified: ${verifiedHits.join(", ")}` : ""}.`
             : `${req.label}: none of ${spec.accepted.slice(0, 4).join(", ")} listed.`,
         evidence: evidenceOf(fact, "Listed skills"),
         compromise: status !== "met" && req.kind === "preferred" ? `${matched.length} of ${needed} preferred ${req.label.toLowerCase()}` : undefined,
@@ -401,10 +407,12 @@ function evaluateSpec(req: Requirement, spec: RequirementSpec, fact: Fact | unde
           missing: [],
         };
       }
+      const verified = req.kind === "preferred" && (match.source === "employer_confirmed" || match.source === "verified");
       return {
         status: "met",
         score: 1,
-        explanation: `Holds ${match.name}${match.expiresAt ? ` (valid to ${formatDate(match.expiresAt)})` : ""} — ${sourceLabel.toLowerCase()}.`,
+        ...(verified ? { verified: true } : {}),
+        explanation: `Holds ${match.name}${match.expiresAt ? ` (valid to ${formatDate(match.expiresAt)})` : ""} — ${sourceLabel.toLowerCase()}.${verified ? " Verified." : ""}`,
         evidence: { source: match.source, detail: `${match.name} (${sourceLabel})` },
         missing: [],
       };
@@ -533,8 +541,10 @@ export function preferenceScore(criteria: CriterionResult[]): { score: number | 
   if (totalWeight === 0) return { score: null, coverage: 1 };
   const weighted = preferred.reduce((s, c) => s + c.weight * (c.status === "unknown" ? 0 : c.score), 0);
   const knownWeight = preferred.filter((c) => c.status !== "unknown" && c.status !== "needs_review").reduce((s, c) => s + c.weight, 0);
+  const verifiedMet = preferred.filter((c) => c.verified && c.status === "met").length;
+  const boost = Math.min(6, verifiedMet * 2);
   return {
-    score: Math.round((weighted / totalWeight) * 100),
+    score: Math.min(100, Math.round((weighted / totalWeight) * 100) + boost),
     coverage: Math.round((knownWeight / totalWeight) * 100) / 100,
   };
 }

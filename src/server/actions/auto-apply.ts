@@ -9,7 +9,7 @@ import { run, UserFacingError, type ActionResult } from "./result";
 import type { AutoApplyPolicy } from "@/lib/domain/workforce";
 import { autoApplyCapCheck, evaluateAutoApply } from "@/server/services/auto-apply";
 import { browsableJobs } from "@/server/queries/candidate";
-import { answersToFacts, profileToFacts, validateAnswers } from "@/lib/forms/questions";
+import { answersToFacts, mergeProfileFacts, profileToFacts, validateAnswers } from "@/lib/forms/questions";
 import { ApplicationError, submitApplication } from "@/server/services/applications";
 import { notify } from "@/server/services/audit";
 
@@ -142,7 +142,7 @@ async function submitQueueItemInternal(candidateId: string, itemId: string): Pro
   try {
     const result = await submitApplication({
       job, candidate,
-      facts: { ...profileToFacts(candidate), ...answersToFacts(job, job.questions, checked.value, new Date(), candidate.availability) },
+      facts: mergeProfileFacts(profileToFacts(candidate), answersToFacts(job, job.questions, checked.value, new Date(), candidate.availability)),
       answers: checked.value, source: "auto_apply_policy", documents: [],
     });
     item.decision = "submitted";

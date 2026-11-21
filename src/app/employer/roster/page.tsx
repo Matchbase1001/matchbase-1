@@ -29,6 +29,8 @@ import { summariseAvailability } from "@/lib/domain/time";
 import { externalGapMatches, gapWeekday } from "@/lib/workforce/external-gap";
 import { aliasFor, isDiscoverableBy } from "@/server/queries/marketplace";
 import { projectBreakPlanning } from "@/lib/workforce/break-planning-view";
+import type { Employee } from "@/lib/domain/workforce";
+import type { DraftCoveragePerson } from "@/lib/workforce/draft-people";
 
 export const metadata: Metadata = { title: "Schedule" };
 
@@ -45,6 +47,25 @@ function formatUncoveredHours(minutes: number) {
 
 function formatAud(cents: number) {
   return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(cents / 100);
+}
+
+function coveragePerson(employee: Employee): DraftCoveragePerson {
+  return {
+    id: employee.id,
+    fullName: employee.fullName,
+    roleTitle: employee.roleTitle,
+    orgId: employee.orgId,
+    workplaceIds: employee.workplaceIds,
+    skills: employee.skills,
+    qualifications: employee.qualifications.map((item) => ({ name: item.name, expiresAt: item.expiresAt, source: item.source })),
+    status: employee.status,
+    startDate: employee.startDate,
+    endDate: employee.endDate,
+    availability: employee.availability,
+    leave: (employee.leave ?? []).map((item) => ({ startsAt: item.startsAt, endsAt: item.endsAt, status: item.status })),
+    maxWeeklyHours: employee.maxWeeklyHours,
+    rulesVerified: employee.rulesVerified,
+  };
 }
 
 export default async function RosterPage({
@@ -322,6 +343,15 @@ export default async function RosterPage({
               arrangementChanges: planning.arrangementChanges,
             };
           })}
+          coverageTeam={(state.employees ?? []).filter((employee) => employee.orgId === ctx.org.id && employee.status === "active").map(coveragePerson)}
+          coverageAssignments={assignments.map((assignment) => ({
+            employeeId: assignment.employeeId,
+            shiftId: assignment.shiftId,
+            startsAt: assignment.startsAt,
+            endsAt: assignment.endsAt,
+            status: assignment.status,
+          }))}
+          canSearchTalent={ctx.can("marketplace:search")}
         />
       </Suspense>
 

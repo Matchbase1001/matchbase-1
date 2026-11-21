@@ -14,6 +14,10 @@ import { QuestionFields } from "./question-fields";
 
 type Done = { statusUrl?: string; questionsAsked: number };
 
+function blankAnswer(value: AnswerValue | undefined) {
+  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
 export function HostedApplyForm({
   slug,
   jobId,
@@ -131,7 +135,16 @@ export function HostedApplyForm({
       ) : null}
       <section className="space-y-4">
         <h2 className="text-base font-semibold">About the role</h2>
-        <QuestionFields questions={questions} answers={answers} onChange={setAnswers} errors={errors} disabled={pending} fileName={file?.name} onFile={setFile} />
+        <QuestionFields
+          questions={questions}
+          answers={answers}
+          onChange={setAnswers}
+          errors={errors}
+          disabled={pending}
+          fileName={file?.name}
+          onFile={setFile}
+          fromProfile={mode === "profile" ? Object.keys(initialAnswers).filter((id) => !blankAnswer(initialAnswers[id])) : []}
+        />
       </section>
       {mode === "public" ? (
         <section className="space-y-3 rounded-lg border border-border bg-surface-subtle p-4 text-sm">
