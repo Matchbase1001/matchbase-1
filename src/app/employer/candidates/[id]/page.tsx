@@ -11,6 +11,7 @@ import { MatchExplanation } from "@/components/matching/match-explanation";
 import { EssentialBadge, EvidenceBadge, FreshnessBadge, ScoreMeter, StageBadge } from "@/components/matching/status";
 import { IssueOfferForm, OfferEmployerActions } from "@/components/workforce/actions";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
 import { DemoNotice, PageHeader } from "@/components/ui/misc";
@@ -88,6 +89,9 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
         }
         actions={
           <>
+            <Button asChild variant="secondary">
+              <Link href={`/employer/candidates/${app.id}/profile`}>View Matchbase Profile</Link>
+            </Button>
             <InviteToCompany candidateId={cand.id} candidateName={cand.fullName} companyName={ctx.org.name} jobs={[{ id: job.id, title: job.title }]} existing={existingProp} />
             <StageControl
               applicationId={app.id}
@@ -106,6 +110,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
           candidate={cand}
           email={cand.email}
           photoUrl={cand.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(cand.photo.uploadedAt)}` : undefined}
+          coverImageUrl={cand.cover?.kind === "upload" ? `/employer/candidates/${app.id}/cover?v=${encodeURIComponent(cand.cover.uploadedAt)}` : undefined}
           messageApplicationId={app.id}
           extraActions={
             <ResumeButton

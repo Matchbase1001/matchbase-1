@@ -8,10 +8,28 @@ import type {
   InterviewFeedback,
   Job,
   RecruiterNote,
+  SkillOffer,
   StageChange,
   TalentPool,
 } from "@/lib/domain/types";
 import { emptyAvailability } from "@/lib/domain/time";
+import { isCoverPreset } from "@/lib/profile/covers";
+
+function mapCover(value: unknown): Candidate["cover"] {
+  if (!value || typeof value !== "object") return undefined;
+  const cover = value as { kind?: string; id?: string; storageKey?: string; mimeType?: string; uploadedAt?: string };
+  if (cover.kind === "preset" && cover.id && isCoverPreset(cover.id)) return { kind: "preset", id: cover.id };
+  if (cover.kind === "upload" && cover.storageKey && cover.uploadedAt) {
+    const mimeType = cover.mimeType === "image/png" || cover.mimeType === "image/webp" ? cover.mimeType : "image/jpeg";
+    return { kind: "upload", storageKey: cover.storageKey, mimeType, uploadedAt: cover.uploadedAt };
+  }
+  return undefined;
+}
+
+function mapSkillOffers(value: unknown): SkillOffer[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is SkillOffer => Boolean(item && typeof item === "object" && "id" in item && "name" in item));
+}
 
 function toCamelKey(key: string): string {
   return key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -161,6 +179,8 @@ export function mapCandidateRow(row: Record<string, unknown>): Candidate {
     },
     applicantOnly: Boolean(camel.applicantOnly),
     isDemo: Boolean(camel.isDemo),
+    cover: mapCover(camel.cover),
+    skillOffers: mapSkillOffers(camel.skillOffers),
     profileUpdatedAt: String(camel.profileUpdatedAt ?? new Date(0).toISOString()),
     availabilityUpdatedAt: String(camel.availabilityUpdatedAt ?? new Date(0).toISOString()),
     salaryUpdatedAt: String(camel.salaryUpdatedAt ?? new Date(0).toISOString()),
@@ -196,6 +216,8 @@ export function candidateToRow(c: Candidate): Record<string, unknown> {
     notification_prefs: c.notificationPrefs,
     applicant_only: c.applicantOnly,
     is_demo: c.isDemo,
+    cover: c.cover ?? null,
+    skill_offers: c.skillOffers ?? [],
     profile_updated_at: c.profileUpdatedAt,
     availability_updated_at: c.availabilityUpdatedAt,
     salary_updated_at: c.salaryUpdatedAt,

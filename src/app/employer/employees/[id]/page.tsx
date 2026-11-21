@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { ConfirmEmployment } from "@/components/employer/confirm-employment";
 import { InstrumentConfirmationForm } from "@/components/workforce/instrument-confirmation-form";
 import { TeamMemberShell } from "@/components/workforce/team-member-shell";
 import {
@@ -11,6 +12,8 @@ import {
   PayslipsPanel,
   TimeOffPanel,
 } from "@/components/workforce/team-member-panels";
+import { employerNameMatches } from "@/lib/profile/passport";
+import { suggestSkillsFromText } from "@/lib/profile/skill-suggestions";
 import { resolveTeamDetailTab, visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
 import { getActivePayrollProvider } from "@/lib/payroll/provider";
 import { requireEmployer } from "@/server/auth/session";
@@ -87,6 +90,27 @@ export default async function TeamMemberPage({
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   const employmentType = employee.employmentTypes[0] ?? "casual";
+  const passportCandidate = employee.candidateId ? (state.candidates ?? []).find((candidate) => candidate.id === employee.candidateId) : undefined;
+  const passportRoles =
+    employee.status === "active" && passportCandidate
+      ? passportCandidate.experience
+          .filter((entry) => employerNameMatches(ctx.org.name, entry.employer))
+          .map((entry) => {
+            const skills = [...(entry.skills ?? []), ...employee.skills, ...suggestSkillsFromText(`${entry.responsibilities}\n${entry.achievements ?? ""}`)];
+            const seen = new Set<string>();
+            return {
+              id: entry.id,
+              title: entry.title,
+              employer: entry.employer,
+              skills: skills.filter((skill) => {
+                const key = skill.toLowerCase();
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+              }),
+            };
+          })
+      : [];
 
   const inv =
     (state.employmentInvitations ?? []).find((i) => i.employmentId === employee.id) ??
@@ -128,6 +152,7 @@ export default async function TeamMemberPage({
     >
       {tab === "employment" ? (
         <div className="space-y-4">
+          <ConfirmEmployment candidateId={passportCandidate?.id ?? ""} roles={passportRoles} />
           <EmploymentPanel
             employmentType={employmentType}
             roleTitle={employee.roleTitle}

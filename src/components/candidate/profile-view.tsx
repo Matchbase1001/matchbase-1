@@ -1,118 +1,212 @@
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
-import type { Candidate } from "@/lib/domain/types";
+import type { Candidate, CoverPresetId } from "@/lib/domain/types";
+import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS, SEARCH_STATUS_LABELS } from "@/lib/domain/labels";
+import { summariseAvailability } from "@/lib/domain/time";
+import { profileCompletion, shareableExperience, shareableQualification } from "@/lib/profile/passport";
 import { openEmployerChat } from "@/server/actions/chat";
 import { ContactInfo, ContactInfoButton, ContactInfoDetails } from "@/components/candidate/contact-info";
-import { InlineProfileField, ProfilePhotoButton } from "@/components/candidate/profile-inline";
+import { InlineProfileField } from "@/components/candidate/profile-inline";
+import { ProfileHero } from "@/components/candidate/profile-hero";
 import { ProfileSections } from "@/components/candidate/profile-sections";
 import { Button } from "@/components/ui/button";
-import { Avatar, DemoNotice } from "@/components/ui/misc";
+import { DemoNotice } from "@/components/ui/misc";
 
-/** Profile shown on the candidate My Dashboard page and when an employer opens an application. */
+type Audience = "owner" | "applicant" | "discoverable";
+
+/** Profile shown to the candidate, to an employer with an application, and as a shareable talent passport. */
 export function CandidateProfileView({
   candidate,
   email,
   photoUrl,
+  coverImageUrl,
   demo,
   preview,
   editable,
+  discoverable,
+  alias,
   messageHref,
   messageApplicationId,
   extraActions,
+  availabilityHref,
+  preferencesHref,
 }: {
-  candidate: Pick<Candidate, "fullName" | "headline" | "summary" | "phone" | "experience" | "skills" | "education" | "interests" | "qualifications" | "location" | "createdAt">;
+  candidate: Pick<
+    Candidate,
+    | "fullName"
+    | "headline"
+    | "summary"
+    | "phone"
+    | "experience"
+    | "skills"
+    | "education"
+    | "interests"
+    | "qualifications"
+    | "location"
+    | "createdAt"
+    | "searchStatus"
+    | "preferences"
+    | "availability"
+    | "cover"
+    | "skillOffers"
+  >;
   email: string;
   photoUrl?: string;
+  coverImageUrl?: string;
   demo?: boolean;
   /** Same card an employer sees, without opening a real chat. */
   preview?: boolean;
   /** Candidate can change photo, name, headline, and description on My Dashboard. */
   editable?: boolean;
-  /** Candidate opens their chat list. */
+  /** Talent search. Alias, no contact, no files, no weekly grid. */
+  discoverable?: boolean;
+  alias?: string;
   messageHref?: string;
-  /** Employer opens the chat room for this application. */
   messageApplicationId?: string;
-  /** Extra buttons beside the name, such as the applicant's resume. */
   extraActions?: React.ReactNode;
+  availabilityHref?: string;
+  preferencesHref?: string;
 }) {
+  const audience: Audience = editable ? "owner" : discoverable ? "discoverable" : "applicant";
+  const name = audience === "discoverable" ? alias || "Candidate" : candidate.fullName;
+  const maskCurrent = audience === "discoverable";
+  const experience = candidate.experience.map((entry) => (audience === "owner" ? entry : shareableExperience(entry, maskCurrent)));
+  const qualifications = audience === "owner" ? candidate.qualifications : candidate.qualifications.map(shareableQualification);
+  const current = candidate.experience.find((entry) => !entry.endDate);
+  const currentRole = current
+    ? `${current.title}${audience === "discoverable" ? "" : current.employer ? ` · ${current.employer}` : ""}`
+    : undefined;
+  const coverPreset: CoverPresetId | undefined = candidate.cover?.kind === "preset" ? candidate.cover.id : candidate.cover?.kind === "upload" ? undefined : "architectural";
+  const completion = profileCompletion(candidate);
+  const location = audience === "discoverable" ? candidate.location.city : candidate.location.label || candidate.location.city;
+
+  const hero = (
+    <ProfileHero
+      name={name}
+      headline={candidate.headline}
+      photoUrl={audience === "discoverable" ? undefined : photoUrl}
+      coverPreset={coverPreset}
+      coverImageUrl={coverImageUrl}
+      editable={editable}
+      location={location}
+      status={candidate.searchStatus ? SEARCH_STATUS_LABELS[candidate.searchStatus] : undefined}
+      currentRole={currentRole}
+      highlights={candidate.skills.slice(0, 3)}
+      completion={editable ? completion : undefined}
+    >
+      {demo && !preview ? (
+        <div className="mt-3">
+          <DemoNotice>Fictional candidate profile</DemoNotice>
+        </div>
+      ) : null}
+      <div className="mt-4 flex flex-wrap gap-2">
+        {extraActions}
+        {audience !== "discoverable" ? <ContactInfoButton /> : null}
+        {messageHref ? (
+          <Button asChild>
+            <Link href={messageHref}>
+              <MessageCircle /> Message
+            </Link>
+          </Button>
+        ) : messageApplicationId ? (
+          <form action={openEmployerChat}>
+            <input type="hidden" name="applicationId" value={messageApplicationId} />
+            <Button type="submit">
+              <MessageCircle /> Message
+            </Button>
+          </form>
+        ) : preview ? (
+          <Button type="button">
+            <MessageCircle /> Message
+          </Button>
+        ) : null}
+      </div>
+    </ProfileHero>
+  );
+
+  const body = (
+    <div className="space-y-4">
+      {hero}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="space-y-4">
+          <section className="rounded-xl border border-border bg-surface p-5 sm:p-6">
+            <h3 className="text-sm font-semibold">Overview</h3>
+            {editable ? (
+              <InlineProfileField field="summary" value={candidate.summary} />
+            ) : candidate.summary ? (
+              <p className="mt-2 whitespace-pre-line text-sm">{candidate.summary}</p>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">No summary yet.</p>
+            )}
+            {audience !== "discoverable" ? <ContactInfoDetails /> : null}
+          </section>
+          <ProfileSections
+            editable={editable}
+            showEvidence={audience === "owner"}
+            experience={experience}
+            education={candidate.education ?? []}
+            skills={candidate.skills}
+            interests={candidate.interests ?? []}
+            qualifications={qualifications}
+            skillOffers={audience === "owner" ? candidate.skillOffers : undefined}
+            confirmedSkills={
+              audience === "owner"
+                ? undefined
+                : (candidate.skillOffers ?? []).filter((offer) => offer.acceptedAt && !offer.declinedAt).map((offer) => offer.name)
+            }
+          />
+        </div>
+        <aside className="space-y-4">
+          <section className="rounded-xl bg-surface-subtle p-4">
+            <h3 className="text-sm font-semibold">Career preferences</h3>
+            <PreferenceSummary preferences={candidate.preferences} />
+            {editable && preferencesHref ? (
+              <Link href={preferencesHref} className="mt-3 inline-block text-sm text-primary hover:underline">
+                Edit preferences
+              </Link>
+            ) : null}
+          </section>
+          <section className="rounded-xl bg-surface-subtle p-4">
+            <h3 className="text-sm font-semibold">Availability</h3>
+            {audience === "discoverable" ? (
+              <p className="mt-2 text-sm text-muted-foreground">{summariseAvailability(candidate.availability)}</p>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {summariseAvailability(candidate.availability)} General hours are separate from each workplace roster.
+              </p>
+            )}
+            {editable && availabilityHref ? (
+              <Link href={availabilityHref} className="mt-3 inline-block text-sm text-primary hover:underline">
+                Edit availability
+              </Link>
+            ) : null}
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+
+  if (audience === "discoverable") return body;
   return (
     <ContactInfo email={email} phone={candidate.phone} locationLabel={candidate.location?.label} locationCity={candidate.location?.city} memberSince={candidate.createdAt} editable={editable}>
-      <div className="space-y-4">
-        <article className="rounded-xl border border-border bg-surface p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex min-w-0 items-center gap-4">
-              {editable ? (
-                <ProfilePhotoButton name={candidate.fullName} photoUrl={photoUrl} />
-              ) : photoUrl ? (
-                <img src={photoUrl} alt={`${candidate.fullName} profile photo`} className="size-20 shrink-0 rounded-full object-cover" />
-              ) : (
-                <Avatar name={candidate.fullName} tone="primary" className="size-20 text-xl" />
-              )}
-              <div className="min-w-0">
-                {editable ? (
-                  <InlineProfileField field="fullName" value={candidate.fullName} />
-                ) : (
-                  <h2 className="text-2xl font-semibold tracking-tight">{candidate.fullName}</h2>
-                )}
-                {editable ? (
-                  <InlineProfileField field="headline" value={candidate.headline} />
-                ) : candidate.headline ? (
-                  <p className="mt-1 text-[15px]">{candidate.headline}</p>
-                ) : (
-                  <p className="mt-1 text-sm text-muted-foreground">No headline yet.</p>
-                )}
-                {demo && !preview ? (
-                  <div className="mt-2">
-                    <DemoNotice>Fictional candidate profile</DemoNotice>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {extraActions}
-              <ContactInfoButton />
-              {messageHref ? (
-                <Button asChild>
-                  <Link href={messageHref}>
-                    <MessageCircle /> Message
-                  </Link>
-                </Button>
-              ) : messageApplicationId ? (
-                <form action={openEmployerChat}>
-                  <input type="hidden" name="applicationId" value={messageApplicationId} />
-                  <Button type="submit">
-                    <MessageCircle /> Message
-                  </Button>
-                </form>
-              ) : preview ? (
-                <Button type="button">
-                  <MessageCircle /> Message
-                </Button>
-              ) : null}
-            </div>
-          </div>
-
-          {editable ? (
-            <InlineProfileField field="summary" value={candidate.summary} />
-          ) : (
-            <section className="mt-6">
-              <h3 className="text-sm font-semibold">Description</h3>
-              {candidate.summary ? <p className="mt-2 whitespace-pre-line text-sm">{candidate.summary}</p> : <p className="mt-2 text-sm text-muted-foreground">No description yet.</p>}
-            </section>
-          )}
-
-          <ContactInfoDetails />
-        </article>
-
-        <ProfileSections
-          editable={editable}
-          experience={candidate.experience}
-          education={candidate.education ?? []}
-          skills={candidate.skills}
-          interests={candidate.interests ?? []}
-          qualifications={candidate.qualifications}
-        />
-      </div>
+      {body}
     </ContactInfo>
+  );
+}
+
+function PreferenceSummary({ preferences }: { preferences?: Candidate["preferences"] }) {
+  if (!preferences) return <p className="mt-2 text-sm text-muted-foreground">No preferences shared.</p>;
+  const kinds = [...preferences.employmentTypes.map((type) => EMPLOYMENT_TYPE_LABELS[type]), ...preferences.arrangements.map((item) => ARRANGEMENT_LABELS[item])];
+  return (
+    <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+      {preferences.desiredTitles.length ? <p className="text-foreground">{preferences.desiredTitles.join(", ")}</p> : null}
+      {preferences.industries.length ? <p>{preferences.industries.join(", ")}</p> : null}
+      {kinds.length ? <p>{kinds.join(" · ")}</p> : null}
+      {preferences.weeklyHours ? (
+        <p>
+          {preferences.weeklyHours.min}–{preferences.weeklyHours.max} hours a week
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { sanitizeAvailability } from "@/lib/domain/time";
-import type { ConsentType, QualificationDocument, Weekday } from "@/lib/domain/types";
+import type { ConsentType, CoverPresetId, QualificationDocument, Weekday } from "@/lib/domain/types";
+import { addRoleSkillsToProfile, mergeExperience } from "@/lib/profile/experience";
+import { isCoverPreset } from "@/lib/profile/covers";
 import { AUSTRALIAN_REGIONS } from "@/lib/jobs/details";
 import { requireCandidate } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
@@ -158,6 +160,8 @@ const experienceListSchema = z
       startDate: isoDate,
       endDate: optionalDate,
       responsibilities: z.string().trim().max(1000).default(""),
+      achievements: z.string().trim().max(500).default(""),
+      skills: z.array(z.string().trim().min(1).max(60)).max(12).default([]),
     }),
   )
   .max(20);
@@ -218,21 +222,9 @@ export async function updateProfileExperience(experience: unknown): Promise<Acti
     const { candidate } = await requireCandidate();
     const parsed = experienceListSchema.safeParse(experience);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your experience.");
-    const day = (d?: string) => d?.slice(0, 10) || undefined;
     for (const e of parsed.data) if (e.endDate && e.endDate < e.startDate) throw new UserFacingError(`“${e.title}”: the end date is before the start date.`);
-    candidate.experience = parsed.data.map((e) => {
-      const prior = candidate.experience.find((p) => p.id === e.id);
-      const next = { ...e, endDate: day(e.endDate) };
-      const unchanged =
-        prior &&
-        prior.title === next.title &&
-        prior.employer === next.employer &&
-        prior.industry === next.industry &&
-        day(prior.startDate) === next.startDate &&
-        day(prior.endDate) === next.endDate &&
-        prior.responsibilities === next.responsibilities;
-      return { ...next, startDate: unchanged ? prior.startDate : next.startDate, id: prior?.id ?? newId("exp"), source: unchanged ? prior.source : ("self_reported" as const) };
-    });
+    candidate.experience = mergeExperience(candidate.experience, parsed.data, newId);
+    candidate.skills = addRoleSkillsToProfile(candidate.skills, candidate.experience);
     touchProfile(candidate);
     return undefined;
   });
@@ -302,6 +294,8 @@ const qualificationsSchema = z
       name: z.string().trim().min(2, "Enter a name").max(80),
       issuer: z.string().trim().max(80).optional(),
       achievedAt: optionalDate,
+      expiresAt: optionalDate,
+      number: z.string().trim().max(40).optional(),
       document: qualificationDocumentSchema.optional(),
     }),
   )
@@ -336,13 +330,18 @@ export async function updateProfileQualifications(qualifications: unknown): Prom
       const prior = priorQualifications.find((p) => p.name.toLowerCase() === q.name.toLowerCase());
       const document = q.document && q.document.storageKey.startsWith(`${candidate.id}/`) && qualificationDocId(q.document.storageKey) && readDocument(q.document.storageKey) ? q.document : undefined;
       if (document) keptKeys.add(document.storageKey);
+      const previousDocuments = [...(prior?.previousDocuments ?? [])];
+      if (prior?.document && document && prior.document.storageKey !== document.storageKey) previousDocuments.push(prior.document);
+      for (const old of previousDocuments) keptKeys.add(old.storageKey);
       const source = document ? "evidence_uploaded" : prior?.source && prior.source !== "evidence_uploaded" ? prior.source : "self_reported";
       return {
         name: q.name,
         issuer: q.issuer || undefined,
+        number: q.number || undefined,
         achievedAt: day(q.achievedAt),
-        expiresAt: prior?.expiresAt,
+        expiresAt: day(q.expiresAt),
         document,
+        previousDocuments: previousDocuments.length ? previousDocuments : undefined,
         source,
       };
     });
@@ -410,6 +409,55 @@ export async function uploadProfilePhoto(form: FormData): Promise<ActionResult> 
     commit();
     refresh();
     revalidatePath("/employer/candidates", "layout");
+    return undefined;
+  });
+}
+
+export async function setProfileCover(id: CoverPresetId): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    if (!isCoverPreset(id)) throw new UserFacingError("Choose one of the covers.");
+    const previous = candidate.cover?.kind === "upload" ? candidate.cover.storageKey : undefined;
+    candidate.cover = { kind: "preset", id };
+    candidate.profileUpdatedAt = new Date().toISOString();
+    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+export async function uploadProfileCover(form: FormData): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const file = form.get("cover");
+    if (!(file instanceof File) || file.size === 0) throw new UserFacingError("Choose an image to upload.");
+    let stored;
+    try {
+      stored = await storeProfilePhoto(file, { ownerId: candidate.id });
+    } catch (err) {
+      if (err instanceof UploadError) throw new UserFacingError(err.message);
+      throw err;
+    }
+    const previous = candidate.cover?.kind === "upload" ? candidate.cover.storageKey : undefined;
+    candidate.cover = { kind: "upload", ...stored, uploadedAt: new Date().toISOString() };
+    candidate.profileUpdatedAt = new Date().toISOString();
+    if (previous?.startsWith(`${candidate.id}/`) && previous !== stored.storageKey) deleteStoredDocument(previous);
+    commit();
+    refresh();
+    return undefined;
+  });
+}
+
+export async function removeProfileCover(): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const previous = candidate.cover?.kind === "upload" ? candidate.cover.storageKey : undefined;
+    candidate.cover = undefined;
+    candidate.profileUpdatedAt = new Date().toISOString();
+    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
+    commit();
+    refresh();
     return undefined;
   });
 }

@@ -7,16 +7,20 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { SkillPicker } from "@/components/candidate/skill-picker";
 import { canonicalSkill } from "@/lib/domain/skills";
+import { credentialTiming, skillOrigins, VERIFICATION_LABEL, verificationStatus } from "@/lib/profile/passport";
 import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, uploadQualificationDocument } from "@/server/actions/candidate";
-import type { EducationEntry, ExperienceEntry, QualificationDocument, QualificationFact } from "@/lib/domain/types";
+import type { EducationEntry, ExperienceEntry, QualificationDocument, QualificationFact, SkillOffer } from "@/lib/domain/types";
+import { ExperienceVerification } from "@/components/candidate/experience-verification";
+import { SkillSuggestions } from "@/components/candidate/skill-suggestions";
+import { decideSkillOffer } from "@/server/actions/employment-verification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form-controls";
 import { formatDate } from "@/lib/utils";
 
-type RoleDraft = { id?: string; title: string; employer: string; industry: string; startDate: string; endDate: string; responsibilities: string };
+type RoleDraft = { id?: string; title: string; employer: string; industry: string; startDate: string; endDate: string; responsibilities: string; achievements: string; skills: string[] };
 type EduDraft = { id?: string; school: string; credential: string; startDate: string; endDate: string; details: string };
-type QualDraft = { name: string; issuer: string; achievedAt: string; source?: string; document?: QualificationDocument };
+type QualDraft = { name: string; issuer: string; achievedAt: string; expiresAt: string; number: string; source?: string; document?: QualificationDocument };
 
 const SOURCE_LABEL: Record<string, string> = {
   resume_extracted: "From resume",
@@ -48,26 +52,35 @@ function qualificationDocId(storageKey: string): string {
 
 export function ProfileSections({
   editable,
+  showEvidence = Boolean(editable),
   experience,
   education,
   skills,
   interests,
   qualifications,
+  skillOffers,
+  confirmedSkills,
 }: {
   editable?: boolean;
+  /** Evidence files stay with the owner. Other audiences see the credential, not the file. */
+  showEvidence?: boolean;
   experience: ExperienceEntry[];
   education: EducationEntry[];
   skills: string[];
   interests: string[];
   qualifications?: QualificationFact[];
+  skillOffers?: SkillOffer[];
+  confirmedSkills?: string[];
 }) {
+  const origins = skillOrigins(skills, experience);
   return (
     <>
       <ExperienceSection editable={editable} items={experience} />
+      <SkillPicker editable={editable} items={skills} origins={origins} confirmed={confirmedSkills} />
+      <QualificationsSection editable={editable} showEvidence={showEvidence} items={qualifications ?? []} />
       <EducationSection editable={editable} items={education} />
-      <SkillPicker editable={editable} items={skills} />
       <TagSection editable={editable} title="Interests" empty="No interests yet." items={interests} save={updateProfileInterests} />
-      <QualificationsSection editable={editable} items={qualifications ?? []} />
+      {editable && skillOffers?.some((offer) => !offer.acceptedAt && !offer.declinedAt) ? <SkillOfferList offers={skillOffers} /> : null}
     </>
   );
 }
@@ -118,6 +131,8 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
         startDate: day(e.startDate),
         endDate: day(e.endDate),
         responsibilities: e.responsibilities,
+        achievements: e.achievements ?? "",
+        skills: e.skills ?? [],
       })),
     );
     setEditing(true);
@@ -178,6 +193,26 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                   onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, responsibilities: e.target.value } : x)))}
                 />
               </Field>
+              <Field label="Achievements" htmlFor={`role-${i}-ach`} className="md:col-span-2" hint="Only what you actually did.">
+                <Textarea
+                  id={`role-${i}-ach`}
+                  rows={2}
+                  maxLength={500}
+                  value={role.achievements}
+                  onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, achievements: e.target.value } : x)))}
+                />
+              </Field>
+              <div className="md:col-span-2">
+                <RoleSkills
+                  skills={role.skills}
+                  onChange={(skills) => setDraft(draft.map((x, j) => (j === i ? { ...x, skills } : x)))}
+                />
+                <SkillSuggestions
+                  text={`${role.responsibilities}\n${role.achievements}`}
+                  already={[...role.skills]}
+                  onAccept={(skill) => setDraft(draft.map((x, j) => (j === i && !x.skills.some((item) => item.toLowerCase() === skill.toLowerCase()) ? { ...x, skills: [...x.skills, skill] } : x)))}
+                />
+              </div>
             </div>
           ))}
           <Button
@@ -185,25 +220,43 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
             variant="secondary"
             size="sm"
             disabled={draft.length >= 20}
-            onClick={() => setDraft([...draft, { title: "", employer: "", industry: "", startDate: "", endDate: "", responsibilities: "" }])}
+            onClick={() => setDraft([...draft, { title: "", employer: "", industry: "", startDate: "", endDate: "", responsibilities: "", achievements: "", skills: [] }])}
           >
             <Plus /> Add role
           </Button>
           <SaveRow pending={pending} onCancel={() => setEditing(false)} />
         </form>
       ) : items.length ? (
-        <ul className="space-y-3">
-          {items.map((role) => (
-            <li key={role.id}>
-              <p className="text-sm font-medium">{role.title}</p>
-              <p className="text-[13px] text-muted-foreground">
-                {role.employer}
-                {role.industry ? ` · ${role.industry}` : ""}
-                {range(role.startDate, role.endDate) ? ` · ${range(role.startDate, role.endDate)}` : ""}
-              </p>
-              {role.responsibilities ? <p className="mt-1 text-sm whitespace-pre-line">{role.responsibilities}</p> : null}
-            </li>
-          ))}
+        <ul className="relative">
+          {items.map((role) => {
+            const status = verificationStatus(role);
+            return (
+              <li key={role.id} className="relative border-l border-border pb-6 pl-5 last:pb-0">
+                <span className="absolute top-1.5 -left-[7px] size-3 rounded-full border-2 border-primary bg-surface" aria-hidden />
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium">{role.title}</p>
+                  <Badge tone={status === "verified" ? "positive" : status === "unable_to_verify" ? "warning" : "outline"}>{VERIFICATION_LABEL[status]}</Badge>
+                </div>
+                <p className="text-[13px] text-muted-foreground">
+                  {role.employer}
+                  {role.industry ? ` · ${role.industry}` : ""}
+                  {range(role.startDate, role.endDate) ? ` · ${range(role.startDate, role.endDate)}` : ""}
+                </p>
+                {role.responsibilities ? <RoleBody text={role.responsibilities} /> : null}
+                {role.achievements ? <p className="mt-1 text-sm">{role.achievements}</p> : null}
+                {role.skills?.length ? (
+                  <ul className="mt-2 flex flex-wrap gap-1.5">
+                    {role.skills.map((skill) => (
+                      <li key={skill}>
+                        <Badge tone="neutral">{skill}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {editable ? <ExperienceVerification entry={role} /> : null}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">No experience yet.</p>
@@ -479,7 +532,7 @@ function TagSection({
   );
 }
 
-function QualificationsSection({ editable, items }: { editable?: boolean; items: QualificationFact[] }) {
+function QualificationsSection({ editable, showEvidence, items }: { editable?: boolean; showEvidence?: boolean; items: QualificationFact[] }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<QualDraft[]>([]);
@@ -487,13 +540,13 @@ function QualificationsSection({ editable, items }: { editable?: boolean; items:
   if (!editable && items.length === 0) return null;
 
   const open = () => {
-    setDraft(items.map((q) => ({ name: q.name, issuer: q.issuer ?? "", achievedAt: day(q.achievedAt), source: q.source, document: q.document })));
+    setDraft(items.map((q) => ({ name: q.name, issuer: q.issuer ?? "", achievedAt: day(q.achievedAt), expiresAt: day(q.expiresAt), number: q.number ?? "", source: q.source, document: q.document })));
     setEditing(true);
   };
 
   const save = () =>
     start(async () => {
-      const res = await updateProfileQualifications(draft.map(({ name, issuer, achievedAt, document }) => ({ name, issuer, achievedAt, document })));
+      const res = await updateProfileQualifications(draft.map(({ name, issuer, achievedAt, expiresAt, number, document }) => ({ name, issuer, achievedAt, expiresAt, number, document })));
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -552,6 +605,12 @@ function QualificationsSection({ editable, items }: { editable?: boolean; items:
                     onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, achievedAt: e.target.value, source: q.document ? "evidence_uploaded" : undefined } : x)))}
                   />
                 </Field>
+                <Field label="Expiry" htmlFor={`qual-${i}-exp`} hint="Leave blank if it does not expire">
+                  <Input id={`qual-${i}-exp`} type="date" value={q.expiresAt} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, expiresAt: e.target.value } : x)))} />
+                </Field>
+                <Field label="Number" htmlFor={`qual-${i}-num`}>
+                  <Input id={`qual-${i}-num`} value={q.number} maxLength={40} onChange={(e) => setDraft(draft.map((x, j) => (j === i ? { ...x, number: e.target.value } : x)))} />
+                </Field>
                 <div className="flex items-center gap-2 pb-1">
                   {q.source ? <Badge tone="outline">{SOURCE_LABEL[q.source] ?? q.source}</Badge> : null}
                   <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${q.name || "qualification"}`} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
@@ -575,31 +634,153 @@ function QualificationsSection({ editable, items }: { editable?: boolean; items:
               </Field>
             </div>
           ))}
-          <Button type="button" variant="secondary" size="sm" disabled={draft.length >= 20} onClick={() => setDraft([...draft, { name: "", issuer: "", achievedAt: "" }])}>
+          <Button type="button" variant="secondary" size="sm" disabled={draft.length >= 20} onClick={() => setDraft([...draft, { name: "", issuer: "", achievedAt: "", expiresAt: "", number: "" }])}>
             <Plus /> Add
           </Button>
           <SaveRow pending={pending} onCancel={() => setEditing(false)} />
         </form>
       ) : items.length ? (
-        <ul className="space-y-3">
-          {items.map((q, i) => (
-            <li key={`${q.name}-${i}`} className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">{q.name}</p>
-                <p className="text-[13px] text-muted-foreground">{[q.issuer, q.achievedAt ? `Achieved ${formatDate(q.achievedAt.slice(0, 10))}` : null].filter(Boolean).join(" · ")}</p>
-                {q.document ? (
-                  <Link href={`/candidate/profile/qualifications/${qualificationDocId(q.document.storageKey)}`} className="text-[13px] text-primary hover:underline">
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {items.map((q, i) => {
+            const timing = credentialTiming(q.expiresAt);
+            const evidence = q.source === "evidence_uploaded" || q.source === "verified";
+            return (
+              <li key={`${q.name}-${i}`} className="rounded-xl border border-border bg-surface-subtle p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-semibold">{q.name}</p>
+                  <Badge tone={evidence ? "primary" : "outline"}>{evidence ? "Evidence uploaded" : "Self-reported"}</Badge>
+                </div>
+                <p className="mt-1 text-[13px] text-muted-foreground">{[q.issuer ? `Issued by ${q.issuer}` : null, q.number ? `No. ${q.number}` : null].filter(Boolean).join(" · ") || "Issuer not added"}</p>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {[q.achievedAt ? `Achieved ${formatDate(q.achievedAt.slice(0, 10))}` : null, q.expiresAt ? `Expires ${formatDate(q.expiresAt.slice(0, 10))}` : null].filter(Boolean).join(" · ")}
+                </p>
+                {timing === "expired" ? <p className="mt-2 text-xs font-medium text-danger-fg">Expired. The record stays until you replace it.</p> : null}
+                {timing === "soon" ? <p className="mt-2 text-xs font-medium text-warning-fg">Expires within 60 days.</p> : null}
+                {showEvidence && q.document ? (
+                  <Link href={`/candidate/profile/qualifications/${qualificationDocId(q.document.storageKey)}`} className="mt-2 inline-block text-[13px] text-primary hover:underline">
                     {q.document.fileName}
                   </Link>
                 ) : null}
-              </div>
-              {q.source && q.source !== "self_reported" ? <Badge tone="outline">{SOURCE_LABEL[q.source] ?? q.source}</Badge> : null}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">No qualifications or licences yet.</p>
       )}
     </SectionFrame>
+  );
+}
+
+function RoleBody({ text }: { text: string }) {
+  if (text.length < 180) return <p className="mt-1 text-sm whitespace-pre-line">{text}</p>;
+  return (
+    <details className="mt-1">
+      <summary className="cursor-pointer text-sm text-primary">Responsibilities</summary>
+      <p className="mt-1 text-sm whitespace-pre-line">{text}</p>
+    </details>
+  );
+}
+
+function RoleSkills({ skills, onChange }: { skills: string[]; onChange: (skills: string[]) => void }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    const next = canonicalSkill(text);
+    if (!next || skills.some((item) => item.toLowerCase() === next.toLowerCase())) {
+      setText("");
+      return;
+    }
+    onChange([...skills, next]);
+    setText("");
+  };
+  return (
+    <div>
+      <p className="mb-1 text-sm font-medium">Skills gained</p>
+      <ul className="mb-2 flex flex-wrap gap-1.5">
+        {skills.map((skill) => (
+          <li key={skill}>
+            <Badge tone="neutral" className="gap-1 pr-1">
+              {skill}
+              <button type="button" aria-label={`Remove ${skill}`} className="rounded px-1 hover:bg-border" onClick={() => onChange(skills.filter((item) => item !== skill))}>
+                ×
+              </button>
+            </Badge>
+          </li>
+        ))}
+      </ul>
+      <div className="flex gap-2">
+        <Input
+          aria-label="Skill gained in this role"
+          value={text}
+          maxLength={60}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add();
+            }
+          }}
+        />
+        <Button type="button" variant="secondary" onClick={add}>
+          Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function SkillOfferList({ offers }: { offers: SkillOffer[] }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const open = offers.filter((offer) => !offer.acceptedAt && !offer.declinedAt);
+  return (
+    <section className="rounded-xl border border-border bg-surface p-5">
+      <h3 className="text-sm font-semibold">Skills an employer confirmed</h3>
+      <p className="mt-1 text-sm text-muted-foreground">Nothing is added until you accept it.</p>
+      <ul className="mt-3 space-y-2">
+        {open.map((offer) => (
+          <li key={offer.id} className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-medium">{offer.name}</span>
+            <span className="text-muted-foreground">from {offer.confirmedByName}</span>
+            <Button
+              type="button"
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const res = await decideSkillOffer(offer.id, true);
+                  if (!res.ok) {
+                    toast.error(res.error);
+                    return;
+                  }
+                  toast.success("Skill added");
+                  router.refresh();
+                })
+              }
+            >
+              Accept
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const res = await decideSkillOffer(offer.id, false);
+                  if (!res.ok) {
+                    toast.error(res.error);
+                    return;
+                  }
+                  router.refresh();
+                })
+              }
+            >
+              Decline
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

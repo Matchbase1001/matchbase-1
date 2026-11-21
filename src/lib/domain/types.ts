@@ -385,11 +385,54 @@ export interface QualificationDocument {
 export interface QualificationFact {
   name: string;
   issuer?: string;
+  /** Licence or certificate number. Never shown as proof of authenticity. */
+  number?: string;
   /** Kept for licences that still have an expiry. New profile edits record `achievedAt` instead. */
   expiresAt?: ISODate;
   achievedAt?: ISODate;
   document?: QualificationDocument;
+  /** Earlier files kept when a renewal is uploaded. Not shown to other employers. */
+  previousDocuments?: QualificationDocument[];
   source: EvidenceSource;
+}
+
+export const COVER_PRESET_IDS = ["architectural", "coastal", "nature", "gradient", "geometric", "neutral", "colour", "urban", "organic", "monochrome"] as const;
+export type CoverPresetId = (typeof COVER_PRESET_IDS)[number];
+
+export type ProfileCover =
+  | { kind: "preset"; id: CoverPresetId }
+  | { kind: "upload"; storageKey: string; mimeType: ProfilePhoto["mimeType"]; uploadedAt: ISODate };
+
+export type EmploymentVerificationStatus = "self_reported" | "requested" | "pending" | "verified" | "unable_to_verify";
+
+/** A real confirmation. Uploaded evidence never sets `verified` by itself. */
+export interface EmploymentVerification {
+  status: EmploymentVerificationStatus;
+  method?: "matchbase_employer" | "external_link" | "evidence";
+  requestedAt?: ISODate;
+  /** Changes when the candidate withdraws, so an old link stops working. */
+  requestId?: string;
+  verifiedAt?: ISODate;
+  verifiedByUserId?: ID;
+  verifiedByName?: string;
+  confirmerRole?: string;
+  /** Candidate hid this confirmation from employers. The record itself stays. */
+  hiddenFromShare?: boolean;
+  /** Private file. Never included on a shareable profile. */
+  evidence?: QualificationDocument;
+}
+
+/** A skill an employer says they saw. It appears on the profile only after the candidate accepts. */
+export interface SkillOffer {
+  id: ID;
+  name: string;
+  experienceId?: ID;
+  orgId?: ID;
+  confirmedByUserId: ID;
+  confirmedByName: string;
+  at: ISODate;
+  acceptedAt?: ISODate;
+  declinedAt?: ISODate;
 }
 
 export type FactValue =
@@ -553,7 +596,11 @@ export interface ExperienceEntry {
   startDate: ISODate;
   endDate?: ISODate;
   responsibilities: string;
+  achievements?: string;
+  /** Skills the candidate associates with this role. Profile skills are separate. */
+  skills?: string[];
   source: EvidenceSource;
+  verification?: EmploymentVerification;
 }
 
 export interface EducationEntry {
@@ -637,6 +684,10 @@ export interface Candidate {
    * included on anonymous marketplace previews.
    */
   photo?: ProfilePhoto;
+  /** Banner behind the profile photo. A preset or a private uploaded image. */
+  cover?: ProfileCover;
+  /** Employer skill confirmations. Only accepted offers are part of the shareable profile. */
+  skillOffers?: SkillOffer[];
   profileUpdatedAt: ISODate;
   availabilityUpdatedAt: ISODate;
   salaryUpdatedAt: ISODate;

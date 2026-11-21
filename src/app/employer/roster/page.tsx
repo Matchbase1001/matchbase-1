@@ -26,6 +26,8 @@ import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@
 import { addDaysToDate } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { summariseAvailability } from "@/lib/domain/time";
+import { externalGapMatches, gapWeekday } from "@/lib/workforce/external-gap";
+import { aliasFor, isDiscoverableBy } from "@/server/queries/marketplace";
 import { projectBreakPlanning } from "@/lib/workforce/break-planning-view";
 
 export const metadata: Metadata = { title: "Schedule" };
@@ -185,7 +187,24 @@ export default async function RosterPage({
           reasons: o.reasons,
           costCentsEstimate: o.costCentsEstimate,
         })),
+        suitableCount: options.filter((option) => option.status === "eligible_full" || option.status === "eligible_partial").length,
+        externalCount: 0,
+        externalPeople: [],
       };
+      if (gaps.length > 0 && ctx.can("marketplace:search") && dataMode() === "demo") {
+        const employed = (state.employees ?? []).filter((employee) => employee.orgId === ctx.org.id).flatMap((employee) => (employee.candidateId ? [employee.candidateId] : []));
+        const visible = db().candidates.filter((candidate) => isDiscoverableBy(candidate, ctx.org.id));
+        const matches = externalGapMatches(shift, visible, employed);
+        const day = gapWeekday(shift);
+        drawerShift.externalCount = matches.length;
+        drawerShift.externalPeople = matches.slice(0, 8).map((match) => ({
+          id: match.candidateId,
+          alias: aliasFor(match.candidateId),
+          reasons: match.reasons,
+        }));
+        const query = new URLSearchParams({ q: shift.roleTitle, day });
+        drawerShift.talentHref = `/employer/talent-pool?${query.toString()}`;
+      }
     }
   }
 
@@ -227,6 +246,14 @@ export default async function RosterPage({
           <span className="font-medium">
             {unfilledShifts} shift{unfilledShifts === 1 ? "" : "s"} short
           </span>
+          {gapRows[0] ? (
+            <>
+              {" "}
+              <Link href={`/employer/roster?week=${weekMonday}${workplaceId ? `&workplaceId=${workplaceId}` : ""}&shiftId=${gapRows[0].shift.id}`} className="font-medium text-primary hover:underline">
+                Find people
+              </Link>
+            </>
+          ) : null}
           <span className="text-muted-foreground">
             {" "}
             · {unfilledHeadcount} headcount · {formatHours(uncoveredWorkerMinutes)} confirmed shortage

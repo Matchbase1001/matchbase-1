@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/form-controls";
 import { Avatar } from "@/components/ui/misc";
 
-export function ProfilePhotoButton({ name, photoUrl }: { name: string; photoUrl?: string }) {
+export function ProfilePhotoButton({ name, photoUrl, size = "md" }: { name: string; photoUrl?: string; size?: "md" | "lg" }) {
   const router = useRouter();
   const [pending, start] = useTransition();
 
@@ -38,9 +38,11 @@ export function ProfilePhotoButton({ name, photoUrl }: { name: string; photoUrl?
     });
   };
 
+  const box = size === "lg" ? "size-24 sm:size-28" : "size-20";
+  const type = size === "lg" ? "text-2xl sm:text-3xl" : "text-xl";
   return (
-    <label className="group relative block size-20 shrink-0 cursor-pointer">
-      {photoUrl ? <img src={photoUrl} alt={`${name} profile photo`} className="size-20 rounded-full object-cover" /> : <Avatar name={name} tone="primary" className="size-20 text-xl" />}
+    <label className={`group relative block ${box} shrink-0 cursor-pointer`}>
+      {photoUrl ? <img src={photoUrl} alt={`${name} profile photo`} className={`${box} rounded-full object-cover`} /> : <Avatar name={name} tone="primary" className={`${box} ${type}`} />}
       <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-navy/70 px-1 text-center text-[11px] leading-tight font-medium text-white opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
         {pending ? "Uploading…" : "Choose photo"}
       </span>
@@ -60,7 +62,7 @@ export function ProfilePhotoButton({ name, photoUrl }: { name: string; photoUrl?
   );
 }
 
-export function InlineProfileField({ field, value }: { field: "fullName" | "headline" | "summary"; value: string }) {
+export function InlineProfileField({ field, value, prominent }: { field: "fullName" | "headline" | "summary"; value: string; prominent?: boolean }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -122,7 +124,7 @@ export function InlineProfileField({ field, value }: { field: "fullName" | "head
           <FieldEditor value={draft} pending={pending} onChange={setDraft} onSave={save} onCancel={cancel} label="Name" />
         ) : (
           <>
-            <h2 className="text-2xl font-semibold tracking-tight">{value}</h2>
+            <h2 className={prominent ? "text-3xl font-semibold tracking-tight text-balance sm:text-4xl" : "text-2xl font-semibold tracking-tight"}>{value}</h2>
             {editButton}
           </>
         )}
@@ -136,7 +138,7 @@ export function InlineProfileField({ field, value }: { field: "fullName" | "head
         <FieldEditor value={draft} pending={pending} onChange={setDraft} onSave={save} onCancel={cancel} label="Headline" />
       ) : (
         <>
-          {value ? <p className="text-[15px]">{value}</p> : <p className="text-sm text-muted-foreground">No headline yet.</p>}
+          {value ? <p className="text-lg text-foreground/80">{value}</p> : <p className="text-sm text-muted-foreground">No headline yet.</p>}
           {editButton}
         </>
       )}

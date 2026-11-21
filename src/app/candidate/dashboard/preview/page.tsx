@@ -21,6 +21,7 @@ export default async function PreviewProfilePage() {
         candidate={candidate}
         email={candidate.email}
         photoUrl={candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
+        coverImageUrl={candidate.cover?.kind === "upload" ? `/candidate/profile/cover?v=${encodeURIComponent(candidate.cover.uploadedAt)}` : undefined}
         preview
       />
     </div>

@@ -6,6 +6,7 @@ import { Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { searchSkillChoices, skillCategories, skillsInCategory, skillsRelated, type SkillChoice } from "@/lib/domain/skill-match";
 import { SKILL_CATALOG } from "@/lib/domain/skills";
+import { groupSkills } from "@/lib/profile/passport";
 import { updateProfileSkills } from "@/server/actions/candidate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,17 @@ import { cn } from "@/lib/utils";
 
 const MAX_SKILLS = 40;
 
-export function SkillPicker({ editable, items }: { editable?: boolean; items: string[] }) {
+export function SkillPicker({
+  editable,
+  items,
+  origins,
+  confirmed,
+}: {
+  editable?: boolean;
+  items: string[];
+  origins?: Record<string, string[]>;
+  confirmed?: string[];
+}) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string[]>([]);
@@ -178,13 +189,27 @@ export function SkillPicker({ editable, items }: { editable?: boolean; items: st
             </div>
           </form>
         ) : items.length ? (
-          <ul className="flex flex-wrap gap-1.5">
-            {items.map((item) => (
-              <li key={item}>
-                <Badge tone="neutral">{item}</Badge>
-              </li>
+          <div className="space-y-3">
+            {groupSkills(items).map((group) => (
+              <div key={group.category}>
+                <p className="text-xs font-medium text-muted-foreground">{group.category}</p>
+                <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                  {group.skills.map((item) => {
+                    const from = origins?.[item.toLowerCase()];
+                    const confirmedSkill = confirmed?.some((name) => name.toLowerCase() === item.toLowerCase());
+                    return (
+                      <li key={item}>
+                        <Badge tone={confirmedSkill ? "positive" : "neutral"} title={from ? `From ${from.join(", ")}` : undefined}>
+                          {item}
+                          {from ? <span className="font-normal text-muted-foreground"> · {from[0]}</span> : null}
+                        </Badge>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground">No skills yet.</p>
         )}

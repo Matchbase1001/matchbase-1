@@ -32,3 +32,4 @@ export function verifyToken(purpose: string, token: string): string | null {
 }
 
 export const APPLICANT_STATUS_PURPOSE = "applicant-status";
+export const EMPLOYMENT_VERIFY_PURPOSE = "employment-verify";
