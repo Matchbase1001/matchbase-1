@@ -41,7 +41,7 @@ export function ProfileHero({
   children?: React.ReactNode;
 }) {
   const [picking, setPicking] = useState(false);
-  const preset = coverPreset ?? "architectural";
+  const preset = coverPreset ?? "dusk";
 
   return (
     <article className="overflow-hidden rounded-2xl border border-border bg-surface">

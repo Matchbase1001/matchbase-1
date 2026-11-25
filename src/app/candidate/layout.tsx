@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { env } from "@/config/env";
 import { Logo } from "@/components/brand/logo";
 import { CandidateBottomBar, CandidateNav, CandidateProductBar, CandidateSidebar, type CandidateStage } from "@/components/shell/candidate-nav";
 import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
@@ -167,8 +166,6 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
                 name={candidateName ?? user.name}
                 email={user.email}
                 subtitle={stageLabel}
-                demo={env.APP_DATA_MODE === "demo" && user.isDemo}
-                currentPersona="candidate"
                 profileHref="/candidate/profile"
                 avatarSrc={candidatePhotoUploadedAt ? `/candidate/profile/photo?v=${encodeURIComponent(candidatePhotoUploadedAt)}` : undefined}
                 jobSearchHref={user.candidateId ? "/candidate/dashboard" : undefined}

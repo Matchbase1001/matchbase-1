@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 /** The candidate's Me section: profile editing and account tools. */
 export const ME_VIEWS = [
   { href: "/candidate/profile", label: "Profile" },
+  { href: "/candidate/verify", label: "Verify" },
   { href: "/candidate/availability", label: "Availability" },
   { href: "/candidate/preferences", label: "Preferences" },
   { href: "/candidate/privacy", label: "Privacy" },

@@ -127,7 +127,6 @@ export function SiteFooter({ site }: { site: Site }) {
             links: [
               ["Create a free profile", "/signup"],
               ["Sign in", "/login"],
-              ["Try the demo", "/login?demo=1"],
             ],
           },
           {
@@ -179,7 +178,7 @@ export function SiteFooter({ site }: { site: Site }) {
       <div className="border-t border-border">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-5 text-xs text-muted-foreground sm:flex-row sm:justify-between sm:px-6">
           <span>
-            © {new Date().getFullYear()} {brand.legalName}. All demo data is fictional.
+            © {new Date().getFullYear()} {brand.legalName}.
           </span>
           <span>{brand.supportEmail}</span>
         </div>

@@ -23,8 +23,8 @@ export default function EmployerHomePage() {
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button asChild size="lg">
-                <Link href="/employers/login?demo=1">
-                  Explore employer demo <ArrowRight aria-hidden />
+                <Link href="/employers/login">
+                  Employer sign in <ArrowRight aria-hidden />
                 </Link>
               </Button>
               <Button asChild size="lg" variant="secondary">

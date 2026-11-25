@@ -6,7 +6,6 @@ import { brand } from "@/config/brand";
 import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
 import { JobPublicSummary } from "@/components/jobs/job-public-summary";
 import { Button } from "@/components/ui/button";
-import { DemoNotice } from "@/components/ui/misc";
 import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { jobOpenForApplications } from "@/server/services/applications";
@@ -45,7 +44,6 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
 
   return (
     <div className="space-y-8">
-      {org.isDemo ? <DemoNotice>Fictional demo employer. Applications you submit here stay in this demo environment.</DemoNotice> : null}
       <JobPublicSummary job={job} orgName={org.name} />
       <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
         {!open.open ? (

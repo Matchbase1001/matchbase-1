@@ -7,7 +7,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { SkillPicker } from "@/components/candidate/skill-picker";
 import { canonicalSkill } from "@/lib/domain/skills";
-import { credentialTiming, skillOrigins, VERIFICATION_LABEL, verificationStatus } from "@/lib/profile/passport";
+import { credentialTiming, skillOrigins, VERIFICATION_LABEL, VERIFICATION_TONE, verificationStatus } from "@/lib/profile/passport";
 import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, uploadQualificationDocument } from "@/server/actions/candidate";
 import type { EducationEntry, ExperienceEntry, QualificationDocument, QualificationFact, SkillOffer } from "@/lib/domain/types";
 import { ExperienceVerification } from "@/components/candidate/experience-verification";
@@ -28,7 +28,7 @@ const SOURCE_LABEL: Record<string, string> = {
   self_reported: "Self-reported",
   clarification: "Confirmed in an answer",
   employer_confirmed: "Employer confirmed",
-  verified: "Verified",
+  verified: "Not independently checked",
 };
 
 function monthYear(iso?: string) {
@@ -235,13 +235,22 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                 <span className="absolute top-1.5 -left-[7px] size-3 rounded-full border-2 border-primary bg-surface" aria-hidden />
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-medium">{role.title}</p>
-                  <Badge tone={status === "verified" ? "positive" : status === "unable_to_verify" ? "warning" : "outline"}>{VERIFICATION_LABEL[status]}</Badge>
+                  <Badge tone={VERIFICATION_TONE[status]}>{VERIFICATION_LABEL[status]}</Badge>
                 </div>
                 <p className="text-[13px] text-muted-foreground">
                   {role.employer}
                   {role.industry ? ` · ${role.industry}` : ""}
                   {range(role.startDate, role.endDate) ? ` · ${range(role.startDate, role.endDate)}` : ""}
                 </p>
+                {!editable && role.verification?.confirmed && (status === "verified" || status === "partial") ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Confirmed{role.verification.confirmed.title ? ` as ${role.verification.confirmed.title}` : ""}
+                    {role.verification.confirmed.startDate ? ` from ${role.verification.confirmed.startDate}` : ""}
+                    {role.verification.verifiedByName ? ` by ${role.verification.verifiedByName}` : ""}
+                    {role.verification.confirmerRole ? ` (${role.verification.confirmerRole})` : ""}
+                    {role.verification.verifiedAt ? ` on ${role.verification.verifiedAt.slice(0, 10)}` : ""}. The candidate&apos;s wording above is unchanged.
+                  </p>
+                ) : null}
                 {role.responsibilities ? <RoleBody text={role.responsibilities} /> : null}
                 {role.achievements ? <p className="mt-1 text-sm">{role.achievements}</p> : null}
                 {role.skills?.length ? (

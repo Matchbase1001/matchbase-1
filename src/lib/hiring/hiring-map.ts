@@ -13,12 +13,15 @@ import type {
   TalentPool,
 } from "@/lib/domain/types";
 import { emptyAvailability } from "@/lib/domain/time";
-import { isCoverPreset } from "@/lib/profile/covers";
+import { coerceCoverPreset } from "@/lib/profile/covers";
 
 function mapCover(value: unknown): Candidate["cover"] {
   if (!value || typeof value !== "object") return undefined;
   const cover = value as { kind?: string; id?: string; storageKey?: string; mimeType?: string; uploadedAt?: string };
-  if (cover.kind === "preset" && cover.id && isCoverPreset(cover.id)) return { kind: "preset", id: cover.id };
+  if (cover.kind === "preset" && cover.id) {
+    const id = coerceCoverPreset(cover.id);
+    if (id) return { kind: "preset", id };
+  }
   if (cover.kind === "upload" && cover.storageKey && cover.uploadedAt) {
     const mimeType = cover.mimeType === "image/png" || cover.mimeType === "image/webp" ? cover.mimeType : "image/jpeg";
     return { kind: "upload", storageKey: cover.storageKey, mimeType, uploadedAt: cover.uploadedAt };

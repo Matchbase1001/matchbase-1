@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
-import { Avatar, DemoNotice } from "@/components/ui/misc";
+import { Avatar } from "@/components/ui/misc";
 import { CRITERION_TYPE_LABELS, SOURCE_CHANNEL_LABELS } from "@/lib/domain/labels";
 import { requirementPressure } from "@/lib/simulator/simulate";
 import { formatDate, formatDateTime, formatNumber, pct } from "@/lib/utils";
@@ -434,7 +434,6 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
             </CardHeader>
             <CardContent>
               <p className="line-clamp-6 text-[13px] whitespace-pre-line text-muted-foreground">{job.description}</p>
-              {ctx.org.isDemo ? <DemoNotice className="mt-3">Fictional employer and vacancy</DemoNotice> : null}
             </CardContent>
           </Card>
         </div>

@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BriefcaseBusiness, CalendarDays, CircleCheck, CircleDashed, Inbox, MessageSquareText, Plus, Timer } from "lucide-react";
-import { DemoGuide } from "@/components/employer/demo-guide";
 import { FunnelBars, Kpi, StackedOutcomeBar } from "@/components/employer/kpi";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DemoNotice, EmptyState, PageHeader } from "@/components/ui/misc";
+import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { UrlSelect } from "@/components/ui/url-filters";
 import { PulseStep, SidebarHero, SurfaceSection } from "@/components/shell/app-page";
 import { canPublishPublicly, FULLY_VERIFY_HREF, VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
@@ -102,12 +101,6 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
             </Button>
           </CardContent>
         </Card>
-      ) : null}
-
-      {ctx.org.isDemo ? (
-        <div className="mb-6">
-          <DemoGuide />
-        </div>
       ) : null}
 
       <SidebarHero>
@@ -213,7 +206,6 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
               <CardTitle>Recruitment funnel</CardTitle>
               <CardDescription>Applications that reached each stage in the selected period.</CardDescription>
             </div>
-            {ctx.org.isDemo ? <DemoNotice>Fictional data</DemoNotice> : null}
           </CardHeader>
           <CardContent>
             {t.applications ? (

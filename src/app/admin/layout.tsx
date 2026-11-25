@@ -22,6 +22,9 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
               <Link href="/admin" className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-neutral-bg hover:text-foreground">
                 Overview
               </Link>
+              <Link href="/admin/employment-reviews" className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-neutral-bg hover:text-foreground">
+                Employment evidence
+              </Link>
               <Link href="/admin/businesses" className="rounded-md px-2.5 py-1.5 text-muted-foreground hover:bg-neutral-bg hover:text-foreground">
                 Business reviews
                 {reviewCount ? (

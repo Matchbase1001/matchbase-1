@@ -6,7 +6,7 @@ import { sensitiveAreaBlock } from "@/components/access/sensitive-area-gate";
 import { ChangePlanButton, MockCancelButton, PortalButton } from "@/components/billing/billing-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DemoNotice, PageHeader } from "@/components/ui/misc";
+import { PageHeader } from "@/components/ui/misc";
 import { Progress } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { FEATURE_LABELS } from "@/lib/billing/plans";
@@ -85,16 +85,9 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
       />
 
       {sp.checkout === "success" ? (
-        <DemoNotice className="mb-6">Stripe checkout finished. Your plan updates once Stripe confirms the subscription — refresh in a moment if it hasn&apos;t changed yet.</DemoNotice>
+        <p className="mb-6 text-sm text-muted-foreground">Stripe checkout finished. Your plan updates once Stripe confirms the subscription. Refresh in a moment if it hasn&apos;t changed yet.</p>
       ) : sp.checkout === "cancelled" ? (
-        <DemoNotice className="mb-6">Checkout was cancelled. Your plan hasn&apos;t changed.</DemoNotice>
-      ) : null}
-      {mode === "mock" ? (
-        <DemoNotice className="mb-6">
-          Stripe isn&apos;t configured, so billing runs in simulated mode: plan changes apply immediately, no payment is taken and invoices are labelled as simulated.
-        </DemoNotice>
-      ) : mode === "unavailable" ? (
-        <DemoNotice className="mb-6">Billing isn&apos;t configured for this environment. Set the Stripe keys to enable plan changes.</DemoNotice>
+        <p className="mb-6 text-sm text-muted-foreground">Checkout was cancelled. Your plan hasn&apos;t changed.</p>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
@@ -106,7 +99,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
             </div>
             <div className="flex flex-wrap gap-1.5">
               <Badge tone={STATUS_TONE[sub.status]}>{STATUS_LABEL[sub.status]}</Badge>
-              <Badge tone="outline">{sub.provider === "stripe" ? "Billed via Stripe" : "Simulated billing"}</Badge>
+              {sub.provider === "stripe" ? <Badge tone="outline">Billed via Stripe</Badge> : null}
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -231,7 +224,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
         <Card className="mt-6">
           <CardHeader>
             <CardTitle>Invoices</CardTitle>
-            <CardDescription>{mode === "stripe" ? "Invoices recorded from Stripe. Download receipts from the Stripe billing portal." : "Simulated invoices — no payment was taken."}</CardDescription>
+            <CardDescription>{mode === "stripe" ? "Invoices recorded from Stripe. Download receipts from the Stripe billing portal." : "Invoices for this organisation."}</CardDescription>
           </CardHeader>
           <CardContent className="px-0 pb-2">
             {invoices.length ? (
@@ -257,7 +250,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
                         </Badge>
                       </TD>
                       <TD className="pr-5">
-                        <Badge tone="outline">{inv.provider === "stripe" ? "Stripe" : "Simulated"}</Badge>
+                        {inv.provider === "stripe" ? <Badge tone="outline">Stripe</Badge> : null}
                       </TD>
                     </TR>
                   ))}

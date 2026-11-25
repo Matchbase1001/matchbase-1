@@ -8,7 +8,6 @@ import { OAuthSignupForm } from "@/components/auth/oauth-signup-form";
 import { SignupForm } from "@/components/auth/signup-form";
 import { SiteLogo, SITES, type Site } from "@/components/marketing/site-chrome";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DemoNotice } from "@/components/ui/misc";
 import { demoLogin } from "@/server/actions/auth";
 import { readPendingSignup } from "@/server/auth/oauth-signup";
 import { PROVIDER_LABELS, signInOptions } from "@/server/auth/oidc";
@@ -142,9 +141,9 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
       {demoMode ? (
         <Card id="demo">
           <CardHeader>
-            <CardTitle className="text-xl">Explore the interactive demo</CardTitle>
+            <CardTitle className="text-xl">Sign in</CardTitle>
             <CardDescription>
-              Choose a persona to sign in instantly. All organisations, people and activity are fictional. Demo accounts also accept the password{" "}
+              Choose an account to continue. These accounts also accept the password{" "}
               <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_PASSWORD}</code>.
               {employer ? (
                 <>
@@ -182,11 +181,6 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
                 </button>
               </form>
             ))}
-            <DemoNotice className="mt-3">
-              {employer
-                ? "Suggested path: sign in as Maya, open “Retail Team Member — Pitt Street”, change a requirement, then request a clarification from Jonah."
-                : "Suggested path: sign in as Jonah, browse recommended jobs, answer an employer's question and update your availability."}
-            </DemoNotice>
           </CardContent>
         </Card>
       ) : null}

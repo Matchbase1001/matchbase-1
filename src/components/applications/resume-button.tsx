@@ -3,7 +3,6 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { Download, ExternalLink, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DemoNotice } from "@/components/ui/misc";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 
 export interface ResumeSummary {
@@ -151,7 +150,6 @@ export function ResumeButton({ candidateName, resume, preview }: { candidateName
           ) : null}
           {preview ? (
             <>
-              <DemoNotice>Demo record: no file is stored, so this preview is built from the profile they filled in.</DemoNotice>
               <div className="rounded-lg border border-border bg-background p-5">{preview}</div>
             </>
           ) : null}

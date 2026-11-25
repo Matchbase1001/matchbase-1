@@ -46,7 +46,7 @@ export default function HiringProductPage() {
               </Link>
             </Button>
             <Button asChild size="lg" variant="secondary">
-              <Link href="/employers/login?demo=1&product=hiring">Explore hiring demo</Link>
+              <Link href="/employers/login?product=hiring">Sign in</Link>
             </Button>
           </div>
           <p className="mt-5 text-sm text-muted-foreground">Hiring is available to explore. Connecting accepted hires into Teams is optional when that product is enabled.</p>

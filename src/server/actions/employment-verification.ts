@@ -1,11 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { decideExternalVerification, employerContactError, isSelfVerification } from "@/lib/profile/employment-decision";
 import { employerNameMatches } from "@/lib/profile/passport";
 import { suggestSkillsFromText } from "@/lib/profile/skill-suggestions";
-import type { ExperienceEntry } from "@/lib/domain/types";
-import { createToken, EMPLOYMENT_VERIFY_PURPOSE, verifyToken } from "@/server/auth/tokens";
+import { createVerificationSecret, verificationSecretsMatch } from "@/lib/profile/verification-token";
+import type { ExperienceEntry, VerifierAuthority } from "@/lib/domain/types";
+import { EMPLOYMENT_VERIFY_PURPOSE, verifyToken } from "@/server/auth/tokens";
 import { getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
+import { externalEmailAvailability } from "@/server/services/external-email";
 import { audit, notify } from "@/server/services/audit";
 import { commit, db } from "@/server/demo/store";
 import { deleteStoredDocument, storeQualificationEvidence, UploadError } from "@/server/services/storage";
@@ -25,23 +28,66 @@ function entryOrThrow(entries: ExperienceEntry[], experienceId: string) {
   return entry;
 }
 
-/** Creates a signed link. Email is not sent. */
-export async function requestEmploymentVerification(experienceId: string): Promise<ActionResult<string>> {
+const REQUEST_TTL_DAYS = 21;
+const MAX_REMINDERS = 2;
+
+/** Asks a named employer to confirm one role. Email is only reported sent when a provider accepts it. */
+export async function requestEmploymentVerification(
+  experienceId: string,
+  input: { email: string; contactName: string; consent: boolean },
+): Promise<ActionResult<{ link: string; emailed: false; reason: string }>> {
   return run(async () => {
     const { candidate } = await requireCandidate();
     const entry = entryOrThrow(candidate.experience, experienceId);
     const status = entry.verification?.status;
-    if (status === "verified") throw new UserFacingError("This role is already verified.");
-    if (status === "requested" && entry.verification?.requestId) {
-      return linkFor(candidate.id, entry.id, entry.verification.requestId);
-    }
-    const requestId = newId("evr");
-    entry.verification = { status: "requested", method: "external_link", requestedAt: new Date().toISOString(), requestId };
-    entry.source = "self_reported";
-    candidate.profileUpdatedAt = new Date().toISOString();
+    if (status === "verified" || status === "partial") throw new UserFacingError("This role already has an employer confirmation.");
+    const contactError = employerContactError(input.email, input.consent);
+    if (contactError) throw new UserFacingError(contactError);
+    const secret = createVerificationSecret();
+    const now = new Date();
+    entry.verification = {
+      status: "requested",
+      method: "external_link",
+      requestedAt: now.toISOString(),
+      requestId: newId("evr"),
+      tokenHash: secret.tokenHash,
+      expiresAt: new Date(now.getTime() + REQUEST_TTL_DAYS * 86_400_000).toISOString(),
+      contactEmail: input.email.trim().toLowerCase(),
+      contactName: input.contactName.trim().slice(0, 80) || undefined,
+      consentAt: now.toISOString(),
+      reminderCount: 0,
+      emailDelivery: "not_configured",
+      evidence: entry.verification?.evidence,
+    };
+    entry.source = entry.verification.evidence ? "evidence_uploaded" : "self_reported";
+    candidate.profileUpdatedAt = now.toISOString();
     audit({ actorId: candidate.userId ?? candidate.id, action: "employment.verification_requested", targetType: "candidate", targetId: candidate.id, detail: entry.id });
+    if (candidate.userId) {
+      notify({ userId: candidate.userId, kind: "system", title: "Employment verification requested", body: `${entry.title} is waiting on the employer. Email is not configured, so use the link on your profile if you need to pass it on.`, href: "/candidate/profile" });
+    }
     touch(candidate.id);
-    return linkFor(candidate.id, entry.id, requestId);
+    return { link: `/verify-employment/${secret.token}`, ...externalEmailAvailability() };
+  });
+}
+
+export async function resendEmploymentVerification(experienceId: string): Promise<ActionResult<{ link: string; emailed: false; reason: string }>> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const entry = entryOrThrow(candidate.experience, experienceId);
+    const verification = entry.verification;
+    if (verification?.status !== "requested" || !verification.contactEmail) throw new UserFacingError("There is no open request to resend.");
+    if ((verification.reminderCount ?? 0) >= MAX_REMINDERS) throw new UserFacingError("This request has already been resent. You can upload evidence instead of sending another reminder.");
+    const secret = createVerificationSecret();
+    const now = new Date();
+    verification.tokenHash = secret.tokenHash;
+    verification.requestId = newId("evr");
+    verification.expiresAt = new Date(now.getTime() + REQUEST_TTL_DAYS * 86_400_000).toISOString();
+    verification.reminderCount = (verification.reminderCount ?? 0) + 1;
+    verification.emailDelivery = "not_configured";
+    candidate.profileUpdatedAt = now.toISOString();
+    audit({ actorId: candidate.userId ?? candidate.id, action: "employment.verification_resent", targetType: "candidate", targetId: candidate.id, detail: entry.id });
+    touch(candidate.id);
+    return { link: `/verify-employment/${secret.token}`, ...externalEmailAvailability() };
   });
 }
 
@@ -52,7 +98,7 @@ export async function withdrawEmploymentVerification(experienceId: string): Prom
     const status = entry.verification?.status;
     if (status !== "requested" && status !== "pending") throw new UserFacingError("There is no open verification request on this role.");
     const evidence = entry.verification?.evidence;
-    entry.verification = undefined;
+    entry.verification = { status: "revoked", requestedAt: entry.verification?.requestedAt, method: entry.verification?.method };
     entry.source = "self_reported";
     if (evidence?.storageKey.startsWith(`${candidate.id}/`)) deleteStoredDocument(evidence.storageKey);
     candidate.profileUpdatedAt = new Date().toISOString();
@@ -66,7 +112,7 @@ export async function hideEmploymentVerification(experienceId: string, hidden: b
   return run(async () => {
     const { candidate } = await requireCandidate();
     const entry = entryOrThrow(candidate.experience, experienceId);
-    if (entry.verification?.status !== "verified") throw new UserFacingError("Only a confirmed role can be hidden.");
+    if (entry.verification?.status !== "verified" && entry.verification?.status !== "partial") throw new UserFacingError("Only a confirmed role can be hidden.");
     entry.verification.hiddenFromShare = hidden;
     candidate.profileUpdatedAt = new Date().toISOString();
     touch(candidate.id);
@@ -209,57 +255,45 @@ export async function decideSkillOffer(offerId: string, accept: boolean): Promis
   });
 }
 
-export async function respondToEmploymentVerification(token: string, input: { name: string; role: string; confirm: boolean }): Promise<ActionResult> {
+export async function disputeEmploymentVerification(experienceId: string, note: string): Promise<ActionResult> {
   return run(async () => {
-    const subject = verifyToken(EMPLOYMENT_VERIFY_PURPOSE, token);
-    if (!subject) throw new UserFacingError("This link is invalid or has expired.");
-    const [candidateId, experienceId, requestId] = subject.split(":");
-    if (!candidateId || !experienceId || !requestId) throw new UserFacingError("This link is invalid or has expired.");
-    const name = input.name.trim();
-    const role = input.role.trim();
-    if (name.length < 2 || role.length < 2) throw new UserFacingError("Enter your name and your role.");
-    const state = db();
-    const candidate = state.candidates.find((item) => item.id === candidateId);
-    if (!candidate) throw new UserFacingError("This link is no longer active.");
-    const session = await getSessionUser();
-    if (session && candidate.userId && session.user.id === candidate.userId) throw new UserFacingError("You can't confirm your own employment.");
+    const { candidate } = await requireCandidate();
     const entry = entryOrThrow(candidate.experience, experienceId);
-    if (entry.verification?.requestId !== requestId || entry.verification.status === "verified") throw new UserFacingError("This request has been withdrawn or already answered.");
-    if (input.confirm) {
-      entry.verification = {
-        status: "verified",
-        method: "external_link",
-        requestedAt: entry.verification.requestedAt,
-        requestId,
-        verifiedAt: new Date().toISOString(),
-        verifiedByName: name.slice(0, 80),
-        confirmerRole: role.slice(0, 80),
-      };
-      entry.source = "employer_confirmed";
-    } else {
-      entry.verification = {
-        status: "unable_to_verify",
-        method: "external_link",
-        requestedAt: entry.verification.requestedAt,
-        requestId,
-        verifiedByName: name.slice(0, 80),
-        confirmerRole: role.slice(0, 80),
-      };
+    const status = entry.verification?.status;
+    if (status !== "verified" && status !== "partial" && status !== "documents_reviewed" && status !== "unable_to_verify") {
+      throw new UserFacingError("There is no completed result to dispute.");
     }
+    const text = note.trim();
+    if (text.length < 8) throw new UserFacingError("Describe what is incorrect.");
+    entry.verification = { ...entry.verification, status: "disputed", disputeNote: text.slice(0, 500), tokenHash: undefined };
+    entry.source = "self_reported";
     candidate.profileUpdatedAt = new Date().toISOString();
-    audit({
-      actorId: "system",
-      action: input.confirm ? "employment.verified_external" : "employment.unable_to_verify",
-      targetType: "candidate",
-      targetId: candidate.id,
-      detail: `${entry.id} by ${name.slice(0, 80)}, ${role.slice(0, 80)}`,
-    });
+    audit({ actorId: candidate.userId ?? candidate.id, action: "employment.verification_disputed", targetType: "candidate", targetId: candidate.id, detail: entry.id });
+    touch(candidate.id);
+    return undefined;
+  });
+}
+
+export async function reviewEmploymentEvidence(candidateId: string, experienceId: string, decision: "documents_reviewed" | "unable_to_verify"): Promise<ActionResult> {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (session?.user.platformRole !== "platform_admin") throw new UserFacingError("Only a Matchbase platform admin can review employment evidence.");
+    const candidate = db().candidates.find((item) => item.id === candidateId);
+    if (!candidate) throw new UserFacingError("That profile could not be found.");
+    const entry = entryOrThrow(candidate.experience, experienceId);
+    if (entry.verification?.method !== "evidence" || entry.verification.status !== "pending" || !entry.verification.evidence) {
+      throw new UserFacingError("This file is not waiting for review.");
+    }
+    entry.verification = { ...entry.verification, status: decision, verifiedAt: new Date().toISOString(), verifiedByUserId: session.user.id, tokenHash: undefined };
+    entry.source = "evidence_uploaded";
+    candidate.profileUpdatedAt = new Date().toISOString();
+    audit({ actorId: session.user.id, action: decision === "documents_reviewed" ? "employment.documents_reviewed" : "employment.evidence_unable", targetType: "candidate", targetId: candidate.id, detail: entry.id });
     if (candidate.userId) {
       notify({
         userId: candidate.userId,
         kind: "system",
-        title: input.confirm ? "A role was confirmed" : "A role could not be confirmed",
-        body: input.confirm ? `${entry.title} is now verified.` : `${entry.title} was marked unable to verify. It stays on your profile as experience you reported.`,
+        title: decision === "documents_reviewed" ? "Employment evidence was reviewed" : "Employment evidence could not be accepted",
+        body: decision === "documents_reviewed" ? `${entry.title} is marked documents reviewed. That is not an employer confirmation.` : `${entry.title} could not be confirmed from the file you uploaded.`,
         href: "/candidate/profile",
       });
     }
@@ -268,7 +302,107 @@ export async function respondToEmploymentVerification(token: string, input: { na
   });
 }
 
-function linkFor(candidateId: string, experienceId: string, requestId: string) {
-  const token = createToken(EMPLOYMENT_VERIFY_PURPOSE, `${candidateId}:${experienceId}:${requestId}`, 30);
-  return `/verify-employment/${token}`;
+interface VerificationPortal {
+  state: "invalid" | "expired" | "closed" | "open";
+  candidateFirstName?: string;
+  title?: string;
+  employer?: string;
+  startDate?: string;
+  endDate?: string;
 }
+
+/** Resolves an external link. An expired open request is closed so it cannot be completed later. */
+export async function loadVerificationPortal(token: string): Promise<VerificationPortal> {
+  const found = findVerification(token);
+  if (!found) return { state: "invalid" };
+  const { candidate, entry } = found;
+  const verification = entry.verification;
+  if (!verification || verification.status !== "requested") return { state: "closed" };
+  if (verification.expiresAt && Date.parse(verification.expiresAt) < Date.now()) {
+    verification.status = "expired";
+    verification.tokenHash = undefined;
+    candidate.profileUpdatedAt = new Date().toISOString();
+    audit({ actorId: "system", action: "employment.verification_expired", targetType: "candidate", targetId: candidate.id, detail: entry.id });
+    touch(candidate.id);
+    return { state: "expired" };
+  }
+  return {
+    state: "open",
+    candidateFirstName: candidate.fullName.split(" ")[0] || "A candidate",
+    title: entry.title,
+    employer: entry.employer,
+    startDate: entry.startDate,
+    endDate: entry.endDate,
+  };
+}
+
+export async function respondToEmploymentVerification(
+  token: string,
+  input: { name: string; authority: VerifierAuthority; authorised: boolean; workedThere: boolean; dispute: boolean; title: string; startDate: string; endDate?: string },
+): Promise<ActionResult> {
+  return run(async () => {
+    const found = findVerification(token);
+    if (!found) throw new UserFacingError("This link is invalid or has expired.");
+    const { candidate, entry } = found;
+    const verification = entry.verification;
+    if (!verification || verification.status !== "requested") throw new UserFacingError("This request has been withdrawn or already answered.");
+    if (verification.expiresAt && Date.parse(verification.expiresAt) < Date.now()) throw new UserFacingError("This link is invalid or has expired.");
+    const name = input.name.trim();
+    if (name.length < 2) throw new UserFacingError("Enter your name.");
+    const session = await getSessionUser();
+    if (isSelfVerification(session?.user.id, candidate.userId)) throw new UserFacingError("You can't confirm your own employment.");
+    const decision = decideExternalVerification(input);
+    const now = new Date().toISOString();
+    entry.verification = {
+      ...verification,
+      status: decision.status,
+      method: "external_link",
+      tokenHash: undefined,
+      verifiedAt: now,
+      verifiedByName: name.slice(0, 80),
+      confirmerRole: input.authority,
+      authority: input.authorised ? input.authority : undefined,
+      confirmed: decision.confirmed,
+    };
+    entry.source = decision.status === "verified" || decision.status === "partial" ? "employer_confirmed" : "self_reported";
+    candidate.profileUpdatedAt = now;
+    audit({
+      actorId: "system",
+      action: decision.status === "verified" || decision.status === "partial" ? "employment.verified_external" : "employment.unable_to_verify",
+      targetType: "candidate",
+      targetId: candidate.id,
+      detail: entry.id,
+    });
+    if (candidate.userId) {
+      const confirmed = decision.status === "verified" || decision.status === "partial";
+      notify({
+        userId: candidate.userId,
+        kind: "system",
+        title: confirmed ? "An employer responded about a role" : "A role could not be confirmed",
+        body: confirmed ? `${entry.title} now shows what the employer confirmed. This does not rate you as an employee.` : `${entry.title} was not confirmed. It stays on your profile as experience you reported.`,
+        href: "/candidate/profile",
+      });
+    }
+    touch(candidate.id);
+    return undefined;
+  });
+}
+
+function findVerification(token: string) {
+  const state = db();
+  const legacy = verifyToken(EMPLOYMENT_VERIFY_PURPOSE, token);
+  if (legacy) {
+    const [candidateId, experienceId, requestId] = legacy.split(":");
+    const candidate = state.candidates.find((item) => item.id === candidateId);
+    const entry = candidate?.experience.find((item) => item.id === experienceId && item.verification?.requestId === requestId);
+    if (candidate && entry) return { candidate, entry };
+  }
+  for (const candidate of state.candidates) {
+    for (const entry of candidate.experience) {
+      const hash = entry.verification?.tokenHash;
+      if (hash && verificationSecretsMatch(hash, token)) return { candidate, entry };
+    }
+  }
+  return null;
+}
+

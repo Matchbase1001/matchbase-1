@@ -16,7 +16,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
-import { DemoNotice } from "@/components/ui/misc";
 import { Checkbox } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 
@@ -173,9 +172,9 @@ export function FullyVerifyWizard({
                   <Input id="fv-email" type="email" value={email} disabled={pending || emailDone} onChange={(e) => setEmail(e.target.value)} />
                 </Field>
                 {demoCode ? (
-                  <DemoNotice className="w-full flex-wrap py-2">
-                    Demo delivery. Verification code <span className="font-mono font-semibold tracking-widest">{demoCode}</span>
-                  </DemoNotice>
+                  <p className="text-sm text-muted-foreground">
+                    Email is not configured, so this code was not emailed. Verification code <span className="font-mono font-semibold tracking-widest text-foreground">{demoCode}</span>
+                  </p>
                 ) : null}
                 {!emailDone ? (
                   <div className="flex flex-wrap gap-2">

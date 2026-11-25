@@ -86,7 +86,6 @@ export default async function BusinessReviewsPage({ searchParams }: PageProps<"/
                       <CardTitle className="flex flex-wrap items-center gap-2">
                         {org.name}
                         <Badge tone={label.tone}>{label.label}</Badge>
-                        {org.isDemo ? <Badge tone="outline">Demo</Badge> : null}
                       </CardTitle>
                       <CardDescription className="mt-1">
                         Signed up {formatDate(org.createdAt)}

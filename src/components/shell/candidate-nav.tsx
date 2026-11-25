@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense, useSyncExternalStore } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
+  BadgeCheck,
   Banknote,
   Briefcase,
   BriefcaseBusiness,
@@ -82,7 +83,7 @@ function jobSearchDestinations(badges: { messages: number; invitations: number }
       href: "/candidate/profile",
       label: "Me",
       icon: CircleUserRound,
-      prefixes: ["/candidate/profile", "/candidate/availability", "/candidate/preferences", "/candidate/privacy", "/candidate/settings"],
+      prefixes: ["/candidate/profile", "/candidate/verify", "/candidate/availability", "/candidate/preferences", "/candidate/privacy", "/candidate/settings"],
     },
   ];
 }
@@ -245,6 +246,7 @@ function setSidebarCollapsed(v: boolean) {
 
 const ME_ICONS: Record<string, typeof House> = {
   "/candidate/profile": CircleUserRound,
+  "/candidate/verify": BadgeCheck,
   "/candidate/availability": CalendarClock,
   "/candidate/preferences": SlidersHorizontal,
   "/candidate/privacy": ShieldCheck,

@@ -7,8 +7,6 @@ import { requestPasswordReset } from "@/server/actions/password-reset";
 import type { Site } from "@/components/marketing/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
-import { DemoNotice } from "@/components/ui/misc";
-
 export function ForgotPasswordForm({ site }: { site: Site }) {
   const [state, action, pending] = useActionState(requestPasswordReset, undefined);
   if (state?.sent) {
@@ -20,12 +18,11 @@ export function ForgotPasswordForm({ site }: { site: Site }) {
             : `If an account uses ${state.sent.email}, a reset link is shown on this page. Email is not configured, so nothing was sent.`}
         </p>
         {state.sent.demoPath ? (
-          <DemoNotice className="w-full flex-wrap py-2 leading-relaxed">
-            Demo delivery.{" "}
-            <Link href={state.sent.demoPath} className="font-semibold underline">
+          <p className="text-sm">
+            <Link href={state.sent.demoPath} className="font-semibold text-primary underline">
               Create a new password
             </Link>
-          </DemoNotice>
+          </p>
         ) : null}
       </div>
     );

@@ -59,6 +59,7 @@ function buildColumns(showJob: boolean) {
                 {r.location}
               </p>
             </div>
+            {r.verifiedEmployment > 0 ? <Badge tone="positive">{r.verifiedEmployment} employer verified</Badge> : null}
             {r.markedForReview ? <MarkedBadge /> : null}
           </div>
         );
@@ -228,6 +229,7 @@ export function ApplicationsTable({
                     <Link href={`/employer/candidates/${r.id}`} className="font-medium hover:text-primary hover:underline">
                       {r.candidateName}
                     </Link>
+                    {r.verifiedEmployment > 0 ? <Badge tone="positive">{r.verifiedEmployment} employer verified</Badge> : null}
                     <p className="truncate text-xs text-muted-foreground">{showJob ? r.jobTitle : r.headline || r.location}</p>
                   </div>
                   <StageBadge stage={r.stage} />

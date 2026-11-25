@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Building2, ShieldCheck } from "lucide-react";
-import { env } from "@/config/env";
 import { LockNowButton } from "@/components/access/passcode-prompt";
 import { sensitiveAreaBlock } from "@/components/access/sensitive-area-gate";
-import { ResetDemoButton, SettingsForm } from "@/components/settings/settings-form";
+import { SettingsForm } from "@/components/settings/settings-form";
 import { WorkplaceLocationsCard } from "@/components/settings/workplace-locations";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,8 +34,6 @@ export default async function SettingsPage() {
   };
   const timezones = Intl.supportedValuesOf("timeZone");
   if (!timezones.includes(s.timezone)) timezones.unshift(s.timezone);
-  const canReset = env.APP_DATA_MODE === "demo" && ctx.org.isDemo && ctx.member.role === "owner";
-
   const verification = ctx.org.verification;
   const status = VERIFICATION_LABELS[verificationStatus(ctx.org)];
 
@@ -152,17 +149,6 @@ export default async function SettingsPage() {
           </CardContent>
         </Card>
 
-        {canReset ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Demo data</CardTitle>
-              <CardDescription>This workspace runs on local demo data. Resetting restores the seeded organisations, jobs and candidates so the demo walkthrough can be run again.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ResetDemoButton />
-            </CardContent>
-          </Card>
-        ) : null}
       </div>
     </>
   );

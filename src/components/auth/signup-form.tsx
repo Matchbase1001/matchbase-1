@@ -10,8 +10,6 @@ import { normalizeVerificationCode, readSignupFields, toFieldErrors, verificatio
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
 import { BusinessFields, useBusinessFields } from "@/components/auth/business-fields";
-import { DemoNotice } from "@/components/ui/misc";
-
 /** Each site has its own signup: the employer site creates employer accounts, the main site job-seeker accounts. */
 export function SignupForm({
   accountType: type,
@@ -174,10 +172,10 @@ export function SignupForm({
         <>
           {issuedCode ? (
             <div role="status" aria-live="polite">
-              <DemoNotice className="w-full flex-wrap py-2 leading-relaxed">
-                Demo delivery. Email is not configured, so this code was not emailed. Verification code{" "}
-                <span className="font-mono text-sm font-semibold tracking-[0.18em]">{issuedCode}</span>
-              </DemoNotice>
+              <p className="text-sm text-muted-foreground">
+                Email is not configured, so this code was not emailed. Verification code{" "}
+                <span className="font-mono text-sm font-semibold tracking-[0.18em] text-foreground">{issuedCode}</span>
+              </p>
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">Enter the 6-digit verification code for this email.</p>

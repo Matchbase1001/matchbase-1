@@ -1,6 +1,7 @@
 import "server-only";
 import type { ApplicationSource, EssentialOutcome, PipelineStage } from "@/lib/domain/types";
 import { freshness } from "@/lib/domain/freshness";
+import { shareableVerification } from "@/lib/profile/passport";
 import type { EmployerContext } from "@/server/auth/session";
 import { visibleJobs } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -45,6 +46,8 @@ export interface ApplicationRow {
   markedForReview: boolean;
   overridden: boolean;
   pendingClarifications: number;
+  /** Employer-confirmed roles only. Not used to rank applicants. */
+  verifiedEmployment: number;
 }
 
 const ESSENTIAL_ORDER: Record<EssentialOutcome, number> = { meets: 0, needs_review: 1, insufficient_info: 2, does_not_meet: 3 };
@@ -158,6 +161,7 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters) {
       markedForReview: a.markedForReview,
       overridden: !!a.override,
       pendingClarifications: pendingByApp.get(a.id) ?? 0,
+      verifiedEmployment: c.experience.filter((entry) => shareableVerification(entry.verification)?.status === "verified").length,
     });
   }
 

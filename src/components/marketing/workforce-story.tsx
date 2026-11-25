@@ -137,12 +137,12 @@ export function AudienceCta() {
         <p className="mx-auto mt-4 max-w-xl text-sidebar-muted">Explore Matchbase from either side of the hiring journey.</p>
         <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
           <Button asChild size="lg">
-            <Link href="/employers/login?demo=1">
-              Explore employer demo <ArrowRight aria-hidden />
+            <Link href="/employers/login">
+              Employer sign in <ArrowRight aria-hidden />
             </Link>
           </Button>
           <Button asChild size="lg" variant="secondary">
-            <Link href="/login?demo=1">Explore job seeker demo</Link>
+            <Link href="/login">Job seeker sign in</Link>
           </Button>
         </div>
       </div>

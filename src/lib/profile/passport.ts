@@ -2,29 +2,58 @@ import { SKILL_CATALOG } from "@/lib/domain/skills";
 import type { EmploymentVerification, EmploymentVerificationStatus, ExperienceEntry, QualificationFact, WeeklyAvailability } from "@/lib/domain/types";
 
 export const VERIFICATION_LABEL: Record<EmploymentVerificationStatus, string> = {
-  self_reported: "Self-reported",
-  requested: "Verification requested",
-  pending: "Pending",
-  verified: "Verified",
-  unable_to_verify: "Unable to verify",
+  self_reported: "Candidate provided",
+  requested: "Awaiting employer confirmation",
+  pending: "Evidence awaiting review",
+  documents_reviewed: "Documents reviewed",
+  verified: "Employer verified",
+  partial: "Partly confirmed",
+  disputed: "Disputed",
+  unable_to_verify: "Verification could not be completed",
+  expired: "Request expired",
+  revoked: "Request cancelled",
+};
+
+export const VERIFICATION_TONE: Record<EmploymentVerificationStatus, "positive" | "warning" | "outline" | "intelligence" | "neutral"> = {
+  self_reported: "outline",
+  requested: "neutral",
+  pending: "warning",
+  documents_reviewed: "intelligence",
+  verified: "positive",
+  partial: "intelligence",
+  disputed: "warning",
+  unable_to_verify: "warning",
+  expired: "outline",
+  revoked: "outline",
 };
 
 export function verificationStatus(entry: ExperienceEntry): EmploymentVerificationStatus {
   return entry.verification?.status ?? "self_reported";
 }
 
-/** What an employer is allowed to see. Hidden confirmations stay self-reported. Evidence files are omitted. */
+/** What an employer is allowed to see. Hidden confirmations, files, contact details and link secrets stay private. */
 export function shareableVerification(verification: EmploymentVerification | undefined): EmploymentVerification | undefined {
   if (!verification || verification.hiddenFromShare) return undefined;
-  if (verification.method === "evidence") {
-    return { status: verification.status === "verified" ? "pending" : verification.status, method: "evidence" };
-  }
+  const status = verification.method === "evidence" && (verification.status === "verified" || verification.status === "partial") ? "documents_reviewed" : verification.status;
   return {
-    status: verification.status,
+    status,
     method: verification.method,
     verifiedAt: verification.verifiedAt,
-    verifiedByName: verification.verifiedByName,
-    confirmerRole: verification.confirmerRole,
+    verifiedByName: verification.method === "evidence" ? undefined : verification.verifiedByName,
+    confirmerRole: verification.method === "evidence" ? undefined : verification.confirmerRole,
+    authority: verification.method === "evidence" ? undefined : verification.authority,
+    confirmed: verification.method === "evidence" ? undefined : verification.confirmed,
+  };
+}
+
+export function verificationSummary(entries: readonly ExperienceEntry[]) {
+  const statuses = entries.map((entry) => shareableVerification(entry.verification)?.status ?? "self_reported");
+  return {
+    employerVerified: statuses.filter((status) => status === "verified").length,
+    partial: statuses.filter((status) => status === "partial").length,
+    documentsReviewed: statuses.filter((status) => status === "documents_reviewed").length,
+    awaiting: statuses.filter((status) => status === "requested" || status === "pending").length,
+    candidateProvided: statuses.filter((status) => status === "self_reported" || status === "unable_to_verify" || status === "disputed" || status === "expired" || status === "revoked").length,
   };
 }
 

@@ -14,7 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
-import { DemoNotice, PageHeader } from "@/components/ui/misc";
+import { WorkPassportSummary } from "@/components/candidate/work-passport-summary";
+import { PageHeader } from "@/components/ui/misc";
 import { InviteToCompany } from "@/components/employer/invite-to-company";
 import { effectiveInvitationStatus, existingInvitationFor } from "@/server/services/employment-invitations";
 import { freshness } from "@/lib/domain/freshness";
@@ -105,7 +106,8 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
         }
       />
 
-      <div className="mb-6">
+      <div className="mb-6 space-y-4">
+        <WorkPassportSummary experience={cand.experience} qualifications={cand.qualifications} skills={cand.skills} skillOffers={cand.skillOffers} />
         <CandidateProfileView
           candidate={cand}
           email={cand.email}
@@ -237,7 +239,6 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
                   <Phone className="size-4 text-muted-foreground" aria-hidden /> {cand.phone}
                 </p>
               ) : null}
-              {cand.isDemo ? <DemoNotice>Fictional person</DemoNotice> : null}
             </CardContent>
           </Card>
 

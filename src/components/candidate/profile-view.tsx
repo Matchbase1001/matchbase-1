@@ -1,16 +1,17 @@
 import Link from "next/link";
-import { MessageCircle } from "lucide-react";
+import { BadgeCheck, MessageCircle } from "lucide-react";
 import type { Candidate, CoverPresetId } from "@/lib/domain/types";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS, SEARCH_STATUS_LABELS } from "@/lib/domain/labels";
 import { summariseAvailability } from "@/lib/domain/time";
+import { coerceCoverPreset } from "@/lib/profile/covers";
 import { profileCompletion, shareableExperience, shareableQualification } from "@/lib/profile/passport";
+import { passportCounts } from "@/lib/profile/verification-centre";
 import { openEmployerChat } from "@/server/actions/chat";
 import { ContactInfo, ContactInfoButton, ContactInfoDetails } from "@/components/candidate/contact-info";
 import { InlineProfileField } from "@/components/candidate/profile-inline";
 import { ProfileHero } from "@/components/candidate/profile-hero";
 import { ProfileSections } from "@/components/candidate/profile-sections";
 import { Button } from "@/components/ui/button";
-import { DemoNotice } from "@/components/ui/misc";
 
 type Audience = "owner" | "applicant" | "discoverable";
 
@@ -20,7 +21,6 @@ export function CandidateProfileView({
   email,
   photoUrl,
   coverImageUrl,
-  demo,
   preview,
   editable,
   discoverable,
@@ -53,7 +53,6 @@ export function CandidateProfileView({
   email: string;
   photoUrl?: string;
   coverImageUrl?: string;
-  demo?: boolean;
   /** Same card an employer sees, without opening a real chat. */
   preview?: boolean;
   /** Candidate can change photo, name, headline, and description on My Dashboard. */
@@ -76,7 +75,8 @@ export function CandidateProfileView({
   const currentRole = current
     ? `${current.title}${audience === "discoverable" ? "" : current.employer ? ` · ${current.employer}` : ""}`
     : undefined;
-  const coverPreset: CoverPresetId | undefined = candidate.cover?.kind === "preset" ? candidate.cover.id : candidate.cover?.kind === "upload" ? undefined : "architectural";
+  const coverPreset: CoverPresetId | undefined =
+    candidate.cover?.kind === "upload" ? undefined : candidate.cover?.kind === "preset" ? (coerceCoverPreset(candidate.cover.id) ?? "dusk") : "dusk";
   const completion = profileCompletion(candidate);
   const location = audience === "discoverable" ? candidate.location.city : candidate.location.label || candidate.location.city;
 
@@ -94,12 +94,14 @@ export function CandidateProfileView({
       highlights={candidate.skills.slice(0, 3)}
       completion={editable ? completion : undefined}
     >
-      {demo && !preview ? (
-        <div className="mt-3">
-          <DemoNotice>Fictional candidate profile</DemoNotice>
-        </div>
-      ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
+        {editable ? (
+          <Button asChild>
+            <Link href="/candidate/verify">
+              <BadgeCheck /> Verify my account
+            </Link>
+          </Button>
+        ) : null}
         {extraActions}
         {audience !== "discoverable" ? <ContactInfoButton /> : null}
         {messageHref ? (
@@ -124,9 +126,26 @@ export function CandidateProfileView({
     </ProfileHero>
   );
 
+  const counts = editable
+    ? passportCounts({
+        experience: candidate.experience,
+        qualifications: candidate.qualifications,
+        education: candidate.education,
+        skills: candidate.skills,
+        skillOffers: candidate.skillOffers,
+      })
+    : null;
   const body = (
     <div className="space-y-4">
       {hero}
+      {counts ? (
+        <Link href="/candidate/verify" className="block rounded-xl border border-border bg-surface p-4 text-sm hover:border-border-strong">
+          <p className="font-medium">Verification</p>
+          <p className="mt-1 text-muted-foreground">
+            Identity not available · {counts.employment.employerVerified} employer-verified roles · {counts.qualificationsVerified} verified qualifications · {counts.skillsConfirmed} employer-confirmed skills
+          </p>
+        </Link>
+      ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="space-y-4">
           <section className="rounded-xl border border-border bg-surface p-5 sm:p-6">

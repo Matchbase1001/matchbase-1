@@ -48,7 +48,7 @@ export default function TeamsProductPage() {
               </Link>
             </Button>
             <Button asChild size="lg" variant="secondary">
-              <Link href="/employers/login?demo=1&product=teams">Explore Teams demo</Link>
+              <Link href="/employers/login?product=teams">Sign in</Link>
             </Button>
           </div>
           <p className="mt-5 text-sm text-muted-foreground">

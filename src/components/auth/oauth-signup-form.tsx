@@ -7,7 +7,6 @@ import { completeCandidateOAuthSignup, completeEmployerOAuthSignup } from "@/ser
 import { normalizeVerificationCode, readOAuthSignupFields, toFieldErrors, verificationCodeFormatError } from "@/lib/signup-validation";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
-import { DemoNotice } from "@/components/ui/misc";
 import { BusinessFields, useBusinessFields } from "@/components/auth/business-fields";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -98,9 +97,9 @@ export function OAuthSignupForm({
     <>
       {sent.demoCode ? (
         <div role="status" aria-live="polite">
-          <DemoNotice className="w-full flex-wrap py-2 leading-relaxed">
-            Demo delivery. Email is not configured, so this code was not emailed. Verification code <span className="font-mono text-sm font-semibold tracking-[0.18em]">{sent.demoCode}</span>
-          </DemoNotice>
+          <p className="text-sm text-muted-foreground">
+            Email is not configured, so this code was not emailed. Verification code <span className="font-mono text-sm font-semibold tracking-[0.18em] text-foreground">{sent.demoCode}</span>
+          </p>
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">We emailed a 6-digit code to {sent.email}.</p>

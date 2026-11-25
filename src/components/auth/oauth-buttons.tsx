@@ -36,7 +36,6 @@ export function OAuthButtons({ options, next, site, verb = "Continue" }: { optio
   if (site === "employer") params.set("site", "employer");
   if (next) params.set("next", next);
   const query = params.size ? `?${params}` : "";
-  const standIns = options.filter((o) => o.mode === "standin");
   return (
     <div className="space-y-2" data-testid="oauth-buttons">
       {options.map((o) => (
@@ -54,12 +53,6 @@ export function OAuthButtons({ options, next, site, verb = "Continue" }: { optio
           </span>
         </a>
       ))}
-      {standIns.length > 0 ? (
-        <p className="text-center text-xs text-muted-foreground" data-testid="oauth-standin-note">
-          Test mode: {standIns.map((o) => o.label).join(" and ")} {standIns.length > 1 ? "open" : "opens"} a stand-in screen on this computer until{" "}
-          {standIns.length > 1 ? "their keys are" : "its keys are"} added.
-        </p>
-      ) : null}
     </div>
   );
 }

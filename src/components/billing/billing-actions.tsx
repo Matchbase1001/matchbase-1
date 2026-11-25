@@ -20,7 +20,7 @@ export function ChangePlanButton({ planId, planName, direction, mode, warnings }
         resolve();
         if (!res.ok) return void toast.error(res.error);
         if (res.data?.url) return void window.location.assign(res.data.url);
-        toast.success(`Switched to ${planName} (simulated — no payment taken).`);
+        toast.success(`Switched to ${planName}.`);
         router.refresh();
       }),
     );
@@ -41,11 +41,11 @@ export function ChangePlanButton({ planId, planName, direction, mode, warnings }
         </Button>
       }
       title={label}
-      confirmLabel={mode === "stripe" ? "Continue to Stripe" : "Apply simulated change"}
+      confirmLabel={mode === "stripe" ? "Continue to Stripe" : "Change plan"}
       description={
         <div className="space-y-2">
           {mode === "mock" ? (
-            <p>Stripe isn&apos;t configured, so this is a demo-mode simulation. The plan changes immediately and no payment is taken.</p>
+            <p>The plan changes immediately. No payment is taken.</p>
           ) : (
             <p>You&apos;ll be taken to Stripe to confirm. The plan only changes after Stripe confirms the subscription.</p>
           )}
@@ -91,7 +91,7 @@ export function MockCancelButton({ cancelAtPeriodEnd, periodEnd }: { cancelAtPer
         const res = await setCancelAtPeriodEnd(cancel);
         resolve();
         if (!res.ok) return void toast.error(res.error);
-        toast.success(cancel ? "Cancellation scheduled (simulated)." : "Cancellation undone.");
+        toast.success(cancel ? "Cancellation scheduled." : "Cancellation undone.");
         router.refresh();
       }),
     );
@@ -110,7 +110,7 @@ export function MockCancelButton({ cancelAtPeriodEnd, periodEnd }: { cancelAtPer
         </Button>
       }
       title="Cancel at the end of this period?"
-      description={`Paid features stay available until ${periodEnd}, then the organisation moves to the Free plan. Jobs and candidate data are kept. This is a simulated subscription.`}
+      description={`Paid features stay available until ${periodEnd}, then the organisation moves to the Free plan. Jobs and candidate data are kept.`}
       confirmLabel="Schedule cancellation"
       destructive
       onConfirm={() => toggle(true)}

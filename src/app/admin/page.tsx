@@ -4,9 +4,8 @@ import { ShieldCheck } from "lucide-react";
 import { VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DemoNotice, PageHeader } from "@/components/ui/misc";
+import { PageHeader } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { env } from "@/config/env";
 import { formatDate, formatNumber, isWithinPast, relativeTime } from "@/lib/utils";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -52,8 +51,6 @@ export default async function AdminPage() {
   return (
     <>
       <PageHeader title="Platform overview" description="Aggregated operational data. Candidate details aren't available to platform administrators by default." />
-      {env.APP_DATA_MODE === "demo" ? <DemoNotice className="mb-6">Figures come from the local demo data set.</DemoNotice> : null}
-
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {totals.map((t) => (
           <Card key={t.label}>
@@ -100,7 +97,7 @@ export default async function AdminPage() {
                   <TD>
                     {sub ? (
                       <Badge tone={sub.status === "active" ? "positive" : sub.status === "past_due" ? "warning" : "neutral"}>
-                        {sub.status.replace("_", " ")} · {sub.provider === "stripe" ? "Stripe" : "simulated"}
+                        {sub.status.replace("_", " ")}{sub.provider === "stripe" ? " · Stripe" : ""}
                       </Badge>
                     ) : (
                       <Badge>none</Badge>

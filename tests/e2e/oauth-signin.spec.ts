@@ -8,7 +8,6 @@ test("sign-in pages offer Google and Apple, falling back to the local stand-in w
   const buttons = page.getByTestId("oauth-buttons");
   await expect(buttons.getByRole("link", { name: "Continue with Google" })).toBeVisible();
   await expect(buttons.getByRole("link", { name: "Continue with Apple" })).toBeVisible();
-  await expect(page.getByTestId("oauth-standin-note")).toBeVisible();
 
   await buttons.getByRole("link", { name: "Continue with Google" }).click();
   await expect(page.getByText("Test stand-in · only on this computer")).toBeVisible();

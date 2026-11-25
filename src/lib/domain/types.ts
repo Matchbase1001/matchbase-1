@@ -369,8 +369,8 @@ export type WorkArrangement = "onsite" | "hybrid" | "remote";
 // ---------------------------------------------------------------------------
 
 /**
- * Provenance of a piece of candidate information. "verified" is only ever set
- * by an actual verification process (none is integrated in the MVP).
+ * Provenance of a piece of candidate information. "employer_confirmed" is set
+ * only when an authorised employer confirms that record. Uploading a file does not.
  */
 export type EvidenceSource = "self_reported" | "resume_extracted" | "clarification" | "evidence_uploaded" | "employer_confirmed" | "verified";
 
@@ -396,14 +396,34 @@ export interface QualificationFact {
   source: EvidenceSource;
 }
 
-export const COVER_PRESET_IDS = ["architectural", "coastal", "nature", "gradient", "geometric", "neutral", "colour", "urban", "organic", "monochrome"] as const;
+export const COVER_PRESET_IDS = ["dusk", "coastal", "nature", "gradient", "geometric", "neutral", "colour", "atlas", "organic", "monochrome"] as const;
 export type CoverPresetId = (typeof COVER_PRESET_IDS)[number];
 
 export type ProfileCover =
   | { kind: "preset"; id: CoverPresetId }
   | { kind: "upload"; storageKey: string; mimeType: ProfilePhoto["mimeType"]; uploadedAt: ISODate };
 
-export type EmploymentVerificationStatus = "self_reported" | "requested" | "pending" | "verified" | "unable_to_verify";
+export type EmploymentVerificationStatus =
+  | "self_reported"
+  | "requested"
+  | "pending"
+  | "documents_reviewed"
+  | "verified"
+  | "partial"
+  | "disputed"
+  | "unable_to_verify"
+  | "expired"
+  | "revoked";
+
+export type VerifierAuthority = "owner" | "hr" | "manager";
+
+/** Fields an external verifier actually confirmed. Candidate text is not overwritten. */
+export interface ConfirmedEmploymentFields {
+  workedThere: boolean;
+  title?: string;
+  startDate?: string;
+  endDate?: string;
+}
 
 /** A real confirmation. Uploaded evidence never sets `verified` by itself. */
 export interface EmploymentVerification {
@@ -412,10 +432,24 @@ export interface EmploymentVerification {
   requestedAt?: ISODate;
   /** Changes when the candidate withdraws, so an old link stops working. */
   requestId?: string;
+  /** SHA-256 of the opaque link secret. The raw token is never stored. */
+  tokenHash?: string;
+  expiresAt?: ISODate;
+  /** Nominated employer contact. Never copied onto a shareable profile. */
+  contactEmail?: string;
+  contactName?: string;
+  consentAt?: ISODate;
+  reminderCount?: number;
+  /** Honest email outcome. Never "sent" unless a provider accepted the message. */
+  emailDelivery?: "not_configured";
   verifiedAt?: ISODate;
   verifiedByUserId?: ID;
   verifiedByName?: string;
   confirmerRole?: string;
+  authority?: VerifierAuthority;
+  confirmed?: ConfirmedEmploymentFields;
+  /** Candidate's dispute note. Not shown to employers. */
+  disputeNote?: string;
   /** Candidate hid this confirmation from employers. The record itself stays. */
   hiddenFromShare?: boolean;
   /** Private file. Never included on a shareable profile. */
