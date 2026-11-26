@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useSyncExternalStore, useTransition } from "react";
-import { Bell, BriefcaseBusiness, Building, Check, ChevronDown, KeyRound, LogOut, UserRound, UsersRound } from "lucide-react";
+import { Bell, BriefcaseBusiness, Building, Check, ChevronDown, KeyRound, LogOut, Repeat, UserRound, UsersRound } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
-import { logout, switchOrganisation } from "@/server/actions/auth";
+import { demoLogin, logout, switchOrganisation } from "@/server/actions/auth";
 import { markAllNotificationsRead, markNotificationRead } from "@/server/actions/notifications";
 import { clearAttendanceQueueForUser } from "@/components/workforce/attendance-offline";
 import { formatDate, relativeTime, cn } from "@/lib/utils";
@@ -93,10 +93,21 @@ export function NotificationsBell({ items, inboxHref }: { items: NotificationIte
   );
 }
 
+const ACCOUNTS = [
+  { id: "owner", label: "Maya — Owner" },
+  { id: "recruiter", label: "Daniel — Recruiter" },
+  { id: "hiring_manager", label: "Priya — Hiring manager" },
+  { id: "hybe_owner", label: "Andy — Hybe Owner" },
+  { id: "candidate", label: "Jonah — Candidate" },
+  { id: "platform_admin", label: "Alex — Platform admin" },
+];
+
 export function UserMenu({
   name,
   email,
   subtitle,
+  showAccounts,
+  currentAccount,
   profileHref,
   accountHref,
   avatarSrc,
@@ -110,6 +121,9 @@ export function UserMenu({
   name: string;
   email: string;
   subtitle?: string;
+  /** Sample employer and candidate accounts. No walkthrough copy. */
+  showAccounts?: boolean;
+  currentAccount?: string;
   profileHref?: string;
   accountHref?: string;
   /** Profile photo for the account chip. Initials show when this is absent. */
@@ -142,6 +156,26 @@ export function UserMenu({
           <span className="block text-sm font-medium text-foreground">{name}</span>
           <span className="block truncate">{email}</span>
         </DropdownMenuLabel>
+        {showAccounts ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="flex items-center gap-1.5">
+              <Repeat className="size-3.5" aria-hidden /> Switch account
+            </DropdownMenuLabel>
+            {ACCOUNTS.map((account) => (
+              <DropdownMenuItem
+                key={account.id}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  void demoLogin({ persona: account.id });
+                }}
+              >
+                <UserRound /> <span className="flex-1">{account.label}</span>
+                {currentAccount === account.id ? <Check className="text-primary!" /> : null}
+              </DropdownMenuItem>
+            ))}
+          </>
+        ) : null}
         <DropdownMenuSeparator />
         {hiringHref ? (
           <DropdownMenuItem asChild>

@@ -110,7 +110,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
   const demoMode = env.APP_DATA_MODE === "demo";
   const oauthError = typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
   const employer = site === "employer";
-  const personas = PERSONAS[employer ? "employer" : "seeker"];
+  const personas = employer ? PERSONAS.employer : [...PERSONAS.seeker, ...PERSONAS.employer];
 
   return (
     <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_1.2fr]">
@@ -145,15 +145,11 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
             <CardDescription>
               Choose an account to continue. These accounts also accept the password{" "}
               <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_PASSWORD}</code>.
-              {employer ? (
-                <>
-                  {" "}
-                  Personal passcodes for billing, team and settings: Maya <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_maya.passcode}</code>, Daniel{" "}
-                  <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_daniel.passcode}</code>, Priya{" "}
-                  <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_priya.passcode}</code>, Andy{" "}
-                  <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_andy.passcode}</code>.
-                </>
-              ) : null}
+              {" "}
+              Personal passcodes for billing, team and settings: Maya <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_maya.passcode}</code>, Daniel{" "}
+              <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_daniel.passcode}</code>, Priya{" "}
+              <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_priya.passcode}</code>, Andy{" "}
+              <code className="rounded bg-neutral-bg px-1 py-0.5 text-xs">{DEMO_MEMBER_PROFILES.usr_andy.passcode}</code>.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2.5">

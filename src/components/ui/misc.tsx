@@ -46,6 +46,7 @@ export function PageHeader({
   breadcrumbs,
   badge,
   eyebrow,
+  belowTitle,
 }: {
   title: React.ReactNode;
   description?: React.ReactNode;
@@ -54,6 +55,8 @@ export function PageHeader({
   badge?: React.ReactNode;
   /** Optional section label above the title (Payroll-style primary eyebrow). */
   eyebrow?: React.ReactNode;
+  /** Sits under the title and badge, above the description. */
+  belowTitle?: React.ReactNode;
 }) {
   return (
     <header className="relative mb-8 flex flex-col gap-4">
@@ -77,13 +80,14 @@ export function PageHeader({
           </ol>
         </nav>
       ) : null}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className={cn("flex flex-col gap-4 lg:flex-row lg:justify-between", belowTitle ? "lg:items-start" : "lg:items-end")}>
         <div className="min-w-0 max-w-2xl">
           {eyebrow ? <p className="text-sm font-medium tracking-wide text-primary">{eyebrow}</p> : null}
           <div className={cn("flex flex-wrap items-center gap-2", eyebrow && "mt-1")}>
             <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">{title}</h1>
             {badge}
           </div>
+          {belowTitle ? <div className="mt-3">{belowTitle}</div> : null}
           {description ? <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{description}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}

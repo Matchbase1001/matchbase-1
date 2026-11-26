@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
+import { WorkPassportSummary } from "@/components/candidate/work-passport-summary";
 import { ConfirmEmployment } from "@/components/employer/confirm-employment";
 import { ResumeButton } from "@/components/applications/resume-button";
 import { employerNameMatches } from "@/lib/profile/passport";
@@ -63,6 +64,7 @@ export default async function ApplicantProfilePage({ params }: PageProps<"/emplo
           />
         </div>
       </div>
+      <WorkPassportSummary experience={candidate.experience} qualifications={candidate.qualifications} skills={candidate.skills} skillOffers={candidate.skillOffers} />
       <CandidateProfileView
         candidate={candidate}
         email={candidate.email}

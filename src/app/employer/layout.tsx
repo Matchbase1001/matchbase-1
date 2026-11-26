@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { env } from "@/config/env";
 import { MessagingDock } from "@/components/messaging/messaging-dock";
 import { EmployerGlobalSearch } from "@/components/shell/employer-global-search";
 import { EmployerMobileNav, EmployerSidebar, type BadgeKey, type NavKey } from "@/components/shell/employer-sidebar";
@@ -12,12 +13,20 @@ import { hasWorkPortalMembership, TEAMS_MY_WORK_HOME } from "@/lib/products/rout
 import type { ProductId } from "@/lib/products/types";
 import { canSeeJob, requireEmployer } from "@/server/auth/session";
 import { dataMode, getMessagingRepo } from "@/server/db";
+import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
 import { messagingDockFor } from "@/server/queries/messaging-dock";
 import { loadHiringChatContext, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
 import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queries/workplace";
 import { listConversations } from "@/server/services/chat";
 import { canAccessRoomOnSnapshot, unreadTeamCount } from "@/server/services/team-chat";
+
+const ACCOUNT_BY_USER: Record<string, string> = {
+  [DEMO_IDS.maya]: "owner",
+  [DEMO_IDS.daniel]: "recruiter",
+  [DEMO_IDS.priya]: "hiring_manager",
+  [DEMO_IDS.andy]: "hybe_owner",
+};
 
 export default async function EmployerLayout({ children }: LayoutProps<"/employer">) {
   const ctx = await requireEmployer();
@@ -153,6 +162,8 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
               name={ctx.user.name}
               email={ctx.user.email}
               subtitle={`${ctx.access.label} · ${ctx.org.name}`}
+              showAccounts={env.APP_DATA_MODE === "demo" && ctx.user.isDemo}
+              currentAccount={ACCOUNT_BY_USER[ctx.user.id]}
               accountHref="/employer/account"
               jobSearchHref={ctx.user.candidateId ? "/candidate/dashboard" : undefined}
               jobSearchSetupHref={!ctx.user.candidateId && hasMyWork ? "/candidate/job-search/setup" : undefined}

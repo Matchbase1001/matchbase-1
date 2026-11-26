@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarDays, FileText, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
+import { CalendarDays, FileText, MapPin, ShieldCheck } from "lucide-react";
+import { ApplicantContactInfo } from "@/components/applications/applicant-contact";
 import { CancelClarificationButton, ClarificationRequester, NoteComposer, OverrideDialog, StageControl } from "@/components/applications/review-actions";
 import { DocumentOpenLink, ResumeButton } from "@/components/applications/resume-button";
 import { ResumePreview } from "@/components/applications/resume-preview";
@@ -13,8 +14,6 @@ import { IssueOfferForm, OfferEmployerActions } from "@/components/workforce/act
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CandidateProfileView } from "@/components/candidate/profile-view";
-import { WorkPassportSummary } from "@/components/candidate/work-passport-summary";
 import { PageHeader } from "@/components/ui/misc";
 import { InviteToCompany } from "@/components/employer/invite-to-company";
 import { effectiveInvitationStatus, existingInvitationFor } from "@/server/services/employment-invitations";
@@ -77,6 +76,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
         breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: job.title, href: `/employer/jobs/${job.id}/applications` }, { label: cand.fullName }]}
         title={cand.fullName}
         badge={<StageBadge stage={app.stage} />}
+        belowTitle={<ApplicantContactInfo email={cand.email} phone={cand.phone} />}
         description={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {cand.headline ? <span>{cand.headline}</span> : null}
@@ -90,31 +90,13 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
         }
         actions={
           <>
-            <Button asChild variant="secondary">
+            <Button
+              asChild
+              variant="secondary"
+              className="shadow-[0_0_0_1px_color-mix(in_oklab,var(--primary)_55%,transparent),0_0_14px_color-mix(in_oklab,var(--primary)_70%,transparent),0_0_28px_color-mix(in_oklab,var(--primary)_40%,transparent)] transition-shadow hover:shadow-[0_0_0_1px_color-mix(in_oklab,var(--primary)_70%,transparent),0_0_18px_color-mix(in_oklab,var(--primary)_80%,transparent),0_0_36px_color-mix(in_oklab,var(--primary)_50%,transparent)]"
+            >
               <Link href={`/employer/candidates/${app.id}/profile`}>View Matchbase Profile</Link>
             </Button>
-            <InviteToCompany candidateId={cand.id} candidateName={cand.fullName} companyName={ctx.org.name} jobs={[{ id: job.id, title: job.title }]} existing={existingProp} />
-            <StageControl
-              applicationId={app.id}
-              stage={app.stage}
-              sensitiveStages={sensitive}
-              canMove={ctx.can("applications:move")}
-              canSensitive={ctx.can("applications:move_sensitive")}
-              marked={app.markedForReview}
-            />
-          </>
-        }
-      />
-
-      <div className="mb-6 space-y-4">
-        <WorkPassportSummary experience={cand.experience} qualifications={cand.qualifications} skills={cand.skills} skillOffers={cand.skillOffers} />
-        <CandidateProfileView
-          candidate={cand}
-          email={cand.email}
-          photoUrl={cand.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(cand.photo.uploadedAt)}` : undefined}
-          coverImageUrl={cand.cover?.kind === "upload" ? `/employer/candidates/${app.id}/cover?v=${encodeURIComponent(cand.cover.uploadedAt)}` : undefined}
-          messageApplicationId={app.id}
-          extraActions={
             <ResumeButton
               candidateName={cand.fullName}
               resume={
@@ -134,9 +116,18 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
               }
               preview={resume && !resume.stored ? <ResumePreview candidate={cand} /> : undefined}
             />
-          }
-        />
-      </div>
+            <InviteToCompany candidateId={cand.id} candidateName={cand.fullName} companyName={ctx.org.name} jobs={[{ id: job.id, title: job.title }]} existing={existingProp} />
+            <StageControl
+              applicationId={app.id}
+              stage={app.stage}
+              sensitiveStages={sensitive}
+              canMove={ctx.can("applications:move")}
+              canSensitive={ctx.can("applications:move_sensitive")}
+              marked={app.markedForReview}
+            />
+          </>
+        }
+      />
 
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="space-y-6">
@@ -225,23 +216,6 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
         </div>
 
         <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Contact</CardTitle>
-              <CardDescription>Shared with your organisation because they applied to this job.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              <p className="flex items-center gap-2">
-                <Mail className="size-4 text-muted-foreground" aria-hidden /> {cand.email}
-              </p>
-              {cand.phone ? (
-                <p className="flex items-center gap-2">
-                  <Phone className="size-4 text-muted-foreground" aria-hidden /> {cand.phone}
-                </p>
-              ) : null}
-            </CardContent>
-          </Card>
-
           <Card>
             <CardHeader>
               <CardTitle>Profile facts</CardTitle>

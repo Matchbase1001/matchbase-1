@@ -44,22 +44,22 @@ export function ProfileHero({
   const preset = coverPreset ?? "dusk";
 
   return (
-    <article className="overflow-hidden rounded-2xl border border-border bg-surface">
-      <div className="relative h-36 sm:h-52">
+    <article className="rounded-2xl border border-border bg-surface">
+      <div className="relative h-36 overflow-hidden rounded-t-2xl sm:h-52">
         {coverImageUrl ? (
           <img src={coverImageUrl} alt="" className="h-full w-full object-cover" />
         ) : (
           <CoverArt id={preset} className="h-full w-full" />
         )}
         {editable ? (
-          <Button type="button" variant="secondary" size="sm" className="absolute top-3 right-3 bg-surface/95" onClick={() => setPicking((open) => !open)}>
+          <Button type="button" variant="secondary" size="sm" className="absolute top-3 right-3 z-10 bg-surface/95" onClick={() => setPicking((open) => !open)}>
             <ImagePlus /> {picking ? "Close covers" : "Cover"}
           </Button>
         ) : null}
       </div>
       <div className="px-5 pb-6 sm:px-8">
-        <div className="-mt-12 sm:-mt-14">
-          <div className="inline-flex rounded-full bg-surface p-1">
+        <div className="relative z-10 mt-5">
+          <div className="inline-flex rounded-full bg-surface p-1 shadow-sm">
             {editable ? (
               <ProfilePhotoButton name={name} photoUrl={photoUrl} size="lg" />
             ) : photoUrl ? (
