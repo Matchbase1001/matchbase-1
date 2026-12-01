@@ -394,6 +394,8 @@ export interface QualificationFact {
   /** Earlier files kept when a renewal is uploaded. Not shown to other employers. */
   previousDocuments?: QualificationDocument[];
   source: EvidenceSource;
+  /** Chosen by the candidate so the right check can be offered. It does not verify the credential. */
+  credentialKind?: "degree" | "vet" | "certificate" | "licence" | "industry";
 }
 
 export const COVER_PRESET_IDS = ["dusk", "coastal", "nature", "gradient", "geometric", "neutral", "colour", "atlas", "organic", "monochrome"] as const;
@@ -423,6 +425,8 @@ export interface ConfirmedEmploymentFields {
   title?: string;
   startDate?: string;
   endDate?: string;
+  /** Optional wording from the verifier, such as casual or full-time. Not required for a confirmation. */
+  employmentType?: string;
 }
 
 /** A real confirmation. Uploaded evidence never sets `verified` by itself. */
@@ -438,6 +442,8 @@ export interface EmploymentVerification {
   /** Nominated employer contact. Never copied onto a shareable profile. */
   contactEmail?: string;
   contactName?: string;
+  /** Who the candidate asked to confirm the role. The verifier still has to declare their own authority. */
+  nominatedAuthority?: VerifierAuthority;
   consentAt?: ISODate;
   reminderCount?: number;
   /** Honest email outcome. Never "sent" unless a provider accepted the message. */
@@ -727,6 +733,19 @@ export interface Candidate {
   cover?: ProfileCover;
   /** Employer skill confirmations. Only accepted offers are part of the shareable profile. */
   skillOffers?: SkillOffer[];
+  /**
+   * Identity check for this person. `verified` is written only after a live provider
+   * returns a pass. A missing provider, a manual stub, or an email confirmation never sets it.
+   */
+  identityVerification?: {
+    status: "draft" | "unavailable" | "verified" | "unsuccessful";
+    country?: string;
+    providerId?: string;
+    providerRef?: string;
+    verifiedAt?: ISODate;
+    note?: string;
+    updatedAt: ISODate;
+  };
   profileUpdatedAt: ISODate;
   availabilityUpdatedAt: ISODate;
   salaryUpdatedAt: ISODate;
