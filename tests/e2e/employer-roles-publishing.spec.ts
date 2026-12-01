@@ -30,11 +30,11 @@ for (const { persona, title, responsibility } of CASES) {
     await expect(page.getByText("Candidate preview")).toBeVisible();
     await expect(page.getByText("An admin can post this job.")).toHaveCount(0);
     await page.getByRole("button", { name: /Post job/ }).click();
-    await page.waitForURL(/\/employer\/jobs\/job_[^/?]+\?tab=form/);
+    await page.waitForURL(/\/employer\/jobs\/job_[^/?]+\?published=1/);
 
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expect(page.getByRole("button", { name: "Job actions" })).toBeVisible();
-    const href = await page.getByRole("link", { name: "Open form" }).getAttribute("href");
+    const href = await page.getByRole("link", { name: "Preview Job" }).getAttribute("href");
     expect(href).toMatch(/^\/apply\//);
 
     await page.goto("/employer/jobs");

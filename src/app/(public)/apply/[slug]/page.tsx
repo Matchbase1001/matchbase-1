@@ -12,7 +12,7 @@ import { jobOpenForApplications } from "@/server/services/applications";
 
 function findJob(slug: string) {
   const job = db().jobs.find((j) => j.slug === slug);
-  // Drafts are never public.
+  // Drafts are never public. The link only works after publication.
   return job && job.status !== "draft" ? job : undefined;
 }
 
@@ -31,6 +31,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   const open = jobOpenForApplications(job);
   const session = await getSessionUser();
   const isCandidate = !!session?.user.candidateId;
+  const returnPath = `/candidate/jobs/${job.id}`;
 
   if (job.status !== "open") {
     return (
@@ -45,6 +46,25 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   return (
     <div className="space-y-8">
       <JobPublicSummary job={job} orgName={org.name} />
+      <div className="flex flex-wrap gap-2">
+        <Button asChild variant="secondary">
+          <Link href="/">Explore Matchbase</Link>
+        </Button>
+        {isCandidate ? (
+          <Button asChild>
+            <Link href={returnPath}>Apply with my profile</Link>
+          </Button>
+        ) : (
+          <>
+            <Button asChild>
+              <Link href={`/signup?next=${encodeURIComponent(returnPath)}`}>Create an account</Link>
+            </Button>
+            <Button asChild variant="secondary">
+              <Link href={`/login?next=${encodeURIComponent(returnPath)}`}>Sign in</Link>
+            </Button>
+          </>
+        )}
+      </div>
       <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
         {!open.open ? (
           <p className="text-sm text-muted-foreground">{open.reason}</p>
@@ -56,12 +76,14 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
                   <UserRound className="size-4 text-primary" aria-hidden /> You&apos;re signed in. Apply with your saved profile instead of retyping it.
                 </span>
                 <Button asChild size="sm">
-                  <Link href={`/candidate/jobs/${job.id}`}>Apply with my profile</Link>
+                  <Link href={returnPath}>Apply with my profile</Link>
                 </Button>
               </div>
             ) : null}
             <h2 className="mb-1 text-lg font-semibold">Apply for this role</h2>
-            <p className="mb-6 text-sm text-muted-foreground">Takes about 3 minutes. No account needed.</p>
+            <p className="mb-6 text-sm text-muted-foreground">
+              Apply on this page, or create a free profile. Signing in brings you back to this vacancy so the application stays with {org.name}.
+            </p>
             <HostedApplyForm slug={job.slug} jobId={job.id} questions={job.questions} source={typeof sp.source === "string" ? sp.source : undefined} orgName={org.name} siteUrl={brand.siteUrl} />
           </>
         )}

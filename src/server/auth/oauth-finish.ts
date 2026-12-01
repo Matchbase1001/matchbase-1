@@ -7,6 +7,7 @@ import { OAUTH_SIGNUP_COOKIE, OAUTH_STATE_COOKIE } from "./cookie-name";
 import { resolveOAuthUser } from "./oauth-accounts";
 import type { PendingOAuthSignup } from "./oauth-signup";
 import { seal, sitePaths, unseal, type Handshake, type OAuthProvider, type VerifiedProfile } from "./oidc";
+import { applicationReturnPath } from "@/lib/jobs/public-link";
 import { homeFor, startSession } from "./session";
 
 const PENDING_SIGNUP_SECONDS = 30 * 60;
@@ -62,7 +63,11 @@ export async function finishWithProfile(request: NextRequest, handshake: Handsha
       maxAge: PENDING_SIGNUP_SECONDS,
     });
     commit();
-    return go(handshake.next?.startsWith("/join/") ? handshake.next : sitePaths(handshake.site).completeSignup);
+    if (handshake.next?.startsWith("/join/")) return go(handshake.next);
+    const complete = new URL(sitePaths(handshake.site).completeSignup, request.url);
+    const back = applicationReturnPath(handshake.next);
+    if (back) complete.searchParams.set("next", back);
+    return NextResponse.redirect(complete, 303);
   }
 
   if (resolution.linked) {

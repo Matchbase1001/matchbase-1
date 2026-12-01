@@ -1,5 +1,6 @@
 "use server";
 
+import { applicationReturnPath } from "@/lib/jobs/public-link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -60,6 +61,11 @@ export type FormState =
 
 function safeNext(next: unknown): string | null {
   return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : null;
+}
+
+/** After a candidate account exists, return them to the vacancy they opened. */
+function candidateAfterSignup(form: FormData): string {
+  return applicationReturnPath(form.get("next")) ?? "/candidate/dashboard?welcome=1";
 }
 
 const loginSchema = z.object({ email: z.email("Enter a valid email address"), password: z.string().min(1, "Enter your password") });
@@ -274,7 +280,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
         business,
       });
       await startSession(user.id, orgId);
-      redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : "/candidate/dashboard?welcome=1");
+      redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
     } catch (err) {
       if (isStorageError(err) && err.code === "conflict") {
         return { fieldErrors: { email: err.message }, verification: { email: v.email } };
@@ -285,7 +291,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
 
   const { user, orgId } = createAccount({ ...v, passwordHash: hashPassword(v.password), business });
   await startSession(user.id, orgId);
-  redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : "/candidate/dashboard?welcome=1");
+  redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
 }
 
 /**
@@ -369,7 +375,7 @@ async function completeOAuthSignup(accountType: "employer" | "candidate", _prev:
     commit();
     await clearPendingSignup();
     await startSession(existing.id);
-    redirect(homeFor(existing));
+    redirect(applicationReturnPath(form.get("next")) ?? homeFor(existing));
   }
 
   const parsed = readOAuthSignupFields(form);
@@ -404,7 +410,7 @@ async function completeOAuthSignup(accountType: "employer" | "candidate", _prev:
   commit();
   await clearPendingSignup();
   await startSession(user.id, orgId);
-  redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : "/candidate/dashboard?welcome=1");
+  redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
 }
 
 /**
@@ -490,7 +496,7 @@ async function completeSupabaseOAuthSignup(
     });
     await clearPendingSignup();
     await startSession(user.id, orgId);
-    redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : "/candidate/dashboard?welcome=1");
+    redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
   } catch (err) {
     if (isStorageError(err) && err.code === "conflict") {
       return { error: err.message };

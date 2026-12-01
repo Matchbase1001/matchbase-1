@@ -14,9 +14,12 @@ import { BusinessFields, useBusinessFields } from "@/components/auth/business-fi
 export function SignupForm({
   accountType: type,
   productIntent,
+  next,
 }: {
   accountType: "employer" | "candidate";
   productIntent?: "hiring" | "teams" | "both" | null;
+  /** Vacancy to open after the account exists. */
+  next?: string;
 }) {
   const [state, action, pending] = useActionState(type === "employer" ? employerSignup : candidateSignup, undefined);
   const [name, setName] = useState("");
@@ -105,6 +108,7 @@ export function SignupForm({
   return (
     <form action={action} className="space-y-4" noValidate onSubmit={onSubmit}>
       <input type="hidden" name="accountType" value={type} />
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       {productIntent ? <input type="hidden" name="productIntent" value={productIntent} /> : null}
       {state?.error ? (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger-fg">

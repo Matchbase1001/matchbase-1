@@ -27,7 +27,7 @@ test("a half-finished job is saved as a draft, found under Drafts, then finished
   await maya.getByRole("option", { name: /Surry Hills/ }).click();
   await maya.getByRole("button", { name: /Review job/ }).click();
   await maya.getByRole("button", { name: /Post job/ }).click();
-  await maya.waitForURL(/\/employer\/jobs\/job_[^/?]+\?tab=form/);
+  await maya.waitForURL(/\/employer\/jobs\/job_[^/?]+\?published=1/);
 
   await maya.goto("/employer/jobs?status=draft");
   await expect(maya.getByRole("row").filter({ hasText: "Evening Kitchen Hand" })).toHaveCount(0);

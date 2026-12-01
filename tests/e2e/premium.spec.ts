@@ -4,10 +4,19 @@ import { signInAs } from "./helpers";
 test("Premium stays on Hiring, fails closed at checkout, and a demo switch is not a charge", async ({ browser }) => {
   const page = await signInAs(browser, "Jonah Kim");
   await page.goto("/candidate/dashboard");
-  await expect(page.getByRole("link", { name: "Matchbase Premium" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Matchbase Premium" })).toBeVisible();
+  await page.getByRole("button", { name: "Matchbase Premium" }).click();
+  const premium = page.getByRole("dialog");
+  await expect(premium.getByRole("heading", { name: "Discover jobs" })).toBeVisible();
+  await expect(premium.getByRole("link", { name: "Join Premium" })).toBeVisible();
+  await premium.getByRole("button", { name: "Next feature" }).click();
+  await premium.getByRole("button", { name: "Next feature" }).click();
+  await expect(premium.getByRole("heading", { name: "Resume builder" })).toBeVisible();
+  await premium.getByRole("button", { name: "Close" }).click();
+  await expect(premium).toBeHidden();
 
   await page.goto("/candidate/employee");
-  await expect(page.getByRole("link", { name: "Matchbase Premium" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Matchbase Premium" })).toHaveCount(0);
 
   await page.goto("/candidate/premium/checkout");
   await expect(page.getByRole("link", { name: /Monthly/ })).toContainText("A$19");
@@ -31,6 +40,6 @@ test("Premium stays on Hiring, fails closed at checkout, and a demo switch is no
 
   const employer = await signInAs(browser, "Andy Kang");
   await employer.goto("/employer/dashboard");
-  await expect(employer.getByRole("link", { name: "Matchbase Premium" })).toHaveCount(0);
+  await expect(employer.getByRole("button", { name: "Matchbase Premium" })).toHaveCount(0);
   await employer.context().close();
 });

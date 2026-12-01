@@ -16,6 +16,7 @@ import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queries/workplace";
 import { listConversations } from "@/server/services/chat";
+import { hasPremium } from "@/server/premium/access";
 
 export default async function CandidateLayout({ children }: LayoutProps<"/candidate">) {
   // A candidate record is NOT required for the work portal: imported employees
@@ -162,7 +163,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
             <span className="hidden lg:block" aria-hidden />
             <div className="flex items-center gap-1">
               <Suspense fallback={null}>
-                <PremiumNavButton />
+                <PremiumNavButton joined={await hasPremium(user.id)} />
               </Suspense>
               <ThemeToggle />
               <NotificationsBell items={notifications} inboxHref="/candidate/notifications" />

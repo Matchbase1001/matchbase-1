@@ -4,6 +4,7 @@ import { profileToFacts } from "@/lib/forms/questions";
 import { evaluateApplication } from "@/lib/matching/evaluate";
 import { evaluateCandidateSide, type CandidateSideResult } from "@/lib/matching/two-way";
 import { db } from "@/server/demo/store";
+import { scorePremiumMatch, type MatchScore } from "@/lib/premium/match-score";
 import { evaluateOptions } from "@/server/services/matching";
 
 export interface CandidateApplicationRow {
@@ -97,5 +98,96 @@ export function recommendedJobs(candidate: Candidate, limit = 4): { job: Job; or
     .filter((r) => r.fit.employerSide.essential !== "does_not_meet" && !r.fit.candidateSide.dimensions.some((d) => d.status === "misaligned" && (d.key === "location" || d.key === "arrangement")))
     .sort((a, b) => order[a.fit.employerSide.essential] - order[b.fit.employerSide.essential] || b.fit.candidateSide.alignedCount - a.fit.candidateSide.alignedCount)
     .slice(0, limit);
+}
+
+export interface HomeRecommendation {
+  job: Job;
+  orgName: string;
+  /** Documented match across skills, experience, qualifications, location, pay, and preferences. Null when nothing was comparable. */
+  percent: number | null;
+  reason: string;
+}
+
+export interface HomeRecommendationResult {
+  jobs: HomeRecommendation[];
+  /** Relevant open roles left off the list because an application already exists. */
+  appliedMatches: number;
+}
+
+const GENERIC_ROLE_WORDS = new Set([
+  "team", "member", "assistant", "shift", "supervisor", "worker", "officer", "support",
+  "manager", "senior", "junior", "specialist", "coordinator", "night", "staff", "general",
+  "level", "based", "lead", "leader", "operator", "operative",
+]);
+
+/**
+ * Home recommendations only. A job is included when location and arrangement
+ * are not a mismatch, essentials are not already failed, and skills or
+ * role experience actually overlap. Years of experience alone is not enough,
+ * and unrelated open roles are left out.
+ */
+export function homeRecommendations(candidate: Candidate, limit = 3): HomeRecommendationResult {
+  const state = db();
+  const applied = new Set(state.applications.filter((a) => a.candidateId === candidate.id).map((a) => a.jobId));
+  const relevant = browsableJobs(candidate)
+    .map((job) => {
+      const fit = jobFit(candidate, job);
+      const score = scorePremiumMatch(candidate, job);
+      return { job, orgName: state.organisations.find((o) => o.id === job.orgId)?.name ?? "Employer", fit, score };
+    })
+    .filter((row) => homeJobIsRelevant(candidate, row.job, row.fit, row.score))
+    .sort((a, b) => (b.score.percent ?? 0) - (a.score.percent ?? 0));
+  const open = relevant.filter((row) => !applied.has(row.job.id));
+  return {
+    appliedMatches: relevant.length - open.length,
+    jobs: open.slice(0, limit).map((row) => ({
+      job: row.job,
+      orgName: row.orgName,
+      percent: row.score.percent,
+      reason: homeJobReason(candidate, row.job, row.score, row.fit),
+    })),
+  };
+}
+
+function homeJobIsRelevant(candidate: Candidate, job: Job, fit: JobFit, score: MatchScore): boolean {
+  if (fit.employerSide.essential === "does_not_meet") return false;
+  const location = fit.candidateSide.dimensions.find((d) => d.key === "location");
+  const arrangement = fit.candidateSide.dimensions.find((d) => d.key === "arrangement");
+  if (location?.status === "misaligned" || arrangement?.status === "misaligned") return false;
+  return skillOverlap(score) || experienceOverlaps(candidate, job);
+}
+
+function homeJobReason(candidate: Candidate, job: Job, score: MatchScore, fit: JobFit): string {
+  const location = fit.candidateSide.dimensions.find((d) => d.key === "location");
+  const parts: string[] = [];
+  if (skillOverlap(score)) parts.push("skills");
+  if (experienceOverlaps(candidate, job)) parts.push("experience");
+  if (location?.status === "aligned" || location?.status === "partial") parts.push("location");
+  if (!parts.length) return "Fits the requirements saved on your profile.";
+  if (parts.length === 1) return `Matches your ${parts[0]}.`;
+  return `Matches your ${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}.`;
+}
+
+function skillOverlap(score: MatchScore): boolean {
+  const skills = score.categories.find((c) => c.key === "skills")?.score;
+  return skills !== null && skills !== undefined && skills >= 55;
+}
+
+/** Shared industry, or a distinctive word in a saved role title. Generic words such as "shift" do not count. */
+function experienceOverlaps(candidate: Candidate, job: Job): boolean {
+  const industries = new Set(
+    [...candidate.experience.map((role) => role.industry), ...(candidate.preferences.industries ?? [])].flatMap(roleTokens),
+  );
+  if (roleTokens(job.industry).some((word) => industries.has(word))) return true;
+  const titles = new Set(
+    [...candidate.experience.map((role) => role.title), ...(candidate.preferences.desiredTitles ?? [])].flatMap((value) =>
+      roleTokens(value).filter((word) => !GENERIC_ROLE_WORDS.has(word)),
+    ),
+  );
+  return roleTokens(job.title).some((word) => !GENERIC_ROLE_WORDS.has(word) && titles.has(word));
+}
+
+function roleTokens(value: string): string[] {
+  return value.toLowerCase().split(/[^a-z0-9+]+/).filter((word) => word.length > 3);
 }
 

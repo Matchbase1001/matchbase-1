@@ -1,13 +1,15 @@
 "use client";
 
-import Link from "next/link";
+import { useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
+import { PremiumIntroDialog } from "@/components/premium/premium-intro-dialog";
 
 /** Hiring-only. Hidden on Teams routes that share the candidate header. */
-export function PremiumNavButton() {
+export function PremiumNavButton({ joined = false }: { joined?: boolean }) {
   const pathname = usePathname();
   const params = useSearchParams();
+  const [open, setOpen] = useState(false);
   const teams =
     pathname.startsWith("/candidate/employee") ||
     (pathname.startsWith("/candidate/messages") && params.get("view") === "team") ||
@@ -15,14 +17,20 @@ export function PremiumNavButton() {
   if (teams) return null;
   const current = pathname.startsWith("/candidate/premium");
   return (
-    <Link
-      href="/candidate/premium"
-      aria-current={current ? "page" : undefined}
-      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-primary-soft px-2.5 text-xs font-semibold text-primary hover:border-primary/60"
-    >
-      <Sparkles className="size-3.5" aria-hidden />
-      <span className="hidden sm:inline">Matchbase Premium</span>
-      <span className="sm:hidden">Premium</span>
-    </Link>
+    <>
+      <button
+        type="button"
+        aria-label="Matchbase Premium"
+        aria-current={current ? "page" : undefined}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-primary-soft px-2.5 text-xs font-semibold text-primary hover:border-primary/60"
+      >
+        <Sparkles className="size-3.5" aria-hidden />
+        <span className="hidden sm:inline">Matchbase Premium</span>
+        <span className="sm:hidden">Premium</span>
+      </button>
+      <PremiumIntroDialog open={open} onOpenChange={setOpen} joined={joined} />
+    </>
   );
 }

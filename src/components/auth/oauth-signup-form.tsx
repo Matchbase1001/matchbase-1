@@ -21,12 +21,15 @@ export function OAuthSignupForm({
   providerLabel,
   verifiedEmail,
   suggestedEmail,
+  next,
 }: {
   accountType: "employer" | "candidate";
   initialName: string;
   providerLabel: string;
   verifiedEmail?: string;
   suggestedEmail?: string;
+  /** Vacancy to open after the account exists. */
+  next?: string;
 }) {
   const [state, action, pending] = useActionState(type === "employer" ? completeEmployerOAuthSignup : completeCandidateOAuthSignup, undefined);
   const [name, setName] = useState(initialName);
@@ -157,6 +160,7 @@ export function OAuthSignupForm({
   if (linking) {
     return (
       <form action={action} className="space-y-4" noValidate onSubmit={onSubmit}>
+        {next ? <input type="hidden" name="next" value={next} /> : null}
         {errorBanner}
         {emailField}
         <p className="rounded-md bg-primary-soft/50 px-3 py-2 text-sm" data-testid="oauth-link-existing">
@@ -176,6 +180,7 @@ export function OAuthSignupForm({
   return (
     <form action={action} className="space-y-4" noValidate onSubmit={onSubmit}>
       <input type="hidden" name="accountType" value={type} />
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       {errorBanner}
       <Field label="Full name" htmlFor="name" error={fe.name} hint={initialName ? undefined : `${providerLabel} didn't share your name.`} required>
         <Input

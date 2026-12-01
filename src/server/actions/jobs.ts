@@ -15,8 +15,10 @@ import { assertJobAccess, requireEmployer, type EmployerContext } from "@/server
 import { commit, db } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 import { getJobMatches, invalidateJob, outcomeCounts } from "@/server/services/matching";
+import { publicApplicationUrl } from "@/lib/jobs/public-link";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
+import QRCode from "qrcode";
 
 function slugify(s: string) {
   return s
@@ -239,6 +241,7 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
       if (!limit.allowed) throw new UserFacingError(`${limit.reason} Close another job or upgrade your plan.`);
       job.publishedAt ??= new Date().toISOString();
       job.marketplaceVisible = true;
+      if (!job.slug) job.slug = `${slugify(job.title || "job")}-${job.id.slice(-6)}`;
     }
     job.status = s;
     job.updatedAt = new Date().toISOString();
@@ -248,6 +251,24 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
     revalidatePath("/candidate/jobs");
     revalidatePath(`/apply/${job.slug}`);
     return undefined;
+  });
+}
+
+/** QR for the public application link. The URL itself is created when the job is published. */
+export async function applicationLinkQr(jobId: string): Promise<ActionResult<{ dataUrl: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer();
+    const job = assertJobAccess(
+      ctx,
+      db().jobs.find((j) => j.id === jobId),
+    );
+    if (job.status === "draft" || !job.slug) throw new UserFacingError("Publish the job before sharing its application link.");
+    const dataUrl = await QRCode.toDataURL(publicApplicationUrl(job.slug), {
+      margin: 1,
+      width: 280,
+      color: { dark: "#14213D", light: "#FFFFFF" },
+    });
+    return { dataUrl };
   });
 }
 

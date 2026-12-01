@@ -180,6 +180,35 @@
   }
 }
 
+/* Pulsing reminder for an unverified identity. Reduced motion collapses this to a single frame. */
+@keyframes verify-reminder-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warning-fg) 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--warning-fg) 28%, transparent);
+  }
+}
+
+.verify-reminder {
+  animation: verify-reminder-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes verify-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.verify-reminder-dot {
+  animation: verify-dot 1.4s ease-in-out infinite;
+}
+
 @keyframes skeleton-pulse {
   0%,
   100% {
@@ -241,4 +270,398 @@
   stroke-dasharray: 48;
   stroke-dashoffset: 48;
   animation: welcome-tick-check 0.35s ease-out 0.45s forwards;
+}
+
+@keyframes premium-chip {
+  0%,
+  12% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes premium-result {
+  0%,
+  34% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes premium-why {
+  0%,
+  58% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes premium-score-arc {
+  0%,
+  8% {
+    stroke-dashoffset: 126;
+  }
+  100% {
+    stroke-dashoffset: 23;
+  }
+}
+
+@keyframes premium-score-num {
+  0%,
+  16% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes premium-fill-a {
+  0%,
+  18% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes premium-fill-b {
+  0%,
+  34% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes premium-fill-c {
+  0%,
+  50% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes premium-edit-ring {
+  0%,
+  16% {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+  34%,
+  100% {
+    background: var(--primary-soft);
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+}
+
+@keyframes premium-role-a {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  46%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes premium-role-b {
+  0%,
+  38% {
+    opacity: 0;
+  }
+  54%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes premium-bullet {
+  0%,
+  50% {
+    max-width: 0;
+    opacity: 0;
+  }
+  56% {
+    opacity: 1;
+  }
+  100% {
+    max-width: 18rem;
+    opacity: 1;
+  }
+}
+
+@keyframes premium-version {
+  0%,
+  64% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes premium-caret {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes premium-answer {
+  0%,
+  14% {
+    max-width: 0;
+  }
+  100% {
+    max-width: 20rem;
+  }
+}
+
+@keyframes premium-feedback {
+  0%,
+  58% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes premium-path {
+  0%,
+  14% {
+    transform: scaleY(0);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes premium-path-late {
+  0%,
+  42% {
+    transform: scaleY(0);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes premium-step-2 {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes premium-step-3 {
+  0%,
+  55% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes premium-bell {
+  0%,
+  12% {
+    transform: rotate(0);
+  }
+  20% {
+    transform: rotate(16deg);
+  }
+  28% {
+    transform: rotate(-12deg);
+  }
+  36%,
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes premium-alert {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes premium-alert-late {
+  0%,
+  52% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.premium-chip,
+.premium-why,
+.premium-version,
+.premium-feedback,
+.premium-step-2,
+.premium-step-3,
+.premium-alert,
+.premium-alert-late {
+  opacity: 0;
+}
+
+.premium-chip {
+  animation: premium-chip 2.4s ease-out forwards;
+}
+
+.premium-d2 {
+  animation-delay: 0.18s;
+}
+
+.premium-d3 {
+  animation-delay: 0.36s;
+}
+
+.premium-result {
+  animation: premium-result 2.4s ease-out forwards;
+}
+
+.premium-why {
+  animation: premium-why 2.4s ease-out forwards;
+}
+
+.premium-score-arc {
+  stroke-dasharray: 126;
+  stroke-dashoffset: 126;
+  animation: premium-score-arc 2.4s ease-out forwards;
+}
+
+.premium-score-num {
+  animation: premium-score-num 2.4s ease-out forwards;
+}
+
+.premium-fill {
+  transform: scaleX(0);
+}
+
+.premium-fill-a {
+  animation: premium-fill-a 2.4s ease-out forwards;
+}
+
+.premium-fill-b {
+  animation: premium-fill-b 2.4s ease-out forwards;
+}
+
+.premium-fill-c {
+  animation: premium-fill-c 2.4s ease-out forwards;
+}
+
+.premium-edit {
+  animation: premium-edit-ring 2.4s ease-out forwards;
+}
+
+.premium-role-a {
+  animation: premium-role-a 2.4s ease-out forwards;
+}
+
+.premium-role-b {
+  opacity: 0;
+  animation: premium-role-b 2.4s ease-out forwards;
+}
+
+.premium-bullet {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  animation: premium-bullet 2.4s ease-out forwards;
+}
+
+.premium-version {
+  animation: premium-version 2.4s ease-out forwards;
+}
+
+.premium-caret {
+  animation: premium-caret 0.8s steps(1) infinite;
+}
+
+.premium-answer {
+  display: inline-block;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: bottom;
+  animation: premium-answer 2.4s ease-out forwards;
+}
+
+.premium-feedback {
+  animation: premium-feedback 2.4s ease-out forwards;
+}
+
+.premium-path {
+  transform: scaleY(0);
+  animation: premium-path 2.4s ease-out forwards;
+}
+
+.premium-path-late {
+  transform: scaleY(0);
+  animation: premium-path-late 2.4s ease-out forwards;
+}
+
+.premium-step-2 {
+  animation: premium-step-2 2.4s ease-out forwards;
+}
+
+.premium-step-3 {
+  animation: premium-step-3 2.4s ease-out forwards;
+}
+
+.premium-bell {
+  display: inline-flex;
+  transform-origin: top center;
+  animation: premium-bell 2.4s ease-in-out forwards;
+}
+
+.premium-alert {
+  animation: premium-alert 2.4s ease-out forwards;
+}
+
+.premium-alert-late {
+  animation: premium-alert-late 2.4s ease-out forwards;
 }

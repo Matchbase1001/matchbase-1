@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { brand } from "@/config/brand";
+import { PublicSignInLink } from "@/components/apply/public-sign-in";
 import { Logo } from "@/components/brand/logo";
 
 /** Minimal chrome for account-less pages (hosted application forms, applicant status links). */
@@ -9,9 +10,7 @@ export default function PublicLayout({ children }: LayoutProps<"/">) {
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3 sm:px-6">
           <Logo />
-          <Link href="/login" className="text-sm text-muted-foreground hover:text-foreground">
-            Sign in
-          </Link>
+          <PublicSignInLink />
         </div>
       </header>
       <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6 sm:py-10">

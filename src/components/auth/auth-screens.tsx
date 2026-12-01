@@ -131,7 +131,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
           <LoginForm next={next} site={authAudience(site)} />
           <p className="text-center text-sm text-muted-foreground">
             New here?{" "}
-            <Link href={SITES[site].signup} className="font-medium text-primary hover:underline">
+            <Link href={next ? `${SITES[site].signup}?next=${encodeURIComponent(next)}` : SITES[site].signup} className="font-medium text-primary hover:underline">
               {employer ? "Create an employer account" : "Create a free profile"}
             </Link>
           </p>
@@ -184,17 +184,18 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
   );
 }
 
-// ---------------------------------------------------------------------------
-// Sign up
-// ---------------------------------------------------------------------------
+// Sign up. A return path keeps the person on the vacancy they opened.
 
 export function SignupScreen({
   site,
   productIntent,
+  next,
 }: {
   site: Site;
   /** Public CTA preference only — not proof of subscription entitlement. */
   productIntent?: "hiring" | "teams" | "both" | null;
+  /** Vacancy to open after the account exists. */
+  next?: string;
 }) {
   const employer = site === "employer";
   const intentLabel =
@@ -218,12 +219,12 @@ export function SignupScreen({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <OAuthButtons options={signInOptions()} site={authAudience(site)} verb="Sign up" />
+        <OAuthButtons options={signInOptions()} next={next} site={authAudience(site)} verb="Sign up" />
         <OrDivider label="or sign up with email" />
-        <SignupForm accountType={ACCOUNT_TYPE[site]} productIntent={productIntent} />
+        <SignupForm accountType={ACCOUNT_TYPE[site]} productIntent={productIntent} next={next} />
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}
-          <Link href={SITES[site].login} className="font-medium text-primary hover:underline">
+          <Link href={next ? `${SITES[site].login}?next=${encodeURIComponent(next)}` : SITES[site].login} className="font-medium text-primary hover:underline">
             Sign in
           </Link>
         </p>
@@ -234,7 +235,7 @@ export function SignupScreen({
 }
 
 /** After Google/Apple: asks for whatever they didn't share. The account type comes from the site, never the form. */
-export async function CompleteSignupScreen({ site }: { site: Site }) {
+export async function CompleteSignupScreen({ site, next }: { site: Site; next?: string }) {
   const pending = await readPendingSignup();
   if (!pending) {
     const session = await getSessionUser();
@@ -258,7 +259,7 @@ export async function CompleteSignupScreen({ site }: { site: Site }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <OAuthSignupForm accountType={ACCOUNT_TYPE[site]} initialName={pending.name ?? ""} providerLabel={provider} verifiedEmail={pending.email} suggestedEmail={pending.suggestedEmail} />
+        <OAuthSignupForm accountType={ACCOUNT_TYPE[site]} initialName={pending.name ?? ""} providerLabel={provider} verifiedEmail={pending.email} suggestedEmail={pending.suggestedEmail} next={next} />
         <p className="text-center text-sm text-muted-foreground">
           Not you?{" "}
           <Link href={SITES[site].login} className="font-medium text-primary hover:underline">

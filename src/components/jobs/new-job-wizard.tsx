@@ -123,8 +123,8 @@ export function NewJobWizard({
         router.push("/employer/jobs?status=draft");
         return;
       }
-      toast.success("Your job is live. Use Preview Job to see it as candidates do.");
-      router.push(`/employer/jobs/${res.data!.jobId}?tab=form`);
+      toast.success("Your job is live. Share the application link below.");
+      router.push(`/employer/jobs/${res.data!.jobId}?published=1`);
     });
 
   return (

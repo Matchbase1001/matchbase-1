@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/copy-button";
+import { JobShareActions } from "@/components/jobs/share-job";
 import { Avatar } from "@/components/ui/misc";
 import { CRITERION_TYPE_LABELS, SOURCE_CHANNEL_LABELS } from "@/lib/domain/labels";
 import { requirementPressure } from "@/lib/simulator/simulate";
@@ -237,6 +238,17 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   const progress = hiringProgress(job);
   return (
     <div className="space-y-6">
+      {sp.published === "1" && job.status !== "draft" && job.slug ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Your job is live</CardTitle>
+            <CardDescription>A public application link was created for this vacancy. Candidates open the job, then sign in or create an account to apply.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <JobShareActions jobId={job.id} slug={job.slug} />
+          </CardContent>
+        </Card>
+      ) : null}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Applications" value={formatNumber(apps.length)} icon={Inbox} href={`/employer/jobs/${job.id}/applications`} />
         <Kpi

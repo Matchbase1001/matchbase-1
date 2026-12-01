@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BriefcaseBusiness, MapPin, Pencil, Plus } from "lucide-react";
 import { JobActions, JobStatusBadge } from "@/components/jobs/job-status";
+import { ShareJobButton } from "@/components/jobs/share-job";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { MetricTile, MetricTileGrid } from "@/components/shell/app-page";
@@ -190,7 +191,10 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap text-muted-foreground">{formatDate(job.createdAt)}</td>
                     <td className="px-3 py-3 text-right">
-                      <JobActions jobId={job.id} jobTitle={job.title} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
+                      <div className="flex items-center justify-end gap-1">
+                        {job.status !== "draft" && job.slug ? <ShareJobButton jobId={job.id} slug={job.slug} /> : null}
+                        <JobActions jobId={job.id} jobTitle={job.title} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
+                      </div>
                     </td>
                   </tr>
                 ))}

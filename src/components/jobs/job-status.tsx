@@ -42,6 +42,11 @@ export function JobActions({
     start(async () => {
       const res = await setJobStatus(jobId, s);
       if (res.ok) {
+        if (s === "open" && status !== "open") {
+          toast.success("Your job is live. Share the application link.");
+          router.push(`/employer/jobs/${jobId}?published=1`);
+          return;
+        }
         toast.success(`Job ${JOB_STATUS_LABEL[s].toLowerCase()}`);
         router.refresh();
       } else toast.error(res.error);
