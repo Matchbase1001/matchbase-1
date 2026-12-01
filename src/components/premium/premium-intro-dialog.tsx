@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 const SLIDES = [
   {
     id: "discover",
-    eyebrow: "Stop opening jobs that were never going to work",
+    eyebrow: "Skip jobs that were never going to work",
     title: "Discover jobs",
     body: "Free search shows you everything. Premium lets you decide what is worth your time. Set pay, industry, arrangement, and how new the ad is, then save that search so you are not rebuilding it after every shift.",
     points: [
@@ -35,7 +35,7 @@ const SLIDES = [
   },
   {
     id: "resume",
-    eyebrow: "A different resume for one job, without losing the original",
+    eyebrow: "A resume for one job, without losing yours",
     title: "Resume builder",
     body: "Your profile is already here. Premium turns it into a resume you edit, keep as versions, and copy for a single role. The Pitt Street version never overwrites the one you send everywhere else.",
     points: [
@@ -113,7 +113,7 @@ export function PremiumIntroDialog({
             </Button>
           </RDialog.Close>
 
-          <div key={slide.id} className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-2">
+          <div key={slide.id} className="grid min-h-0 flex-1 overflow-y-auto md:h-[396px] md:grid-cols-2 md:overflow-hidden">
             <div className="bg-background px-6 py-7 md:px-8 md:py-9">
               <p className="text-sm font-semibold text-primary">{slide.eyebrow}</p>
               <div className="mt-4">

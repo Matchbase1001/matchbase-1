@@ -363,9 +363,9 @@ export function CandidateSidebar({
           </Suspense>
         ) : (
           <ul className="space-y-0.5">
-            {jobSearchDestinations(badges).map((d) =>
-              renderItem(d.href, d.href, d.label, d.icon, isDestActive(d, pathname, searchParams), d.badge),
-            )}
+            {jobSearchDestinations(badges)
+              .filter((d) => d.label !== "Me")
+              .map((d) => renderItem(d.href, d.href, d.label, d.icon, isDestActive(d, pathname, searchParams), d.badge))}
           </ul>
         )}
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Me</p>
