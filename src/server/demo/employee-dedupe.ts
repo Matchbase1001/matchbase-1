@@ -8,13 +8,14 @@ function normEmail(email: string | undefined): string {
 /**
  * One open People card per person at an org. Match candidate/user first, then
  * email — so a manual add and an accepted invite cannot both create rows.
+ * Ended employment is ignored so a later hire can open a new card.
  */
-export function findOpenEmployment(
-  state: DemoState,
+export function matchOpenTeamMember(
+  employees: readonly Employee[],
   orgId: string,
   identity: { candidateId?: string; userId?: string; email?: string },
 ): Employee | undefined {
-  const open = (state.employees ?? []).filter((e) => e.orgId === orgId && e.status !== "ended");
+  const open = employees.filter((e) => e.orgId === orgId && e.status !== "ended");
   if (identity.candidateId) {
     const hit = open.find((e) => e.candidateId === identity.candidateId);
     if (hit) return hit;
@@ -26,6 +27,14 @@ export function findOpenEmployment(
   const email = normEmail(identity.email);
   if (email) return open.find((e) => normEmail(e.email) === email);
   return undefined;
+}
+
+export function findOpenEmployment(
+  state: DemoState,
+  orgId: string,
+  identity: { candidateId?: string; userId?: string; email?: string },
+): Employee | undefined {
+  return matchOpenTeamMember(state.employees ?? [], orgId, identity);
 }
 
 function employmentRichness(e: Employee): number {

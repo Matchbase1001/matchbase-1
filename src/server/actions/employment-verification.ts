@@ -34,7 +34,7 @@ const MAX_REMINDERS = 2;
 /** Asks a named employer to confirm one role. Email is only reported sent when a provider accepts it. */
 export async function requestEmploymentVerification(
   experienceId: string,
-  input: { email: string; contactName: string; consent: boolean },
+  input: { email: string; contactName: string; consent: boolean; authority?: VerifierAuthority; contactRole?: string },
 ): Promise<ActionResult<{ link: string; emailed: false; reason: string }>> {
   return run(async () => {
     const { candidate } = await requireCandidate();
@@ -54,6 +54,8 @@ export async function requestEmploymentVerification(
       expiresAt: new Date(now.getTime() + REQUEST_TTL_DAYS * 86_400_000).toISOString(),
       contactEmail: input.email.trim().toLowerCase(),
       contactName: input.contactName.trim().slice(0, 80) || undefined,
+      nominatedAuthority: input.authority === "owner" || input.authority === "hr" || input.authority === "manager" ? input.authority : undefined,
+      contactRole: input.contactRole?.trim().slice(0, 80) || undefined,
       consentAt: now.toISOString(),
       reminderCount: 0,
       emailDelivery: "not_configured",
@@ -63,7 +65,7 @@ export async function requestEmploymentVerification(
     candidate.profileUpdatedAt = now.toISOString();
     audit({ actorId: candidate.userId ?? candidate.id, action: "employment.verification_requested", targetType: "candidate", targetId: candidate.id, detail: entry.id });
     if (candidate.userId) {
-      notify({ userId: candidate.userId, kind: "system", title: "Employment verification requested", body: `${entry.title} is waiting on the employer. Email is not configured, so use the link on your profile if you need to pass it on.`, href: "/candidate/profile" });
+      notify({ userId: candidate.userId, kind: "system", title: "Employment verification requested", body: `${entry.title} is waiting on the employer. Email is not configured, so use the link in employment verification if you need to pass it on.`, href: `/candidate/verify/employment/${entry.id}` });
     }
     touch(candidate.id);
     return { link: `/verify-employment/${secret.token}`, ...externalEmailAvailability() };
@@ -180,7 +182,7 @@ export async function confirmEmployment(candidateId: string, experienceId: strin
         kind: "system",
         title: `${ctx.org.name} confirmed a role`,
         body: `${entry.title} is marked verified. You can hide that confirmation from your shareable profile.`,
-        href: "/candidate/profile",
+        href: `/candidate/verify/employment/${entry.id}`,
       });
     }
     touch(candidate.id);
@@ -294,7 +296,7 @@ export async function reviewEmploymentEvidence(candidateId: string, experienceId
         kind: "system",
         title: decision === "documents_reviewed" ? "Employment evidence was reviewed" : "Employment evidence could not be accepted",
         body: decision === "documents_reviewed" ? `${entry.title} is marked documents reviewed. That is not an employer confirmation.` : `${entry.title} could not be confirmed from the file you uploaded.`,
-        href: "/candidate/profile",
+        href: `/candidate/verify/employment/${entry.id}`,
       });
     }
     touch(candidate.id);
@@ -338,7 +340,7 @@ export async function loadVerificationPortal(token: string): Promise<Verificatio
 
 export async function respondToEmploymentVerification(
   token: string,
-  input: { name: string; authority: VerifierAuthority; authorised: boolean; workedThere: boolean; dispute: boolean; title: string; startDate: string; endDate?: string },
+  input: { name: string; authority: VerifierAuthority; authorised: boolean; workedThere: boolean; dispute: boolean; title: string; startDate: string; endDate?: string; employmentType?: string },
 ): Promise<ActionResult> {
   return run(async () => {
     const found = findVerification(token);
@@ -380,11 +382,45 @@ export async function respondToEmploymentVerification(
         kind: "system",
         title: confirmed ? "An employer responded about a role" : "A role could not be confirmed",
         body: confirmed ? `${entry.title} now shows what the employer confirmed. This does not rate you as an employee.` : `${entry.title} was not confirmed. It stays on your profile as experience you reported.`,
-        href: "/candidate/profile",
+        href: `/candidate/verify/employment/${entry.id}`,
       });
     }
     touch(candidate.id);
     return undefined;
+  });
+}
+
+/** Corrects one role before, or instead of, an employer confirmation. A material change clears a previous confirmation. */
+export async function updateEmploymentForVerification(
+  experienceId: string,
+  input: { employer: string; title: string; startDate: string; endDate?: string },
+): Promise<ActionResult<{ reverify: boolean }>> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const entry = entryOrThrow(candidate.experience, experienceId);
+    const employer = input.employer.trim();
+    const title = input.title.trim();
+    const startDate = input.startDate.trim();
+    const endDate = input.endDate?.trim() || undefined;
+    if (employer.length < 2 || title.length < 2 || startDate.length < 8) throw new UserFacingError("Enter the employer, job title and start date.");
+    if (endDate && endDate < startDate) throw new UserFacingError("The end date is before the start date.");
+    const material =
+      employer !== entry.employer || title !== entry.title || startDate.slice(0, 10) !== entry.startDate.slice(0, 10) || (endDate?.slice(0, 10) || "") !== (entry.endDate?.slice(0, 10) || "");
+    const confirmed = entry.verification?.status === "verified" || entry.verification?.status === "partial";
+    entry.employer = employer.slice(0, 120);
+    entry.title = title.slice(0, 120);
+    entry.startDate = startDate.slice(0, 10);
+    entry.endDate = endDate?.slice(0, 10);
+    let reverify = false;
+    if (material && confirmed) {
+      entry.verification = { status: "self_reported" };
+      entry.source = "self_reported";
+      reverify = true;
+    }
+    candidate.profileUpdatedAt = new Date().toISOString();
+    audit({ actorId: candidate.userId ?? candidate.id, action: "employment.details_corrected", targetType: "candidate", targetId: candidate.id, detail: reverify ? `${entry.id} confirmation cleared` : entry.id });
+    touch(candidate.id);
+    return { reverify };
   });
 }
 

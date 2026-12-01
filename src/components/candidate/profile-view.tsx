@@ -4,6 +4,7 @@ import type { Candidate, CoverPresetId } from "@/lib/domain/types";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS, SEARCH_STATUS_LABELS } from "@/lib/domain/labels";
 import { summariseAvailability } from "@/lib/domain/time";
 import { coerceCoverPreset } from "@/lib/profile/covers";
+import { identityIsVerified } from "@/lib/profile/identity-outcome";
 import { profileCompletion, shareableExperience, shareableQualification } from "@/lib/profile/passport";
 import { passportCounts } from "@/lib/profile/verification-centre";
 import { openEmployerChat } from "@/server/actions/chat";
@@ -48,6 +49,7 @@ export function CandidateProfileView({
     | "preferences"
     | "availability"
     | "cover"
+    | "identityVerification"
     | "skillOffers"
   >;
   email: string;
@@ -142,7 +144,7 @@ export function CandidateProfileView({
         <Link href="/candidate/verify" className="block rounded-xl border border-border bg-surface p-4 text-sm hover:border-border-strong">
           <p className="font-medium">Verification</p>
           <p className="mt-1 text-muted-foreground">
-            Identity not available · {counts.employment.employerVerified} employer-verified roles · {counts.qualificationsVerified} verified qualifications · {counts.skillsConfirmed} employer-confirmed skills
+            {identityIsVerified(candidate.identityVerification) ? "Identity verified" : "Identity not verified"} · {counts.employment.employerVerified} employer-verified roles · {counts.qualificationsVerified} verified qualifications · {counts.skillsConfirmed} employer-confirmed skills
           </p>
         </Link>
       ) : null}

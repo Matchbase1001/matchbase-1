@@ -38,6 +38,9 @@ export default async function CandidateSettingsPage() {
               <span className="text-muted-foreground">Email: </span>
               {user.email}
             </p>
+            <p>
+              <Link href="/candidate/premium/billing" className="font-medium text-primary hover:underline">Premium billing</Link>
+            </p>
             <p className="text-[13px] text-muted-foreground">
               Profile details, qualifications, and availability live on{" "}
               <Link href="/candidate/profile" className="text-primary hover:underline">

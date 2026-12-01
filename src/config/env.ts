@@ -27,6 +27,8 @@ const schema = z.object({
   STRIPE_WEBHOOK_SECRET: optionalString,
   STRIPE_PRICE_GROWTH: optionalString,
   STRIPE_PRICE_BUSINESS: optionalString,
+  STRIPE_PRICE_PREMIUM_MONTHLY: optionalString,
+  STRIPE_PRICE_PREMIUM_ANNUAL: optionalString,
 
   AI_PROVIDER: z.enum(["none", "anthropic", "openai"]).default("none"),
   AI_API_KEY: optionalString,
@@ -59,6 +61,16 @@ const schema = z.object({
   VAULT_AWS_KMS_KEY_ID: optionalString,
   /** Must be "enabled" AND capture-gate constant true before live UI capture. */
   VAULT_LIVE_CAPTURE: optionalString,
+
+  /**
+   * Identity checks. `none` never passes. `persona` runs only when the API key,
+   * inquiry template, and webhook secret are all set. Document capture stays on
+   * the provider's hosted flow.
+   */
+  IDENTITY_PROVIDER: z.enum(["none", "persona"]).default("none"),
+  PERSONA_API_KEY: optionalString,
+  PERSONA_TEMPLATE_ID: optionalString,
+  PERSONA_WEBHOOK_SECRET: optionalString,
 });
 
 const parsed = schema.safeParse(process.env);
@@ -102,4 +114,5 @@ export const integrations = {
   abr: Boolean(raw.ABR_GUID),
   google: Boolean(raw.GOOGLE_CLIENT_ID && raw.GOOGLE_CLIENT_SECRET),
   apple: Boolean(raw.APPLE_CLIENT_ID && raw.APPLE_TEAM_ID && raw.APPLE_KEY_ID && raw.APPLE_PRIVATE_KEY),
+  identity: raw.IDENTITY_PROVIDER === "persona" && Boolean(raw.PERSONA_API_KEY && raw.PERSONA_TEMPLATE_ID && raw.PERSONA_WEBHOOK_SECRET),
 } as const;

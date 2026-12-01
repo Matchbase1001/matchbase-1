@@ -8,6 +8,20 @@ export const CREDENTIAL_KINDS = [
 
 export type CredentialKind = (typeof CREDENTIAL_KINDS)[number]["id"];
 
+export function qualificationKey(item: { name: string; issuer?: string }) {
+  return `${item.name.trim().toLowerCase()}::${(item.issuer ?? "").trim().toLowerCase()}`;
+}
+
+export function qualificationMatches(item: { name: string; issuer?: string }, key: string) {
+  let decoded = key;
+  try {
+    decoded = decodeURIComponent(key);
+  } catch {
+    decoded = key;
+  }
+  return qualificationKey(item) === decoded;
+}
+
 export interface QualificationMethod {
   id: "usi" | "myequals" | "issuer" | "registry" | "digital" | "document";
   title: string;

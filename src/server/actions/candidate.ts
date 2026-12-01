@@ -296,6 +296,7 @@ const qualificationsSchema = z
       achievedAt: optionalDate,
       expiresAt: optionalDate,
       number: z.string().trim().max(40).optional(),
+      credentialKind: z.enum(["degree", "vet", "certificate", "licence", "industry"]).optional(),
       document: qualificationDocumentSchema.optional(),
     }),
   )
@@ -342,6 +343,7 @@ export async function updateProfileQualifications(qualifications: unknown): Prom
         expiresAt: day(q.expiresAt),
         document,
         previousDocuments: previousDocuments.length ? previousDocuments : undefined,
+        credentialKind: q.credentialKind ?? prior?.credentialKind,
         source,
       };
     });

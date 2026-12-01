@@ -16,12 +16,13 @@ export function VerifyEmploymentForm({ token, title, startDate, endDate }: { tok
   const [jobTitle, setJobTitle] = useState(title);
   const [start, setStart] = useState(startDate.slice(0, 10));
   const [end, setEnd] = useState(endDate?.slice(0, 10) ?? "");
+  const [employmentType, setEmploymentType] = useState("");
   const [done, setDone] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const send = () =>
     startTransition(async () => {
-      const res = await respondToEmploymentVerification(token, { name, authority, authorised, workedThere, dispute, title: jobTitle, startDate: start, endDate: end });
+      const res = await respondToEmploymentVerification(token, { name, authority, authorised, workedThere, dispute, title: jobTitle, startDate: start, endDate: end, employmentType });
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -63,6 +64,9 @@ export function VerifyEmploymentForm({ token, title, startDate, endDate }: { tok
       </Field>
       <Field label="Start date you can confirm" htmlFor="verifier-start">
         <Input id="verifier-start" type="date" value={start} onChange={(event) => setStart(event.target.value)} />
+      </Field>
+      <Field label="Employment type" htmlFor="verifier-type" hint="Optional. For example, casual, part-time or full-time.">
+        <Input id="verifier-type" value={employmentType} maxLength={40} onChange={(event) => setEmploymentType(event.target.value)} />
       </Field>
       <Field label="End date" htmlFor="verifier-end" hint="Leave blank if they still work here, or if you cannot confirm an end date.">
         <Input id="verifier-end" type="date" value={end} onChange={(event) => setEnd(event.target.value)} />

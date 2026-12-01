@@ -9,6 +9,7 @@ import { employerTeamHref } from "@/lib/workforce/workplace-hrefs";
 import { requireEmployer } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { photoSrcByEmployee } from "@/server/queries/employee-photos";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { wf } from "@/server/services/workforce";
 
@@ -38,50 +39,10 @@ export default async function EmployeesPage() {
     manageAccess: ctx.can("employees:manage_access") || ctx.can("team:manage"),
     offboard: ctx.can("employees:offboard"),
     import: ctx.can("employees:edit") || ctx.can("import:run"),
+    activate: ctx.can("employees:edit") || ctx.can("onboarding:review"),
   };
 
-  const invitationsByEmployeeId: Record<
-    string,
-    {
-      id: string;
-      status: "pending" | "accepted" | "declined" | "expired" | "withdrawn";
-      roleTitle: string;
-      deliveryStatus?: "queued" | "accepted_by_provider" | "failed" | "not_configured";
-      deliveryError?: string;
-      lastDeliveryAttemptAt?: string;
-    }
-  > = {};
-  if (dataMode() === "demo") {
-    const state = wf(db());
-    const invCreatedAt = new Map<string, string>();
-    for (const inv of state.employmentInvitations ?? []) {
-      if (inv.orgId !== ctx.org.id || !inv.employmentId) continue;
-      const prevAt = invCreatedAt.get(inv.employmentId);
-      if (prevAt && prevAt >= inv.createdAt) continue;
-      invCreatedAt.set(inv.employmentId, inv.createdAt);
-      invitationsByEmployeeId[inv.employmentId] = {
-        id: inv.id,
-        status: inv.status,
-        roleTitle: inv.roleTitle,
-        deliveryStatus: inv.deliveryStatus,
-        deliveryError: inv.deliveryError,
-        lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
-      };
-    }
-    for (const e of employees) {
-      if (invitationsByEmployeeId[e.id] || !e.sourceInvitationId) continue;
-      const inv = (state.employmentInvitations ?? []).find((i) => i.id === e.sourceInvitationId);
-      if (!inv) continue;
-      invitationsByEmployeeId[e.id] = {
-        id: inv.id,
-        status: inv.status,
-        roleTitle: inv.roleTitle,
-        deliveryStatus: inv.deliveryStatus,
-        deliveryError: inv.deliveryError,
-        lastDeliveryAttemptAt: inv.lastDeliveryAttemptAt,
-      };
-    }
-  }
+  const photoByEmployeeId = await photoSrcByEmployee(employees);
 
   return (
     <>
@@ -119,7 +80,7 @@ export default async function EmployeesPage() {
               workplaces={workplaces}
               openOnboardingByEmployee={openOnboardingByEmployee}
               canFlags={canFlags}
-              invitationsByEmployeeId={invitationsByEmployeeId}
+              photoByEmployeeId={photoByEmployeeId}
             />
           </Suspense>
         </SurfaceSection>

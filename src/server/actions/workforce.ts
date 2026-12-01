@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { assertJobAccess, AuthorizationError, getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { requireUnlocked } from "@/server/auth/passcode";
-import { commit } from "@/server/demo/store";
+import { commit, db } from "@/server/demo/store";
 import { dataMode, getHiringRepo, getWorkforceRepo, isStorageError } from "@/server/db";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 import { planAwardBreaks } from "@/lib/workforce/award-breaks";
@@ -34,6 +34,8 @@ import { notify, notifyOrgMembers } from "@/server/services/audit";
 import { emitNotification, emitOrgMemberNotifications, recordAuditEvent, resolveNotificationSource } from "@/server/services/notifications";
 import { clearWorkplaceNotificationSource, emitEmployeeNotification, emitWorkplaceOrgNotify, recordWorkplaceAudit } from "@/server/services/workplace-notify";
 import { extraHoursSourceKey, leaveSourceKey, offerSourceKey, recipientIdempotencyKey, rosterPublishSourceKey } from "@/lib/notifications/idempotency";
+import { moveStage } from "@/server/services/clarifications";
+import { placeApplicantInPeople } from "@/server/services/place-in-people";
 import { calculatePayWithPack, SYNTHETIC_RULE_PACK, UnsupportedPayrollCase } from "@/lib/payroll/calc";
 import { resolveRulePack, selectablePayRunPacks } from "@/lib/payroll/rule-packs/registry";
 import { packForcesSyntheticPayRun, type PayEmploymentCategory } from "@/lib/payroll/rule-packs/types";
@@ -940,6 +942,12 @@ export async function issueOffer(applicationId: string, payRateCents: number, st
   });
 }
 
+function firstOrgWorkplaceIds(orgId: string): string[] {
+  if (dataMode() !== "demo") return [];
+  const id = db().organisations.find((o) => o.id === orgId)?.workplaces?.[0]?.id;
+  return id ? [id] : [];
+}
+
 export async function respondOffer(offerId: string, revision: number, accept: boolean): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const { candidate } = await requireCandidate();
@@ -972,14 +980,37 @@ export async function respondOffer(offerId: string, revision: number, accept: bo
       detail: `revision ${revision}`,
       idempotencyKey: `audit:offer.${accept ? "accepted" : "declined"}:${offer.id}:r${revision}`,
     });
+    let peopleHref = `/employer/candidates/${app.id}`;
+    if (accept) {
+      if (app.stage !== "hired" && app.stage !== "closed") {
+        moveStage(app, "hired", candidate.userId ?? candidate.id, "Accepted the offer");
+        await hiring.upsertApplication(app);
+      }
+      const job = await hiring.getJob(offer.orgId, offer.jobId);
+      const placed = await placeApplicantInPeople({
+        orgId: offer.orgId,
+        actorId: candidate.userId ?? candidate.id,
+        applicationId: app.id,
+        candidate,
+        roleTitle: offer.roleTitle || job?.title || "New starter",
+        employmentTypes: offer.employmentTypes.length ? offer.employmentTypes : (job?.employmentTypes ?? []),
+        startDate: offer.startDate,
+        workplaceIds: offer.workplaceIds?.length ? offer.workplaceIds : firstOrgWorkplaceIds(offer.orgId),
+        offer,
+        notify: false,
+      });
+      peopleHref = `/employer/employees/${placed.employeeId}`;
+    }
     await emitOrgMemberNotifications({
       orgId: offer.orgId,
       entry: {
         kind: "status_change",
         section: "hiring",
         title: accept ? `${candidate.fullName} accepted an offer` : `${candidate.fullName} declined an offer`,
-        body: `${offer.roleTitle} · revision ${revision}`,
-        href: `/employer/candidates/${app.id}`,
+        body: accept
+          ? `${offer.roleTitle} · revision ${revision}. They're in People as a new starter (onboarding).`
+          : `${offer.roleTitle} · revision ${revision}`,
+        href: peopleHref,
         actionRequired: accept,
         idempotencyKey: `offer.${accept ? "accepted" : "declined"}:${offer.id}:r${revision}`,
       },
@@ -1087,14 +1118,27 @@ export async function signContract(contractId: string, typedName: string, consen
       detail: `hash ${contract.contentHash.slice(0, 12)}…`,
       idempotencyKey: `audit:contract.signed_synthetic:${contract.id}`,
     });
+    const job = await hiring.getJob(offer.orgId, offer.jobId);
+    const placed = await placeApplicantInPeople({
+      orgId: offer.orgId,
+      actorId: user.id,
+      applicationId: app.id,
+      candidate,
+      roleTitle: offer.roleTitle || job?.title || "New starter",
+      employmentTypes: offer.employmentTypes.length ? offer.employmentTypes : (job?.employmentTypes ?? []),
+      startDate: offer.startDate,
+      workplaceIds: offer.workplaceIds?.length ? offer.workplaceIds : firstOrgWorkplaceIds(offer.orgId),
+      offer,
+      notify: false,
+    });
     await emitOrgMemberNotifications({
       orgId: contract.orgId,
       entry: {
         kind: "employment",
         section: "workplace",
         title: `${candidate.fullName} signed their contract`,
-        body: `${offer.roleTitle} · ready for onboarding`,
-        href: employerTeamHref(),
+        body: `${offer.roleTitle} · they're in People as a new starter (onboarding)`,
+        href: employerTeamHref({ employeeId: placed.employeeId }),
         actionRequired: true,
         idempotencyKey: `contract.signed_synthetic:${contract.id}`,
       },
@@ -1772,6 +1816,52 @@ export async function acceptPayrollHandoff(employeeId: string): Promise<ActionRe
     workforceAudit(ctx.org.id, ctx.user.id, "payroll.handoff_accepted", employeeId, readiness.fingerprint.slice(0, 40));
     commit();
     revalidatePath("/employer/payroll");
+  });
+}
+
+/** People directory: onboarding or pending → active. Does not invent a contract or payroll setup. */
+export async function markEmployeeActive(employeeId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer();
+    if (!ctx.can("employees:edit") && !ctx.can("onboarding:review")) {
+      throw new AuthorizationError("Making someone active requires employee edit or onboarding review.");
+    }
+    const employee = await getWorkforceRepo().getEmployee(ctx.org.id, employeeId);
+    if (!employee) throw new UserFacingError("Employee not found.");
+    if (employee.status === "active") throw new UserFacingError("This person is already active.");
+    if (employee.status !== "onboarding" && employee.status !== "pending") {
+      throw new UserFacingError("Only onboarding or pending people can be made active from here.");
+    }
+    const at = now();
+    employee.status = "active";
+    employee.updatedAt = at;
+    employee.version = (employee.version ?? 1) + 1;
+    await getWorkforceRepo().upsertEmployee(employee);
+    await recordAuditEvent({
+      orgId: ctx.org.id,
+      actorId: ctx.user.id,
+      action: "employee.activated",
+      targetType: "employee",
+      targetId: employee.id,
+      detail: `${employee.fullName} marked active from People`,
+      idempotencyKey: `audit:employee.activated:${employee.id}:${at}`,
+    });
+    if (employee.userId) {
+      await emitNotification({
+        userId: employee.userId,
+        orgId: ctx.org.id,
+        kind: "employment",
+        section: "my_job",
+        title: "You're active on the team",
+        body: `${ctx.org.name} marked you active for ${employee.roleTitle}.`,
+        href: employeeJobHref({ employment: employee.id, view: "overview" }),
+        idempotencyKey: `employee.activated:${employee.id}:${at}`,
+      });
+    }
+    revalidatePath("/employer/employees");
+    revalidatePath(`/employer/employees/${employee.id}`);
+    revalidatePath("/employer/teams");
+    revalidatePath("/candidate/employee");
   });
 }
 

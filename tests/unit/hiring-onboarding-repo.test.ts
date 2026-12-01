@@ -10,7 +10,10 @@ import {
   getWorkforceRepo,
 } from "@/server/db";
 import { inviteCandidate } from "@/server/actions/marketplace";
-import { issueOffer, respondOffer, issueContract, signContract, startOnboarding } from "@/server/actions/workforce";
+import { issueOffer, respondOffer, issueContract, signContract, startOnboarding, markEmployeeActive } from "@/server/actions/workforce";
+import { moveApplicationStage } from "@/server/actions/applications";
+import { placeApplicantInPeople } from "@/server/services/place-in-people";
+import { employeeInTeamTab } from "@/lib/workforce/team-list";
 import { mapOfferRow, offerToRow } from "@/lib/workforce/offer-map";
 import { mapJobRow, jobToRow } from "@/lib/hiring/hiring-map";
 import type { Offer } from "@/lib/domain/workforce";
@@ -188,6 +191,14 @@ describe("offer → contract → onboarding via workforce repo (demo)", () => {
     const respond = await respondOffer(offerId, offer!.revision, true);
     expect(respond.ok).toBe(true);
 
+    const joined = (await repo.listEmployees(orgId)).filter(
+      (e) =>
+        e.status !== "ended" &&
+        (e.candidateId === candidate.id || e.userId === candidate.userId || e.email.toLowerCase() === candidate.email.toLowerCase()),
+    );
+    expect(joined.length).toBeGreaterThan(0);
+    expect(s.applications.find((a) => a.id === app.id)?.stage).toBe("hired");
+
     signInAs("usr_maya", orgId);
     const contractRes = await issueContract(offerId);
     expect(contractRes.ok).toBe(true);
@@ -216,6 +227,7 @@ describe("offer → contract → onboarding via workforce repo (demo)", () => {
     if (idempotent.ok) expect(idempotent.data!.employeeId).toBe(empId);
 
     const emp = await repo.getEmployee(orgId, empId);
+    expect(joined.some((e) => e.id === empId)).toBe(true);
     expect(emp?.sourceOfferId).toBe(offerId);
     expect(emp?.workplaceIds).toEqual([wp.id]);
     expect(emp?.payArrangement).toBe("hourly");
@@ -245,6 +257,102 @@ describe("offer → contract → onboarding via workforce repo (demo)", () => {
     if (!onboard.ok) {
       expect(onboard.error).toMatch(/salary_and_overtime/i);
     }
+  });
+});
+
+describe("hire and join land in People", () => {
+  it("creates one onboarding card and does not add a second", async () => {
+    const orgId = "org_northwind";
+    const wp = state().organisations.find((o) => o.id === orgId)!.workplaces![0]!;
+    const repo = getWorkforceRepo();
+    const input = {
+      orgId,
+      actorId: "usr_maya",
+      applicationId: "app_people_auto",
+      candidate: {
+        id: "cand_people_auto",
+        email: "auto.hire@example.com",
+        fullName: "Auto Hire",
+        skills: [] as string[],
+        qualifications: [],
+      },
+      roleTitle: "Barista",
+      employmentTypes: ["casual" as const],
+      startDate: "2026-12-01",
+      workplaceIds: [wp.id],
+    };
+    const first = await placeApplicantInPeople(input);
+    expect(first.created).toBe(true);
+    const second = await placeApplicantInPeople(input);
+    expect(second.created).toBe(false);
+    expect(second.employeeId).toBe(first.employeeId);
+    const emp = await repo.getEmployee(orgId, first.employeeId);
+    expect(emp?.status).toBe("onboarding");
+    expect(emp?.sourceApplicationId).toBe("app_people_auto");
+    const cards = (await repo.listEmployees(orgId)).filter((e) => e.email === "auto.hire@example.com" && e.status !== "ended");
+    expect(cards).toHaveLength(1);
+  });
+
+  it("puts a pipeline hire on the People list once", async () => {
+    const s = state();
+    const orgId = "org_northwind";
+    const app = s.applications.find((a) => a.orgId === orgId && a.stage !== "hired" && a.stage !== "closed");
+    expect(app).toBeTruthy();
+    if (!app) return;
+    const candidate = s.candidates.find((c) => c.id === app.candidateId);
+    expect(candidate).toBeTruthy();
+    if (!candidate) return;
+    const repo = getWorkforceRepo();
+    const openForPerson = () =>
+      repo.listEmployees(orgId).then((rows) =>
+        rows.filter(
+          (e) =>
+            e.status !== "ended" &&
+            (e.candidateId === candidate.id || (!!candidate.userId && e.userId === candidate.userId) || e.email.toLowerCase() === candidate.email.toLowerCase()),
+        ),
+      );
+    const before = await openForPerson();
+    signInAs("usr_maya", orgId);
+    const moved = await moveApplicationStage([app.id], "hired", "Hired");
+    expect(moved.ok).toBe(true);
+    const after = await openForPerson();
+    expect(after).toHaveLength(before.length === 0 ? 1 : before.length);
+    if (before.length === 0) expect(after[0]?.status).toBe("onboarding");
+    expect(after.some((e) => employeeInTeamTab(e, "onboarding") || employeeInTeamTab(e, "active"))).toBe(true);
+    const again = await moveApplicationStage([app.id], "hired");
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.data?.moved).toBe(0);
+    const afterAgain = await openForPerson();
+    expect(afterAgain).toHaveLength(after.length);
+  });
+
+  it("marks an onboarding person active and refuses a second change", async () => {
+    const orgId = "org_northwind";
+    const wp = state().organisations.find((o) => o.id === orgId)!.workplaces![0]!;
+    const repo = getWorkforceRepo();
+    const placed = await placeApplicantInPeople({
+      orgId,
+      actorId: "usr_maya",
+      applicationId: "app_make_active",
+      candidate: {
+        id: "cand_make_active",
+        email: "make.active@example.com",
+        fullName: "Make Active",
+        skills: [],
+        qualifications: [],
+      },
+      roleTitle: "Barista",
+      employmentTypes: ["casual"],
+      startDate: "2026-12-01",
+      workplaceIds: [wp.id],
+    });
+    expect(placed.created).toBe(true);
+    signInAs("usr_maya", orgId);
+    const activated = await markEmployeeActive(placed.employeeId);
+    expect(activated.ok).toBe(true);
+    expect((await repo.getEmployee(orgId, placed.employeeId))?.status).toBe("active");
+    const again = await markEmployeeActive(placed.employeeId);
+    expect(again.ok).toBe(false);
   });
 });
 

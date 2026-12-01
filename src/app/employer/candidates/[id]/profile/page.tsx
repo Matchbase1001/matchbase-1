@@ -64,7 +64,7 @@ export default async function ApplicantProfilePage({ params }: PageProps<"/emplo
           />
         </div>
       </div>
-      <WorkPassportSummary experience={candidate.experience} qualifications={candidate.qualifications} skills={candidate.skills} skillOffers={candidate.skillOffers} />
+      <WorkPassportSummary experience={candidate.experience} qualifications={candidate.qualifications} skills={candidate.skills} skillOffers={candidate.skillOffers} identity={candidate.identityVerification} />
       <CandidateProfileView
         candidate={candidate}
         email={candidate.email}

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { brand } from "@/config/brand";
 import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
+import { PremiumGate } from "@/components/premium/premium-gate";
 import { TwoWayFit } from "@/components/candidate/two-way-fit";
 import { JobPublicSummary } from "@/components/jobs/job-public-summary";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,7 @@ import { CANDIDATE_STAGE } from "@/lib/domain/labels";
 import { prefillAnswers } from "@/lib/forms/questions";
 import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
+import { hasPremium } from "@/server/premium/access";
 import { db } from "@/server/demo/store";
 import { jobOpenForApplications } from "@/server/services/applications";
 import { jobFit } from "@/server/queries/candidate";
@@ -21,7 +23,8 @@ export const metadata: Metadata = { title: "Job" };
 
 export default async function CandidateJobPage({ params }: PageProps<"/candidate/jobs/[id]">) {
   const { id } = await params;
-  const { candidate } = await requireCandidate();
+  const { user, candidate } = await requireCandidate();
+  const premium = await hasPremium(user.id);
   const state = db();
   const job = state.jobs.find((j) => j.id === id);
   if (!job || job.status === "draft") notFound();
@@ -42,6 +45,13 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
         <div className="min-w-0 space-y-6">
           <JobPublicSummary job={job} orgName={org.name} />
           <TwoWayFit fit={fit} />
+          {premium ? (
+            <Button asChild variant="secondary" size="sm">
+              <Link href={`/candidate/premium/match/${job.id}`}>Open match insight</Link>
+            </Button>
+          ) : (
+            <PremiumGate title="AI match insights" body="Unlock a documented breakdown of how your experience lines up with this job. Your free fit summary above stays available." />
+          )}
           {!application && open.open ? (
             <Card id="apply" className="scroll-mt-32">
               <CardHeader>

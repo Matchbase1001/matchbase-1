@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarClock, MessageCircleQuestion } from "lucide-react";
+import { PremiumGate } from "@/components/premium/premium-gate";
 import { WithdrawButton } from "@/components/candidate/candidate-actions";
 import { CandidateInterviewResponse } from "@/components/interviews/interview-actions";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +11,7 @@ import { SectionSubnav } from "@/components/shell/section-subnav";
 import { CANDIDATE_STAGE } from "@/lib/domain/labels";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
+import { hasPremium } from "@/server/premium/access";
 import { candidateApplications } from "@/server/queries/candidate";
 
 export const metadata: Metadata = { title: "Applications" };
@@ -17,12 +19,18 @@ export const metadata: Metadata = { title: "Applications" };
 const INTERVIEW_FORMAT: Record<string, string> = { video: "Video call", phone: "Phone", onsite: "In person" };
 
 export default async function CandidateApplicationsPage() {
-  const { candidate } = await requireCandidate();
+  const { user, candidate } = await requireCandidate();
+  const premium = await hasPremium(user.id);
   const apps = candidateApplications(candidate);
 
   return (
     <>
       <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
+      {premium ? null : (
+        <div className="mb-4">
+          <PremiumGate title="Tailored applications" body="Premium can prepare a separate resume and cover letter for a job without changing the application you already sent." />
+        </div>
+      )}
       <PageHeader
         eyebrow="Job search"
         title="Track every application"

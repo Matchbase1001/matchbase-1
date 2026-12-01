@@ -147,4 +147,17 @@ export interface DemoState {
   scheduledWorkforceJobs?: import("@/lib/domain/workforce").ScheduledWorkforceJob[];
   /** Bumps when My Team demo staff layout needs a one-time reset (moves still persist after). */
   teamDemoRevision?: number;
+  /** Job-seeker Matchbase Premium. Separate from organisation subscriptions. */
+  candidateSubscriptions?: import("@/lib/premium/types").CandidateSubscription[];
+  candidateInvoices?: import("@/lib/premium/types").CandidateInvoice[];
+  stripeEvents?: import("@/lib/premium/types").StripeEventRecord[];
+  premiumResumes?: import("@/lib/premium/types").ResumeDocument[];
+  premiumCoverLetters?: import("@/lib/premium/types").CoverLetter[];
+  premiumInterviews?: import("@/lib/premium/types").InterviewSession[];
+  premiumCareerGoals?: import("@/lib/premium/types").CareerGoal[];
+  premiumSavedSearches?: import("@/lib/premium/types").SavedSearch[];
+  premiumAlertProfiles?: import("@/lib/premium/types").JobAlertProfile[];
+  premiumJobSignals?: import("@/lib/premium/types").JobSignal[];
+  premiumAiUsage?: import("@/lib/premium/types").AiUsage[];
+  premiumMatchNotes?: import("@/lib/premium/types").MatchNote[];
 }

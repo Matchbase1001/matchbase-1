@@ -444,6 +444,8 @@ export interface EmploymentVerification {
   contactName?: string;
   /** Who the candidate asked to confirm the role. The verifier still has to declare their own authority. */
   nominatedAuthority?: VerifierAuthority;
+  /** The candidate's description of that person's role. Not proof of authority. */
+  contactRole?: string;
   consentAt?: ISODate;
   reminderCount?: number;
   /** Honest email outcome. Never "sent" unless a provider accepted the message. */
@@ -738,10 +740,13 @@ export interface Candidate {
    * returns a pass. A missing provider, a manual stub, or an email confirmation never sets it.
    */
   identityVerification?: {
-    status: "draft" | "unavailable" | "verified" | "unsuccessful";
+    status: "draft" | "unavailable" | "processing" | "verified" | "unsuccessful";
     country?: string;
+    /** Preference sent to the provider. It is not proof the document was accepted. */
+    documentKind?: "passport" | "drivers_licence" | "government_photo_id";
     providerId?: string;
     providerRef?: string;
+    consentAt?: ISODate;
     verifiedAt?: ISODate;
     note?: string;
     updatedAt: ISODate;

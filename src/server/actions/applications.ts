@@ -5,11 +5,12 @@ import { z } from "zod";
 import type { Application, Job, MissingInfo, PipelineStage } from "@/lib/domain/types";
 import { missingKey } from "@/lib/matching/evaluate";
 import { assertJobAccess, requireEmployer, type EmployerContext } from "@/server/auth/session";
-import { dataMode, getHiringRepo } from "@/server/db";
+import { dataMode, getHiringRepo, getWorkforceRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 import { moveStage, requestClarifications } from "@/server/services/clarifications";
 import { matchApplication } from "@/server/services/matching";
+import { placeApplicantInPeople } from "@/server/services/place-in-people";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 
@@ -45,6 +46,29 @@ export async function moveApplicationStage(applicationIds: string[], stage: Pipe
       await repo.upsertApplication(app);
       jobIds.add(job.id);
       moved++;
+      if (target === "hired") {
+        const candidate = await repo.getCandidate(app.candidateId);
+        if (candidate) {
+          const offers = await getWorkforceRepo().listOffers(ctx.org.id, { applicationId: app.id });
+          const accepted = offers.find((o) => o.status === "accepted") ?? null;
+          const workplaceIds = accepted?.workplaceIds?.length
+            ? accepted.workplaceIds
+            : ctx.org.workplaces?.[0]
+              ? [ctx.org.workplaces[0].id]
+              : [];
+          await placeApplicantInPeople({
+            orgId: ctx.org.id,
+            actorId: ctx.user.id,
+            applicationId: app.id,
+            candidate,
+            roleTitle: job.title,
+            employmentTypes: job.employmentTypes,
+            startDate: (job.startDate ?? new Date().toISOString()).slice(0, 10),
+            workplaceIds,
+            offer: accepted,
+          });
+        }
+      }
     }
     if (dataMode() === "demo") {
       audit({

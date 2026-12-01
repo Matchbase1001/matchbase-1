@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { MapPin, Search, Sparkles } from "lucide-react";
+import { PremiumGate } from "@/components/premium/premium-gate";
 import { fitHeadline } from "@/components/candidate/two-way-fit";
 import { JobsLocationFilter } from "@/components/candidate/jobs-location-filter";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,7 @@ import { expandSkillTerms, matchedSkill } from "@/lib/domain/skill-match";
 import type { Job } from "@/lib/domain/types";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { requireCandidate } from "@/server/auth/session";
+import { hasPremium } from "@/server/premium/access";
 import { brand } from "@/config/brand";
 import { db } from "@/server/demo/store";
 import { browsableJobs, jobFit, recommendedJobs } from "@/server/queries/candidate";
@@ -20,7 +22,8 @@ import { browsableJobs, jobFit, recommendedJobs } from "@/server/queries/candida
 export const metadata: Metadata = { title: "Jobs" };
 
 export default async function CandidateJobsPage({ searchParams }: PageProps<"/candidate/jobs">) {
-  const { candidate } = await requireCandidate();
+  const { user, candidate } = await requireCandidate();
+  const premium = await hasPremium(user.id);
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
   const location = typeof sp.location === "string" ? sp.location.trim() : "";
@@ -51,6 +54,13 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
         title="Roles that fit both ways"
         description={`Open roles on ${brand.name}, ranked by their requirements and your preferences.`}
       />
+      <div className="mb-6">
+        {premium ? (
+          <Link href="/candidate/premium/discover" className="text-sm font-medium text-primary hover:underline">Advanced discovery</Link>
+        ) : (
+          <PremiumGate title="Advanced job filters" body="Premium adds pay, industry, skill, and saved-search filters. This list stays available without them." />
+        )}
+      </div>
       {recs.length ? (
         <Card className="mb-6">
           <CardHeader>

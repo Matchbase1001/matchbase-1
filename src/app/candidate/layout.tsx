@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
 import { CandidateBottomBar, CandidateNav, CandidateProductBar, CandidateSidebar, type CandidateStage } from "@/components/shell/candidate-nav";
 import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
+import { PremiumNavButton } from "@/components/premium/premium-nav";
 import { ThemeToggle } from "@/components/theme";
 import { candidateNotificationSection } from "@/lib/chat/candidate-notifications";
 import { isConversationUnread } from "@/lib/chat/inbox";
@@ -160,6 +161,9 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
             </span>
             <span className="hidden lg:block" aria-hidden />
             <div className="flex items-center gap-1">
+              <Suspense fallback={null}>
+                <PremiumNavButton />
+              </Suspense>
               <ThemeToggle />
               <NotificationsBell items={notifications} inboxHref="/candidate/notifications" />
               <UserMenu

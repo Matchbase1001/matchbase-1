@@ -131,7 +131,7 @@ export function myJobLifecycleCopy(input: {
     gettingStarted: false,
     former: false,
     onLeave: false,
-    title: `You're on at ${orgName}`,
+    title: orgName,
     description: `${employee.roleTitle} · ${employmentStatusLabel(employee.status)}`,
     heroEyebrow: "Next shift",
     heroTitle: input.nextShiftLabel ?? "No shift rostered yet",

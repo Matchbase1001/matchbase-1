@@ -156,14 +156,15 @@ function OffboardingWizardSheet({
         title={`End employment · ${employeeName}`}
         description="Guided offboarding — this terminates employment. It is not the same as hiding someone from a list."
         side="right"
-        className="sm:max-w-lg"
+        className="sm:max-w-xl [&>div:first-child]:px-6"
       >
-        <ol className="mb-4 flex flex-wrap gap-1.5" aria-label="Offboarding steps">
+        <div className="space-y-6 px-6 py-6">
+        <ol className="grid grid-cols-2 gap-2" aria-label="Offboarding steps">
           {STEPS.map((s, i) => (
             <li key={s}>
               <button
                 type="button"
-                className={`rounded-md px-2 py-1 text-[11px] font-medium ${i === stepIdx ? "bg-primary text-primary-foreground" : i < stepIdx ? "bg-positive-bg text-positive-fg" : "bg-surface-subtle text-muted-foreground"}`}
+                className={`w-full rounded-lg px-3 py-2 text-left text-xs font-medium leading-snug ${i === stepIdx ? "bg-primary text-primary-foreground" : i < stepIdx ? "bg-positive-bg text-positive-fg" : "bg-surface-subtle text-muted-foreground"}`}
                 onClick={() => setStepIdx(i)}
               >
                 {i + 1}. {OFFBOARDING_STEP_LABELS[s as OffboardingStepKey]}
@@ -172,7 +173,7 @@ function OffboardingWizardSheet({
           ))}
         </ol>
 
-        <div className="space-y-3 text-sm">
+        <div className="space-y-4 text-sm">
           {step === "effectiveEndDate" ? (
             <Field label="Effective end date" htmlFor="off-end" required>
               <Input
@@ -235,7 +236,7 @@ function OffboardingWizardSheet({
           ) : null}
           {step === "accessRevocation" ? (
             <div className="space-y-3">
-              <label className="flex items-start gap-2">
+              <label className="flex items-start gap-3 rounded-lg border border-border bg-surface-subtle/50 p-3">
                 <Checkbox checked={accessConfirmed} onCheckedChange={(c) => setAccessConfirmed(c === true)} />
                 <span>
                   <span className="font-medium">Confirm access revocation</span>
@@ -244,7 +245,7 @@ function OffboardingWizardSheet({
                   </span>
                 </span>
               </label>
-              <label className="flex items-start gap-2">
+              <label className="flex items-start gap-3 rounded-lg border border-border bg-surface-subtle/50 p-3">
                 <Checkbox
                   checked={retainMembership}
                   onCheckedChange={(c) => {
@@ -263,7 +264,7 @@ function OffboardingWizardSheet({
           ) : null}
 
           {isLastStep ? (
-            <div className="space-y-2 border-t border-border pt-3">
+            <div className="space-y-3 border-t border-border pt-4">
               <p className="text-xs text-muted-foreground">
                 Preview people, shifts, open requests, pay drafts, access, and notifications before execute. Durable progress/lease recovery is unchanged.
               </p>
@@ -275,7 +276,7 @@ function OffboardingWizardSheet({
           ) : null}
         </div>
 
-        <div className="mt-6 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 border-t border-border pt-5">
           {stepIdx > 0 ? (
             <Button type="button" variant="ghost" size="sm" onClick={() => setStepIdx((i) => i - 1)}>
               Back
@@ -343,6 +344,7 @@ function OffboardingWizardSheet({
               {pending ? "Executing…" : endDate <= new Date().toISOString().slice(0, 10) ? "End employment now" : "Schedule offboarding"}
             </Button>
           )}
+        </div>
         </div>
       </SheetContent>
     </Sheet>

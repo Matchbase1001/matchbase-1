@@ -19,9 +19,9 @@ describe("external employment verification", () => {
     expect(decideExternalVerification({ authorised: true, authority: "hr", workedThere: false, dispute: false, title: "Retail Assistant", startDate: "2022-01-01" }).status).toBe("unable_to_verify");
     const partial = decideExternalVerification({ authorised: true, authority: "owner", workedThere: true, dispute: false, title: "Retail Assistant", startDate: "" });
     expect(partial.status).toBe("partial");
-    const verified = decideExternalVerification({ authorised: true, authority: "owner", workedThere: true, dispute: false, title: "Retail Assistant", startDate: "2022-01-01", endDate: "2024-06-01" });
+    const verified = decideExternalVerification({ authorised: true, authority: "owner", workedThere: true, dispute: false, title: "Retail Assistant", startDate: "2022-01-01", endDate: "2024-06-01", employmentType: "casual" });
     expect(verified.status).toBe("verified");
-    expect(verified.confirmed).toMatchObject({ title: "Retail Assistant", startDate: "2022-01-01", endDate: "2024-06-01" });
+    expect(verified.confirmed).toMatchObject({ title: "Retail Assistant", startDate: "2022-01-01", endDate: "2024-06-01", employmentType: "casual" });
   });
 
   it("accepts a personal email and requires consent", () => {

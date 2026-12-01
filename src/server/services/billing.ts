@@ -3,9 +3,11 @@ import Stripe from "stripe";
 import { env, integrations } from "@/config/env";
 import { brand } from "@/config/brand";
 import type { PlanId, Subscription } from "@/lib/domain/types";
+import { dataMode } from "@/server/db/mode";
 import { commit, db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 import { audit } from "./audit";
+import { applyPremiumInvoice, applyPremiumSubscription, finishStripeEvent, stripeEventSeen } from "@/server/premium/stripe-sync";
 
 /**
  * Billing has two adapters:
@@ -158,13 +160,19 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
   } catch {
     return { status: 400, message: "Invalid signature" };
   }
-  if (processed.has(event.id)) return { status: 200, message: "Already processed" };
+  if (processed.has(event.id) || (await stripeEventSeen(event.id))) return { status: 200, message: "Already processed" };
 
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object;
+      if (session.metadata?.kind === "candidate_premium" && typeof session.subscription === "string") {
+        const s = await stripe().subscriptions.retrieve(session.subscription);
+        await applyPremiumSubscription(s);
+        await finishStripeEvent(event.id, event.type);
+        break;
+      }
       const orgId = session.client_reference_id ?? session.metadata?.orgId;
-      if (orgId && typeof session.subscription === "string") {
+      if (orgId && session.metadata?.kind !== "candidate_premium" && typeof session.subscription === "string") {
         const s = await stripe().subscriptions.retrieve(session.subscription);
         applyStripeSubscription(orgId, s);
       }
@@ -174,6 +182,11 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     case "customer.subscription.updated":
     case "customer.subscription.deleted": {
       const s = event.data.object;
+      if (s.metadata?.kind === "candidate_premium") {
+        await applyPremiumSubscription(s);
+        await finishStripeEvent(event.id, event.type);
+        break;
+      }
       const orgId = s.metadata?.orgId ?? orgForCustomer(typeof s.customer === "string" ? s.customer : s.customer.id);
       if (orgId) applyStripeSubscription(orgId, s);
       break;
@@ -181,6 +194,10 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
     case "invoice.paid":
     case "invoice.payment_failed": {
       const inv = event.data.object;
+      if (await applyPremiumInvoice(inv, event.type === "invoice.paid")) {
+        await finishStripeEvent(event.id, event.type);
+        break;
+      }
       const orgId = orgForCustomer(typeof inv.customer === "string" ? inv.customer : inv.customer?.id);
       if (orgId) {
         const invoices = db().invoices;
@@ -208,6 +225,6 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
       break;
   }
   processed.add(event.id);
-  commit();
+  if (dataMode() === "demo") commit();
   return { status: 200, message: "ok" };
 }

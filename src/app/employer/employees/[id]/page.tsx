@@ -13,6 +13,7 @@ import {
   TimeOffPanel,
 } from "@/components/workforce/team-member-panels";
 import { employerNameMatches } from "@/lib/profile/passport";
+import { employeePhotoSrcs } from "@/lib/workforce/employee-photo";
 import { suggestSkillsFromText } from "@/lib/profile/skill-suggestions";
 import { resolveTeamDetailTab, visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
 import { getActivePayrollProvider } from "@/lib/payroll/provider";
@@ -132,11 +133,13 @@ export default async function TeamMemberPage({
         teamAccess: employee.teamAccess,
         userId: employee.userId,
         status: employee.status,
+        photoUrl: employeePhotoSrcs([employee], state.candidates ?? [])[employee.id],
       }}
       workplaces={workplaces}
       tab={tab}
       canViewPayroll={canViewPayroll}
       canOffboard={canOffboard}
+      canActivate={ctx.can("employees:edit") || ctx.can("onboarding:review")}
       invitation={
         inv
           ? {

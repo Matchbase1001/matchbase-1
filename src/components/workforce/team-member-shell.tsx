@@ -6,6 +6,7 @@ import { Avatar } from "@/components/ui/misc";
 import { Badge } from "@/components/ui/badge";
 import { visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
 import { TeamMemberProfileForm } from "@/components/workforce/team-member-profile-form";
+import { MakeEmployeeActiveButton } from "@/components/workforce/make-employee-active-button";
 import { OffboardingWizardTrigger } from "@/components/workforce/offboarding-wizard";
 import { EmploymentInvitationStatusChip, type InvitationStatusProp } from "@/components/workforce/employment-invitation-status";
 
@@ -15,6 +16,7 @@ export function TeamMemberShell({
   tab,
   canViewPayroll = false,
   canOffboard = false,
+  canActivate = false,
   invitation,
   children,
 }: {
@@ -30,16 +32,19 @@ export function TeamMemberShell({
     teamAccess?: "user" | "admin";
     userId?: string;
     status: string;
+    photoUrl?: string;
   };
   workplaces: { id: string; label: string }[];
   tab: TeamDetailTabId;
   canViewPayroll?: boolean;
   canOffboard?: boolean;
+  canActivate?: boolean;
   invitation?: InvitationStatusProp | null;
   children: React.ReactNode;
 }) {
   const tabs = visibleTeamDetailTabs(canViewPayroll);
   const canEnd = canOffboard && employee.status !== "ended" && employee.status !== "inactive";
+  const showActivate = canActivate && (employee.status === "onboarding" || employee.status === "pending");
   return (
     <div data-testid="team-member-detail">
       <p className="text-[13px] text-muted-foreground">
@@ -52,7 +57,7 @@ export function TeamMemberShell({
 
       <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Avatar name={employee.fullName} className="size-14 text-sm" tone={employee.teamAccess === "admin" ? "primary" : "neutral"} />
+          <Avatar name={employee.fullName} src={employee.photoUrl} className="size-14 text-sm" tone={employee.teamAccess === "admin" ? "primary" : "neutral"} />
           <div>
             <p className="text-sm font-medium tracking-wide text-primary">Workplace</p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -69,7 +74,12 @@ export function TeamMemberShell({
             ) : null}
           </div>
         </div>
-        {canEnd ? <OffboardingWizardTrigger employeeId={employee.id} employeeName={employee.fullName} canOffboard /> : null}
+        {showActivate || canEnd ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {showActivate ? <MakeEmployeeActiveButton employeeId={employee.id} employeeName={employee.fullName} /> : null}
+            {canEnd ? <OffboardingWizardTrigger employeeId={employee.id} employeeName={employee.fullName} canOffboard /> : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">

@@ -24,8 +24,8 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { EmployeeCsvImportButton } from "@/components/workforce/employee-csv-import";
+import { MakeEmployeeActiveButton } from "@/components/workforce/make-employee-active-button";
 import { OffboardingFromSelection } from "@/components/workforce/offboarding-wizard";
-import { EmploymentInvitationStatusChip, type InvitationStatusProp } from "@/components/workforce/employment-invitation-status";
 
 const TAB_LABELS: Record<TeamListTab, string> = {
   active: "Active",
@@ -39,14 +39,15 @@ export function MyTeamTable({
   workplaces,
   openOnboardingByEmployee = {},
   canFlags,
-  invitationsByEmployeeId = {},
+  photoByEmployeeId = {},
 }: {
   employees: Employee[];
   counts: { active: number; onboarding: number; former: number };
   workplaces: { id: string; label: string }[];
   openOnboardingByEmployee?: Record<string, number>;
-  canFlags: { manageAccess: boolean; offboard: boolean; import: boolean };
-  invitationsByEmployeeId?: Record<string, InvitationStatusProp>;
+  canFlags: { manageAccess: boolean; offboard: boolean; import: boolean; activate: boolean };
+  /** Present only when that person has a profile photo. */
+  photoByEmployeeId?: Record<string, string>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -244,7 +245,6 @@ export function MyTeamTable({
                 <TH>Location</TH>
                 <TH>Employment type</TH>
                 <TH>Status</TH>
-                <TH>Invitation</TH>
                 <TH>Hours / next action</TH>
                 {adminDetails ? (
                   <>
@@ -261,7 +261,26 @@ export function MyTeamTable({
                 const status = employmentStatusLabel(e.status);
                 const next = teamMemberNextAction(e, openOnboardingByEmployee[e.id] ?? 0);
                 return (
-                  <TR key={e.id} data-state={selected[e.id] ? "selected" : undefined}>
+                  <TR
+                    key={e.id}
+                    data-state={selected[e.id] ? "selected" : undefined}
+                    className="cursor-pointer"
+                    onClick={(event) => {
+                      const target = event.target as HTMLElement;
+                      if (target.closest("a, button, input, label, [role='checkbox']")) return;
+                      if (event.metaKey || event.ctrlKey) {
+                        window.open(href, "_blank", "noopener,noreferrer");
+                        return;
+                      }
+                      router.push(href);
+                    }}
+                    onAuxClick={(event) => {
+                      const target = event.target as HTMLElement;
+                      if (target.closest("a, button, input, label, [role='checkbox']")) return;
+                      if (event.button !== 1) return;
+                      window.open(href, "_blank", "noopener,noreferrer");
+                    }}
+                  >
                     <TD>
                       <Checkbox
                         checked={!!selected[e.id]}
@@ -271,7 +290,7 @@ export function MyTeamTable({
                     </TD>
                     <TD>
                       <Link href={href} className="flex items-center gap-2 font-medium text-foreground hover:text-primary hover:underline">
-                        <Avatar name={e.fullName} className="size-7 text-[10px]" tone={e.teamAccess === "admin" ? "primary" : "neutral"} />
+                        <Avatar name={e.fullName} src={photoByEmployeeId[e.id]} className="size-7 text-[10px]" tone={e.teamAccess === "admin" ? "primary" : "neutral"} />
                         <span className="flex items-center gap-1.5">
                           {e.fullName}
                           {e.teamAccess === "admin" ? (
@@ -282,11 +301,7 @@ export function MyTeamTable({
                         </span>
                       </Link>
                     </TD>
-                    <TD>
-                      <Link href={href} className="hover:text-primary hover:underline">
-                        {e.roleTitle || "—"}
-                      </Link>
-                    </TD>
+                    <TD>{e.roleTitle || "—"}</TD>
                     <TD className="text-muted-foreground">{workplaceLabelsForEmployee(e.workplaceIds, workplaces)}</TD>
                     <TD className="capitalize">{employmentTypeLabel(e.employmentTypes)}</TD>
                     <TD>
@@ -294,16 +309,14 @@ export function MyTeamTable({
                         {status}
                       </Badge>
                     </TD>
-                    <TD>
-                      {invitationsByEmployeeId[e.id] ? (
-                        <EmploymentInvitationStatusChip invitation={invitationsByEmployeeId[e.id]!} />
-                      ) : e.status === "pending" || e.status === "onboarding" ? (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
+                    <TD className="text-muted-foreground">
+                      <div className="flex flex-col items-start gap-1.5">
+                        <span>{next}</span>
+                        {canFlags.activate && (e.status === "onboarding" || e.status === "pending") ? (
+                          <MakeEmployeeActiveButton employeeId={e.id} employeeName={e.fullName} size="xs" />
+                        ) : null}
+                      </div>
                     </TD>
-                    <TD className="text-muted-foreground">{next}</TD>
                     {adminDetails ? (
                       <>
                         <TD className="tabular-nums text-muted-foreground">{e.lastLoginAt ? new Date(e.lastLoginAt).toLocaleDateString("en-AU") : "—"}</TD>

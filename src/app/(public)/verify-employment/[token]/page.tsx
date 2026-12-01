@@ -20,7 +20,8 @@ export default async function VerifyEmploymentPage({ params }: PageProps<"/verif
     <div className="mx-auto max-w-lg space-y-4 px-4 py-8">
       <div>
         <p className="text-sm text-muted-foreground">Employment confirmation</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{portal.title}</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Confirm employment details</h1>
+        <p className="mt-2 text-sm font-medium">{portal.title}</p>
         <p className="mt-2 text-sm text-muted-foreground">
           {portal.candidateFirstName} · {portal.employer} · {formatDate(portal.startDate, { month: "short", year: "numeric" })} –{" "}
           {portal.endDate ? formatDate(portal.endDate, { month: "short", year: "numeric" }) : "present"}

@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils";
 /**
  * Product vs personal contexts (not three competing tab sets):
  *  - Matchbase Teams → My work: Home · Schedule · Pay · Messages · More
- *  - Matchbase Hiring: Today · Find work · Messages · Me
+ *  - Matchbase Hiring: Home · Find work · Messages · Me
  *  - Teams → Manage team: employer shell (when the person also has management access)
  * Alerts live in the header bell.
  */
@@ -63,7 +63,7 @@ interface Dest {
 
 function jobSearchDestinations(badges: { messages: number; invitations: number }): Dest[] {
   return [
-    { href: "/candidate/dashboard", label: "Today", icon: House, prefixes: ["/candidate/dashboard"] },
+    { href: "/candidate/dashboard", label: "Home", icon: House, prefixes: ["/candidate/dashboard"] },
     {
       href: "/candidate/jobs",
       label: "Find work",

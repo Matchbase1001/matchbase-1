@@ -9,6 +9,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { formatDate, formatNumber, isWithinPast, relativeTime } from "@/lib/utils";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { premiumAdminStats } from "@/server/premium/access";
 
 export const metadata: Metadata = { title: "Platform overview" };
 
@@ -44,6 +45,7 @@ export default async function AdminPage() {
     };
   });
 
+  const premium = await premiumAdminStats();
   const pendingReviews = state.organisations.filter((o) => verificationStatus(o) === "pending_review").length;
   const events = state.auditLogs.slice(0, 25);
   const orgName = new Map(state.organisations.map((o) => [o.id, o.name]));
@@ -61,6 +63,19 @@ export default async function AdminPage() {
           </Card>
         ))}
       </div>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Matchbase Premium</CardTitle>
+          <CardDescription>Counts only. Candidate names are not shown.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-4 text-sm">
+          <p><span className="text-muted-foreground">Active</span><br />{premium.active}</p>
+          <p><span className="text-muted-foreground">Cancelled or expired</span><br />{premium.canceled}</p>
+          <p><span className="text-muted-foreground">Past due</span><br />{premium.pastDue}</p>
+          <p><span className="text-muted-foreground">Open invoices</span><br />{premium.failedInvoices}</p>
+        </CardContent>
+      </Card>
 
       <Card className="mt-6">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">

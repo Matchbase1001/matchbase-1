@@ -1,4 +1,5 @@
-import type { ExperienceEntry, QualificationFact, SkillOffer } from "@/lib/domain/types";
+import type { Candidate, ExperienceEntry, QualificationFact, SkillOffer } from "@/lib/domain/types";
+import { identityIsVerified } from "@/lib/profile/identity-outcome";
 import { passportCounts } from "@/lib/profile/verification-centre";
 
 /** Explains what has actually been confirmed. It is not a trust score. */
@@ -7,13 +8,16 @@ export function WorkPassportSummary({
   qualifications,
   skills,
   skillOffers,
+  identity,
 }: {
   experience: readonly ExperienceEntry[];
   qualifications: readonly QualificationFact[];
   skills: readonly string[];
   skillOffers?: readonly SkillOffer[];
+  identity?: Candidate["identityVerification"];
 }) {
-  const counts = passportCounts({ experience, qualifications, skills, skillOffers });
+  const counts = passportCounts({ experience, qualifications, skills, skillOffers, identity });
+  const identityVerified = identityIsVerified(identity);
   const employment = counts.employment;
   return (
     <section className="rounded-xl border border-border bg-surface p-4 text-sm">
@@ -22,7 +26,7 @@ export function WorkPassportSummary({
       <dl className="mt-3 grid gap-3 sm:grid-cols-2">
         <div>
           <dt className="text-xs text-muted-foreground">Identity</dt>
-          <dd>Not available. Account email is not an identity check.</dd>
+          <dd>{identityVerified ? "Identity verified. The document and any biometric image are not shown." : identity?.status === "processing" ? "Waiting on the identity provider." : "Not available. Account email is not an identity check."}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">Employment</dt>
@@ -34,7 +38,7 @@ export function WorkPassportSummary({
         <div>
           <dt className="text-xs text-muted-foreground">Qualifications</dt>
           <dd>
-            0 verified · {counts.qualificationsUploaded} evidence uploaded · {Math.max(0, counts.qualificationRecords - counts.qualificationsUploaded - counts.qualificationsExpired)} candidate-provided
+            {counts.qualificationsVerified} issuer verified · {counts.qualificationsUploaded} evidence uploaded · {Math.max(0, counts.qualificationRecords - counts.qualificationsVerified - counts.qualificationsUploaded - counts.qualificationsExpired)} candidate-provided
             {counts.qualificationsExpired ? ` · ${counts.qualificationsExpired} expired` : ""}
           </dd>
         </div>
