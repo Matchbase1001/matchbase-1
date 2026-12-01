@@ -25,7 +25,7 @@ import {
 import { LogoMark } from "@/components/brand/logo";
 import { ProductIdentity, SwitchProductControl, TeamsResponsibilitySwitch } from "@/components/shell/product-switcher";
 import { Tooltip } from "@/components/ui/primitives";
-import { ME_VIEWS } from "@/components/shell/section-subnav";
+import { ME_VIEWS, useVerificationTone, verifyToneStyle } from "@/components/shell/section-subnav";
 import type { ProductId } from "@/lib/products/types";
 import { TEAMS_LOCKED_MESSAGE } from "@/lib/products/routing";
 import { cn } from "@/lib/utils";
@@ -278,6 +278,7 @@ export function CandidateSidebar({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const verificationTone = useVerificationTone();
   const collapsed = useSyncExternalStore(subscribeSidebar, getSidebarCollapsed, () => false);
   const section = sectionForPath(pathname, searchParams.toString());
   const showMyWorkNav = teamsUnlocked && section === "myjob";
@@ -293,9 +294,10 @@ export function CandidateSidebar({
     );
 
   const renderItem = (key: string, href: string, label: string, Icon: typeof House, active: boolean, count?: number) => {
+    const tone = href === "/candidate/verify" ? verifyToneStyle(verificationTone) : null;
     const link = (
       <Link href={href} aria-current={active ? "page" : undefined} className={itemClass(active)}>
-        <span className="relative shrink-0">
+        <span className={cn("relative shrink-0", tone?.markOnDark)}>
           <Icon className="size-[18px]" aria-hidden />
           {collapsed && count ? (
             <span className="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full bg-warning-bg text-[9px] font-semibold text-warning-fg tabular-nums">
@@ -303,7 +305,12 @@ export function CandidateSidebar({
             </span>
           ) : null}
         </span>
-        {collapsed ? <span className="sr-only">{label}</span> : <span className="flex-1 truncate">{label}</span>}
+        {collapsed ? (
+          <span className="sr-only">{label}</span>
+        ) : (
+          <span className={cn("flex-1 truncate", tone?.markOnDark)}>{label}</span>
+        )}
+        {tone ? <span className="sr-only">, {tone.label}</span> : null}
         {!collapsed && count ? (
           <span className="rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg tabular-nums">
             {count}

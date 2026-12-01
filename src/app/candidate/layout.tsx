@@ -3,6 +3,7 @@ import { env } from "@/config/env";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
 import { CandidateBottomBar, CandidateNav, CandidateProductBar, CandidateSidebar, type CandidateStage } from "@/components/shell/candidate-nav";
+import { VerificationToneProvider } from "@/components/shell/section-subnav";
 import { NotificationsBell, UserMenu } from "@/components/shell/topbar-menus";
 import { PremiumNavButton } from "@/components/premium/premium-nav";
 import { ThemeToggle } from "@/components/theme";
@@ -16,6 +17,7 @@ import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queries/workplace";
 import { listConversations } from "@/server/services/chat";
+import { accountVerificationTone, type AccountVerificationTone } from "@/lib/profile/verification-centre";
 import { hasPremium } from "@/server/premium/access";
 
 export default async function CandidateLayout({ children }: LayoutProps<"/candidate">) {
@@ -39,12 +41,23 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   let stage: CandidateStage = "seeking";
   let hasLiveEmployment = false;
   let teamsUnlocked = false;
+  let verificationTone: AccountVerificationTone | null = null;
 
   if (mode === "demo") {
     const state = db();
     const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
     candidateName = candidate?.fullName;
     candidatePhotoUploadedAt = candidate?.photo?.uploadedAt;
+    if (candidate) {
+      verificationTone = accountVerificationTone({
+        experience: candidate.experience,
+        qualifications: candidate.qualifications,
+        education: candidate.education,
+        skills: candidate.skills,
+        skillOffers: candidate.skillOffers,
+        identity: candidate.identityVerification,
+      });
+    }
     const allNotifications = state.notifications.filter((n) => n.userId === user.id);
     notifications = allNotifications
       .slice(0, 20)
@@ -91,6 +104,16 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     ]);
     candidateName = candidate?.fullName;
     candidatePhotoUploadedAt = candidate?.photo?.uploadedAt;
+    if (candidate) {
+      verificationTone = accountVerificationTone({
+        experience: candidate.experience,
+        qualifications: candidate.qualifications,
+        education: candidate.education,
+        skills: candidate.skills,
+        skillOffers: candidate.skillOffers,
+        identity: candidate.identityVerification,
+      });
+    }
     notifications = allNotifications
       .slice(0, 20)
       .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
@@ -141,6 +164,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   });
   if (awayFromCandidateShell) redirect(awayFromCandidateShell);
   return (
+    <VerificationToneProvider tone={verificationTone}>
     <div className="min-h-screen bg-background lg:flex">
       <Suspense fallback={<aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-sidebar-border bg-sidebar lg:block" aria-hidden />}>
         <CandidateSidebar
@@ -205,5 +229,6 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
         <CandidateBottomBar badges={badges} stage={stage} />
       </Suspense>
     </div>
+    </VerificationToneProvider>
   );
 }

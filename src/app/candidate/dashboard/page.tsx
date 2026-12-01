@@ -3,10 +3,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Briefcase, Calendar, Check, ChevronRight, Clock, Mail, MapPin, Send, UserRound } from "lucide-react";
 import { ExceptionStrip } from "@/components/shell/app-page";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS } from "@/lib/domain/labels";
 import { formatSalaryRange } from "@/lib/matching/units";
-import { identityIsVerified } from "@/lib/profile/identity-outcome";
 import { TEAMS_LOCKED_MESSAGE, TEAMS_MY_WORK_HOME } from "@/lib/products/routing";
 import { cn } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
@@ -52,7 +52,6 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
   const invitations = state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending");
   const interviewCount = apps.filter((a) => a.nextInterview).length;
   const recommendations = homeRecommendations(candidate, 3);
-  const verified = identityIsVerified(candidate.identityVerification);
   const employments = await listEmploymentsForUser(user.id, { candidateId: candidate.id });
   const workplaces = employments.filter((item) => item.status === "active" || item.status === "onboarding");
   const employeeIds = new Set(employments.map((item) => item.id));
@@ -113,26 +112,20 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
 
   return (
     <div className="@container space-y-5">
-      {!verified ? (
-        <Link
-          href="/candidate/verify/identity"
-          className="verify-reminder animate-skeleton flex items-center gap-3 rounded-2xl border border-warning-fg/40 bg-warning-bg px-4 py-3 text-warning-fg"
-        >
-          <span className="verify-reminder-dot animate-skeleton size-2.5 shrink-0 rounded-full bg-warning-fg" aria-hidden />
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold">Verify your account</span>
-            <span className="block text-sm text-warning-fg/90">Identity is not confirmed yet. A provider has to approve it before employers see it as verified.</span>
-          </span>
-          <span className="ml-auto shrink-0 text-sm font-semibold">Verify</span>
-        </Link>
-      ) : null}
-
-      <header>
-        <p className="text-sm font-medium text-primary">Job search</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-navy">
-          {greeting}, {firstName} <span aria-hidden>👋</span>
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">Your next opportunity starts here. Here&apos;s what&apos;s happening with your career.</p>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-primary">Job search</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-navy">
+            {greeting}, {firstName} <span aria-hidden>👋</span>
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">Your next opportunity starts here. Here&apos;s what&apos;s happening with your career.</p>
+        </div>
+        <Button asChild variant="secondary">
+          <Link href="/candidate/profile">
+            <UserRound aria-hidden />
+            View your profile
+          </Link>
+        </Button>
       </header>
 
       {teamsLocked ? (

@@ -1,8 +1,30 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { AccountVerificationTone } from "@/lib/profile/verification-centre";
 import { cn } from "@/lib/utils";
+
+const VerificationToneContext = createContext<AccountVerificationTone | null>(null);
+
+export function VerificationToneProvider({ tone, children }: { tone: AccountVerificationTone | null; children: React.ReactNode }) {
+  return <VerificationToneContext.Provider value={tone}>{children}</VerificationToneContext.Provider>;
+}
+
+export function useVerificationTone() {
+  return useContext(VerificationToneContext);
+}
+
+const VERIFY_TONE: Record<AccountVerificationTone, { mark: string; markOnDark: string; label: string }> = {
+  incomplete: { mark: "text-danger-fg", markOnDark: "text-[#e8b0b4]", label: "Not verified" },
+  partial: { mark: "text-warning-fg", markOnDark: "text-[#e6c98a]", label: "Verification in progress" },
+  complete: { mark: "text-positive-fg", markOnDark: "text-[#9dcec4]", label: "Fully verified" },
+};
+
+export function verifyToneStyle(tone: AccountVerificationTone | null) {
+  return tone ? VERIFY_TONE[tone] : null;
+}
 
 /** The candidate's Me section: profile editing and account tools. */
 export const ME_VIEWS = [
@@ -17,12 +39,14 @@ export const ME_VIEWS = [
 /** Contextual secondary navigation inside a primary destination (e.g. Talent → Applicants | Talent pool, Schedule → Roster | Timesheets). */
 export function SectionSubnav({ items, label, className }: { items: { href: string; label: string; badge?: number }[]; label: string; className?: string }) {
   const pathname = usePathname();
+  const verificationTone = useVerificationTone();
   // Longest matching href wins, so a nested page highlights only its own item.
   const activeHref = items.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav aria-label={label} className={cn("relative mb-6 flex gap-1 overflow-x-auto rounded-xl border border-border/70 bg-surface/60 px-1.5 pt-1.5 backdrop-blur-sm", className)}>
       {items.map((i) => {
         const active = i.href === activeHref;
+        const tone = i.href === "/candidate/verify" ? verifyToneStyle(verificationTone) : null;
         return (
           <Link
             key={i.href}
@@ -35,7 +59,8 @@ export function SectionSubnav({ items, label, className }: { items: { href: stri
                 : "border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
             )}
           >
-            {i.label}
+            <span className={tone?.mark}>{i.label}</span>
+            {tone ? <span className="sr-only">, {tone.label}</span> : null}
             {i.badge ? <span className="rounded-md bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg tabular-nums">{i.badge}<span className="sr-only"> waiting</span></span> : null}
           </Link>
         );

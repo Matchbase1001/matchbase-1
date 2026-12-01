@@ -89,6 +89,25 @@ export function identityCentreLabel(record: Candidate["identityVerification"], p
   return { label: "Not started", tone: "outline" as const };
 }
 
+/** Colour of the candidate Verify navigation item. */
+export type AccountVerificationTone = "incomplete" | "partial" | "complete";
+
+/**
+ * Incomplete until a verification step is finished.
+ * Partial once identity, an employer-confirmed role, or an issuer-verified qualification is done, but not all three.
+ * Complete matches Fully verified: identity, one employer-confirmed role, and one issuer-verified qualification.
+ */
+export function accountVerificationTone(input: Parameters<typeof passportCounts>[0]): AccountVerificationTone {
+  const counts = passportCounts(input);
+  const identityDone = counts.identity === "verified";
+  const employmentDone = counts.employment.employerVerified > 0;
+  const qualificationsDone = counts.qualificationsVerified > 0;
+  const done = [identityDone, employmentDone, qualificationsDone].filter(Boolean).length;
+  if (done === 3) return "complete";
+  if (done > 0 || counts.skillsConfirmed > 0) return "partial";
+  return "incomplete";
+}
+
 export function passportCounts(input: {
   experience: readonly ExperienceEntry[];
   qualifications: readonly QualificationFact[];
