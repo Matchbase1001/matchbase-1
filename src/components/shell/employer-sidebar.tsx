@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Clock,
   CreditCard,
+  BadgeCheck,
   LayoutDashboard,
   Lock,
   MessagesSquare,
@@ -34,6 +35,7 @@ export type NavKey =
   | "candidates"
   | "talent-pool"
   | "messages"
+  | "verify"
   | "notifications"
   | "interviews"
   | "analytics"
@@ -74,6 +76,7 @@ const ITEMS: Record<ProductId, NavItem[]> = {
     { key: "candidates", label: "Applicants", icon: UsersRound, activePrefixes: ["/employer/talent-pool", "/employer/candidates"] },
     { key: "interviews", label: "Interviews", icon: CalendarDays },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages", exact: true },
+    { key: "verify", label: "Verify", icon: BadgeCheck, href: "/employer/verification", activePrefixes: ["/employer/verification"] },
   ],
   teams: [
     { key: "teams-home", label: "Home", icon: LayoutDashboard, href: "/employer/teams" },

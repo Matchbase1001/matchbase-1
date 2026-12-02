@@ -1,22 +1,16 @@
-import type { Candidate, ExperienceEntry, QualificationFact, SkillOffer } from "@/lib/domain/types";
+import type { Candidate, ExperienceEntry } from "@/lib/domain/types";
 import { identityIsVerified } from "@/lib/profile/identity-outcome";
 import { passportCounts } from "@/lib/profile/verification-centre";
 
 /** Explains what has actually been confirmed. It is not a trust score. */
 export function WorkPassportSummary({
   experience,
-  qualifications,
-  skills,
-  skillOffers,
   identity,
 }: {
   experience: readonly ExperienceEntry[];
-  qualifications: readonly QualificationFact[];
-  skills: readonly string[];
-  skillOffers?: readonly SkillOffer[];
   identity?: Candidate["identityVerification"];
 }) {
-  const counts = passportCounts({ experience, qualifications, skills, skillOffers, identity });
+  const counts = passportCounts({ experience, identity });
   const identityVerified = identityIsVerified(identity);
   const employment = counts.employment;
   return (
@@ -33,19 +27,6 @@ export function WorkPassportSummary({
           <dd>
             {employment.employerVerified} employer-verified · {employment.partial} partly confirmed · {employment.documentsReviewed} documents reviewed · {employment.candidateProvided} candidate-provided
             {employment.awaiting ? ` · ${employment.awaiting} in progress` : ""}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Qualifications</dt>
-          <dd>
-            {counts.qualificationsVerified} issuer verified · {counts.qualificationsUploaded} evidence uploaded · {Math.max(0, counts.qualificationRecords - counts.qualificationsVerified - counts.qualificationsUploaded - counts.qualificationsExpired)} candidate-provided
-            {counts.qualificationsExpired ? ` · ${counts.qualificationsExpired} expired` : ""}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Skills</dt>
-          <dd>
-            {counts.skillsConfirmed} employer-confirmed · {counts.skillsSupported} supported by verified employment · {counts.skillsDeclared} candidate-declared
           </dd>
         </div>
       </dl>

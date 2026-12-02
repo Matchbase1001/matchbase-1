@@ -102,7 +102,7 @@ export default async function SettingsPage() {
             <div className="mt-4 flex flex-wrap items-center gap-3">
               {verificationStatus(ctx.org) !== "business_verified" ? (
                 <Button asChild size="sm">
-                  <Link href={FULLY_VERIFY_HREF}>Fully verify your account</Link>
+                  <Link href={FULLY_VERIFY_HREF}>Verify your business</Link>
                 </Button>
               ) : null}
               <p className="text-xs text-muted-foreground">To change your ABN or legal name, contact Matchbase Support from an authorised representative.</p>

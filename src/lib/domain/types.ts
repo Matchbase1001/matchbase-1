@@ -113,6 +113,8 @@ export interface OrganisationVerification {
   aiAssessment?: VerificationAiAssessment;
   /** Evidence packs submitted via Fully verify your account. */
   submissions?: VerificationSubmission[];
+  /** Guided business-verification application. Progress is resumed from here. */
+  application?: BusinessVerificationApplication;
   /** Summary of the ABR answer at the time of the check. */
   abr?: {
     result: "active" | "inactive" | "not_found" | "unavailable";
@@ -121,6 +123,83 @@ export interface OrganisationVerification {
     abnStatus?: string;
     businessNames?: string[];
   };
+}
+
+export type EmployerRelationship =
+  | "owner"
+  | "director"
+  | "sole_trader"
+  | "manager"
+  | "hr"
+  | "authorised_representative"
+  | "other";
+
+export type AuthorityPathway = "existing_org" | "owner_director" | "sole_trader" | "staff";
+
+/** Saved progress for the employer Verify workflow. Never itself a pass. */
+export interface BusinessVerificationApplication {
+  updatedAt: ISODate;
+  step: 1 | 2 | 3 | 4 | 5;
+  submittedAt?: ISODate;
+  business?: {
+    abn: string;
+    tradingName: string;
+    address: string;
+    confirmed: boolean;
+    lookupResult: "active" | "inactive" | "not_found" | "unavailable" | "format_invalid";
+    legalName?: string;
+    entityType?: string;
+    abnStatus?: string;
+    businessNames?: string[];
+    gst?: string;
+    registeredFrom?: string;
+    unavailableReason?: string;
+  };
+  person?: {
+    legalName: string;
+    title: string;
+    workEmail: string;
+    phone: string;
+    relationship: EmployerRelationship;
+  };
+  identity?: {
+    status: "not_started" | "unavailable" | "pending" | "passed" | "failed";
+    providerId: string;
+    providerRef?: string;
+    note: string;
+    updatedAt: ISODate;
+  };
+  authority?: {
+    pathway: AuthorityPathway;
+    status: AuthorityCheckStatus;
+    note: string;
+    existingOrgId?: ID;
+    existingOrgName?: string;
+    accessRequestId?: ID;
+    evidenceNote?: string;
+  };
+}
+
+/**
+ * A request to join an organisation that already holds a verified ABN.
+ * Approval adds a membership. It never transfers or duplicates the organisation.
+ */
+export interface OrganisationAccessRequest {
+  id: ID;
+  abn: string;
+  targetOrgId: ID;
+  requesterUserId: ID;
+  requesterOrgId: ID;
+  relationship: EmployerRelationship;
+  legalName: string;
+  workEmail: string;
+  status: "pending" | "approved" | "rejected";
+  /** Role granted on approval. Never owner. */
+  grantedRole?: Exclude<OrgRole, "owner">;
+  createdAt: ISODate;
+  decidedBy?: ID;
+  decidedAt?: ISODate;
+  note?: string;
 }
 
 export type VerificationMethod = "domain_email" | "business_documents" | "director_identity" | "address_proof" | "manual_review";

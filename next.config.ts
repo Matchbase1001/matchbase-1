@@ -20,6 +20,7 @@ const nextConfig: NextConfig = {
     // The candidate routes also pass through the proxy, whose default is 10 MB.
     serverActions: { bodySizeLimit: "12mb" },
     proxyClientMaxBodySize: "12mb",
+    agentUpgrade: "security",
   },
   turbopack: {
     rules: {

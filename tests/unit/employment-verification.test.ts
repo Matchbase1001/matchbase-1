@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decideExternalVerification, employerContactError, isSelfVerification } from "@/lib/profile/employment-decision";
 import { shareableVerification } from "@/lib/profile/passport";
-import { IDENTITY_VERIFICATION, passportCounts, qualificationCentreStatus, skillCentreLevels } from "@/lib/profile/verification-centre";
+import { accountVerificationTone, IDENTITY_VERIFICATION, passportCounts } from "@/lib/profile/verification-centre";
 import { createVerificationSecret, hashVerificationSecret, verificationSecretsMatch } from "@/lib/profile/verification-token";
 
 describe("external employment verification", () => {
@@ -35,33 +35,23 @@ describe("external employment verification", () => {
     expect(isSelfVerification(undefined, "user_1")).toBe(false);
   });
 
-  it("does not treat an upload, a typed skill, or a missing identity provider as verified", () => {
+  it("treats a missing identity provider as not verified, and fully verified as identity plus one role", () => {
     expect(IDENTITY_VERIFICATION.status).toBe("not_available");
-    expect(qualificationCentreStatus({ source: "evidence_uploaded", document: { storageKey: "c/a.pdf", fileName: "a.pdf", mimeType: "application/pdf", sizeBytes: 1, uploadedAt: "2026-01-01" } })).toBe("evidence_uploaded");
-    expect(qualificationCentreStatus({ source: "self_reported", expiresAt: "2020-01-01" })).toBe("expired");
-    const skills = skillCentreLevels({
-      skills: ["Barista", "Cash handling"],
-      experience: [
-        {
-          id: "exp_1",
-          title: "Retail Assistant",
-          employer: "Northwind",
-          industry: "Retail",
-          startDate: "2024-01-01",
-          responsibilities: "Register",
-          source: "employer_confirmed",
-          skills: ["Cash handling"],
-          verification: { status: "verified", method: "matchbase_employer" },
-        },
-      ],
-      skillOffers: [{ id: "sk_1", name: "Barista", confirmedByUserId: "u", confirmedByName: "Pat", at: "2026-01-01", acceptedAt: "2026-01-02" }],
-    });
-    expect(skills.find((skill) => skill.name === "Barista")?.level).toBe("employer_confirmed");
-    expect(skills.find((skill) => skill.name === "Cash handling")?.level).toBe("supported_by_employment");
-    const counts = passportCounts({ experience: [], qualifications: [], skills: ["Barista"], skillOffers: [] });
-    expect(counts.identity).toBe("not_available");
-    expect(counts.qualificationsVerified).toBe(0);
-    expect(counts.skillsDeclared).toBe(1);
+    const open = passportCounts({ experience: [] });
+    expect(open.identity).toBe("not_available");
+    expect(accountVerificationTone({ experience: [] })).toBe("incomplete");
+    const role = {
+      id: "exp_1",
+      title: "Retail Assistant",
+      employer: "Northwind",
+      industry: "Retail",
+      startDate: "2024-01-01",
+      responsibilities: "Register",
+      source: "employer_confirmed" as const,
+      verification: { status: "verified" as const, method: "matchbase_employer" as const },
+    };
+    expect(accountVerificationTone({ experience: [role] })).toBe("partial");
+    expect(accountVerificationTone({ experience: [role], identity: { status: "verified", providerId: "persona", updatedAt: "2026-01-01" } })).toBe("complete");
   });
 
   it("keeps employer contact, the link secret, and the uploaded file off the shared profile", () => {

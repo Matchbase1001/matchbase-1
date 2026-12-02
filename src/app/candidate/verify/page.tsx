@@ -14,17 +14,17 @@ const POINTS = [
   {
     icon: UserRound,
     title: "What gets verified?",
-    body: "Your identity, employment roles and qualifications can be confirmed and stored on your profile.",
+    body: "Your identity and employment roles can be confirmed and stored on your profile.",
   },
   {
     icon: Layers,
     title: "How it helps you",
-    body: "Confirmed roles can support the skills you list, so employers can see real, proven experience.",
+    body: "Confirmed roles show employers the experience you have actually held.",
   },
   {
     icon: ClipboardCheck,
     title: "Important to know",
-    body: "It is not a score and does not rate your performance. Your profile is fully verified when your identity, one role and one qualification are confirmed.",
+    body: "It is not a score and does not rate your performance. Your profile is fully verified when your identity and one role are confirmed.",
   },
 ];
 
@@ -34,15 +34,11 @@ export default async function VerifyAccountPage() {
   const identity = identityCentreLabel(candidate.identityVerification, providerReady);
   const counts = passportCounts({
     experience: candidate.experience,
-    qualifications: candidate.qualifications,
-    education: candidate.education,
-    skills: candidate.skills,
-    skillOffers: candidate.skillOffers,
     identity: candidate.identityVerification,
   });
   const employment = counts.employment;
   const identityVerified = identityIsVerified(candidate.identityVerification);
-  const complete = identityVerified && employment.employerVerified > 0 && counts.qualificationsVerified > 0;
+  const complete = identityVerified && employment.employerVerified > 0;
   const identityState: PreviewState = identityVerified ? "done" : identity.label === "In progress" || identity.label === "Processing" ? "progress" : "open";
   const checks: VerificationCheck[] = [
     {
@@ -59,28 +55,12 @@ export default async function VerifyAccountPage() {
       status: employment.employerVerified ? `${employment.employerVerified} employer verified` : "No roles verified",
       tone: employment.employerVerified ? "positive" : "outline",
     },
-    {
-      href: "/candidate/verify/qualifications",
-      title: "Qualifications",
-      detail: "An issuer confirms a certificate or licence. Uploading a file does not verify it.",
-      status: counts.qualificationsVerified ? `${counts.qualificationsVerified} verified` : "None verified",
-      tone: counts.qualificationsVerified ? "positive" : "outline",
-    },
-    {
-      href: "/candidate/verify/skills",
-      title: "Skills",
-      detail: "See which skills you declared and which an employer has confirmed.",
-      status: counts.skillsConfirmed ? `${counts.skillsConfirmed} employer confirmed` : "Candidate declared",
-      tone: counts.skillsConfirmed ? "positive" : "outline",
-    },
   ];
   const status = statusLine({
     complete,
     identityVerified,
     identityLabel: identity.label,
     roles: employment.employerVerified,
-    qualifications: counts.qualificationsVerified,
-    skills: counts.skillsConfirmed,
   });
 
   return (
@@ -123,7 +103,6 @@ export default async function VerifyAccountPage() {
           identity={identityState}
           identityLabel={identityState === "done" ? "Verified" : identityState === "progress" ? (identity.label === "Processing" ? "Processing" : "In progress") : identity.label === "Unsuccessful" ? "Unsuccessful" : "Not verified"}
           employment={employment.employerVerified > 0 ? "done" : "open"}
-          qualifications={counts.qualificationsVerified > 0 ? "done" : "open"}
         />
       </div>
       </div>
@@ -137,12 +116,10 @@ function VerifyPreview({
   identity,
   identityLabel,
   employment,
-  qualifications,
 }: {
   identity: PreviewState;
   identityLabel: string;
   employment: PreviewState;
-  qualifications: PreviewState;
 }) {
   return (
     <div className="relative mx-auto w-full max-w-sm px-3 pt-6 @2xl:max-w-none" aria-hidden>
@@ -167,7 +144,6 @@ function VerifyPreview({
         <ul className="mt-6 space-y-3.5">
           <PreviewRow label="Identity" state={identity} status={identityLabel} />
           <PreviewRow label="Employment" state={employment} status={employment === "done" ? "Verified" : "Not verified"} />
-          <PreviewRow label="Qualifications" state={qualifications} status={qualifications === "done" ? "Verified" : "Not verified"} />
         </ul>
       </div>
     </div>
@@ -204,21 +180,15 @@ function statusLine({
   identityVerified,
   identityLabel,
   roles,
-  qualifications,
-  skills,
 }: {
   complete: boolean;
   identityVerified: boolean;
   identityLabel: string;
   roles: number;
-  qualifications: number;
-  skills: number;
 }) {
-  if (complete) return "Identity, at least one role, and at least one qualification are confirmed.";
+  if (complete) return "Identity and at least one role are confirmed.";
   const identity =
     identityVerified ? "Identity is confirmed" : identityLabel === "In progress" || identityLabel === "Processing" ? "Identity is in progress" : identityLabel === "Unsuccessful" ? "The identity check was unsuccessful" : "Identity is not confirmed";
   const role = roles ? `${roles} ${roles === 1 ? "role is" : "roles are"} confirmed` : "no roles are confirmed";
-  const qualification = qualifications ? `${qualifications} ${qualifications === 1 ? "qualification is" : "qualifications are"} confirmed` : "no qualifications are confirmed";
-  const skill = skills ? `${skills} ${skills === 1 ? "skill is" : "skills are"} confirmed by an employer` : "skills are still as you declared them";
-  return `${identity}. ${role[0].toUpperCase()}${role.slice(1)}, ${qualification}, and ${skill}.`;
+  return `${identity}. ${role[0].toUpperCase()}${role.slice(1)}.`;
 }

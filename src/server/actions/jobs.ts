@@ -336,6 +336,10 @@ export async function setMarketplaceVisibility(jobId: string, visible: boolean):
       ctx,
       db().jobs.find((j) => j.id === jobId),
     );
+    if (visible) {
+      assertCanPublishPublicly(ctx);
+      if (job.status !== "open") throw new UserFacingError("Only a published job can be shown publicly. Publish it after the business is verified.");
+    }
     job.marketplaceVisible = visible;
     commit();
     revalidatePath(`/employer/jobs/${job.id}`, "layout");

@@ -30,6 +30,8 @@ interface AbrJson {
   EntityName?: string;
   EntityTypeName?: string;
   BusinessName?: string[] | null;
+  Gst?: string | null;
+  AbnStatusEffectiveFrom?: string | null;
   Message?: string;
 }
 
@@ -55,6 +57,8 @@ export function parseAbrResponse(abn: string, body: string): AbnLookup {
     entityType: data.EntityTypeName?.trim() ?? "",
     abnStatus: data.AbnStatus?.trim() || "Unknown",
     businessNames: (data.BusinessName ?? []).map((n) => n.trim()).filter(Boolean),
+    ...(data.Gst?.trim() ? { gst: data.Gst.trim() } : {}),
+    ...(data.AbnStatusEffectiveFrom?.trim() ? { registeredFrom: data.AbnStatusEffectiveFrom.trim() } : {}),
   };
   return { result: record.abnStatus.toLowerCase() === "active" ? "active" : "inactive", record };
 }

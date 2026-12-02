@@ -51,10 +51,6 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     if (candidate) {
       verificationTone = accountVerificationTone({
         experience: candidate.experience,
-        qualifications: candidate.qualifications,
-        education: candidate.education,
-        skills: candidate.skills,
-        skillOffers: candidate.skillOffers,
         identity: candidate.identityVerification,
       });
     }
@@ -107,10 +103,6 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     if (candidate) {
       verificationTone = accountVerificationTone({
         experience: candidate.experience,
-        qualifications: candidate.qualifications,
-        education: candidate.education,
-        skills: candidate.skills,
-        skillOffers: candidate.skillOffers,
         identity: candidate.identityVerification,
       });
     }

@@ -27,7 +27,11 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
         <PageHeader
           eyebrow="Hiring"
           title="Finish your draft"
-          description="Pick up where you left off. Save at any step, or publish when it's ready."
+          description={
+            canPublishPublicly(ctx.org)
+              ? "Pick up where you left off. Save at any step, or post it as an active job when it's ready."
+              : "Pick up where you left off and save this draft. Business verification is required before it can be posted as an active job."
+          }
           breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: "Drafts", href: "/employer/jobs?status=draft" }, { label: draft.title }]}
         />
         <NewJobWizard
@@ -69,7 +73,11 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
       <PageHeader
         eyebrow="Hiring"
         title="Shape the role"
-        description="Define the job, then what matters for it. Matching starts as soon as applications arrive."
+        description={
+          canPublishPublicly(ctx.org)
+            ? "Define the job, then what matters for it. Matching starts as soon as applications arrive."
+            : "Define the job and save it as a draft. Business verification is required before it can be posted as an active job."
+        }
         breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: "New job" }]}
       />
       {jobs.length && !source ? (

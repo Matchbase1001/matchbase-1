@@ -23,9 +23,9 @@ export function canActAsVerifiedOrganisation(org: Pick<Organisation, "verificati
 }
 
 export const PUBLISH_BLOCKED_MESSAGE =
-  "Your job is saved and ready to preview. Fully verify your account to publish your job and connect with candidates.";
+  "This job stays a draft until your business is verified. You can keep editing it now. It can be posted as an active job only after verification is approved.";
 
-export const PUBLISH_BLOCKED_HEADING = "Fully verify your account to publish";
+export const PUBLISH_BLOCKED_HEADING = "Verification is required to post an active job";
 
 export const FULLY_VERIFY_HREF = "/employer/verification";
 
@@ -35,20 +35,20 @@ export const VERIFICATION_LABELS: Record<
   { label: string; tone: "neutral" | "positive" | "warning" | "danger" | "primary"; description: string }
 > = {
   unverified: {
-    label: "Employer account — Verification pending",
+    label: "Employer account — Verification required",
     tone: "neutral",
-    description: "Explore Matchbase and save job drafts. Publishing and contacting candidates need employer verification.",
+    description: "Business verification is required before you can post an active job. You can still create and save drafts.",
   },
   pending_review: {
     label: "Employer account — Under review",
     tone: "warning",
-    description: "We're reviewing your authority to represent this business. You can save drafts in the meantime.",
+    description: "We're reviewing your business. Drafts can be saved now. Active jobs stay closed until verification is approved.",
   },
   abn_validated: {
     label: "Employer account — ABN checked",
     tone: "primary",
     description:
-      "Your ABN is active on the ABR and the name matches. Fully verify your account with documents or company email before publishing or contacting candidates.",
+      "Your ABN is active and the name matches. Verification is still required before you can post an active job. Drafts can be saved now.",
   },
   business_verified: {
     label: "Verified organisation",
@@ -58,7 +58,7 @@ export const VERIFICATION_LABELS: Record<
   restricted: {
     label: "Restricted",
     tone: "danger",
-    description: "Publishing and organisation outreach are paused until we can confirm your business details.",
+    description: "Posting active jobs is paused until we can confirm your business. Drafts can still be saved.",
   },
 };
 

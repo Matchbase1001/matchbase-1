@@ -83,7 +83,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
               <p className="text-sm text-muted-foreground">{vLabel.description}</p>
             </div>
             <Button asChild variant="secondary">
-              <Link href={FULLY_VERIFY_HREF}>Fully verify your account</Link>
+              <Link href={FULLY_VERIFY_HREF}>Verify your business</Link>
             </Button>
           </CardContent>
         </Card>

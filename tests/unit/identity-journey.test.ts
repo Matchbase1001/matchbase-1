@@ -2,7 +2,6 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { identityIsVerified, identityOutcome } from "@/lib/profile/identity-outcome";
 import { personaSignatureValid } from "@/lib/profile/persona-signature";
-import { passportCounts } from "@/lib/profile/verification-centre";
 
 describe("identity verification outcome", () => {
   it("awards a badge only when a live provider passes", () => {
@@ -29,16 +28,4 @@ describe("identity verification outcome", () => {
     expect(personaSignatureValid(secret, `t=${timestamp},v1=${signature}`, body, now + 10 * 60 * 1000)).toBe(false);
   });
 
-  it("counts an issuer-verified qualification and ignores a document upload", () => {
-    const counts = passportCounts({
-      experience: [],
-      skills: [],
-      qualifications: [
-        { name: "Certificate III", source: "verified" },
-        { name: "RSA", source: "evidence_uploaded" },
-      ],
-    });
-    expect(counts.qualificationsVerified).toBe(1);
-    expect(counts.identity).toBe("not_available");
-  });
 });

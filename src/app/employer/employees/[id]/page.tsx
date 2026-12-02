@@ -14,7 +14,6 @@ import {
 } from "@/components/workforce/team-member-panels";
 import { employerNameMatches } from "@/lib/profile/passport";
 import { employeePhotoSrcs } from "@/lib/workforce/employee-photo";
-import { suggestSkillsFromText } from "@/lib/profile/skill-suggestions";
 import { resolveTeamDetailTab, visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
 import { getActivePayrollProvider } from "@/lib/payroll/provider";
 import { requireEmployer } from "@/server/auth/session";
@@ -96,21 +95,11 @@ export default async function TeamMemberPage({
     employee.status === "active" && passportCandidate
       ? passportCandidate.experience
           .filter((entry) => employerNameMatches(ctx.org.name, entry.employer))
-          .map((entry) => {
-            const skills = [...(entry.skills ?? []), ...employee.skills, ...suggestSkillsFromText(`${entry.responsibilities}\n${entry.achievements ?? ""}`)];
-            const seen = new Set<string>();
-            return {
-              id: entry.id,
-              title: entry.title,
-              employer: entry.employer,
-              skills: skills.filter((skill) => {
-                const key = skill.toLowerCase();
-                if (seen.has(key)) return false;
-                seen.add(key);
-                return true;
-              }),
-            };
-          })
+          .map((entry) => ({
+            id: entry.id,
+            title: entry.title,
+            employer: entry.employer,
+          }))
       : [];
 
   const inv =

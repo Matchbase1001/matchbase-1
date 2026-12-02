@@ -131,10 +131,7 @@ export function CandidateProfileView({
   const counts = editable
     ? passportCounts({
         experience: candidate.experience,
-        qualifications: candidate.qualifications,
-        education: candidate.education,
-        skills: candidate.skills,
-        skillOffers: candidate.skillOffers,
+        identity: candidate.identityVerification,
       })
     : null;
   const body = (
@@ -144,7 +141,7 @@ export function CandidateProfileView({
         <Link href="/candidate/verify" className="block rounded-xl border border-border bg-surface p-4 text-sm hover:border-border-strong">
           <p className="font-medium">Verification</p>
           <p className="mt-1 text-muted-foreground">
-            {identityIsVerified(candidate.identityVerification) ? "Identity verified" : "Identity not verified"} · {counts.employment.employerVerified} employer-verified roles · {counts.qualificationsVerified} verified qualifications · {counts.skillsConfirmed} employer-confirmed skills
+            {identityIsVerified(candidate.identityVerification) ? "Identity verified" : "Identity not verified"} · {counts.employment.employerVerified} employer-verified roles
           </p>
         </Link>
       ) : null}

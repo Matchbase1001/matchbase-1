@@ -45,7 +45,11 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
       <PageHeader
         eyebrow="Hiring"
         title="Jobs that move the needle"
-        description="Open roles, drafts waiting to publish, and live matching outcomes — all in one place."
+        description={
+          canPublishPublicly(ctx.org)
+            ? "Open roles, drafts waiting to publish, and live matching outcomes — all in one place."
+            : "Business verification is required before a job can be posted as active. You can still create and save drafts."
+        }
         actions={
           ctx.can("jobs:create") ? (
             <Button asChild>

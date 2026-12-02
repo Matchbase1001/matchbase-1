@@ -17,6 +17,7 @@ import type {
   OrgMember,
   Organisation,
   OrganisationClaim,
+  OrganisationAccessRequest,
   PermissionSet,
   SavedFilter,
   Shortlist,
@@ -70,6 +71,8 @@ export interface DemoState {
   organisations: Organisation[];
   /** Pending/resolved organisation representation claims (non-exclusive). */
   organisationClaims?: OrganisationClaim[];
+  /** Requests to join an organisation that already verified an ABN. */
+  organisationAccessRequests?: OrganisationAccessRequest[];
   members: OrgMember[];
   permissionSets: PermissionSet[];
   /** Owner-facing access reconciliation queue (built-in set migrations). */

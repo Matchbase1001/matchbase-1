@@ -6,7 +6,6 @@ import { WorkPassportSummary } from "@/components/candidate/work-passport-summar
 import { ConfirmEmployment } from "@/components/employer/confirm-employment";
 import { ResumeButton } from "@/components/applications/resume-button";
 import { employerNameMatches } from "@/lib/profile/passport";
-import { suggestSkillsFromText } from "@/lib/profile/skill-suggestions";
 import { formatDate } from "@/lib/utils";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
@@ -25,7 +24,6 @@ export default async function ApplicantProfilePage({ params }: PageProps<"/emplo
   if (!candidate) notFound();
   const resume = resumeFor(app, candidate);
   const employed = (state.employees ?? []).some((employee) => employee.orgId === ctx.org.id && employee.candidateId === candidate.id && employee.status === "active");
-  const employee = (state.employees ?? []).find((item) => item.orgId === ctx.org.id && item.candidateId === candidate.id && item.status === "active");
   const roles = employed
     ? candidate.experience
         .filter((entry) => employerNameMatches(ctx.org.name, entry.employer))
@@ -33,7 +31,6 @@ export default async function ApplicantProfilePage({ params }: PageProps<"/emplo
           id: entry.id,
           title: entry.title,
           employer: entry.employer,
-          skills: unique([...(entry.skills ?? []), ...(employee?.skills ?? []), ...suggestSkillsFromText(`${entry.responsibilities}\n${entry.achievements ?? ""}`)]),
         }))
     : [];
 
@@ -64,7 +61,7 @@ export default async function ApplicantProfilePage({ params }: PageProps<"/emplo
           />
         </div>
       </div>
-      <WorkPassportSummary experience={candidate.experience} qualifications={candidate.qualifications} skills={candidate.skills} skillOffers={candidate.skillOffers} identity={candidate.identityVerification} />
+      <WorkPassportSummary experience={candidate.experience} identity={candidate.identityVerification} />
       <CandidateProfileView
         candidate={candidate}
         email={candidate.email}
@@ -75,14 +72,4 @@ export default async function ApplicantProfilePage({ params }: PageProps<"/emplo
       <ConfirmEmployment candidateId={candidate.id} roles={roles} />
     </div>
   );
-}
-
-function unique(values: string[]) {
-  const seen = new Set<string>();
-  return values.filter((value) => {
-    const key = value.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }

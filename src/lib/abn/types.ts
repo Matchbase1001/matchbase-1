@@ -7,6 +7,9 @@ export interface AbrRecord {
   /** As reported by the ABR, e.g. "Active" or "Cancelled". */
   abnStatus: string;
   businessNames: string[];
+  /** Present only when the ABR returned it. */
+  gst?: string;
+  registeredFrom?: string;
 }
 
 /** The outcome of checking an ABN. Only "active" comes from a successful registry answer. */

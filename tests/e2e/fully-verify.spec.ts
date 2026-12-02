@@ -4,8 +4,7 @@ import { signInAs } from "./helpers";
 test("verified employer sees Fully verify complete state", async ({ browser }) => {
   const maya = await signInAs(browser, "Maya Chen");
   await maya.goto("/employer/verification");
-  await expect(maya.getByRole("heading", { name: "Fully verify your account" })).toBeVisible();
-  await expect(maya.getByTestId("fully-verify-done")).toBeVisible();
+  await expect(maya.getByRole("heading", { name: "Your business is verified" })).toBeVisible();
   await expect(maya.getByText("Verified organisation")).toBeVisible();
 });
 

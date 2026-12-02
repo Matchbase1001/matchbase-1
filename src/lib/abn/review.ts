@@ -66,6 +66,10 @@ export function reviewOutcome(
       confirmedName: previous?.confirmedName,
       matchKind: previous?.matchKind,
       abr: previous?.abr,
+      application: previous?.application,
+      submissions: previous?.submissions,
+      domainEmail: previous?.domainEmail,
+      domainEmailVerifiedAt: previous?.domainEmailVerifiedAt,
       identityCheck:
         target === "business_verified"
           ? { status: "passed", updatedAt: nowIso, note: "Passed via Matchbase staff review" }

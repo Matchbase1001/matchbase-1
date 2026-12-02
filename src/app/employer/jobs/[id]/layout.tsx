@@ -50,7 +50,13 @@ export default async function JobLayout({ children, params }: LayoutProps<"/empl
       {job.status === "draft" ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-subtle px-4 py-3 text-sm" data-testid="draft-banner">
           <p>
-            <span className="font-medium">This job is a draft.</span> <span className="text-muted-foreground">Only your team can see it. Finish it and publish when it&apos;s ready.</span>
+            <span className="font-medium">This job is a draft.</span>{" "}
+            <span className="text-muted-foreground">
+              Only your team can see it.
+              {canPublishPublicly(ctx.org)
+                ? " Finish it and post it as an active job when it's ready."
+                : " Business verification is required before it can be posted as an active job."}
+            </span>
           </p>
           {ctx.can("jobs:edit") ? (
             <Button asChild size="sm">

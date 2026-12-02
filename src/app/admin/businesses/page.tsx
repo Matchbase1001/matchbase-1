@@ -29,6 +29,7 @@ export default async function BusinessReviewsPage({ searchParams }: PageProps<"/
   await requirePlatformAdmin();
   const sp = await searchParams;
   const filter: FilterKey = sp.status === "checked" || sp.status === "verified" ? sp.status : "review";
+  const query = (Array.isArray(sp.q) ? sp.q[0] : sp.q ?? "").trim().toLowerCase();
   const state = db();
 
   const counts = Object.fromEntries(
@@ -37,6 +38,16 @@ export default async function BusinessReviewsPage({ searchParams }: PageProps<"/
 
   const orgs = state.organisations
     .filter((o) => (FILTERS[filter].statuses as VerificationStatus[]).includes(verificationStatus(o)))
+    .filter((o) => {
+      if (!query) return true;
+      const owner = state.members.find((member) => member.orgId === o.id && member.role === "owner");
+      const ownerUser = owner ? state.users.find((user) => user.id === owner.userId) : undefined;
+      const haystack = [o.name, o.legalName, o.abn, o.verification?.checkedAbn, o.verification?.application?.person?.legalName, ownerUser?.name, ownerUser?.email]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(query);
+    })
     .sort((a, b) => QUEUE_ORDER.indexOf(verificationStatus(a)) - QUEUE_ORDER.indexOf(verificationStatus(b)) || a.createdAt.localeCompare(b.createdAt));
 
   const ownerOf = (org: Organisation) => {
@@ -51,6 +62,19 @@ export default async function BusinessReviewsPage({ searchParams }: PageProps<"/
         title="Business reviews"
         description="Review Fully verify submissions, AI assessments and evidence. Verifying is the only way an organisation becomes a verified business (unless dual-signal auto-verify already passed). Every decision is recorded in the audit log."
       />
+      <form className="mb-4 flex max-w-md gap-2" action="/admin/businesses">
+        {filter !== "review" ? <input type="hidden" name="status" value={filter} /> : null}
+        <input
+          name="q"
+          defaultValue={Array.isArray(sp.q) ? sp.q[0] : (sp.q ?? "")}
+          placeholder="Search business, ABN or applicant"
+          aria-label="Search verification applications"
+          className="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm"
+        />
+        <button type="submit" className="h-9 rounded-md border border-border px-3 text-sm font-medium">
+          Search
+        </button>
+      </form>
       <nav aria-label="Review status" className="mb-6 flex flex-wrap gap-2">
         {(Object.keys(FILTERS) as FilterKey[]).map((k) => (
           <Link

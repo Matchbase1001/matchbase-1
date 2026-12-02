@@ -224,7 +224,7 @@ export function NewJobWizard({
                     <p className="font-semibold text-[#172b4d] dark:text-foreground">{PUBLISH_BLOCKED_HEADING}</p>
                     <p className="mt-1 text-muted-foreground">{PUBLISH_BLOCKED_MESSAGE}</p>
                     <a href="/employer/verification" className="mt-2 inline-block font-medium text-[#0052cc] hover:underline dark:text-primary">
-                      Fully verify your account
+                      Verify your business
                     </a>
                   </div>
                 ) : canPublish ? (
@@ -264,7 +264,11 @@ export function NewJobWizard({
           ) : null}
         </div>
       </div>
-      <p className="-mt-3 text-right text-xs text-muted-foreground">Not finished? Save a draft and pick it up later from Jobs → Drafts. Drafts stay private.</p>
+      <p className="-mt-3 text-right text-xs text-muted-foreground">
+        {publishBlocked
+          ? "Save this as a draft now. Business verification is required before it can be posted as an active job. Drafts stay private."
+          : "Not finished? Save a draft and pick it up later from Jobs → Drafts. Drafts stay private."}
+      </p>
     </div>
   );
 }

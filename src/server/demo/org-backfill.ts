@@ -1,4 +1,5 @@
 import type { Organisation, Workplace } from "@/lib/domain/types";
+import { ABN_IS_NOT_AUTHORITY } from "@/lib/verification/business";
 import type { DemoState } from "./state";
 
 /** Fictional business details for the demo organisations. The ABNs pass the checksum but aren't real registrations. */
@@ -22,20 +23,67 @@ export const DEMO_BUSINESS_DETAILS: Record<string, { abn?: string; legalName: st
   },
 };
 
+/** Andy's employer account exists so the verification flow can be tried. Signup has checked the ABN; the business is not approved. */
+const FRESH_EMPLOYER_ORG = "org_hybe";
+const HAND_VERIFIED_REASON = "Demo organisation, verified by hand.";
+
+function isAutomaticDemoVerification(org: Organisation) {
+  return org.verification?.status === "business_verified" && org.verification.source === "manual" && org.verification.reason === HAND_VERIFIED_REASON;
+}
+
+/** True until Hybe looks like an account created with an ABN check, or a later review has started. */
+function hybeNeedsSignupRecord(org: Organisation) {
+  const verification = org.verification;
+  if (!verification || isAutomaticDemoVerification(org)) return true;
+  if (verification.application?.submittedAt) return false;
+  if (verification.status === "pending_review" || verification.status === "restricted" || verification.status === "business_verified") return false;
+  return verification.status !== "abn_validated" || !verification.checkedAbn;
+}
+
 /**
- * Gives every organisation a legitimacy state. Demo organisations were checked
- * by hand (business_verified, source manual); anything else starts unverified.
+ * Gives every organisation a legitimacy state. Established demo organisations
+ * were checked by hand. Hybe Collective keeps the ABN check from account creation
+ * and stays short of a verified business, including when older demo data had marked it verified by hand.
  * Runs on seed and on load so saved demo data keeps working without a reseed.
  */
 export function ensureOrgVerification(state: DemoState, now: Date = new Date()): DemoState {
   for (const org of state.organisations) {
+    if (org.id === FRESH_EMPLOYER_ORG) {
+      const details = DEMO_BUSINESS_DETAILS[org.id];
+      if (details) {
+        org.legalName ??= details.legalName;
+        org.workplaces ??= details.workplaces;
+      }
+      if (hybeNeedsSignupRecord(org) && details?.abn) {
+        delete org.abn;
+        org.verification = {
+          status: "abn_validated",
+          source: "abr",
+          checkedAt: org.createdAt,
+          checkedAbn: details.abn,
+          confirmedName: details.legalName,
+          reason: ABN_IS_NOT_AUTHORITY,
+          abr: {
+            result: "active",
+            legalName: details.legalName,
+            entityType: "Australian Private Company",
+            abnStatus: "Active",
+            businessNames: [org.name],
+          },
+          identityCheck: { status: "not_started" },
+          authorityCheck: { status: "pending", method: "awaiting_authority_evidence", updatedAt: org.createdAt },
+          application: org.verification?.application,
+        };
+      }
+      continue;
+    }
     if (org.verification) continue;
     const details = org.isDemo ? DEMO_BUSINESS_DETAILS[org.id] : undefined;
     if (details) {
       org.abn ??= details.abn;
       org.legalName ??= details.legalName;
       org.workplaces ??= details.workplaces;
-      org.verification = { status: "business_verified", source: "manual", checkedAt: org.createdAt, reason: "Demo organisation, verified by hand." };
+      org.verification = { status: "business_verified", source: "manual", checkedAt: org.createdAt, reason: HAND_VERIFIED_REASON };
     } else {
       org.workplaces ??= [];
       org.verification = { status: "unverified", source: "manual", checkedAt: now.toISOString() };
@@ -45,5 +93,5 @@ export function ensureOrgVerification(state: DemoState, now: Date = new Date()):
 }
 
 export function needsOrgVerification(orgs: Organisation[]) {
-  return orgs.some((o) => !o.verification);
+  return orgs.some((org) => !org.verification || (org.id === FRESH_EMPLOYER_ORG && hybeNeedsSignupRecord(org)));
 }

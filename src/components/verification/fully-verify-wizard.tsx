@@ -116,7 +116,7 @@ export function FullyVerifyWizard({
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
           <p>
-            Until Fully verify finishes you can save job drafts, but you can&apos;t publish or contact candidates as {orgName}.
+            Business verification is required before {orgName} can post an active job. You can still create and save drafts.
             {emailDone ? (
               <span className="mt-1 block text-positive-fg">Company email verified{domainEmail ? ` (${domainEmail})` : ""}.</span>
             ) : null}
