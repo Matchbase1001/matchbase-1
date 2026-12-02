@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Search } from "lucide-react";
+import { LayoutGrid, Search } from "lucide-react";
 import { toast } from "sonner";
 import type { Employee } from "@/lib/domain/workforce";
 import { employmentStatusLabel, teamMemberNextAction } from "@/lib/workforce/employment-lifecycle";
@@ -23,7 +23,6 @@ import { Input } from "@/components/ui/form-controls";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
-import { EmployeeCsvImportButton } from "@/components/workforce/employee-csv-import";
 import { MakeEmployeeActiveButton } from "@/components/workforce/make-employee-active-button";
 import { OffboardingFromSelection } from "@/components/workforce/offboarding-wizard";
 
@@ -55,14 +54,21 @@ export function MyTeamTable({
   const tab = parseTeamListTab(sp.get("tab"));
   const q = sp.get("q") ?? "";
   const workplaceId = sp.get("workplaceId") ?? "";
+  const employmentType = sp.get("type") ?? "";
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [pending, start] = useTransition();
   const [adminDetails, setAdminDetails] = useState(false);
 
-  const rows = useMemo(
-    () => filterTeamEmployees(employees, tab, q, workplaceId || undefined),
-    [employees, tab, q, workplaceId],
-  );
+  const employmentTypes = useMemo(() => {
+    const types = new Set<string>();
+    for (const employee of employees) for (const type of employee.employmentTypes) types.add(type);
+    return [...types].sort();
+  }, [employees]);
+  const rows = useMemo(() => {
+    const matched = filterTeamEmployees(employees, tab, q, workplaceId || undefined);
+    if (!employmentType) return matched;
+    return matched.filter((employee) => employee.employmentTypes.includes(employmentType));
+  }, [employees, tab, q, workplaceId, employmentType]);
   const selectedIds = rows.filter((r) => selected[r.id]).map((r) => r.id);
   const allSelected = rows.length > 0 && rows.every((r) => selected[r.id]);
 
@@ -85,6 +91,14 @@ export function MyTeamTable({
     const params = new URLSearchParams(sp.toString());
     if (value) params.set("workplaceId", value);
     else params.delete("workplaceId");
+    setSelected({});
+    router.replace(`${pathname}?${params.toString()}`);
+  }
+
+  function setEmploymentType(value: string) {
+    const params = new URLSearchParams(sp.toString());
+    if (value) params.set("type", value);
+    else params.delete("type");
     setSelected({});
     router.replace(`${pathname}?${params.toString()}`);
   }
@@ -113,10 +127,7 @@ export function MyTeamTable({
 
   return (
     <div className="space-y-4" data-testid="my-team-table">
-      <nav
-        aria-label="Team segments"
-        className="relative flex gap-1 overflow-x-auto rounded-xl border border-border/70 bg-surface/60 px-1.5 pt-1.5 backdrop-blur-sm"
-      >
+      <nav aria-label="Team segments" className="flex gap-2 overflow-x-auto">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -124,24 +135,24 @@ export function MyTeamTable({
             onClick={() => setTab(t.id)}
             aria-current={tab === t.id ? "page" : undefined}
             className={cn(
-              "-mb-px flex shrink-0 items-center gap-1.5 rounded-lg border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors",
+              "shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
               tab === t.id
-                ? "border-primary bg-primary-soft/60 text-foreground"
+                ? "border-primary bg-primary-soft text-foreground shadow-[0_0_0_1px_var(--color-primary)]"
                 : "border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
             )}
           >
-            {t.label} <span className="tabular-nums text-muted-foreground">({t.count})</span>
+            {t.label} <span className="tabular-nums">({t.count})</span>
           </button>
         ))}
       </nav>
 
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5 backdrop-blur-sm">
-        <div className="relative max-w-sm min-w-[12rem] flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-[12rem] flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
-            aria-label="Search team"
-            placeholder="Search"
-            className="pl-8"
+            aria-label="Search team members"
+            placeholder="Search team members..."
+            className="h-10 rounded-xl pl-9"
             defaultValue={q}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -151,7 +162,7 @@ export function MyTeamTable({
             <span className="sr-only">Location</span>
             <select
               aria-label="Filter by location"
-              className="h-9 rounded-md border border-border bg-surface px-2 text-sm text-foreground"
+              className="h-10 rounded-xl border border-border bg-surface px-3 text-sm text-foreground"
               value={workplaceId}
               onChange={(e) => setWorkplace(e.target.value)}
             >
@@ -165,10 +176,25 @@ export function MyTeamTable({
           </label>
         ) : null}
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Checkbox checked={adminDetails} onCheckedChange={(c) => setAdminDetails(c === true)} aria-label="Show admin details" />
-          Admin details
+          <span className="sr-only">Employment type</span>
+          <select
+            aria-label="Filter by employment type"
+            className="h-10 rounded-xl border border-border bg-surface px-3 text-sm text-foreground"
+            value={employmentType}
+            onChange={(e) => setEmploymentType(e.target.value)}
+          >
+            <option value="">All employment types</option>
+            {employmentTypes.map((type) => (
+              <option key={type} value={type}>
+                {employmentTypeLabel([type]).replace(/\b\w/g, (letter) => letter.toUpperCase())}
+              </option>
+            ))}
+          </select>
         </label>
-        <EmployeeCsvImportButton canImport={canFlags.import} />
+        <Button type="button" variant="secondary" className="h-10 rounded-xl px-3" aria-pressed={adminDetails} onClick={() => setAdminDetails((open) => !open)}>
+          <LayoutGrid aria-hidden />
+          Columns
+        </Button>
         {canFlags.offboard && tab !== "former" && selectedIds.length === 1 ? (
           <OffboardingFromSelection
             employeeId={selectedIds[0]!}
@@ -240,12 +266,12 @@ export function MyTeamTable({
                     aria-label="Select all"
                   />
                 </TH>
-                <TH>Name</TH>
+                <TH>Team member</TH>
                 <TH>Role</TH>
                 <TH>Location</TH>
                 <TH>Employment type</TH>
                 <TH>Status</TH>
-                <TH>Hours / next action</TH>
+                <TH>Hours / week</TH>
                 {adminDetails ? (
                   <>
                     <TH>Last login</TH>

@@ -87,6 +87,8 @@ export function MetricTile({
   sub,
   alert,
   className,
+  icon: Icon,
+  iconClassName,
 }: {
   href?: string;
   label: string;
@@ -94,8 +96,21 @@ export function MetricTile({
   sub?: React.ReactNode;
   alert?: boolean;
   className?: string;
+  icon?: LucideIcon;
+  iconClassName?: string;
 }) {
-  const body = (
+  const body = Icon ? (
+    <div className="flex items-start gap-3">
+      <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary", iconClassName)}>
+        <Icon className="size-5" aria-hidden />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-3xl font-semibold tracking-tight text-navy tabular-nums">{value}</span>
+        <span className="mt-0.5 block text-sm text-muted-foreground">{label}</span>
+        {sub ? <span className="mt-1 block text-xs text-muted-foreground">{sub}</span> : null}
+      </span>
+    </div>
+  ) : (
     <>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm text-muted-foreground">{label}</p>
@@ -133,19 +148,34 @@ export function SurfaceSection({
   title,
   description,
   action,
+  id,
+  icon: Icon,
+  iconClassName,
 }: {
   children: React.ReactNode;
   className?: string;
   title?: React.ReactNode;
   description?: React.ReactNode;
   action?: React.ReactNode;
+  id?: string;
+  icon?: LucideIcon;
+  iconClassName?: string;
 }) {
   return (
-    <section className={cn("rounded-2xl border border-border bg-surface p-5 sm:p-6", className)}>
+    <section id={id} className={cn("rounded-2xl border border-border bg-surface p-5 sm:p-6", className)}>
       {title || description || action ? (
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            {title ? <h2 className="text-lg font-semibold text-navy">{title}</h2> : null}
+            {title ? (
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-navy">
+                {Icon ? (
+                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary", iconClassName)}>
+                    <Icon className="size-4" aria-hidden />
+                  </span>
+                ) : null}
+                {title}
+              </h2>
+            ) : null}
             {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
           </div>
           {action}

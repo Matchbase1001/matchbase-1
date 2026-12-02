@@ -10,7 +10,7 @@ test("verified employer sees Fully verify complete state", async ({ browser }) =
 
 test("settings Business details links to Fully verify when needed", async ({ browser }) => {
   const maya = await signInAs(browser, "Maya Chen");
-  await maya.goto("/employer/settings");
+  await maya.goto("/employer/details");
   await expect(maya.getByTestId("business-status")).toBeVisible();
   // Maya's org is already verified — CTA hidden; page still has Business details.
   await expect(maya.getByRole("heading", { name: "Business details" })).toBeVisible();

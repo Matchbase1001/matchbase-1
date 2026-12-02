@@ -80,10 +80,7 @@ export function canSubmitApplication(application: BusinessVerificationApplicatio
   if (!relationshipOptions(business.entityType).includes(person.relationship)) {
     return { ok: false, error: "That relationship does not apply to this type of business. Choose another." };
   }
-  const identity = application?.identity;
-  if (!identity || identity.status === "not_started") {
-    return { ok: false, error: "Start the identity check before submitting. A missing provider is recorded; it is not a pass." };
-  }
+  // Identity checks are not available in the private beta. A missing check is not a pass and is not recorded as verified.
   const pathway = authorityPathway({
     entityType: business.entityType,
     relationship: person.relationship,

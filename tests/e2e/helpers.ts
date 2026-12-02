@@ -15,7 +15,7 @@ export async function signInAs(browser: Browser, persona: Persona): Promise<Page
   return page;
 }
 
-/** Enters a personal passcode on a protected page (billing, team or settings) and waits for it to open. */
+/** Enters a personal passcode on a protected page (billing or team) and waits for it to open. */
 export async function unlock(page: Page, passcode: string) {
   await page.getByLabel("Personal passcode").fill(passcode);
   await page.getByRole("button", { name: "Unlock" }).click();
@@ -26,7 +26,6 @@ export async function unlock(page: Page, passcode: string) {
 export async function resetDemo(browser: Browser) {
   const page = await signInAs(browser, "Maya Chen");
   await page.goto("/employer/settings");
-  await unlock(page, DEMO_PASSCODES["Maya Chen"]);
   await page.getByRole("button", { name: "Reset demo data" }).click();
   await page.getByRole("button", { name: "Reset demo" }).click();
   await page.waitForURL(/\/employer\/dashboard/);

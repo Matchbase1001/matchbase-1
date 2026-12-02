@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { env } from "@/config/env";
 import type { PipelineStage, Workplace } from "@/lib/domain/types";
-import { requireSensitive } from "@/server/auth/passcode";
+import { requireEmployer } from "@/server/auth/session";
 import { commit, db, resetDemoState } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 import { SUPPORTED_CURRENCIES } from "@/lib/domain/currencies";
@@ -24,7 +24,7 @@ export type OrgSettingsInput = z.infer<typeof SettingsInput>;
 
 export async function updateOrgSettings(input: OrgSettingsInput): Promise<ActionResult> {
   return run(async () => {
-    const ctx = await requireSensitive("settings:manage");
+    const ctx = await requireEmployer("settings:manage");
     const data = SettingsInput.parse(input);
     const org = db().organisations.find((o) => o.id === ctx.org.id)!;
     const known = new Set(org.settings.pipelineStages.map((s) => s.id));
@@ -57,7 +57,7 @@ export async function updateOrgSettings(input: OrgSettingsInput): Promise<Action
 /** Restores the seeded demo data. Demo data mode only, owners only. */
 export async function resetDemoData(): Promise<ActionResult> {
   return run(async () => {
-    const ctx = await requireSensitive("settings:manage");
+    const ctx = await requireEmployer("settings:manage");
     if (env.APP_DATA_MODE !== "demo") throw new UserFacingError("Resetting is only available in demo data mode.");
     if (ctx.member.role !== "owner" || !ctx.org.isDemo) throw new UserFacingError("Only the owner of a demo organisation can reset demo data.");
     resetDemoState();
@@ -71,7 +71,7 @@ const WorkplaceLabel = z.string().trim().min(2, "Location name is too short.").m
 /** Create a store / branch location for the organisation. */
 export async function createOrgWorkplace(input: { label: string }): Promise<ActionResult<{ workplace: Workplace }>> {
   return run(async () => {
-    const ctx = await requireSensitive("settings:manage");
+    const ctx = await requireEmployer("settings:manage");
     const label = WorkplaceLabel.parse(input.label);
     const org = db().organisations.find((o) => o.id === ctx.org.id)!;
     org.workplaces ??= [];
@@ -83,7 +83,7 @@ export async function createOrgWorkplace(input: { label: string }): Promise<Acti
     audit({ orgId: org.id, actorId: ctx.user.id, action: "org.workplace_created", targetType: "organisation", targetId: org.id, detail: label });
     commit();
     revalidatePath("/employer", "layout");
-    revalidatePath("/employer/settings");
+    revalidatePath("/employer/details");
     revalidatePath("/employer/employees");
     revalidatePath("/employer/roster");
     return { workplace };
@@ -93,7 +93,7 @@ export async function createOrgWorkplace(input: { label: string }): Promise<Acti
 /** Rename an existing store / branch location. */
 export async function updateOrgWorkplace(input: { id: string; label: string }): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
-    const ctx = await requireSensitive("settings:manage");
+    const ctx = await requireEmployer("settings:manage");
     const label = WorkplaceLabel.parse(input.label);
     const org = db().organisations.find((o) => o.id === ctx.org.id)!;
     const wp = (org.workplaces ?? []).find((w) => w.id === input.id);
@@ -105,7 +105,7 @@ export async function updateOrgWorkplace(input: { id: string; label: string }): 
     audit({ orgId: org.id, actorId: ctx.user.id, action: "org.workplace_updated", targetType: "organisation", targetId: org.id, detail: `${input.id} → ${label}` });
     commit();
     revalidatePath("/employer", "layout");
-    revalidatePath("/employer/settings");
+    revalidatePath("/employer/details");
     revalidatePath("/employer/employees");
     revalidatePath("/employer/roster");
   });

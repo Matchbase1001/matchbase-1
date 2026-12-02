@@ -82,7 +82,7 @@ export async function requireUnlocked(ctx: EmployerContext): Promise<void> {
   await setUnlockCookie(ctx.member);
 }
 
-/** Permission check followed by the passcode unlock check, for actions in billing, team and settings. */
+/** Permission check followed by the passcode unlock check, for actions in billing and team. */
 export async function requireSensitive(permission: Permission): Promise<EmployerContext> {
   const ctx = await requireEmployer(permission);
   await requireUnlocked(ctx);

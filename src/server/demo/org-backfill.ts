@@ -17,11 +17,15 @@ export const DEMO_BUSINESS_DETAILS: Record<string, { abn?: string; legalName: st
   org_brightpath: { legalName: "Brightpath Learning Inc.", workplaces: [] },
   org_atlas: { legalName: "Atlas Fieldworks LLC", workplaces: [] },
   org_hybe: {
-    abn: "51824753556",
-    legalName: "Hybe Collective Pty Ltd",
+    abn: "17697291642",
+    legalName: "DOWN UNDER KOREA PTY LTD",
     workplaces: [{ id: "wp_hybe_sydney", label: "Sydney HQ" }],
   },
 };
+
+/** Earlier demo value for Hybe. Replaced once the live ABR record was confirmed. */
+const REPLACED_HYBE_ABN = "51824753556";
+const REPLACED_HYBE_LEGAL_NAME = "Hybe Collective Pty Ltd";
 
 /** Andy's employer account exists so the verification flow can be tried. Signup has checked the ABN; the business is not approved. */
 const FRESH_EMPLOYER_ORG = "org_hybe";
@@ -37,6 +41,7 @@ function hybeNeedsSignupRecord(org: Organisation) {
   if (!verification || isAutomaticDemoVerification(org)) return true;
   if (verification.application?.submittedAt) return false;
   if (verification.status === "pending_review" || verification.status === "restricted" || verification.status === "business_verified") return false;
+  if (verification.checkedAbn === REPLACED_HYBE_ABN || verification.abr?.legalName === REPLACED_HYBE_LEGAL_NAME || org.legalName === REPLACED_HYBE_LEGAL_NAME) return true;
   return verification.status !== "abn_validated" || !verification.checkedAbn;
 }
 
@@ -51,11 +56,25 @@ export function ensureOrgVerification(state: DemoState, now: Date = new Date()):
     if (org.id === FRESH_EMPLOYER_ORG) {
       const details = DEMO_BUSINESS_DETAILS[org.id];
       if (details) {
-        org.legalName ??= details.legalName;
+        if (!org.legalName || org.legalName === REPLACED_HYBE_LEGAL_NAME) org.legalName = details.legalName;
         org.workplaces ??= details.workplaces;
       }
       if (hybeNeedsSignupRecord(org) && details?.abn) {
         delete org.abn;
+        const application = org.verification?.application;
+        if (application && !application.submittedAt && (!application.business || application.business.abn === REPLACED_HYBE_ABN)) {
+          application.business = {
+            abn: details.abn,
+            tradingName: application.business?.tradingName ?? "",
+            address: application.business?.address ?? "",
+            confirmed: true,
+            lookupResult: "active",
+            legalName: details.legalName,
+            entityType: "Australian Private Company",
+            abnStatus: "Active",
+            businessNames: ["DOWN UNDER KPOP"],
+          };
+        }
         org.verification = {
           status: "abn_validated",
           source: "abr",
@@ -68,10 +87,10 @@ export function ensureOrgVerification(state: DemoState, now: Date = new Date()):
             legalName: details.legalName,
             entityType: "Australian Private Company",
             abnStatus: "Active",
-            businessNames: [org.name],
+            businessNames: ["DOWN UNDER KPOP"],
           },
-          identityCheck: { status: "not_started" },
-          authorityCheck: { status: "pending", method: "awaiting_authority_evidence", updatedAt: org.createdAt },
+          identityCheck: org.verification?.identityCheck ?? { status: "not_started" },
+          authorityCheck: org.verification?.authorityCheck ?? { status: "pending", method: "awaiting_authority_evidence", updatedAt: org.createdAt },
           application: org.verification?.application,
         };
       }

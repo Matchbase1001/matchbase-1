@@ -5,9 +5,10 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import { Clock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, initials } from "@/lib/utils";
 import type { WeeklyAvailability } from "@/lib/domain/types";
 import {
   chipTone,
@@ -29,6 +30,14 @@ import { useOptionalScheduleSelection } from "@/components/workforce/schedule-se
 import { moveDraftShift, swapDraftShifts } from "@/server/actions/schedule-draft";
 import { readScheduleScroll, rememberCreateTrigger, saveScheduleScroll } from "@/components/workforce/schedule-create-focus";
 
+function shortEmployment(label: string): string {
+  const first = label.split(",")[0]?.trim().toLowerCase() ?? "";
+  if (first === "part-time") return "PT";
+  if (first === "full-time") return "FT";
+  if (first === "casual") return "Casual";
+  return label.split(",")[0]?.trim() || label;
+}
+
 function dayHeading(iso: string) {
   const d = new Date(`${iso}T12:00:00Z`);
   return new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(d);
@@ -46,9 +55,12 @@ function UnavailableMarks({ availability, date }: { availability?: WeeklyAvailab
   return (
     <div className="space-y-1">
       {windows.map((w) => (
-        <div key={`${w.start}-${w.end}`} className="rounded-md bg-rose-50 px-1.5 py-1 text-[11px] leading-snug text-rose-800">
-          <span className="block font-medium">Unavailable</span>
-          <span className="block">{formatUnavailableWindow(w)}</span>
+        <div key={`${w.start}-${w.end}`} className="rounded-lg bg-[#fde8ee] px-2 py-1.5 text-[11px] leading-snug text-[#9f1239] dark:bg-[#3a2430] dark:text-[#f9a8b8]">
+          <span className="flex items-center gap-1 font-medium">
+            <Clock className="size-3 shrink-0" aria-hidden />
+            Unavailable
+          </span>
+          <span className="block pl-4">{formatUnavailableWindow(w)}</span>
         </div>
       ))}
     </div>
@@ -493,7 +505,6 @@ export function ScheduleWeekGrid({
         data-shift-cell={`${row.id}|${day}`}
         className={cn(
           "min-h-14 space-y-1 border-r border-border p-1.5 last:border-r-0",
-          allDay && "bg-rose-50/80",
           moveHover?.valid && "bg-primary/5 ring-2 ring-inset ring-primary",
           moveHover && !moveHover.valid && "bg-rose-50 ring-2 ring-inset ring-rose-500",
         )}
@@ -589,8 +600,8 @@ export function ScheduleWeekGrid({
         data-schedule-scroller
         className="hidden overflow-x-auto rounded-xl border border-border bg-surface md:block"
       >
-        <div className="grid min-w-[880px] grid-cols-[9rem_repeat(7,minmax(0,1fr))] border-b border-border text-center text-xs font-medium text-muted-foreground">
-          <div className="border-r border-border px-2 py-2 text-left">People</div>
+        <div className="grid min-w-[960px] grid-cols-[15rem_repeat(7,minmax(0,1fr))] border-b border-border text-center text-xs font-medium text-muted-foreground">
+          <div className="border-r border-border px-3 py-2.5 text-left">People ({model.employees.length})</div>
           {model.dayColumns.map((d) => (
             <div key={d} className="border-r border-border px-2 py-2 last:border-r-0">
               {dayHeading(d)}
@@ -602,11 +613,22 @@ export function ScheduleWeekGrid({
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">No employees match these filters.</p>
         ) : (
           model.employees.map((row) => (
-            <div key={row.id} className="grid min-w-[880px] grid-cols-[9rem_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0">
-              <div className="border-r border-border px-2 py-2 text-left">
-                <p className="truncate text-sm font-medium text-foreground">{row.fullName}</p>
-                <p className="truncate text-[11px] text-muted-foreground">{row.roleTitle}</p>
-                {row.employmentLabel ? <p className="truncate text-[11px] text-muted-foreground">({row.employmentLabel})</p> : null}
+            <div key={row.id} className="grid min-w-[960px] grid-cols-[15rem_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0">
+              <div className="flex items-center gap-2 border-r border-border px-3 py-2.5 text-left">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-[11px] font-semibold text-foreground">
+                  {initials(row.fullName)}
+                </span>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium text-foreground">{row.fullName}</span>
+                    {row.employmentLabel ? (
+                      <span className="shrink-0 rounded-md bg-surface-subtle px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        {shortEmployment(row.employmentLabel)}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="block truncate text-[11px] text-muted-foreground">{row.roleTitle}</span>
+                </span>
               </div>
               {model.dayColumns.map((d) => renderCell(row, d))}
             </div>
@@ -645,7 +667,7 @@ function AddShiftButton({
     <button
       type="button"
       data-create-trigger={key}
-      className="flex min-h-10 w-full items-center justify-center rounded-md border border-dashed border-transparent text-[10px] text-muted-foreground/50 transition-colors hover:border-border hover:bg-surface-subtle hover:text-muted-foreground"
+      className="flex min-h-10 w-full items-center justify-center rounded-md border border-dashed border-transparent text-sm text-muted-foreground/40 transition-colors hover:border-border hover:bg-surface-subtle hover:text-muted-foreground"
       aria-label={employeeId ? `Add shift for ${date}` : `Add shift for ${date}`}
       onClick={() => {
         rememberCreateTrigger(key);
@@ -665,7 +687,7 @@ function AddShiftButton({
         );
       }}
     >
-      +
+      —
     </button>
   );
 }

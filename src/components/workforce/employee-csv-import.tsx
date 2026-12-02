@@ -19,14 +19,15 @@ import { Select } from "@/components/ui/form-controls";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/primitives";
 import { Sheet, SheetContent } from "@/components/ui/overlay";
+import { cn } from "@/lib/utils";
 
-export function EmployeeCsvImportButton({ canImport }: { canImport: boolean }) {
+export function EmployeeCsvImportButton({ canImport, className }: { canImport: boolean; className?: string }) {
   const [open, setOpen] = useState(false);
   if (!canImport) return null;
   return (
     <>
-      <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(true)} data-testid="employee-csv-import">
-        <Upload className="size-3.5" aria-hidden /> Import
+      <Button type="button" variant="secondary" size="md" className={cn("h-10 rounded-xl px-4", className)} onClick={() => setOpen(true)} data-testid="employee-csv-import">
+        <Upload aria-hidden /> Import
       </Button>
       <EmployeeCsvImportSheet open={open} onOpenChange={setOpen} />
     </>

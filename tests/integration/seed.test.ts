@@ -24,9 +24,10 @@ describe("demo seed", () => {
     expect(state.applications.filter((a) => a.orgId === DEMO_IDS.hybe)).toHaveLength(0);
     const hybe = state.organisations.find((o) => o.id === DEMO_IDS.hybe);
     expect(hybe?.verification?.status).toBe("abn_validated");
-    expect(hybe?.verification?.checkedAbn).toBe("51824753556");
+    expect(hybe?.verification?.checkedAbn).toBe("17697291642");
+    expect(hybe?.verification?.abr?.legalName).toBe("DOWN UNDER KOREA PTY LTD");
     expect(hybe?.abn).toBeUndefined();
-    expect(hybe?.legalName).toBe("Hybe Collective Pty Ltd");
+    expect(hybe?.legalName).toBe("DOWN UNDER KOREA PTY LTD");
   });
 
   it("never closes applications without a human decision", () => {

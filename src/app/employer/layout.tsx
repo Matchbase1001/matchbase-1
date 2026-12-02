@@ -36,7 +36,10 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   const hidden: NavKey[] = [];
   if (!ctx.can("team:manage")) hidden.push("team");
   if (!ctx.can("billing:manage")) hidden.push("billing");
-  if (!ctx.can("settings:manage")) hidden.push("settings");
+  if (!ctx.can("settings:manage")) {
+    hidden.push("settings");
+    hidden.push("details");
+  }
   if (!ctx.can("marketplace:search")) hidden.push("talent-pool");
   if (!ctx.can("analytics:view")) hidden.push("analytics");
   if (!ctx.can("roster:view")) hidden.push("roster");

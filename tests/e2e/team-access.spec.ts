@@ -142,7 +142,6 @@ test("a new Full access member gets a passcode when added and becomes an authori
   await jordan.getByRole("button", { name: "Create account and join" }).click();
   await jordan.waitForURL(/\/employer\/dashboard/);
   await jordan.goto("/employer/settings");
-  await unlock(jordan, passcode);
   await expect(jordan.getByRole("list", { name: "Authorised representatives" })).toContainText("Jordan Lee Park");
 
   for (const p of [jordan, maya]) await p.context().close();

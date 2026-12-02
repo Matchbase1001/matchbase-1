@@ -125,7 +125,7 @@ export function isTeamsMyWorkPath(pathname: string, search = ""): boolean {
 export function productForEmployerPath(pathname: string, search = ""): ProductId | null {
   if (isHiringPath(pathname, search)) return "hiring";
   if (isTeamsManagePath(pathname, search)) return "teams";
-  if (/^\/employer\/(analytics|team|billing|settings|account|verification)(\/|$)/.test(pathname)) return null;
+  if (/^\/employer\/(analytics|team|billing|details|settings|account|verification)(\/|$)/.test(pathname)) return null;
   return null;
 }
 

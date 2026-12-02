@@ -1,11 +1,12 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form-controls";
 import { cn } from "@/lib/utils";
+import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 
 function shiftWeek(monday: string, deltaDays: number): string {
   const d = new Date(`${monday}T12:00:00Z`);
@@ -22,6 +23,9 @@ export function ScheduleWeekToolbar({
   role,
   status,
   q,
+  timeZone = "Australia/Sydney",
+  newShift,
+  copyWeek,
 }: {
   weekMonday: string;
   workplaces: { id: string; label: string }[];
@@ -31,6 +35,9 @@ export function ScheduleWeekToolbar({
   role?: string;
   status?: string;
   q?: string;
+  timeZone?: string;
+  newShift?: ReactNode;
+  copyWeek?: ReactNode;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -46,6 +53,7 @@ export function ScheduleWeekToolbar({
   }
 
   const weekEnd = shiftWeek(weekMonday, 6);
+  const onThisWeek = weekMonday === weekMondayParam(new Date().toISOString(), timeZone);
   const [query, setQuery] = useState(q ?? "");
 
   useEffect(() => {
@@ -64,34 +72,45 @@ export function ScheduleWeekToolbar({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={() => replace({ week: shiftWeek(weekMonday, -7) })}>
-            Previous
-          </Button>
-          <Button type="button" variant="secondary" size="sm" onClick={() => replace({ week: undefined, date: undefined })}>
+          <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-1.5 py-1">
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Previous week" onClick={() => replace({ week: shiftWeek(weekMonday, -7) })}>
+              <ChevronLeft />
+            </Button>
+            <span className="inline-flex items-center gap-1.5 px-1 text-sm font-medium tabular-nums text-foreground">
+              <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
+              {formatWeekRange(weekMonday, weekEnd)}
+            </span>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Next week" onClick={() => replace({ week: shiftWeek(weekMonday, 7) })}>
+              <ChevronRight />
+            </Button>
+          </div>
+          <Button type="button" size="sm" variant={onThisWeek ? "primary" : "secondary"} className="rounded-lg" onClick={() => replace({ week: undefined, date: undefined })}>
             This week
           </Button>
-          <Button type="button" variant="secondary" size="sm" onClick={() => replace({ week: shiftWeek(weekMonday, 7) })}>
-            Next
+          <Button type="button" size="sm" variant="secondary" className="rounded-lg" onClick={() => replace({ week: shiftWeek(weekMonday, 7) })}>
+            Next week
           </Button>
-          <p className="text-sm font-medium tabular-nums text-foreground">
-            {weekMonday} – {weekEnd}
-          </p>
+          <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-3 text-sm text-foreground">
+            Week
+            <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
+        <div className="flex flex-wrap items-center gap-3">
+          <button
             type="button"
-            size="sm"
-            variant={gapsOnly ? "primary" : "secondary"}
-            className={cn(gapsOnly && "shadow-xs")}
+            role="switch"
+            aria-checked={gapsOnly}
             onClick={() => replace({ gaps: gapsOnly ? undefined : "1" })}
+            className="inline-flex items-center gap-2 text-sm text-foreground"
           >
             Gaps only
-          </Button>
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/employer/payroll/timesheets">Timesheets</Link>
-          </Button>
+            <span className={cn("relative h-5 w-9 rounded-full transition-colors", gapsOnly ? "bg-primary" : "bg-border")}>
+              <span className={cn("absolute top-0.5 size-4 rounded-full bg-white transition-transform", gapsOnly ? "translate-x-4" : "translate-x-0.5")} />
+            </span>
+          </button>
+          {newShift}
         </div>
       </div>
 
@@ -99,7 +118,7 @@ export function ScheduleWeekToolbar({
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="sr-only">Workplace</span>
           <select
-            className="h-8 rounded-md border border-border bg-surface px-2 text-sm"
+            className="h-10 rounded-xl border border-border bg-surface px-3 text-sm"
             value={workplaceId ?? ""}
             onChange={(e) => replace({ workplaceId: e.target.value || undefined })}
             aria-label="Filter by workplace"
@@ -116,7 +135,7 @@ export function ScheduleWeekToolbar({
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="sr-only">Role</span>
           <select
-            className="h-8 max-w-[10rem] rounded-md border border-border bg-surface px-2 text-sm"
+            className="h-10 max-w-[12rem] rounded-xl border border-border bg-surface px-3 text-sm"
             value={role ?? ""}
             onChange={(e) => replace({ role: e.target.value || undefined })}
             aria-label="Filter by role"
@@ -133,7 +152,7 @@ export function ScheduleWeekToolbar({
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="sr-only">Status</span>
           <select
-            className="h-8 rounded-md border border-border bg-surface px-2 text-sm"
+            className="h-10 rounded-xl border border-border bg-surface px-3 text-sm"
             value={status ?? ""}
             onChange={(e) => replace({ status: e.target.value || undefined })}
             aria-label="Filter by status"
@@ -148,14 +167,26 @@ export function ScheduleWeekToolbar({
           </select>
         </label>
 
-        <Input
-          className="h-8 w-full max-w-xs sm:w-48"
-          placeholder="Search employees"
-          value={query}
-          aria-label="Search employees"
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className="relative min-w-[12rem] flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            className="h-10 w-full rounded-xl pl-9"
+            placeholder="Search employees..."
+            value={query}
+            aria-label="Search employees"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        {copyWeek}
       </div>
     </div>
   );
+}
+
+function formatWeekRange(monday: string, end: string): string {
+  const start = new Date(`${monday}T12:00:00Z`);
+  const finish = new Date(`${end}T12:00:00Z`);
+  const left = new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(start);
+  const right = new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(finish);
+  return `${left} – ${right}`;
 }

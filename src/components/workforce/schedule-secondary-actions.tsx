@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CreateShiftSheet } from "@/components/workforce/create-shift-sheet";
+import { ScheduleWeekToolbar } from "@/components/workforce/schedule-week-toolbar";
 import type { DraftCoverageAssignment, DraftCoveragePerson } from "@/lib/workforce/draft-people";
 import { restoreCreateTriggerFocus } from "@/components/workforce/schedule-create-focus";
 import { copyRosterWeek } from "@/server/actions/workforce";
@@ -25,6 +27,11 @@ export function ScheduleSecondaryActions({
   coverageTeam = [],
   coverageAssignments = [],
   canSearchTalent = false,
+  gapsOnly = false,
+  roles = [],
+  role,
+  status,
+  q,
 }: {
   workplaces: { id: string; label: string }[];
   canEdit: boolean;
@@ -56,6 +63,11 @@ export function ScheduleSecondaryActions({
   coverageTeam?: DraftCoveragePerson[];
   coverageAssignments?: DraftCoverageAssignment[];
   canSearchTalent?: boolean;
+  gapsOnly?: boolean;
+  roles?: string[];
+  role?: string;
+  status?: string;
+  q?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -95,38 +107,54 @@ export function ScheduleSecondaryActions({
     }, reduce ? 0 : 280);
   }
 
-  if (!canEdit) return null;
+  const newShift = canEdit ? (
+    <div ref={newShiftRef}>
+      <Button type="button" size="sm" className="rounded-lg px-3" onClick={() => setCreateOpen(true)}>
+        <Plus /> New shift
+      </Button>
+    </div>
+  ) : null;
+
+  const copyWeek = canEdit ? (
+    <Button
+      type="button"
+      size="sm"
+      variant="secondary"
+      className="h-10 rounded-xl px-3"
+      disabled={copyPending}
+      onClick={() =>
+        startCopy(async () => {
+          const res = await copyRosterWeek(weekMonday);
+          if (res.ok && res.data) {
+            toast.success(`Copied ${res.data.created} draft shift${res.data.created === 1 ? "" : "s"} to next week`);
+            router.replace(`/employer/roster?week=${res.data.nextWeekMonday}`);
+            router.refresh();
+          } else if (!res.ok) toast.error(res.error);
+          else toast.error("Could not copy week");
+        })
+      }
+    >
+      {copyPending ? "Copying…" : "Copy week"}
+    </Button>
+  ) : null;
 
   return (
     <div className="mb-4">
-      <div className="flex flex-wrap gap-2">
-        <div ref={newShiftRef}>
-          <Button type="button" size="sm" variant={createOpen ? "primary" : "secondary"} onClick={() => setCreateOpen(true)}>
-            New shift
-          </Button>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={copyPending}
-          onClick={() =>
-            startCopy(async () => {
-              const res = await copyRosterWeek(weekMonday);
-              if (res.ok && res.data) {
-                toast.success(`Copied ${res.data.created} draft shift${res.data.created === 1 ? "" : "s"} to next week`);
-                router.replace(`/employer/roster?week=${res.data.nextWeekMonday}`);
-                router.refresh();
-              } else if (!res.ok) toast.error(res.error);
-              else toast.error("Could not copy week");
-            })
-          }
-        >
-          {copyPending ? "Copying…" : "Copy week →"}
-        </Button>
-      </div>
+      <ScheduleWeekToolbar
+        weekMonday={weekMonday}
+        workplaces={workplaces}
+        workplaceId={workplaceId}
+        gapsOnly={gapsOnly}
+        roles={roles}
+        role={role}
+        status={status}
+        q={q}
+        timeZone={timezone}
+        newShift={newShift}
+        copyWeek={copyWeek}
+      />
 
-      <CreateShiftSheet
+      {canEdit ? <CreateShiftSheet
         key={`${createForEmployee?.id ?? "open"}-${defaultDate ?? ""}-${defaultStart ?? ""}-${defaultEnd ?? ""}`}
         open={createOpen}
         onOpenChange={(next) => {
@@ -151,7 +179,7 @@ export function ScheduleSecondaryActions({
         coverageTeam={coverageTeam}
         coverageAssignments={coverageAssignments}
         canSearchTalent={canSearchTalent}
-      />
+      /> : null}
     </div>
   );
 }

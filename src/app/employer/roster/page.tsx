@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { PageHeader, EmptyState } from "@/components/ui/misc";
-import { SectionSubnav } from "@/components/shell/section-subnav";
+import { CalendarDays, CircleCheck, Clock, Users } from "lucide-react";
+import { EmptyState } from "@/components/ui/misc";
 import { ExceptionStrip, MetricTile, MetricTileGrid } from "@/components/shell/app-page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireEmployer } from "@/server/auth/session";
@@ -18,7 +18,6 @@ import {
 } from "@/components/workforce/actions";
 import { RequestTrackerList } from "@/components/workforce/request-tracker-list";
 import { assembleRequestTracker } from "@/lib/workforce/request-tracker";
-import { ScheduleWeekToolbar } from "@/components/workforce/schedule-week-toolbar";
 import { ScheduleWeekGrid } from "@/components/workforce/schedule-week-grid";
 import { ScheduleShiftDrawer, type ScheduleDrawerShift } from "@/components/workforce/schedule-shift-drawer";
 import { ScheduleSecondaryActions } from "@/components/workforce/schedule-secondary-actions";
@@ -147,7 +146,20 @@ export default async function RosterPage({
 
   const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending");
 
-  const shiftsThisWeek = rows.length;
+  const weekShiftIds = new Set(
+    allGaps
+      .filter(({ shift }) => {
+        const startDay = shiftLocalDay(shift);
+        if (startDay < weekMonday || startDay > weekEnd) return false;
+        if (workplaceId && shift.workplaceId !== workplaceId) return false;
+        return true;
+      })
+      .map(({ shift }) => shift.id),
+  );
+  const scheduledShifts = weekShiftIds.size;
+  const pendingCover = assignments.filter(
+    (a) => weekShiftIds.has(a.shiftId) && (a.status === "proposed" || a.status === "accepted"),
+  ).length;
   const confirmedRows = shiftGaps(state, ctx.org.id, { assignmentStatuses: [...OPERATIONAL_COVERAGE_STATUSES] }).filter(({ shift }) => {
     const startDay = shiftLocalDay(shift);
     if (startDay < weekMonday || startDay > weekEnd) return false;
@@ -250,19 +262,63 @@ export default async function RosterPage({
 
   return (
     <>
-      <SectionSubnav label="Schedule views" items={[{ href: "/employer/roster", label: "Schedule" }, { href: "/employer/payroll/timesheets", label: "Timesheets" }]} />
-      <PageHeader
-        eyebrow="Workplace"
-        title="Schedule"
-        description="Employee × day week grid. Confirming cover reduces gaps; pay approval stays on Timesheets."
-      />
+      <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-primary">Workplace</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Schedule</h1>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+            Plan shifts, manage cover and keep your team&apos;s schedule up to date.
+          </p>
+        </div>
+        <nav aria-label="Schedule views" className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-border/70 bg-surface/60 p-1">
+          <Link href="/employer/roster" aria-current="page" className="rounded-lg bg-primary-soft px-3 py-1.5 text-sm font-medium text-foreground">
+            Schedule
+          </Link>
+          <Link href="/employer/payroll/timesheets" className="rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-surface-subtle hover:text-foreground">
+            Timesheets
+          </Link>
+        </nav>
+      </header>
 
-      {shiftsThisWeek === 0 ? (
-        <ExceptionStrip>
-          <span className="font-medium">No shifts planned</span>
-          <span className="text-muted-foreground"> this week — create a shift or pick another week.</span>
-        </ExceptionStrip>
-      ) : unfilledShifts > 0 ? (
+      <MetricTileGrid className="md:grid-cols-4">
+        <MetricTile
+          icon={CalendarDays}
+          iconClassName="bg-primary-soft text-primary"
+          label="Scheduled shifts"
+          value={scheduledShifts}
+          sub="This week"
+          className="overflow-hidden bg-[radial-gradient(120%_90%_at_100%_130%,color-mix(in_oklab,var(--primary)_22%,transparent),transparent_58%)]"
+        />
+        <MetricTile
+          href="/employer/employees"
+          icon={Users}
+          iconClassName="bg-primary-soft text-primary"
+          label="Team members"
+          value={employees.length}
+          sub="On this schedule"
+        />
+        <MetricTile
+          href={unfilledShifts > 0 ? gapsHref : undefined}
+          icon={Clock}
+          iconClassName="bg-[#fde8f3] text-[#db2777] dark:bg-[#3a1c32] dark:text-[#f9a8d4]"
+          label="Unfilled shifts"
+          value={unfilledShifts}
+          sub={unfilledShifts > 0 ? "Short on confirmed cover" : "None short"}
+          alert={unfilledShifts > 0}
+          className="overflow-hidden bg-[radial-gradient(120%_90%_at_100%_130%,color-mix(in_oklab,#f472b6_22%,transparent),transparent_58%)]"
+        />
+        <MetricTile
+          icon={CircleCheck}
+          iconClassName="bg-positive-bg text-positive-fg"
+          label="Pending cover"
+          value={pendingCover}
+          sub={pendingCover > 0 ? "Proposed or accepted" : "Nothing waiting"}
+          alert={pendingCover > 0}
+          className="overflow-hidden bg-[radial-gradient(120%_90%_at_100%_130%,color-mix(in_oklab,var(--positive)_22%,transparent),transparent_58%)]"
+        />
+      </MetricTileGrid>
+
+      {unfilledShifts > 0 ? (
         <ExceptionStrip href={gapsHref} linkLabel="Show gaps only">
           <span className="font-medium">
             {unfilledShifts} shift{unfilledShifts === 1 ? "" : "s"} short
@@ -305,26 +361,16 @@ export default async function RosterPage({
       ) : null}
 
       <Suspense fallback={null}>
-        <div className="mb-4">
-          <ScheduleWeekToolbar
-            weekMonday={weekMonday}
-            workplaces={workplaces}
-            workplaceId={workplaceId}
-            gapsOnly={gapsOnly}
-            roles={roles}
-            role={roleFilter}
-            status={statusFilter}
-            q={qFilter}
-          />
-        </div>
-      </Suspense>
-
-      <Suspense fallback={null}>
         <ScheduleSecondaryActions
           workplaces={workplaces}
           canEdit={canEdit}
           weekMonday={weekMonday}
           weekEnd={weekEnd}
+          gapsOnly={gapsOnly}
+          roles={roles}
+          role={roleFilter}
+          status={statusFilter}
+          q={qFilter}
           defaultDate={sp.date || selectedDay}
           defaultStart={sp.start}
           defaultEnd={sp.end}

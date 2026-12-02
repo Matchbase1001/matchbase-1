@@ -1,31 +1,41 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CalendarDays, ChevronRight, CircleCheck, Clock, Layers, Megaphone, Send, UserPlus, Users, Zap, type LucideIcon } from "lucide-react";
+import { MetricTile, MetricTileGrid, SurfaceSection } from "@/components/shell/app-page";
 import { PageHeader } from "@/components/ui/misc";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { SurfaceSection } from "@/components/shell/app-page";
+import { employerNotificationSection, isEmployerInboxNotification } from "@/lib/chat/employer-notifications";
+import type { Notification } from "@/lib/domain/types";
+import type { Employee, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
+import { isFormerEmployment, isGettingStartedEmployment } from "@/lib/workforce/employment-lifecycle";
+import { assembleRequestTracker, type TrackedRequest } from "@/lib/workforce/request-tracker";
+import { workplaceAvailabilityReady } from "@/lib/workforce/workplace-selection";
+import { employerScheduleHref, employerTeamHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
+import { cn, formatDate } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
-import { loadOrgWorkforce } from "@/server/queries/workplace";
-import { employerTodayTasks } from "@/server/services/today";
-import { assembleRequestTracker } from "@/lib/workforce/request-tracker";
+import { listNotificationsForUser, loadOrgWorkforce, type OrgWorkforceBundle } from "@/server/queries/workplace";
 
 export const metadata: Metadata = { title: "Teams · Home" };
 
 /**
- * Matchbase Teams management home — next actions for schedule, requests, time and payroll.
- * Does not surface Hiring pipeline or candidate-pool work.
+ * Matchbase Teams management home. Counts are derived from workforce records
+ * at read time. Hiring pipeline work stays out of this page.
  */
 export default async function TeamsHomePage() {
   const ctx = await requireEmployer();
-  if (
-    !ctx.can("roster:view") &&
-    !ctx.can("employees:view") &&
-    !ctx.can("timesheets:approve") &&
-    !ctx.can("payroll:view") &&
-    !ctx.can("onboarding:review")
-  ) {
+  const canRoster = ctx.can("roster:view");
+  const canEditRoster = ctx.can("roster:edit");
+  const canPeople = ctx.can("employees:view");
+  const canAddPeople = ctx.can("employees:edit") || ctx.can("import:run");
+  const canPay = ctx.can("payroll:view") || ctx.can("payroll:manage_data");
+  const canRequests =
+    ctx.can("requests:submit") ||
+    ctx.can("requests:approve") ||
+    ctx.can("roster:view") ||
+    ctx.can("onboarding:review") ||
+    ctx.can("timesheets:approve");
+  if (!canRoster && !canPeople && !ctx.can("timesheets:approve") && !canPay && !ctx.can("onboarding:review")) {
     return (
       <>
         <PageHeader title="Matchbase Teams" description="Your access does not include team management tools." />
@@ -42,33 +52,29 @@ export default async function TeamsHomePage() {
 
   const mode = dataMode();
   const workforce = await loadOrgWorkforce(ctx.org.id);
-  // Derived workplace tasks only (gaps, cover, time, starters, payroll). Demo read model for now.
-  const canSeePay = ctx.can("payroll:view") || ctx.can("payroll:manage_data");
-  const todayTasks = mode === "demo"
-    ? employerTodayTasks(db(), ctx.org.id).filter((t) => t.kind !== "request_to_decide" && (t.kind !== "payroll_blocked" || canSeePay))
+  const tz = ctx.org.settings?.timezone || "Australia/Sydney";
+  const now = new Date();
+  const today = dayKey(now, tz);
+  const scheduleHref = employerScheduleHref({ week: weekMondayParam(now.toISOString(), tz) });
+
+  const team = workforce.employees.filter((employee) => !isFormerEmployment(employee.status));
+  const activeCount = team.filter((employee) => employee.status === "active").length;
+  const missingAvailability = canPeople ? team.filter((employee) => !workplaceAvailabilityReady(employee)) : [];
+  const starters = canPeople ? team.filter((employee) => isGettingStartedEmployment(employee.status)) : [];
+  const todaysShifts = canRoster
+    ? workforce.shiftDemands
+        .filter((shift) => shift.status !== "cancelled" && dayKey(new Date(shift.startsAt), shift.timezone || tz) === today)
+        .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
     : [];
+  const openRequests = canRequests ? openWorkplaceRequests(ctx.org.id, workforce, mode) : [];
+  const awaitingPay = canPay
+    ? workforce.timesheets.filter((sheet) => sheet.status === "approved" && !sheet.consumedByPayRunId && !sheet.reservedByPayRunId)
+    : [];
+  const outstanding = missingAvailability.length + starters.length + awaitingPay.length;
 
-  const openRequests =
-    workforce != null
-      ? assembleRequestTracker({
-          orgId: ctx.org.id,
-          employees: workforce.employees,
-          swaps: workforce.shiftSwapRequests,
-          extraHours: workforce.extraHoursRequests,
-          corrections: workforce.attendanceCorrections,
-          onboardingTasks: mode === "demo" ? (db().onboardingTasks ?? []) : [],
-          timesheets: workforce.timesheets,
-          shifts: workforce.shiftDemands,
-          maps: {
-            employeeName: (id) => workforce.employees.find((e) => e.id === id)?.fullName,
-          },
-          kinds: ["leave", "absence", "swap", "extra_hours", "attendance_correction", "onboarding_review", "payroll_enquiry"],
-          openOnly: true,
-        })
-      : [];
+  const updates = (await workplaceUpdates(ctx.user.id, ctx.org.id, mode)).slice(0, 3);
 
-  const starters = workforce?.employees.filter((e) => e.status === "onboarding" || e.status === "pending") ?? [];
-  const pendingTime = workforce?.timesheets.filter((t) => t.status === "submitted") ?? [];
+  const actions = actionItems({ missingAvailability, openRequests, starters, awaitingPay });
 
   return (
     <>
@@ -78,61 +84,322 @@ export default async function TeamsHomePage() {
         description={`${ctx.org.name}. Shifts, requests, new starters and time that need a decision. Hiring stays in Hire people.`}
       />
 
-      <SurfaceSection className="mb-6" title="What needs you" description="Today’s cover, requests, starters and time. Open the record to decide.">
-        {mode !== "demo" && workforce == null ? (
-          <p className="text-sm text-muted-foreground">Team records are not available in this data mode. This is not the same as a clear day.</p>
-        ) : todayTasks.length === 0 && openRequests.length === 0 && starters.length === 0 && pendingTime.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing needs attention right now. The schedule is the place to add the next shift.</p>
-        ) : (
+      <MetricTileGrid>
+        {canPeople ? (
+          <MetricTile href="/employer/employees" icon={Users} iconClassName={ICON_TONE.people} label="Team members" value={team.length} sub={activeCount === team.length ? "On the team now" : `${activeCount} active`} />
+        ) : null}
+        {canRoster ? (
+          <MetricTile
+            href={scheduleHref}
+            icon={CalendarDays}
+            iconClassName={ICON_TONE.shifts}
+            label="Today’s shifts"
+            value={todaysShifts.length}
+            sub={shiftStatSub(todaysShifts, workforce.shiftAssignments)}
+            alert={todaysShifts.some((shift) => shortfall(shift, workforce.shiftAssignments) > 0)}
+          />
+        ) : null}
+        {canRequests ? (
+          <MetricTile href="/employer/requests?tab=workplace" icon={CircleCheck} iconClassName={ICON_TONE.requests} label="Pending requests" value={openRequests.length} sub={openRequests.length ? "Waiting for a decision" : "None open"} alert={openRequests.length > 0} />
+        ) : null}
+        <MetricTile href="#needs-you" icon={Layers} iconClassName={ICON_TONE.tasks} label="Outstanding tasks" value={outstanding} sub={outstandingSub(missingAvailability.length, starters.length, awaitingPay.length)} alert={outstanding > 0} />
+      </MetricTileGrid>
+
+      <SurfaceSection id="needs-you" className="mb-4" icon={Users} iconClassName={ICON_TONE.people} title="What needs you" description="Availability, requests, starters and pay. Open the record to decide.">
+        {actions.length ? (
           <ul className="divide-y divide-border">
-            {todayTasks.slice(0, 6).map((task) => (
-              <li key={task.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-3">
-                <Badge tone={task.severity === "high" ? "danger" : "neutral"}>
-                  {task.kind === "shift_at_risk" ? "Needs cover" : task.kind === "time_to_approve" ? "Time" : task.kind === "payroll_blocked" ? "Payroll" : "Action"}
-                </Badge>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{task.title}</span>
-                  <span className="block text-sm text-muted-foreground">{task.detail}</span>
-                </span>
-                <Button asChild size="sm" variant="secondary">
-                  <Link href={task.href}>{task.actionLabel}</Link>
-                </Button>
-              </li>
-            ))}
-            {openRequests.slice(0, 4).map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                <Badge tone="warning">{r.kindLabel}</Badge>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{r.subjectLabel}</span>
-                  <span className="block text-sm text-muted-foreground">{r.nextAction}</span>
-                </span>
-                <Button asChild size="sm" variant="secondary">
-                  <Link href="/employer/requests?tab=workplace">Open requests</Link>
-                </Button>
-              </li>
-            ))}
-            {starters.slice(0, 3).map((e) => (
-              <li key={e.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                <Badge>starter</Badge>
-                <span className="min-w-0 flex-1 text-sm font-medium">{e.fullName}</span>
-                <Button asChild size="sm" variant="secondary">
-                  <Link href={`/employer/employees/${e.id}`}>Open</Link>
-                </Button>
-              </li>
-            ))}
-            {pendingTime.length ? (
-              <li className="flex flex-wrap items-center gap-3 py-2.5">
-                <Badge tone="warning">time</Badge>
-                <span className="min-w-0 flex-1 text-sm font-medium">{pendingTime.length} timesheet{pendingTime.length === 1 ? "" : "s"} waiting</span>
-                <Button asChild size="sm" variant="secondary">
-                  <Link href="/employer/time">Review time</Link>
-                </Button>
-              </li>
-            ) : null}
+            {actions.map((item) => {
+              const Icon = ACTION_ICON[item.symbol];
+              return (
+                <li key={item.id} className="py-1 first:pt-0 last:pb-0">
+                  <Link href={item.href} className="flex items-center gap-3 rounded-xl px-1 py-2.5 transition-colors hover:bg-surface-subtle">
+                    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", ICON_TONE[item.symbol])}>
+                      <Icon className="size-4" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">{item.title}</span>
+                      <span className="block text-sm text-muted-foreground">{item.detail}</span>
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="sr-only">{item.action}</span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nothing needs a decision right now.</p>
         )}
       </SurfaceSection>
 
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <SurfaceSection icon={Megaphone} iconClassName={ICON_TONE.updates} title="Team updates" description="Workplace alerts for you.">
+          {updates.length ? (
+            <ul className="divide-y divide-border">
+              {updates.map((item) => (
+                <li key={item.id} className="py-3 first:pt-0 last:pb-0">
+                  <Link href={item.href} className="block">
+                    <span className="block text-sm font-medium hover:underline">{item.title}</span>
+                    <span className="block text-sm text-muted-foreground">{item.detail}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No workplace updates yet.</p>
+          )}
+        </SurfaceSection>
+
+        {canRoster ? (
+          <SurfaceSection
+            icon={CalendarDays}
+            iconClassName={ICON_TONE.shifts}
+            title="Today’s shifts"
+            description="Confirmed cover on today’s schedule."
+            action={
+              <Link href={scheduleHref} className="text-sm font-medium text-primary hover:underline">
+                View schedule
+              </Link>
+            }
+          >
+            {todaysShifts.length ? (
+              <ul className="divide-y divide-border">
+                {todaysShifts.slice(0, 5).map((shift) => {
+                  const filled = confirmedCount(shift, workforce.shiftAssignments);
+                  const short = Math.max(0, shift.requiredHeadcount - filled);
+                  return (
+                    <li key={shift.id} className="py-3 first:pt-0 last:pb-0">
+                      <Link
+                        href={employerScheduleHref({ week: weekMondayParam(shift.startsAt, shift.timezone || tz), workplaceId: shift.workplaceId, shiftId: shift.id })}
+                        className="block rounded-lg hover:bg-surface-subtle"
+                      >
+                        <span className="flex items-start justify-between gap-3">
+                          <span>
+                            <span className="block text-sm font-medium">{shift.roleTitle}</span>
+                            <span className="block text-sm text-muted-foreground">
+                              {formatShiftWhen(shift)} · {shift.workplaceLabel}
+                            </span>
+                          </span>
+                          <span className={short ? "shrink-0 text-xs font-medium text-warning-fg" : "shrink-0 text-xs font-medium text-positive-fg"}>
+                            {short ? `Short ${short}` : `${filled} of ${shift.requiredHeadcount} confirmed`}
+                          </span>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">No shifts today.</p>
+            )}
+            {todaysShifts.length > 5 ? (
+              <p className="mt-3 text-sm text-muted-foreground">{todaysShifts.length - 5} more on the schedule.</p>
+            ) : null}
+          </SurfaceSection>
+        ) : null}
+      </div>
+
+      <SurfaceSection className="mt-4" icon={Zap} iconClassName={ICON_TONE.tasks} title="Quick actions" description="Shortcuts into the existing tools.">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {canEditRoster ? <QuickAction href="/employer/roster?view=new" icon={CalendarDays} tone={ICON_TONE.shifts} label="Create a shift" /> : null}
+          {canPeople && canAddPeople ? <QuickAction href="/employer/employees" icon={UserPlus} tone={ICON_TONE.starters} label="Add a team member" /> : null}
+          {canPay ? <QuickAction href="/employer/payroll" icon={Layers} tone={ICON_TONE.tasks} label="Prepare pay" /> : null}
+          <QuickAction href="/employer/messages/team" icon={Send} tone={ICON_TONE.message} label="Send a message" />
+        </div>
+      </SurfaceSection>
     </>
   );
+}
+
+const ICON_TONE = {
+  people: "bg-primary-soft text-primary",
+  shifts: "bg-primary-soft text-primary",
+  requests: "bg-positive-bg text-positive-fg",
+  tasks: "bg-[#efe8ff] text-[#6d28d9] dark:bg-[#2a2148] dark:text-[#c4b5fd]",
+  availability: "bg-primary-soft text-primary",
+  pay: "bg-[#efe8ff] text-[#6d28d9] dark:bg-[#2a2148] dark:text-[#c4b5fd]",
+  starters: "bg-positive-bg text-positive-fg",
+  updates: "bg-primary-soft text-primary",
+  message: "bg-[#fde8f3] text-[#db2777] dark:bg-[#3a1c32] dark:text-[#f9a8d4]",
+} as const;
+
+type ActionSymbol = "availability" | "pay" | "starters" | "requests";
+
+const ACTION_ICON: Record<ActionSymbol, LucideIcon> = {
+  availability: CalendarDays,
+  pay: Clock,
+  starters: UserPlus,
+  requests: CircleCheck,
+};
+
+function QuickAction({ href, icon: Icon, label, tone }: { href: string; icon: LucideIcon; label: string; tone: string }) {
+  return (
+    <Link href={href} className="flex flex-col items-center gap-2 rounded-xl border border-border bg-surface-subtle/50 px-3 py-4 text-center transition-colors hover:border-primary/40 hover:bg-surface-subtle">
+      <span className={cn("flex size-11 items-center justify-center rounded-xl", tone)}>
+        <Icon className="size-5" aria-hidden />
+      </span>
+      <span className="text-sm font-medium">{label}</span>
+    </Link>
+  );
+}
+
+function outstandingSub(missing: number, starters: number, timesheets: number): string {
+  const parts: string[] = [];
+  if (missing) parts.push(`${missing} without availability`);
+  if (starters) parts.push(`${starters} starter${starters === 1 ? "" : "s"}`);
+  if (timesheets) parts.push(`${timesheets} timesheet${timesheets === 1 ? "" : "s"} to pay`);
+  return parts.join(" · ") || "Nothing waiting";
+}
+
+function nameList(names: string[]): string {
+  const shown = names.slice(0, 3);
+  const rest = names.length - shown.length;
+  return rest > 0 ? `${shown.join(", ")} and ${rest} more` : shown.join(", ");
+}
+
+function actionItems({
+  missingAvailability,
+  openRequests,
+  starters,
+  awaitingPay,
+}: {
+  missingAvailability: Employee[];
+  openRequests: TrackedRequest[];
+  starters: Employee[];
+  awaitingPay: Timesheet[];
+}): { id: string; symbol: ActionSymbol; title: string; detail: string; href: string; action: string }[] {
+  const items: { id: string; symbol: ActionSymbol; title: string; detail: string; href: string; action: string }[] = [];
+  if (missingAvailability.length === 1) {
+    const person = missingAvailability[0]!;
+    items.push({
+      id: `availability_${person.id}`,
+      symbol: "availability",
+      title: `${person.fullName} has not submitted availability`,
+      detail: "The schedule can still be built. Proposing a shift asks them to confirm.",
+      href: employerTeamHref({ employeeId: person.id }),
+      action: "Open person",
+    });
+  } else if (missingAvailability.length > 1) {
+    items.push({
+      id: "availability",
+      symbol: "availability",
+      title: `${missingAvailability.length} people have not submitted availability`,
+      detail: nameList(missingAvailability.map((person) => person.fullName)),
+      href: "/employer/employees",
+      action: "Review people",
+    });
+  }
+  if (openRequests.length === 1) {
+    const request = openRequests[0]!;
+    items.push({
+      id: request.id,
+      symbol: "requests",
+      title: request.subjectLabel,
+      detail: request.nextAction,
+      href: request.subjectHref.startsWith("/employer") ? request.subjectHref : "/employer/requests?tab=workplace",
+      action: "Open request",
+    });
+  } else if (openRequests.length > 1) {
+    items.push({
+      id: "requests",
+      symbol: "requests",
+      title: `${openRequests.length} pending requests`,
+      detail: openRequests[0]?.subjectLabel ?? "Open the requests list to decide.",
+      href: "/employer/requests?tab=workplace",
+      action: "Open requests",
+    });
+  }
+  if (starters.length === 1) {
+    const person = starters[0]!;
+    items.push({
+      id: `starter_${person.id}`,
+      symbol: "starters",
+      title: `${person.fullName} is still getting started`,
+      detail: `${person.roleTitle}. Start date ${formatDate(person.startDate)}.`,
+      href: employerTeamHref({ employeeId: person.id }),
+      action: "Open person",
+    });
+  } else if (starters.length > 1) {
+    items.push({
+      id: "starters",
+      symbol: "starters",
+      title: `${starters.length} new starters`,
+      detail: starters
+        .slice(0, 3)
+        .map((person) => person.fullName)
+        .join(", "),
+      href: employerTeamHref({ tab: "onboarding" }),
+      action: "Review starters",
+    });
+  }
+  if (awaitingPay.length) {
+    items.push({
+      id: "pay_prepare",
+      symbol: "pay",
+      title: `${awaitingPay.length} approved timesheet${awaitingPay.length === 1 ? "" : "s"} not in a pay run`,
+      detail: "Prepare pay for the chosen schedule and period when ready. Live payment stays blocked.",
+      href: "/employer/payroll",
+      action: "Prepare pay",
+    });
+  }
+  return items;
+}
+
+function openWorkplaceRequests(orgId: string, workforce: OrgWorkforceBundle, mode: ReturnType<typeof dataMode>): TrackedRequest[] {
+  return assembleRequestTracker({
+    orgId,
+    employees: workforce.employees,
+    swaps: workforce.shiftSwapRequests,
+    extraHours: workforce.extraHoursRequests,
+    corrections: workforce.attendanceCorrections,
+    onboardingTasks: mode === "demo" ? (db().onboardingTasks ?? []) : [],
+    timesheets: workforce.timesheets,
+    shifts: workforce.shiftDemands,
+    maps: { employeeName: (id) => workforce.employees.find((employee) => employee.id === id)?.fullName },
+    kinds: ["leave", "absence", "swap", "extra_hours", "attendance_correction", "onboarding_review", "payroll_enquiry"],
+    openOnly: true,
+  });
+}
+
+async function workplaceUpdates(userId: string, orgId: string, mode: ReturnType<typeof dataMode>): Promise<{ id: string; title: string; detail: string; href: string }[]> {
+  const rows: Notification[] = mode === "demo" ? db().notifications.filter((item) => item.userId === userId) : await listNotificationsForUser(userId);
+  return rows
+    .filter((item) => isEmployerInboxNotification(item))
+    .filter((item) => !item.orgId || item.orgId === orgId)
+    .filter((item) => employerNotificationSection(item) === "workplace")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .flatMap((item) => {
+      const href = safeEmployerHref(item.href);
+      if (!href) return [];
+      return [{ id: item.id, title: item.title, detail: item.body || formatDate(item.createdAt), href }];
+    });
+}
+
+function safeEmployerHref(href?: string): string | undefined {
+  if (!href || !href.startsWith("/") || href.startsWith("//") || href.includes("\\")) return undefined;
+  return href.startsWith("/employer") || href.startsWith("/candidate") ? href : undefined;
+}
+
+function confirmedCount(shift: ShiftDemand, assignments: ShiftAssignment[]): number {
+  return new Set(assignments.filter((item) => item.shiftId === shift.id && item.status === "confirmed").map((item) => item.employeeId)).size;
+}
+
+function shortfall(shift: ShiftDemand, assignments: ShiftAssignment[]): number {
+  return Math.max(0, shift.requiredHeadcount - confirmedCount(shift, assignments));
+}
+
+function shiftStatSub(shifts: ShiftDemand[], assignments: ShiftAssignment[]): string {
+  if (!shifts.length) return "Nothing scheduled today";
+  const short = shifts.filter((shift) => shortfall(shift, assignments) > 0).length;
+  return short ? `${short} still short of confirmed cover` : "Confirmed cover is in place";
+}
+
+function formatShiftWhen(shift: ShiftDemand): string {
+  const zone = shift.timezone || "Australia/Sydney";
+  const time = new Intl.DateTimeFormat("en-AU", { timeZone: zone, hour: "numeric", minute: "2-digit" });
+  return `${time.format(new Date(shift.startsAt))}–${time.format(new Date(shift.endsAt))}`;
+}
+
+function dayKey(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }

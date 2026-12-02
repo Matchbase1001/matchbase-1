@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { saveAuthority, savePersonDetails, startBusinessIdentity, submitBusinessVerification } from "@/server/actions/business-verification";
+import { saveAuthority, savePersonDetails, submitBusinessVerification } from "@/server/actions/business-verification";
 import { RELATIONSHIP_LABEL, relationshipOptions } from "@/lib/verification/business";
 import type { BusinessVerificationApplication, EmployerRelationship } from "@/lib/domain/types";
 import { formatAbn } from "@/lib/abn/format";
@@ -31,7 +31,7 @@ export function BusinessWizard({
     phone: initial?.person?.phone ?? "",
     relationship: (initial?.person?.relationship ?? "owner") as EmployerRelationship,
   });
-  const [identityNote, setIdentityNote] = useState(initial?.identity?.note ?? "");
+  const [identityNote] = useState(initial?.identity?.note ?? "");
   const [evidence, setEvidence] = useState(initial?.authority?.evidenceNote ?? "");
   const [authorityNoteText, setAuthorityNoteText] = useState(initial?.authority?.note ?? "");
   const [done, setDone] = useState<"review" | "access" | null>(null);
@@ -119,24 +119,13 @@ export function BusinessWizard({
         {step === 3 ? (
           <>
             <h1 className="text-2xl font-semibold tracking-tight text-navy">Confirm your identity</h1>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">This is separate from confirming your email. Matchbase starts a check with an identity provider and stores the outcome, not the document.</p>
-            <div className="mt-6 space-y-3 text-sm">
-              {identityNote ? <p className="rounded-lg border border-border p-4">{identityNote}</p> : <p className="text-muted-foreground">No identity check has been started yet.</p>}
-              <Button
-                type="button"
-                disabled={pending}
-                onClick={() =>
-                  run(async () => {
-                    const res = await startBusinessIdentity();
-                    if (!res.ok) {
-                      setError(res.error);
-                      return;
-                    }
-                    setIdentityNote(res.data?.note ?? "");
-                  })
-                }
-              >
-                {pending ? "Contacting provider…" : "Start identity check"}
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Identity verification is coming soon.</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              Matchbase will introduce secure identity checks before public launch. You can continue with the remaining business verification steps for the beta.
+            </p>
+            <div className="mt-6">
+              <Button type="button" variant="secondary" disabled>
+                Coming soon
               </Button>
             </div>
           </>
@@ -203,10 +192,6 @@ export function BusinessWizard({
                     return;
                   }
                   if (step === 3) {
-                    if (!identityNote && !initial?.identity) {
-                      setError("Start the identity check before continuing. If no provider is configured, that result is saved and is not a pass.");
-                      return;
-                    }
                     setStep(4);
                     return;
                   }

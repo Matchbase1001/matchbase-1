@@ -4,11 +4,13 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import {
+  Building2,
   BriefcaseBusiness,
   CalendarDays,
   ChartColumn,
   ChevronsLeft,
   ChevronsRight,
+  ClipboardCheck,
   ClipboardList,
   Clock,
   CreditCard,
@@ -41,6 +43,7 @@ export type NavKey =
   | "analytics"
   | "team"
   | "billing"
+  | "details"
   | "settings"
   | "roster"
   | "requests"
@@ -66,6 +69,8 @@ interface NavItem {
   href?: string;
   exact?: boolean;
   activePrefixes?: string[];
+  /** Paths under this item that belong to a more specific tab. */
+  inactivePrefixes?: string[];
   badgeKey?: BadgeKey;
 }
 
@@ -80,10 +85,11 @@ const ITEMS: Record<ProductId, NavItem[]> = {
   ],
   teams: [
     { key: "teams-home", label: "Home", icon: LayoutDashboard, href: "/employer/teams" },
-    { key: "roster", label: "Schedule", icon: CalendarDays },
     { key: "employees", label: "People", icon: UsersRound },
-    { key: "time", label: "Time & attendance", icon: Clock, href: "/employer/time", activePrefixes: ["/employer/timesheets", "/employer/time"] },
-    { key: "payroll", label: "Payroll", icon: CreditCard, activePrefixes: ["/employer/payroll"] },
+    { key: "roster", label: "Schedule", icon: CalendarDays },
+    { key: "timesheets", label: "Timesheets", icon: ClipboardCheck, href: "/employer/payroll/timesheets", activePrefixes: ["/employer/payroll/timesheets", "/employer/timesheets"] },
+    { key: "time", label: "Time & attendance", icon: Clock, href: "/employer/time", activePrefixes: ["/employer/time"] },
+    { key: "payroll", label: "Payroll", icon: CreditCard, activePrefixes: ["/employer/payroll"], inactivePrefixes: ["/employer/payroll/timesheets"] },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages/team", badgeKey: "teamMessages" },
     { key: "requests", label: "Requests", icon: ClipboardList, href: "/employer/requests?tab=workplace" },
   ],
@@ -94,6 +100,7 @@ const SHARED: NavItem[] = [{ key: "analytics", label: "Analytics", icon: ChartCo
 const ADMIN: NavItem[] = [
   { key: "team", label: "Access & permissions", icon: ShieldUser },
   { key: "billing", label: "Billing", icon: CreditCard },
+  { key: "details", label: "Details", icon: Building2, href: "/employer/details" },
   { key: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -128,6 +135,7 @@ function useProduct(pathname: string, search: string, available: readonly Produc
 
 const hrefFor = (it: NavItem) => it.href ?? `/employer/${it.key}`;
 const isActive = (it: NavItem, pathname: string) => {
+  if (it.inactivePrefixes?.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return false;
   if (it.activePrefixes?.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
   const href = hrefFor(it).split("?")[0]!;
   return it.exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
