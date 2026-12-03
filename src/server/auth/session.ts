@@ -11,6 +11,7 @@ import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { SESSION_COOKIE, UNLOCK_COOKIE } from "./cookie-name";
 import type { Permission } from "./permissions";
+import { portalHome } from "@/server/auth/portal-admin";
 import {
   loadSupabaseCandidate,
   loadSupabaseEmployerMemberships,
@@ -270,14 +271,24 @@ export async function requirePlatformAdmin(): Promise<User> {
   return session.user;
 }
 
+/** Matchbase Admin Portal. Missing or non-admin sessions get a 404, not the employer app. */
+export async function requirePortalAdmin(): Promise<User> {
+  const session = await getSessionUser();
+  if (!session) redirect("/login");
+  if (session.user.platformRole !== "portal_admin" || !portalHome(session.user)) notFound();
+  return session.user;
+}
+
 /** Sync home routing for demo mode (and callers that already know membership). */
 export function homeFor(user: User): string {
   if (dataMode() === "supabase") {
     // Prefer flags on the user record; membership/employment checked asynchronously via homeForAsync.
+    if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
     if (user.platformRole === "platform_admin") return "/admin";
     if (user.candidateId) return "/candidate/dashboard";
     return "/app/hiring";
   }
+  if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
   if (user.platformRole === "platform_admin") return "/admin";
   // Members enter via authenticated product entry so entitlements can choose Hiring vs Teams.
   if (db().members.some((m) => m.userId === user.id)) return "/app/hiring";
@@ -290,6 +301,7 @@ export function homeFor(user: User): string {
 /** Async home routing that checks memberships/employment under Supabase RLS. */
 export async function homeForAsync(user: User): Promise<string> {
   if (dataMode() !== "supabase") return homeFor(user);
+  if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
   if (user.platformRole === "platform_admin") return "/admin";
   if (await supabaseUserHasOrgMembership(user.id)) return "/app/hiring";
   if (user.candidateId) return "/candidate/dashboard";

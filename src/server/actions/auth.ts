@@ -26,6 +26,7 @@ import {
   verificationCodeFormatError,
 } from "@/lib/signup-validation";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
+import { ensureSupabasePortalAdmin, isReservedPortalEmail, portalHome } from "@/server/auth/portal-admin";
 import { consumeSignupCode, issueSignupCode, signupCodeDeliveryAvailable, signupCodeError } from "@/server/auth/signup-code";
 import { endSession, getEmployerContext, getSessionUser, homeFor, homeForAsync, startSession } from "@/server/auth/session";
 import { loadSupabaseSessionUser } from "@/server/auth/supabase-context";
@@ -83,6 +84,7 @@ export async function login(_prev: FormState, form: FormData): Promise<FormState
 
   // Production auth: Supabase Auth only — never touch the demo store.
   if (dataMode() === "supabase") {
+    await ensureSupabasePortalAdmin(parsed.data.email);
     const sb = await userClient();
     const { data, error } = await sb.auth.signInWithPassword({
       email: parsed.data.email,
@@ -96,7 +98,7 @@ export async function login(_prev: FormState, form: FormData): Promise<FormState
       return { error: "That email and password combination didn't match an account." };
     }
     await startSession(session.user.id);
-    redirect(safeNext(form.get("next")) ?? (await homeForAsync(session.user)));
+    redirect(portalHome(session.user) ?? safeNext(form.get("next")) ?? (await homeForAsync(session.user)));
   }
 
   const state = db();
@@ -106,7 +108,7 @@ export async function login(_prev: FormState, form: FormData): Promise<FormState
     return { error: "That email and password combination didn't match an account." };
   }
   await startSession(user.id);
-  redirect(safeNext(form.get("next")) ?? homeFor(user));
+  redirect(portalHome(user) ?? safeNext(form.get("next")) ?? homeFor(user));
 }
 
 const PERSONAS: Record<string, { userId: string; orgId?: string }> = {
@@ -134,8 +136,9 @@ export async function demoLogin(form: FormData | { persona: string; next?: strin
 
 export async function logout() {
   const session = await getSessionUser();
+  const home = session ? homeFor(session.user) : "";
   await endSession();
-  redirect(session && !homeFor(session.user).startsWith("/candidate") ? "/employers/login" : "/login");
+  redirect(!session || home.startsWith("/candidate") || home.startsWith("/admin-portal") ? "/login" : "/employers/login");
 }
 
 export async function switchOrganisation(form: FormData) {
@@ -226,9 +229,10 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
   const employer = v.accountType === "employer";
   // confirmPassword matched and is dropped here. It is never hashed or stored.
   const emailTaken =
-    dataMode() === "supabase"
+    isReservedPortalEmail(v.email) ||
+    (dataMode() === "supabase"
       ? await supabaseEmailTaken(v.email)
-      : db().users.some((u) => u.email.toLowerCase() === v.email);
+      : db().users.some((u) => u.email.toLowerCase() === v.email));
 
   if (intent === "code") {
     const delivery = signupCodeDeliveryAvailable();

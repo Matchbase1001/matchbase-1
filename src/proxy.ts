@@ -8,8 +8,10 @@ import { SESSION_COOKIE } from "@/server/auth/cookie-name";
  */
 export function proxy(request: NextRequest) {
   if (!request.cookies.has(SESSION_COOKIE)) {
-    // Job seekers sign in on the main site; employers (and platform admins) on the employer site.
-    const url = new URL(request.nextUrl.pathname.startsWith("/candidate") ? "/login" : "/employers/login", request.url);
+    // Job seekers and the Admin Portal use the main login. Employers and the
+    // existing operations console use the employer login.
+    const mainLogin = request.nextUrl.pathname.startsWith("/candidate") || request.nextUrl.pathname.startsWith("/admin-portal");
+    const url = new URL(mainLogin ? "/login" : "/employers/login", request.url);
     url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
     return NextResponse.redirect(url);
   }
@@ -17,5 +19,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/employer/:path*", "/candidate/:path*", "/admin/:path*"],
+  matcher: ["/employer/:path*", "/candidate/:path*", "/admin/:path*", "/admin-portal/:path*"],
 };

@@ -67,6 +67,14 @@ const schema = z.object({
    * inquiry template, and webhook secret are all set. Document capture stays on
    * the provider's hosted flow.
    */
+  /**
+   * Server-only bootstrap for the Matchbase Admin Portal account.
+   * Both must be set together, in a gitignored env file. The password is hashed
+   * before it is stored and is never sent to the browser.
+   */
+  PORTAL_ADMIN_EMAIL: optionalString,
+  PORTAL_ADMIN_PASSWORD: optionalString,
+
   IDENTITY_PROVIDER: z.enum(["none", "persona"]).default("none"),
   PERSONA_API_KEY: optionalString,
   PERSONA_TEMPLATE_ID: optionalString,

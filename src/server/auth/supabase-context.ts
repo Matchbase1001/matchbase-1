@@ -105,7 +105,9 @@ function mapUser(profile: Record<string, unknown>, candidateId?: string): User {
     id: String(camel.id),
     email: String(camel.email ?? ""),
     name: String(camel.name ?? ""),
-    platformRole: camel.platformRole === "platform_admin" ? "platform_admin" : undefined,
+    platformRole:
+      camel.platformRole === "platform_admin" || camel.platformRole === "portal_admin" ? camel.platformRole : undefined,
+    mustChangePassword: Boolean(camel.mustChangePassword),
     candidateId,
     createdAt: String(camel.createdAt ?? new Date(0).toISOString()),
     isDemo: Boolean(camel.isDemo),

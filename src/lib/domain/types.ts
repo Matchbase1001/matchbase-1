@@ -16,7 +16,14 @@ export interface User {
   id: ID;
   email: string;
   name: string;
-  platformRole?: "platform_admin";
+  /**
+   * `platform_admin` is the existing operations console.
+   * `portal_admin` is the separate Matchbase Admin Portal. It is stored on the
+   * account, never inferred from the email typed at sign-in.
+   */
+  platformRole?: "platform_admin" | "portal_admin";
+  /** Portal admins must replace the temporary password before the portal opens. */
+  mustChangePassword?: boolean;
   candidateId?: ID;
   createdAt: ISODate;
   isDemo: boolean;
