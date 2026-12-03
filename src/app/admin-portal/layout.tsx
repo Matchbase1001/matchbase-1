@@ -1,4 +1,5 @@
 import { LogOut } from "lucide-react";
+import { PortalNav } from "@/components/admin-portal/nav";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { logout } from "@/server/actions/auth";
@@ -12,10 +13,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/admin-por
         <div className="flex h-14 items-center px-4">
           <Logo href="/admin-portal" inverted />
         </div>
-        <div className="px-4 py-3">
-          <p className="text-xs font-medium tracking-wide text-sidebar-muted uppercase">Admin</p>
-          <p className="mt-3 text-sm text-sidebar-muted">Sections will be added here.</p>
-        </div>
+        <PortalNav />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center justify-between gap-4 border-b border-border bg-surface px-6">
