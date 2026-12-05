@@ -118,7 +118,6 @@ const PERSONAS: Record<string, { userId: string; orgId?: string }> = {
   /** Fresh Hybe Collective owner — no seeded jobs or applications. */
   hybe_owner: { userId: DEMO_IDS.andy, orgId: DEMO_IDS.hybe },
   candidate: { userId: DEMO_IDS.sam },
-  platform_admin: { userId: DEMO_IDS.alex },
 };
 
 /** One-click persona sign-in. Only available while running on the demo data adapter. */

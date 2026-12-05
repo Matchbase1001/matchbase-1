@@ -8,6 +8,7 @@ import { emptyAvailability } from "@/lib/domain/time";
 import { answersToFacts, mergeProfileFacts, profileToFacts, validateAnswers, visibleQuestions } from "@/lib/forms/questions";
 import { APPLICANT_STATUS_PURPOSE, createToken, verifyToken } from "@/server/auth/tokens";
 import { requireCandidate } from "@/server/auth/session";
+import { syncBetaReminders } from "@/server/beta/mode";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
 import { ApplicationError, jobOpenForApplications, submitApplication } from "@/server/services/applications";
@@ -208,6 +209,7 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
       invitation.respondedAt = now.toISOString();
       await repo.upsertInvitation(invitation);
     }
+    if (dataMode() === "demo" && candidate.userId) syncBetaReminders(candidate.userId, candidate);
     if (dataMode() === "demo") commit();
     revalidatePath("/candidate", "layout");
     return { applicationId: result.application.id, questionsAsked: result.clarifications.length };

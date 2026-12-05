@@ -6,6 +6,7 @@ import { candidateNotificationSection, type CandidateNotificationSection } from 
 import { userHasActiveTeam } from "@/server/auth/candidate-teams";
 import { getSessionUser } from "@/server/auth/session";
 import { TEAMS_LOCKED_HREF } from "@/lib/products/routing";
+import { betaNotificationVisible, isBetaMode } from "@/server/beta/mode";
 import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "Notifications" };
@@ -22,8 +23,9 @@ export default async function CandidateNotificationsPage({
   const teamsUnlocked = await userHasActiveTeam(session.user);
   if (requested === "my_job" && !teamsUnlocked) redirect(TEAMS_LOCKED_HREF);
 
+  const beta = isBetaMode();
   const items = db()
-    .notifications.filter((n) => n.userId === session.user.id)
+    .notifications.filter((n) => n.userId === session.user.id && betaNotificationVisible(n.sourceKey, beta))
     .map((n) => {
       const section = candidateNotificationSection(n);
       return {

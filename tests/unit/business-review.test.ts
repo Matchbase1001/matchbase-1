@@ -13,7 +13,15 @@ vi.mock("@/server/auth/session", async (importOriginal) => {
 });
 
 const NOW = new Date("2026-10-14T00:00:00Z");
-const ctx = { reviewerId: "usr_alex", now: NOW, checkedAbnHeldByVerifiedOrg: false };
+const reviewer: User = {
+  id: "usr_reviewer",
+  name: "Reviewer",
+  email: "reviewer@matchbase.test",
+  platformRole: "platform_admin",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  isDemo: false,
+};
+const ctx = { reviewerId: reviewer.id, now: NOW, checkedAbnHeldByVerifiedOrg: false };
 const pending: Pick<Organisation, "abn" | "verification"> = {
   verification: {
     status: "pending_review",
@@ -29,7 +37,7 @@ describe("review rules", () => {
     const outcome = reviewOutcome(pending, { decision: "verify", note: "Checked ASIC extract and director ID." }, ctx);
     expect(outcome).toMatchObject({
       ok: true,
-      verification: { status: "business_verified", source: "manual", reviewedBy: "usr_alex", reason: "Checked ASIC extract and director ID.", checkedAbn: "84000000083", abr: { result: "unavailable" } },
+      verification: { status: "business_verified", source: "manual", reviewedBy: "usr_reviewer", reason: "Checked ASIC extract and director ID.", checkedAbn: "84000000083", abr: { result: "unavailable" } },
     });
   });
 
@@ -62,7 +70,6 @@ describe("review rules", () => {
 });
 
 describe("reviewBusiness action", () => {
-  const alex = () => db().users.find((u) => u.id === "usr_alex")!;
   const maya = () => db().users.find((u) => u.id === "usr_maya")!;
 
   beforeEach(() => {
@@ -77,19 +84,19 @@ describe("reviewBusiness action", () => {
   });
 
   it("restricting pauses open jobs and tells the owner; verifying restores publishing", async () => {
-    session.user = alex();
+    session.user = reviewer;
     const openBefore = db().jobs.filter((j) => j.orgId === "org_harbourline" && j.status === "open").map((j) => j.id);
     expect(openBefore.length).toBeGreaterThan(0);
 
     const restricted = await reviewBusiness("org_harbourline", { decision: "restrict", note: "Director didn't respond to our checks." });
     expect(restricted).toMatchObject({ ok: true, data: { pausedJobs: openBefore.length } });
     const org = db().organisations.find((o) => o.id === "org_harbourline")!;
-    expect(org.verification).toMatchObject({ status: "restricted", source: "manual", reviewedBy: "usr_alex" });
+    expect(org.verification).toMatchObject({ status: "restricted", source: "manual", reviewedBy: "usr_reviewer" });
     expect(db().jobs.filter((j) => openBefore.includes(j.id)).every((j) => j.status === "paused")).toBe(true);
     const ownerIds = db().members.filter((m) => m.orgId === org.id && m.role === "owner").map((m) => m.userId);
     expect(db().notifications.some((n) => ownerIds.includes(n.userId) && n.title === "Publishing is paused")).toBe(true);
     expect(db().jobs.filter((j) => openBefore.includes(j.id)).every((j) => j.marketplaceVisible === false)).toBe(true);
-    expect(db().auditLogs[0]).toMatchObject({ action: "organisation.verification_reviewed", actorId: "usr_alex", orgId: org.id });
+    expect(db().auditLogs[0]).toMatchObject({ action: "organisation.verification_reviewed", actorId: "usr_reviewer", orgId: org.id });
 
     const verified = await reviewBusiness("org_harbourline", { decision: "verify", note: "Director confirmed by phone and ASIC." });
     expect(verified).toMatchObject({ ok: true, data: { pausedJobs: 0 } });

@@ -27,6 +27,8 @@ export function HostedApplyForm({
   siteUrl,
   mode = "public",
   initialAnswers = {},
+  journey,
+  onSuccess,
 }: {
   slug: string;
   jobId: string;
@@ -36,6 +38,9 @@ export function HostedApplyForm({
   siteUrl: string;
   mode?: "public" | "profile";
   initialAnswers?: Record<string, AnswerValue>;
+  /** Private beta confirmation. Shown only after the application is saved. */
+  journey?: { jobTitle: string };
+  onSuccess?: () => void;
 }) {
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>(initialAnswers);
   const [contact, setContact] = useState({ fullName: "", email: "", phone: "" });
@@ -72,10 +77,36 @@ export function HostedApplyForm({
       }
       setErrors({});
       setFormError(null);
+      onSuccess?.();
       setDone({ statusUrl: res.data?.statusUrl, questionsAsked: res.data?.questionsAsked ?? 0 });
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
   };
+
+  if (done && journey) {
+    return (
+      <div className="space-y-4 rounded-xl border border-positive-fg/30 bg-positive-bg/50 p-6" role="status">
+        <p className="flex items-center gap-2 text-lg font-semibold text-positive-fg">
+          <CheckCircle2 className="size-5" aria-hidden /> Congratulations! Your application has been successfully submitted.
+        </p>
+        <p className="text-sm">
+          Your application for {journey.jobTitle} at {orgName} has been received. You can now complete your Matchbase profile and availability to help employers understand more about you.
+        </p>
+        <p className="text-sm text-muted-foreground">You can finish these later. Your application is already submitted.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild>
+            <Link href="/candidate/applications">View your application</Link>
+          </Button>
+          <Button asChild variant="secondary">
+            <Link href="/candidate/profile">Complete your profile</Link>
+          </Button>
+          <Button asChild variant="secondary">
+            <Link href="/candidate/availability">Set your availability</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (done) {
     return (

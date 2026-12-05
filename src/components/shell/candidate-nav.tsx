@@ -59,9 +59,10 @@ interface Dest {
   badge?: number;
   /** When set, Messages active state also requires this ?view=. */
   messageView?: string;
+  disabled?: boolean;
 }
 
-function jobSearchDestinations(badges: { messages: number; invitations: number }): Dest[] {
+function jobSearchDestinations(badges: { messages: number; invitations: number }, betaMode = false): Dest[] {
   return [
     { href: "/candidate/dashboard", label: "Home", icon: House, prefixes: ["/candidate/dashboard"] },
     {
@@ -70,6 +71,7 @@ function jobSearchDestinations(badges: { messages: number; invitations: number }
       icon: BriefcaseBusiness,
       prefixes: ["/candidate/jobs", "/candidate/applications", "/candidate/invitations", "/candidate/auto-apply"],
       badge: badges.invitations,
+      disabled: betaMode,
     },
     {
       href: "/candidate/messages?view=hiring",
@@ -111,6 +113,10 @@ type CandidateBadges = {
   invitations: number;
   jobSearchNotifications?: number;
   myJobNotifications?: number;
+  /** Shown on Profile while the beta profile reminder is unfinished. */
+  profile?: number;
+  /** Shown on Availability while the beta availability reminder is unfinished. */
+  availability?: number;
 };
 
 function myJobBottomDestinations(badges: CandidateBadges, employment?: string | null): Dest[] {
@@ -264,6 +270,7 @@ export function CandidateSidebar({
   badges,
   canManageTeams = false,
   teamsUnlocked = false,
+  betaMode = false,
 }: {
   name: string;
   subtitle: string;
@@ -271,6 +278,7 @@ export function CandidateSidebar({
   badges: CandidateBadges;
   stage?: CandidateStage;
   canManageTeams?: boolean;
+  betaMode?: boolean;
   /** Employer Hiring access (membership + entitlement) — account-menu link only. */
   canAccessHiring?: boolean;
   /** Active employment on an employer team. Offers and applications do not count. */
@@ -293,8 +301,17 @@ export function CandidateSidebar({
       collapsed && "justify-center px-0",
     );
 
-  const renderItem = (key: string, href: string, label: string, Icon: typeof House, active: boolean, count?: number) => {
+  const renderItem = (key: string, href: string, label: string, Icon: typeof House, active: boolean, count?: number, disabled = false) => {
     const tone = href === "/candidate/verify" ? verifyToneStyle(verificationTone) : null;
+    if (disabled) {
+      const locked = (
+        <span aria-disabled="true" title="Find work is unavailable during the private beta" className={cn(itemClass(false), "cursor-not-allowed text-sidebar-muted/45 hover:bg-transparent hover:text-sidebar-muted/45")}>
+          <Icon className="size-[18px] shrink-0" aria-hidden />
+          {collapsed ? <span className="sr-only">{label}</span> : <span className="flex-1 truncate">{label}</span>}
+        </span>
+      );
+      return <li key={key}>{collapsed ? <Tooltip content="Find work is unavailable during the private beta" side="right">{locked}</Tooltip> : locked}</li>;
+    }
     const link = (
       <Link href={href} aria-current={active ? "page" : undefined} className={itemClass(active)}>
         <span className={cn("relative shrink-0", tone?.markOnDark)}>
@@ -363,14 +380,14 @@ export function CandidateSidebar({
           </Suspense>
         ) : (
           <ul className="space-y-0.5">
-            {jobSearchDestinations(badges)
+            {jobSearchDestinations(badges, betaMode)
               .filter((d) => d.label !== "Me")
-              .map((d) => renderItem(d.href, d.href, d.label, d.icon, isDestActive(d, pathname, searchParams), d.badge))}
+              .map((d) => renderItem(d.href, d.href, d.label, d.icon, isDestActive(d, pathname, searchParams), d.badge, d.disabled))}
           </ul>
         )}
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Me</p>
         <ul className="space-y-0.5">
-          {ME_VIEWS.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href))}
+          {ME_VIEWS.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href, i.href === "/candidate/profile" ? badges.profile : i.href === "/candidate/availability" ? badges.availability : undefined))}
         </ul>
       </nav>
       <div className="space-y-1 border-t border-sidebar-border p-2.5">
@@ -458,10 +475,12 @@ export function CandidateNav({
   badges,
   stage = "seeking",
   canManageTeams = false,
+  betaMode = false,
 }: {
   badges: CandidateBadges;
   stage?: CandidateStage;
   canManageTeams?: boolean;
+  betaMode?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -486,8 +505,15 @@ export function CandidateNav({
             <MyJobTabs />
           </Suspense>
         ) : (
-          jobSearchDestinations(badges).map((n) => {
+          jobSearchDestinations(badges, betaMode).map((n) => {
             const active = isDestActive(n, pathname, searchParams);
+            if (n.disabled) {
+              return (
+                <span key={n.href} aria-disabled="true" title="Find work is unavailable during the private beta" className={cn(tabClass(false), "cursor-not-allowed text-muted-foreground/45 hover:text-muted-foreground/45")}>
+                  <n.icon className="size-4" aria-hidden /> {n.label}
+                </span>
+              );
+            }
             return (
               <Link key={n.href} href={n.href} aria-current={active ? "page" : undefined} className={tabClass(active)}>
                 <n.icon className="size-4" aria-hidden /> {n.label}
@@ -507,13 +533,13 @@ export function CandidateNav({
  * Rendered at layout root — NOT inside the header, whose backdrop-filter
  * would otherwise become the containing block and trap the fixed bar.
  */
-export function CandidateBottomBar({ badges, stage = "seeking" }: { badges: CandidateBadges; stage?: CandidateStage }) {
+export function CandidateBottomBar({ badges, stage = "seeking", betaMode = false }: { badges: CandidateBadges; stage?: CandidateStage; betaMode?: boolean }) {
   void stage;
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const section = sectionForPath(pathname, searchParams.toString());
   const employment = searchParams.get("employment");
-  const NAV = section === "myjob" ? myJobBottomDestinations(badges, employment) : jobSearchDestinations(badges);
+  const NAV = section === "myjob" ? myJobBottomDestinations(badges, employment) : jobSearchDestinations(badges, betaMode);
   return (
     <nav aria-label="Candidate" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
       <ul className="grid" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>
@@ -521,6 +547,12 @@ export function CandidateBottomBar({ badges, stage = "seeking" }: { badges: Cand
           const active = isDestActive(n, pathname, searchParams);
           return (
             <li key={n.href}>
+              {n.disabled ? (
+                <span aria-disabled="true" title="Find work is unavailable during the private beta" className="flex min-h-14 cursor-not-allowed flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium text-muted-foreground/40">
+                  <n.icon className="size-5" aria-hidden />
+                  {n.label}
+                </span>
+              ) : (
               <Link
                 href={n.href}
                 aria-current={active ? "page" : undefined}
@@ -537,6 +569,7 @@ export function CandidateBottomBar({ badges, stage = "seeking" }: { badges: Cand
                   </span>
                 ) : null}
               </Link>
+              )}
             </li>
           );
         })}

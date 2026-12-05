@@ -3,9 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { UserRound } from "lucide-react";
 import { brand } from "@/config/brand";
+import { BetaApply } from "@/components/apply/beta-apply";
 import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
 import { JobPublicSummary } from "@/components/jobs/job-public-summary";
 import { Button } from "@/components/ui/button";
+import { isBetaMode } from "@/server/beta/mode";
 import { getSessionUser } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { jobOpenForApplications } from "@/server/services/applications";
@@ -31,7 +33,9 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   const open = jobOpenForApplications(job);
   const session = await getSessionUser();
   const isCandidate = !!session?.user.candidateId;
-  const returnPath = `/candidate/jobs/${job.id}`;
+  const beta = isBetaMode();
+  const returnPath = beta ? `/apply/${job.slug}` : `/candidate/jobs/${job.id}`;
+  const alreadyApplied = Boolean(isCandidate && state.applications.some((application) => application.jobId === job.id && application.candidateId === session?.user.candidateId));
 
   if (job.status !== "open") {
     return (
@@ -46,6 +50,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   return (
     <div className="space-y-8">
       <JobPublicSummary job={job} orgName={org.name} />
+      {beta ? null : (
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="secondary">
           <Link href="/">Explore Matchbase</Link>
@@ -65,6 +70,24 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
           </>
         )}
       </div>
+      )}
+      {beta ? (
+        !open.open ? (
+          <p className="text-sm text-muted-foreground">{open.reason}</p>
+        ) : (
+        <BetaApply
+          slug={job.slug}
+          jobId={job.id}
+          jobTitle={job.title}
+          orgName={org.name}
+          questions={job.questions}
+          siteUrl={brand.siteUrl}
+          source={typeof sp.source === "string" ? sp.source : undefined}
+          signedIn={isCandidate}
+          alreadyApplied={alreadyApplied}
+        />
+        )
+      ) : (
       <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
         {!open.open ? (
           <p className="text-sm text-muted-foreground">{open.reason}</p>
@@ -88,6 +111,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
           </>
         )}
       </div>
+      )}
     </div>
   );
 }

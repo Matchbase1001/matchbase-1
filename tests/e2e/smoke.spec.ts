@@ -8,7 +8,6 @@ const PAGES: { persona: Persona; path: string; heading: RegExp }[] = [
   { persona: "Maya Chen", path: "/employer/billing", heading: /Billing/ },
   { persona: "Maya Chen", path: "/employer/settings", heading: /Settings/ },
   { persona: "Jonah Kim", path: "/candidate/messages", heading: /.+/ },
-  { persona: "Alex Morgan", path: "/admin", heading: /.+/ },
 ];
 
 test("an anonymous applicant can open their private status link", async ({ page }) => {

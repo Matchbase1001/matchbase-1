@@ -1,8 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { signInAs } from "./helpers";
 
 // Without ABR_GUID the demo ABR registry is used (checksum-valid fixtures).
-test("employer signup requires Verify ABN match, then demo email code, then create", async ({ page, browser }) => {
+test("employer signup requires Verify ABN match, then demo email code, then create", async ({ page }) => {
   await page.goto("/employers/signup");
   await page.locator("#name").fill("Riley Tester");
   await page.locator("#organisation").fill("Riley's Hardware");
@@ -56,18 +55,4 @@ test("employer signup requires Verify ABN match, then demo email code, then crea
   await expect(page.getByRole("button", { name: /Post job/ })).toHaveCount(0);
   await page.getByRole("button", { name: /Save as draft/ }).click();
   await page.waitForURL(/\/employer\/jobs\?status=draft/);
-
-  const alex = await signInAs(browser, "Alex Morgan");
-  await alex.goto("/admin/businesses");
-  const card = alex.getByTestId(/^business-/).filter({ hasText: "Officeworks" });
-  await card.getByRole("button", { name: "Verify business" }).click();
-  const dialog = alex.getByRole("dialog");
-  await dialog.getByLabel("Reviewer note").fill("Checked ASIC extract and spoke to the owner.");
-  await dialog.getByRole("button", { name: "Verify business" }).click();
-  await expect(dialog).toBeHidden();
-
-  await page.reload();
-  await page.getByRole("button", { name: "Job actions" }).click();
-  await page.getByRole("menuitem", { name: /Publish/ }).click();
-  await expect(page.getByText("Job open")).toBeVisible();
 });

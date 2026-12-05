@@ -1,6 +1,6 @@
 import { expect, type Browser, type Page } from "@playwright/test";
 
-export type Persona = "Maya Chen" | "Daniel Okafor" | "Priya Raman" | "Andy Kang" | "Jonah Kim" | "Alex Morgan";
+export type Persona = "Maya Chen" | "Daniel Okafor" | "Priya Raman" | "Andy Kang" | "Jonah Kim";
 
 /** Seeded personal passcodes for demo employer accounts. */
 export const DEMO_PASSCODES = { "Maya Chen": "1234", "Daniel Okafor": "2345", "Priya Raman": "3456", "Andy Kang": "4567" } as const;

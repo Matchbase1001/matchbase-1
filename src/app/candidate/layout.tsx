@@ -17,7 +17,9 @@ import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queries/workplace";
 import { listConversations } from "@/server/services/chat";
+import { availabilityCompletion, profileCompletion } from "@/lib/beta/completion";
 import { accountVerificationTone, type AccountVerificationTone } from "@/lib/profile/verification-centre";
+import { betaNotificationVisible, isBetaMode, syncBetaReminders } from "@/server/beta/mode";
 import { hasPremium } from "@/server/premium/access";
 
 export default async function CandidateLayout({ children }: LayoutProps<"/candidate">) {
@@ -37,7 +39,10 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     invitations: 0,
     jobSearchNotifications: 0,
     myJobNotifications: 0,
+    profile: 0,
+    availability: 0,
   };
+  const beta = isBetaMode();
   let stage: CandidateStage = "seeking";
   let hasLiveEmployment = false;
   let teamsUnlocked = false;
@@ -54,7 +59,8 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
         identity: candidate.identityVerification,
       });
     }
-    const allNotifications = state.notifications.filter((n) => n.userId === user.id);
+    if (beta && candidate) syncBetaReminders(user.id, candidate);
+    const allNotifications = state.notifications.filter((n) => n.userId === user.id && betaNotificationVisible(n.sourceKey, beta));
     notifications = allNotifications
       .slice(0, 20)
       .map((n) => ({ id: n.id, title: n.title, body: n.body, href: n.href, createdAt: n.createdAt, read: !!n.readAt }));
@@ -77,6 +83,8 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
       invitations: candidate ? state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending").length : 0,
       jobSearchNotifications: unreadBySection.jobSearch,
       myJobNotifications: unreadBySection.myJob,
+      profile: beta && candidate && state.applications.some((application) => application.candidateId === candidate.id) && profileCompletion(candidate) !== "completed" ? 1 : 0,
+      availability: beta && candidate && state.applications.some((application) => application.candidateId === candidate.id) && availabilityCompletion(candidate.availability) !== "completed" ? 1 : 0,
     };
     const employments = (state.employees ?? []).filter((e) => e.userId === user.id || (candidate && e.candidateId === candidate.id));
     const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
@@ -127,6 +135,8 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
       invitations: 0,
       jobSearchNotifications: unreadBySection.jobSearch,
       myJobNotifications: unreadBySection.myJob,
+      profile: 0,
+      availability: 0,
     };
     const liveEmployments = employments.filter((e) => e.status !== "ended" && e.status !== "inactive");
     hasLiveEmployment = liveEmployments.length > 0;
@@ -168,6 +178,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
           canManageTeams={canManageTeams}
           canAccessHiring={canAccessHiring}
           teamsUnlocked={teamsUnlocked}
+          betaMode={beta}
         />
       </Suspense>
       <div className="min-w-0 flex-1">
@@ -205,7 +216,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
           </Suspense>
           <div className="mx-auto max-w-6xl px-2 sm:px-4">
             <Suspense fallback={null}>
-              <CandidateNav badges={badges} stage={stage} canManageTeams={canManageTeams} />
+              <CandidateNav badges={badges} stage={stage} canManageTeams={canManageTeams} betaMode={beta} />
             </Suspense>
           </div>
         </header>
@@ -218,7 +229,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
         </main>
       </div>
       <Suspense fallback={null}>
-        <CandidateBottomBar badges={badges} stage={stage} />
+        <CandidateBottomBar badges={badges} stage={stage} betaMode={beta} />
       </Suspense>
     </div>
     </VerificationToneProvider>

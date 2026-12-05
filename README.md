@@ -22,7 +22,6 @@ Open `/login` and pick a demo persona. No setup or credentials are needed; demo 
 | Priya Raman   | Hiring manager, Northwind        | Only the jobs she's assigned to               |
 | Andy Kang     | Owner, Hybe Collective (fresh)   | Employer dashboard — no jobs or applicants yet |
 | Jonah Kim     | Candidate                        | Candidate dashboard                           |
-| Alex Morgan   | Platform administrator           | `/admin` (aggregates only, no candidate data) |
 
 Seeded demo accounts also accept email + password sign-in with the password `matchbase-demo` (e.g. `maya@northwind.demo`, `andy@hybe.demo`). One-click persona sign-in is disabled outside demo mode. Andy's personal passcode for billing/team/settings is `4567`.
 

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Briefcase, CircleAlert, CircleCheck, ClipboardCheck, ShieldCheck, UserRound, UsersRound } from "lucide-react";
+import { Briefcase, CircleAlert, CircleCheck, ClipboardCheck, UserRound, UsersRound } from "lucide-react";
 import { env } from "@/config/env";
 import { LoginForm } from "@/components/auth/login-form";
 import { OAuthButtons, OrDivider } from "@/components/auth/oauth-buttons";
@@ -82,7 +82,6 @@ const PERSONAS = {
     },
     { id: "hiring_manager", name: "Priya Raman", role: "Employer · Hiring manager", org: "Northwind Collective", icon: UsersRound, blurb: "Sees only assigned vacancies and leaves feedback." },
     { id: "hybe_owner", name: "Andy Kang", role: "Employer · Owner", org: "Hybe Collective", icon: Briefcase, blurb: "Fresh account: no jobs or applicants yet — for clean employer-side testing." },
-    { id: "platform_admin", name: "Alex Morgan", role: "Platform admin", org: "Operations", icon: ShieldCheck, blurb: "Aggregated platform metrics — no candidate PII by default." },
   ],
   seeker: [{ id: "candidate", name: "Jonah Kim", role: "Job seeker", org: "Sydney", icon: UserRound, blurb: "Answers clarifications, manages availability and privacy." }],
 } as const;
