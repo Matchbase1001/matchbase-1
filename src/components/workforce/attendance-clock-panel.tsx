@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input, Field } from "@/components/ui/form-controls";
 import type { AttendanceEventKind, AttendanceSessionState } from "@/lib/domain/workforce";
 import { deriveAttendanceState, validateAttendanceOp } from "@/lib/workforce/attendance";
+import { shiftClockGate } from "@/lib/workforce/shift-clock-window";
 import {
   clearAttendanceQueueForUser,
   loadAttendanceQueue,
@@ -44,6 +45,9 @@ export type AttendanceClockPanelProps = {
   timezone: string;
   assignmentId?: string;
   workplaceId?: string;
+  /** Next rostered shift. Absent when nothing is scheduled. */
+  shiftStartsAt?: string;
+  shiftEndsAt?: string;
   timeViewHref: string;
   correctionsHref: string;
 };
@@ -56,6 +60,8 @@ export function AttendanceClockPanel({
   timezone,
   assignmentId,
   workplaceId,
+  shiftStartsAt,
+  shiftEndsAt,
   timeViewHref,
   correctionsHref,
 }: AttendanceClockPanelProps) {
@@ -64,6 +70,7 @@ export function AttendanceClockPanel({
   const [badge, setBadge] = useState(0);
   const [authMsg, setAuthMsg] = useState(false);
   const [localHints, setLocalHints] = useState<{ kind: AttendanceEventKind; deviceAt: string }[]>([]);
+  const [now, setNow] = useState(() => Date.now());
   const [showCorrection, setShowCorrection] = useState(false);
   const [reason, setReason] = useState("");
   const [proposedStart, setProposedStart] = useState("");
@@ -100,6 +107,11 @@ export function AttendanceClockPanel({
   }, [userId, employmentId, refreshLocal, router]);
 
   useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
     refreshLocal();
     void runSync();
     const onOnline = () => void runSync();
@@ -116,8 +128,25 @@ export function AttendanceClockPanel({
 
   // Server evidence + unsynced local ops. Pending never claimed as server-saved.
   const derived = deriveAttendanceState([...serverEvents, ...localHints]);
+  const inSession = derived === "clocked_in" || derived === "on_break";
+  const gate = shiftClockGate(
+    now,
+    shiftStartsAt && shiftEndsAt ? { startsAt: shiftStartsAt, endsAt: shiftEndsAt } : null,
+    inSession,
+  );
+  const locked = gate !== "open";
+  const gateMessage =
+    gate === "no_shift"
+      ? "You do not have any upcoming shifts scheduled"
+      : gate === "too_far"
+        ? "your shift is too far away"
+        : null;
+  const lockedButton = locked
+    ? "disabled:border-border disabled:bg-neutral-bg disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
+    : undefined;
 
   const punch = (kind: AttendanceEventKind, breakPaid?: boolean) => {
+    if (locked) return;
     const valid = validateAttendanceOp(derived, kind);
     if (!valid.ok) {
       toast.error(valid.error);
@@ -154,6 +183,7 @@ export function AttendanceClockPanel({
   };
 
   const submitCorrection = () => {
+    if (locked) return;
     start(async () => {
       const res = await requestAttendanceCorrection({
         employmentId,
@@ -177,29 +207,36 @@ export function AttendanceClockPanel({
           Clocking is optional for this role (salaried / office policy). Planned shifts still appear on Schedule; pay uses approved timesheets.
         </p>
         <p className="text-xs text-muted-foreground">Timezone: {timezone.replace(/_/g, " ")}</p>
+        {gateMessage ? <p className="text-sm text-muted-foreground">{gateMessage}</p> : null}
         <div className="flex flex-wrap gap-2 pt-1">
           {derived === "clocked_in" ? (
             <>
-              <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("break_start", true)}>
+              <Button size="sm" variant="secondary" className={lockedButton} disabled={pending || locked} onClick={() => punch("break_start", true)}>
                 Start paid rest
               </Button>
-              <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("break_start", false)}>
+              <Button size="sm" variant="secondary" className={lockedButton} disabled={pending || locked} onClick={() => punch("break_start", false)}>
                 Start unpaid meal
               </Button>
-              <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("clock_out")}>
+              <Button size="sm" variant="secondary" className={lockedButton} disabled={pending || locked} onClick={() => punch("clock_out")}>
                 Clock out
               </Button>
             </>
           ) : (
             (ACTION_FOR_STATE[derived] ?? []).map((a) => (
-              <Button key={a.kind} size="sm" variant="secondary" disabled={pending} onClick={() => punch(a.kind)}>
+              <Button key={a.kind} size="sm" variant="secondary" className={lockedButton} disabled={pending || locked} onClick={() => punch(a.kind)}>
                 {a.label}
               </Button>
             ))
           )}
-          <Button size="sm" variant="ghost" asChild>
-            <Link href={timeViewHref}>Time history</Link>
-          </Button>
+          {locked ? (
+            <Button size="sm" variant="ghost" className={lockedButton} disabled>
+              Time history
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" asChild>
+              <Link href={timeViewHref}>Time history</Link>
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -219,34 +256,41 @@ export function AttendanceClockPanel({
       <p className="text-xs text-muted-foreground">
         Workplace time · {timezone.replace(/_/g, " ")}. Queued punches are not server-saved until sync succeeds.
       </p>
+      {gateMessage ? <p className="text-sm text-foreground">{gateMessage}</p> : null}
       <div className="flex flex-wrap gap-2">
         {derived === "clocked_in" ? (
           <>
-            <Button size="sm" disabled={pending} onClick={() => punch("break_start", true)}>
+            <Button size="sm" className={lockedButton} disabled={pending || locked} onClick={() => punch("break_start", true)}>
               Start paid rest
             </Button>
-            <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("break_start", false)}>
+            <Button size="sm" variant="secondary" className={lockedButton} disabled={pending || locked} onClick={() => punch("break_start", false)}>
               Start unpaid meal
             </Button>
-            <Button size="sm" variant="secondary" disabled={pending} onClick={() => punch("clock_out")}>
+            <Button size="sm" variant="secondary" className={lockedButton} disabled={pending || locked} onClick={() => punch("clock_out")}>
               Clock out
             </Button>
           </>
         ) : (
           (ACTION_FOR_STATE[derived] ?? []).map((a) => (
-            <Button key={a.kind} size="sm" disabled={pending} onClick={() => punch(a.kind)}>
+            <Button key={a.kind} size="sm" className={lockedButton} disabled={pending || locked} onClick={() => punch(a.kind)}>
               {pending ? "Working…" : a.label}
             </Button>
           ))
         )}
-        <Button size="sm" variant="secondary" asChild>
-          <Link href={timeViewHref}>Planned vs actual</Link>
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setShowCorrection((v) => !v)}>
+        {locked ? (
+          <Button size="sm" variant="secondary" className={lockedButton} disabled>
+            Planned vs actual
+          </Button>
+        ) : (
+          <Button size="sm" variant="secondary" asChild>
+            <Link href={timeViewHref}>Planned vs actual</Link>
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" className={lockedButton} disabled={locked} onClick={() => setShowCorrection((v) => !v)}>
           Request correction
         </Button>
       </div>
-      {showCorrection ? (
+      {!locked && showCorrection ? (
         <div className="space-y-2 rounded-lg border border-border bg-surface-subtle p-3">
           <p className="text-xs text-muted-foreground">Corrections are separate records — original punches stay as evidence.</p>
           <Field label="Reason" htmlFor="att-corr-reason">

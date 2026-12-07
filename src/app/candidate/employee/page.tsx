@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { ArrowRight, Banknote, CalendarClock, ClipboardList, Clock, MapPin, MessageSquare, Settings, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Banknote, CalendarClock, ClipboardList, Clock, MapPin, MessageSquare, Settings, UserRound } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ import { getSessionUser } from "@/server/auth/session";
 import { chooseWorkplace, isLiveWorkplace, workplaceAvailabilityReady, ACTIVE_WORKPLACE_COOKIE } from "@/lib/workforce/workplace-selection";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
+import { isBetaMode } from "@/server/beta/mode";
 import { db } from "@/server/demo/store";
 import {
   listEmploymentsForUser,
@@ -48,6 +49,8 @@ import {
   myJobLifecycleCopy,
 } from "@/lib/workforce/employment-lifecycle";
 import { deriveAttendanceState, employeeRequiresClocking } from "@/lib/workforce/attendance";
+import { zonedParts } from "@/lib/workforce/intervals";
+import { activityDayKey, calendarDayLabel, openAttendanceAssignmentId, SHIFT_CLOCK_LEAD_MS } from "@/lib/workforce/shift-clock-window";
 import { AttendanceClockPanel } from "@/components/workforce/attendance-clock-panel";
 import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
 import { questionRecordHref } from "@/lib/workforce/workplace-hrefs";
@@ -131,6 +134,7 @@ export default async function CandidateEmployeePage({
     highlight?: string;
     about?: string;
     aboutId?: string;
+    day?: string;
   }>;
 }) {
   // Work portal access comes from an EMPLOYMENT record. An applicant/candidate
@@ -140,6 +144,7 @@ export default async function CandidateEmployeePage({
   if (!session) redirect("/login");
   const user = session.user;
   const mode = dataMode();
+  const beta = isBetaMode();
   const sp = await searchParams;
   const rememberedWorkplace = (await cookies()).get(ACTIVE_WORKPLACE_COOKIE)?.value;
   const {
@@ -152,6 +157,7 @@ export default async function CandidateEmployeePage({
     highlight,
     about: aboutParam,
     aboutId: aboutIdParam,
+    day: dayParam,
   } = sp;
   // highlight may be a swap id when deep-linked from notifications
   const LEGACY: Record<string, WorkView> = { documents: "employment" };
@@ -343,6 +349,30 @@ export default async function CandidateEmployeePage({
     (nextShift ? demandById.get(nextShift.shiftId)?.timezone : undefined) ??
     orgBrief?.settings.timezone ??
     "Australia/Sydney";
+  const rosteredUpcoming = assignments
+    .filter((a) => (a.status === "confirmed" || a.status === "accepted") && new Date(a.endsAt).getTime() > nowMs)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const nextRostered = rosteredUpcoming[0];
+  const inAttendanceSession = attendanceState === "clocked_in" || attendanceState === "on_break";
+  const sessionShiftId = inAttendanceSession ? openAttendanceAssignmentId(attendanceEvents) : undefined;
+  const sessionShift = sessionShiftId ? assignments.find((a) => a.id === sessionShiftId) : undefined;
+  const windowShift = rosteredUpcoming.find((a) => {
+    const start = Date.parse(a.startsAt);
+    const end = Date.parse(a.endsAt);
+    return nowMs + SHIFT_CLOCK_LEAD_MS >= start && nowMs <= end;
+  });
+  const attachShift = inAttendanceSession ? (sessionShift ?? windowShift) : windowShift;
+  const currentActivityDay = attachShift ? zonedParts(attachShift.startsAt, clockTz).date : null;
+  const activityByDay = new Map<string, AttendanceEvent[]>();
+  for (const event of attendanceEvents) {
+    const key = activityDayKey(event, assignments, clockTz);
+    const list = activityByDay.get(key) ?? [];
+    list.push(event);
+    activityByDay.set(key, list);
+  }
+  const pastActivityDays = [...activityByDay.keys()].filter((day) => day !== currentActivityDay).sort((a, b) => b.localeCompare(a));
+  const selectedActivityDay = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : undefined;
+  const timeHref = `/candidate/employee?${empQuery}view=time`;
 
   const employeeId = employee?.id;
   const openRun =
@@ -593,8 +623,10 @@ export default async function CandidateEmployeePage({
                     serverEvents={attendanceEvents.map((e) => ({ kind: e.kind, deviceAt: e.deviceAt }))}
                     requiresClocking={requiresClocking}
                     timezone={clockTz}
-                    assignmentId={nextShift?.id}
-                    workplaceId={clockWorkplaceId}
+                    assignmentId={attachShift?.id}
+                    workplaceId={attachShift ? demandById.get(attachShift.shiftId)?.workplaceId : clockWorkplaceId}
+                    shiftStartsAt={nextRostered?.startsAt}
+                    shiftEndsAt={nextRostered?.endsAt}
                     timeViewHref={`/candidate/employee?${empQuery}view=time`}
                     correctionsHref={`/candidate/employee?${empQuery}view=time`}
                   />
@@ -628,16 +660,24 @@ export default async function CandidateEmployeePage({
                     ))}
                     {pendingLeave > 0 ? (
                       <li>
-                        <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">
-                          {pendingLeave} leave request{pendingLeave === 1 ? "" : "s"} pending
-                        </Link>
+                        {beta ? (
+                          <span className="font-medium text-muted-foreground">{pendingLeave} leave request{pendingLeave === 1 ? "" : "s"} pending</span>
+                        ) : (
+                          <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">
+                            {pendingLeave} leave request{pendingLeave === 1 ? "" : "s"} pending
+                          </Link>
+                        )}
                       </li>
                     ) : null}
                     {pendingExtra > 0 ? (
                       <li>
-                        <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">
-                          {pendingExtra} extra-hours request{pendingExtra === 1 ? "" : "s"} pending
-                        </Link>
+                        {beta ? (
+                          <span className="font-medium text-muted-foreground">{pendingExtra} extra-hours request{pendingExtra === 1 ? "" : "s"} pending</span>
+                        ) : (
+                          <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">
+                            {pendingExtra} extra-hours request{pendingExtra === 1 ? "" : "s"} pending
+                          </Link>
+                        )}
                       </li>
                     ) : null}
                   </ul>
@@ -685,8 +725,10 @@ export default async function CandidateEmployeePage({
                 serverEvents={attendanceEvents.map((e) => ({ kind: e.kind, deviceAt: e.deviceAt }))}
                 requiresClocking={requiresClocking}
                 timezone={clockTz}
-                assignmentId={nextShift?.id}
-                workplaceId={clockWorkplaceId}
+                assignmentId={attachShift?.id}
+                workplaceId={attachShift ? demandById.get(attachShift.shiftId)?.workplaceId : clockWorkplaceId}
+                shiftStartsAt={nextRostered?.startsAt}
+                shiftEndsAt={nextRostered?.endsAt}
                 timeViewHref={`/candidate/employee?${empQuery}view=time`}
                 correctionsHref={`/candidate/employee?${empQuery}view=time`}
               />
@@ -725,26 +767,44 @@ export default async function CandidateEmployeePage({
               ) : null}
             </ul>
           </SurfaceSection>
-          <SurfaceSection title="Recent punches" description="Original evidence — corrections never rewrite these.">
-            {attendanceEvents.length ? (
-              <ul className="space-y-1.5 text-sm">
-                {[...attendanceEvents]
-                  .reverse()
-                  .slice(0, 20)
-                  .map((e) => (
-                    <li key={e.id} className="flex flex-wrap gap-2">
-                      <Badge tone="outline">{e.kind.replaceAll("_", " ")}</Badge>
-                      <span className="tabular-nums text-muted-foreground">{fmtShift(e.deviceAt, clockTz)}</span>
-                      {e.serverReceivedAt ? (
-                        <span className="text-xs text-muted-foreground">saved</span>
-                      ) : (
-                        <span className="text-xs text-warning-fg">awaiting server</span>
-                      )}
-                    </li>
-                  ))}
-              </ul>
+          <SurfaceSection title="Recent Shifts" description="Original evidence — corrections never rewrite these.">
+            {selectedActivityDay ? (
+              <ShiftActivityDay
+                day={selectedActivityDay}
+                events={activityByDay.get(selectedActivityDay) ?? []}
+                assignments={assignments.filter((a) => zonedParts(a.startsAt, demandById.get(a.shiftId)?.timezone ?? clockTz).date === selectedActivityDay)}
+                demandById={demandById}
+                timeZone={clockTz}
+                backHref={timeHref}
+              />
             ) : (
-              <p className="text-sm text-muted-foreground">No punches recorded yet.</p>
+              <div className="space-y-3">
+                {currentActivityDay ? (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">{calendarDayLabel(currentActivityDay)}</p>
+                    <PunchList events={activityByDay.get(currentActivityDay) ?? []} timeZone={clockTz} empty="No activity recorded for this shift yet." />
+                  </div>
+                ) : null}
+                {pastActivityDays.length ? (
+                  <ul className="space-y-2">
+                    {pastActivityDays.map((day) => (
+                      <li key={day}>
+                        <Link
+                          href={`${timeHref}&day=${day}`}
+                          scroll={false}
+                          className="flex items-center justify-between rounded-lg border border-border px-3 py-2.5 text-sm font-medium hover:bg-surface-subtle"
+                        >
+                          {calendarDayLabel(day)}
+                          <ArrowRight className="size-3.5 text-muted-foreground" aria-hidden />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {!currentActivityDay && pastActivityDays.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No punches recorded yet.</p>
+                ) : null}
+              </div>
             )}
           </SurfaceSection>
           <SurfaceSection title="Corrections" description="Separate from punches — managers review these before pay.">
@@ -941,7 +1001,7 @@ export default async function CandidateEmployeePage({
         <SurfaceSection title="More" description="Requests, availability, employment docs, and settings.">
           <div className="grid gap-1 sm:grid-cols-2">
             {employmentLive ? (
-              <WorkspaceLink href={`/candidate/employee?${empQuery}view=requests`} label="Requests" detail="Leave, absences, and extra hours" icon={ClipboardList} />
+              <WorkspaceLink href={`/candidate/employee?${empQuery}view=requests`} label="Requests" detail="Leave, absences, and extra hours" icon={ClipboardList} disabled={beta} />
             ) : null}
             <WorkspaceLink href={`/candidate/employee?${empQuery}view=time`} label="Time & attendance" detail="Clock, punches, planned vs actual" icon={Clock} />
             <WorkspaceLink href={`/candidate/employee?${empQuery}view=timesheets`} label="Timesheets" detail={employmentEnded ? "Historical hours" : "Hours from roster and exceptions"} icon={Clock} />
@@ -1187,7 +1247,11 @@ export default async function CandidateEmployeePage({
         </>
       ) : null}
 
-      {view === "requests" && employee ? (
+      {view === "requests" && employee && beta ? (
+        <EmptyState title="Requests" description="Coming soon." />
+      ) : null}
+
+      {view === "requests" && employee && !beta ? (
         employmentEnded ? (
           <EmptyState title="Requests closed" description="This employment has ended — new leave and extra-hours requests cannot be submitted against it." />
         ) : (
@@ -1294,5 +1358,74 @@ export default async function CandidateEmployeePage({
         )
       ) : null}
     </>
+  );
+}
+
+function PunchList({ events, timeZone, empty }: { events: AttendanceEvent[]; timeZone: string; empty: string }) {
+  if (!events.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <ul className="space-y-1.5 text-sm">
+      {[...events].reverse().map((event) => (
+        <li key={event.id} className="flex flex-wrap gap-2">
+          <Badge tone="outline">{event.kind.replaceAll("_", " ")}</Badge>
+          <span className="tabular-nums text-muted-foreground">{fmtShift(event.deviceAt, timeZone)}</span>
+          {event.serverReceivedAt ? (
+            <span className="text-xs text-muted-foreground">saved</span>
+          ) : (
+            <span className="text-xs text-warning-fg">awaiting server</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ShiftActivityDay({
+  day,
+  events,
+  assignments,
+  demandById,
+  timeZone,
+  backHref,
+}: {
+  day: string;
+  events: AttendanceEvent[];
+  assignments: ShiftAssignment[];
+  demandById: Map<string, ShiftDemand>;
+  timeZone: string;
+  backHref: string;
+}) {
+  const shown = new Set<string>();
+  return (
+    <div className="space-y-4">
+      <Link href={backHref} scroll={false} className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+        <ArrowLeft className="size-3.5" aria-hidden />
+        Back
+      </Link>
+      <p className="text-base font-semibold text-navy">{calendarDayLabel(day)}</p>
+      {assignments.length
+        ? assignments.map((assignment) => {
+            const demand = demandById.get(assignment.shiftId);
+            const zone = demand?.timezone ?? timeZone;
+            const punches = events.filter((event) => (event.assignmentId ?? event.shiftAssignmentId) === assignment.id);
+            for (const punch of punches) shown.add(punch.id);
+            return (
+              <div key={assignment.id} className="space-y-2">
+                <p className="text-sm font-medium">
+                  {fmtTime(assignment.startsAt, zone)} – {fmtTime(assignment.endsAt, zone)} · {demand?.workplaceLabel ?? "Workplace"}
+                </p>
+                <PunchList events={punches} timeZone={zone} empty="No activity recorded for this shift." />
+              </div>
+            );
+          })
+        : null}
+      {events.some((event) => !shown.has(event.id)) ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Other activity</p>
+          <PunchList events={events.filter((event) => !shown.has(event.id))} timeZone={timeZone} empty="" />
+        </div>
+      ) : null}
+      {!assignments.length && !events.length ? <p className="text-sm text-muted-foreground">No shift activity recorded for this day.</p> : null}
+    </div>
   );
 }

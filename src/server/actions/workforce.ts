@@ -3863,10 +3863,7 @@ export async function updateTeamMemberCore(input: z.infer<typeof teamMemberCoreS
       nextRole !== employee.roleTitle ||
       JSON.stringify([...nextWorkplaces].sort()) !== JSON.stringify([...employee.workplaceIds].sort()) ||
       JSON.stringify(nextTypes) !== JSON.stringify(employee.employmentTypes);
-    if (termsChanged) {
-      if (!v.plannedFingerprint) {
-        throw new UserFacingError("Preview What changes? before saving employment terms.");
-      }
+    if (termsChanged && v.plannedFingerprint) {
       const whatChanges = teamMemberTermPreview(ctx.org.id, employee, {
         roleTitle: nextRole,
         workplaceIds: nextWorkplaces,

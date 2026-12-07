@@ -6,12 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Bell,
-  CalendarDays,
-  CircleHelp,
-  Coffee,
-  Globe,
   Paperclip,
-  Pencil,
   Plus,
   Repeat2,
   Trash2,
@@ -20,9 +15,8 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form-controls";
-import { formatAwardBreakSummary, planAwardBreaks } from "@/lib/workforce/award-breaks";
-import { breakConfirmationOnDate, type BreakPlanningChange, type BreakPlanningConfirmation } from "@/lib/workforce/break-planning-view";
-import { Checkbox, Switch } from "@/components/ui/primitives";
+import { type BreakPlanningChange, type BreakPlanningConfirmation } from "@/lib/workforce/break-planning-view";
+import { Switch } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { createShift, setShiftStatus } from "@/server/actions/workforce";
 import type { Weekday } from "@/lib/domain/types";
@@ -37,7 +31,10 @@ const ROLE_OPTIONS = [
   "Warehouse Associate",
 ] as const;
 
-const TAG_OPTIONS = ["Opening", "Closing", "Training", "Busy period", "Cover"] as const;
+const TAG_OPTIONS = ["Opening", "Closing", "Training", "Busy period", "Cover", "Full day"] as const;
+
+/** Native menus stay light on Windows, so option text cannot inherit a light foreground. */
+const menuOptionStyle = { color: "#14213d", backgroundColor: "#ffffff" } as const;
 
 const ROLE_COLORS = [
   { label: "Rose", hex: "#e11d48" },
@@ -77,11 +74,29 @@ function formatHeaderDate(isoDate: string) {
   }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
-function shiftSpanMinutes(start: string, end: string, allDay: boolean) {
-  if (allDay) return 24 * 60 - 1;
-  let mins = toMin(end) - toMin(start);
-  if (mins <= 0) mins += 24 * 60;
-  return mins;
+const WEEK_INDEX: Record<Weekday, number> = { mon: 0, tue: 1, wed: 2, thu: 3, fri: 4, sat: 5, sun: 6 };
+
+function weekDates(isoDate: string) {
+  const monday = addDaysToDate(isoDate, -WEEK_INDEX[weekdayOf(isoDate)]);
+  return Array.from({ length: 7 }, (_, index) => addDaysToDate(monday, index));
+}
+
+function formatDateField(isoDate: string) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return "";
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const date = new Intl.DateTimeFormat("en-AU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(dt);
+  const weekday = new Intl.DateTimeFormat("en-AU", { weekday: "long", timeZone: "UTC" }).format(dt);
+  return `${date} (${weekday})`;
+}
+
+function formatDayButton(isoDate: string) {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const weekday = new Intl.DateTimeFormat("en-AU", { weekday: "short", timeZone: "UTC" }).format(dt);
+  const day = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "UTC" }).format(dt);
+  return `${weekday} ${day}`;
 }
 
 export function CreateShiftSheet({
@@ -97,10 +112,6 @@ export function CreateShiftSheet({
   employeeId,
   employeeName,
   employeeRole,
-  availabilitySummary,
-  industry = "",
-  instrumentConfirmation = null,
-  arrangementChanges = [],
   teamMembers = [],
   coverageTeam = [],
   coverageAssignments = [],
@@ -141,7 +152,6 @@ export function CreateShiftSheet({
   const [allDay, setAllDay] = useState(false);
   const [from, setFrom] = useState(defaultStart);
   const [to, setTo] = useState(defaultEnd);
-  const [showBreakRule, setShowBreakRule] = useState(false);
   const [role, setRole] = useState(employeeRole || ROLE_OPTIONS[0]);
   const [roleColor, setRoleColor] = useState(0);
   const [wp, setWp] = useState(defaultWorkplaceId ?? workplaces[0]?.id ?? "wp_main");
@@ -149,41 +159,16 @@ export function CreateShiftSheet({
     employeeId && employeeName ? [{ id: employeeId, fullName: employeeName }] : [],
   );
   const [addOpen, setAddOpen] = useState(false);
-  const [claimable, setClaimable] = useState(false);
   const [note, setNote] = useState("");
   const [tag, setTag] = useState("");
   const [notifyOnPublish, setNotifyOnPublish] = useState(true);
+  const [repeatOpen, setRepeatOpen] = useState(false);
+  const [selectedDates, setSelectedDates] = useState<string[]>([]);
+  const [timeOverrides, setTimeOverrides] = useState<Record<string, { from: string; to: string }>>({});
 
   const durationLabel = useMemo(() => formatDuration(from, to, allDay), [from, to, allDay]);
-  const breakPlan = useMemo(() => {
-    const minutes = shiftSpanMinutes(from, to, allDay);
-    if (!assignees.length) return planAwardBreaks({ shiftMinutes: minutes, assigned: false, industry, roleTitle: role, onDate: date });
-    const plans = assignees.map((person) => {
-      const member = teamMembers.find((m) => m.id === person.id);
-      const confirmation = breakConfirmationOnDate(
-        person.id === employeeId ? instrumentConfirmation : member?.instrumentConfirmation,
-        person.id === employeeId ? arrangementChanges : member?.arrangementChanges,
-        date,
-      );
-      return planAwardBreaks({ shiftMinutes: minutes, assigned: true, confirmation, industry, roleTitle: role, onDate: date });
-    });
-    const first = plans[0]!;
-    const different = plans.some(
-      (plan) => plan.basis !== first.basis || plan.paidMinutes !== first.paidMinutes || plan.unpaidMinutes !== first.unpaidMinutes,
-    );
-    if (!different) return first;
-    return {
-      ...first,
-      awardId: null,
-      breaks: [],
-      paidMinutes: 0,
-      unpaidMinutes: 0,
-      complete: true,
-      provisional: false,
-      exception: null,
-      basis: "People on this shift have different confirmed arrangements. Breaks are planned per person when the shift is saved, not from the job title.",
-    };
-  }, [arrangementChanges, assignees, date, employeeId, from, to, allDay, industry, instrumentConfirmation, role, teamMembers]);
+  const repeatWeek = useMemo(() => (date ? weekDates(date) : []), [date]);
+  const repeatDays = repeatWeek.filter((day) => selectedDates.includes(day));
   const lockedToEmployee = Boolean(employeeId && employeeName);
   const draftPeople = useMemo(() => {
     if (!date) return [];
@@ -203,7 +188,6 @@ export function CreateShiftSheet({
       timezone,
     });
   }, [allDay, coverageAssignments, coverageTeam, date, from, role, timezone, to, wp, workplaces]);
-  const lockedPerson = lockedToEmployee ? draftPeople.find((person) => person.employeeId === employeeId) : undefined;
   const openPeople = draftPeople.filter((person) => person.group !== "unavailable").length;
   const talentHref = useMemo(() => {
     const params = new URLSearchParams({ q: role, day: weekdayOf(date) });
@@ -216,51 +200,106 @@ export function CreateShiftSheet({
     onOpenChange(false);
   }
 
+  function changeDate(next: string) {
+    setDate(next);
+    if (!next) return;
+    const week = weekDates(next);
+    setSelectedDates((current) => {
+      const kept = current.filter((day) => week.includes(day));
+      return kept.includes(next) ? kept : [next, ...kept];
+    });
+  }
+
+  function toggleRepeat() {
+    if (!repeatOpen && date) {
+      setSelectedDates((days) => {
+        const inWeek = days.filter((day) => repeatWeek.includes(day));
+        return inWeek.length ? inWeek : [date];
+      });
+    }
+    setRepeatOpen((open) => !open);
+  }
+
+  function toggleRepeatDay(day: string) {
+    setSelectedDates((current) => {
+      if (current.includes(day)) {
+        if (current.length === 1) return current;
+        setTimeOverrides((times) => {
+          const next = { ...times };
+          delete next[day];
+          return next;
+        });
+        return current.filter((item) => item !== day);
+      }
+      return [...current, day];
+    });
+  }
+
   function persist(mode: "draft" | "publish") {
-    if (!date) {
+    const days = repeatOpen ? repeatDays : date ? [date] : [];
+    if (!days.length) {
       toast.error("Choose a date for the shift.");
       return;
     }
-    const startMinutes = allDay ? 0 : toMin(from);
-    let endMinutes = allDay ? 24 * 60 - 1 : toMin(to);
-    if (!allDay && endMinutes <= startMinutes) endMinutes += 24 * 60;
+    const entries = [...days].sort().map((day) => {
+      const times = repeatOpen && days.length > 1 ? (timeOverrides[day] ?? { from, to }) : { from, to };
+      const startMinutes = allDay ? 0 : toMin(times.from);
+      let endMinutes = allDay ? 24 * 60 - 1 : toMin(times.to);
+      if (!allDay && endMinutes <= startMinutes) endMinutes += 24 * 60;
+      return { date: day, startMinutes, endMinutes };
+    });
     start(async () => {
       const primary = assignees[0];
-      const res = await createShift({
-        workplaceId: wp,
-        workplaceLabel: workplaces.find((w) => w.id === wp)?.label ?? "",
-        roleTitle: role,
-        date,
-        startMinutes,
-        endMinutes,
-        requiredHeadcount: 1,
-        requiredSkills: [],
-        employeeId: primary?.id,
-      });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      const shiftId = res.data?.shiftId;
-      if (mode === "publish" && shiftId) {
-        const pub = await setShiftStatus(shiftId, "published");
-        if (!pub.ok) {
-          toast.error(pub.error);
-          return;
+      const created: string[] = [];
+      let outsideAvailability = false;
+      let failed = false;
+      for (const entry of entries) {
+        const res = await createShift({
+          workplaceId: wp,
+          workplaceLabel: workplaces.find((w) => w.id === wp)?.label ?? "",
+          roleTitle: role,
+          date: entry.date,
+          startMinutes: entry.startMinutes,
+          endMinutes: entry.endMinutes,
+          requiredHeadcount: 1,
+          requiredSkills: [],
+          employeeId: primary?.id,
+        });
+        if (!res.ok) {
+          failed = true;
+          toast.error(created.length ? `${res.error} ${created.length} other shift${created.length === 1 ? "" : "s"} saved.` : res.error);
+          if (!created.length) return;
+          break;
         }
+        if (res.data?.shiftId) created.push(res.data.shiftId);
+        if (res.data?.outsideAvailability) outsideAvailability = true;
+        if (mode === "publish" && res.data?.shiftId) {
+          const pub = await setShiftStatus(res.data.shiftId, "published");
+          if (!pub.ok) {
+            failed = true;
+            toast.error(created.length > 1 ? `${pub.error} ${created.length - 1} other shift${created.length - 1 === 1 ? "" : "s"} saved.` : pub.error);
+            break;
+          }
+        }
+      }
+      if (!created.length) return;
+      const shiftId = created[0];
+      if (!failed && created.length > 1) {
+        toast.success(mode === "publish" ? `${created.length} shifts published.` : `${created.length} drafts saved.`);
+      } else if (!failed && mode === "publish") {
         toast.success(notifyOnPublish ? "Shift published and team notified where applicable." : "Shift published.");
-      } else if (res.data?.outsideAvailability) {
+      } else if (!failed && outsideAvailability) {
         toast.success("Draft saved — worker notified to confirm (outside their availability)");
-      } else if (primary) {
+      } else if (!failed && primary) {
         toast.success(`Draft saved and proposed to ${primary.fullName}`);
-      } else {
+      } else if (!failed) {
         toast.success("Shift saved as draft");
       }
       resetAndClose();
-      const week = weekMonday || date;
+      const week = weekMonday || entries[0]?.date || date;
       const params = new URLSearchParams();
       if (week) params.set("week", week);
-      params.set("date", date);
+      params.set("date", entries[0]?.date || date);
       if (wp) params.set("workplaceId", wp);
       if (shiftId) params.set("shiftId", shiftId);
       router.replace(`/employer/roster?${params.toString()}`, { scroll: false });
@@ -353,137 +392,6 @@ export function CreateShiftSheet({
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
             {tab === "details" ? (
               <div className="space-y-5">
-                <div className="flex flex-wrap items-end gap-4">
-                  <label className="min-w-[10rem] flex-1 space-y-1.5 text-sm">
-                    <span className="font-medium text-foreground">Date</span>
-                    <span className="relative block">
-                      <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="pr-9" />
-                      <CalendarDays className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                    </span>
-                  </label>
-                  <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
-                    <Switch checked={allDay} onCheckedChange={setAllDay} aria-label="All day" />
-                    All day
-                  </label>
-                </div>
-
-                {!allDay ? (
-                  <div className="flex flex-wrap items-end gap-4">
-                    <label className="space-y-1.5 text-sm">
-                      <span className="font-medium">Start</span>
-                      <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} className="w-[12.5rem] min-w-[12.5rem] shrink-0" />
-                    </label>
-                    <label className="space-y-1.5 text-sm">
-                      <span className="font-medium">End</span>
-                      <Input type="time" value={to} onChange={(e) => setTo(e.target.value)} className="w-[12.5rem] min-w-[12.5rem] shrink-0" />
-                    </label>
-                    <p className="pb-2 text-sm font-semibold tabular-nums text-foreground">{durationLabel}</p>
-                  </div>
-                ) : (
-                  <p className="text-sm font-semibold tabular-nums text-foreground">{durationLabel}</p>
-                )}
-
-                <div className="space-y-2 rounded-lg bg-surface-subtle px-3 py-2.5 text-sm">
-                  <div className="flex flex-wrap items-start gap-2">
-                    <Coffee className="mt-0.5 size-4 text-muted-foreground" aria-hidden />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="text-foreground">{formatAwardBreakSummary(breakPlan)}</p>
-                      {breakPlan.awardId ? (
-                        <p className="text-xs text-muted-foreground">
-                          Paid {breakPlan.paidMinutes} min · Unpaid {breakPlan.unpaidMinutes} min · {breakPlan.basis}
-                        </p>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">{breakPlan.basis}</p>
-                      )}
-                    </div>
-                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => setShowBreakRule((v) => !v)}>
-                      {showBreakRule ? "Hide rule" : "Break rule"}
-                    </button>
-                  </div>
-                  {showBreakRule ? (
-                    <div className="space-y-1 border-t border-border pt-2 text-xs leading-relaxed text-muted-foreground">
-                      {breakPlan.awardId ? (
-                        <>
-                          <p>
-                            {breakPlan.awardLabel}. Changing the start or end time updates these breaks. Paid rest and unpaid meal breaks are kept separate, outside the first and last hour.
-                          </p>
-                          <ul className="list-disc space-y-0.5 pl-4">
-                            <li>Under 4 hours: no break</li>
-                            <li>4 hours up to 5: 10 min paid rest</li>
-                            <li>More than 5 and under 7: 10 min paid rest and 30 min unpaid meal</li>
-                            <li>7 hours up to 10: two 10 min paid rests and 30 min unpaid meal</li>
-                            <li>10 hours or more: two 10 min paid rests and two 30 min unpaid meals</li>
-                          </ul>
-                        </>
-                      ) : (
-                        <p>{breakPlan.basis}</p>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                  <button type="button" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline" onClick={() => toast.message("Recurring shifts are not enabled yet — create each occurrence for now.")}>
-                    <Repeat2 className="size-4" aria-hidden />
-                    Does not repeat
-                  </button>
-                  <span className="inline-flex items-center gap-1.5 font-medium text-primary">
-                    <Globe className="size-4" aria-hidden />
-                    {timezone}
-                    <CircleHelp className="size-3.5 text-muted-foreground" aria-hidden />
-                  </span>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <label className="min-w-0 flex-1 space-y-1.5 text-sm">
-                      <span className="font-medium">Job</span>
-                      <select
-                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
-                        value={role}
-                        onChange={(e) => setRole(e.target.value)}
-                      >
-                        {[role, ...ROLE_OPTIONS.filter((r) => r !== role)].map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="w-40 space-y-1.5 text-sm">
-                      <span className="font-medium">Colour</span>
-                      <Select value={String(roleColor)} onChange={(e) => setRoleColor(Number(e.target.value))} aria-label="Job colour">
-                        {ROLE_COLORS.map((c, i) => (
-                          <option key={c.hex} value={i}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
-                  </div>
-                  <div className="flex items-center justify-between rounded-md border border-border bg-surface-subtle px-3 py-2 text-sm">
-                    <span className="text-muted-foreground">Job details</span>
-                    <span className="inline-flex items-center gap-2 text-muted-foreground">
-                      <label className="sr-only" htmlFor="wf-wp-sheet">
-                        Workplace
-                      </label>
-                      <select
-                        id="wf-wp-sheet"
-                        className="max-w-[12rem] truncate rounded border-0 bg-transparent text-sm text-foreground outline-none"
-                        value={wp}
-                        onChange={(e) => setWp(e.target.value)}
-                      >
-                        {workplaces.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.label}
-                          </option>
-                        ))}
-                      </select>
-                      <Pencil className="size-3.5" aria-hidden />
-                    </span>
-                  </div>
-                </div>
-
                 <div className="space-y-2">
                   <p className="text-sm font-medium">User</p>
                   <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface px-2 py-1.5">
@@ -509,9 +417,6 @@ export function CreateShiftSheet({
                       </button>
                     )}
                   </div>
-                  {lockedToEmployee ? (
-                    <p className="text-xs text-muted-foreground">This shift is only for {employeeName}. It is published on their row.</p>
-                  ) : null}
                   {!lockedToEmployee && coverageTeam.length === 0 && addOpen && assignees.length === 0 ? (
                     <ul className="max-h-40 overflow-y-auto rounded-md border border-border bg-surface text-sm">
                       {availableToAdd.length ? (
@@ -535,23 +440,174 @@ export function CreateShiftSheet({
                       )}
                     </ul>
                   ) : null}
-                  <DraftPeople
-                    locked={lockedToEmployee}
-                    lockedPerson={lockedPerson}
-                    people={draftPeople}
-                    openPeople={openPeople}
-                    talentHref={canSearchTalent && openPeople === 0 ? talentHref : undefined}
-                    onChoose={(person) => {
-                      setAssignees([{ id: person.employeeId, fullName: person.name }]);
-                      setAddOpen(false);
-                    }}
-                  />
-                  {lockedToEmployee && availabilitySummary && !lockedPerson ? <p className="text-xs text-muted-foreground">Submitted availability: {availabilitySummary}</p> : null}
-                  <label className="flex items-center gap-2 text-sm">
-                    <Checkbox checked={claimable} onCheckedChange={(c) => setClaimable(c === true)} />
-                    Enable users to claim this shift
-                    <CircleHelp className="size-3.5 text-muted-foreground" aria-hidden />
+                  {lockedToEmployee ? null : (
+                    <DraftPeople
+                      locked={false}
+                      people={draftPeople}
+                      openPeople={openPeople}
+                      talentHref={canSearchTalent && openPeople === 0 ? talentHref : undefined}
+                      onChoose={(person) => {
+                        setAssignees([{ id: person.employeeId, fullName: person.name }]);
+                        setAddOpen(false);
+                      }}
+                    />
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <label className="min-w-0 flex-1 space-y-1.5 text-sm">
+                      <span className="font-medium">Job</span>
+                      <select
+                        className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm"
+                        value={role}
+                        onChange={(e) => setRole(e.target.value)}
+                      >
+                        {[role, ...ROLE_OPTIONS.filter((r) => r !== role)].map((r) => (
+                          <option key={r} value={r} style={menuOptionStyle}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="w-40 space-y-1.5 text-sm">
+                      <span className="font-medium">Colour</span>
+                      <Select value={String(roleColor)} onChange={(e) => setRoleColor(Number(e.target.value))} aria-label="Job colour">
+                        {ROLE_COLORS.map((c, i) => (
+                          <option key={c.hex} value={i} style={menuOptionStyle}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-between rounded-md border border-border bg-surface-subtle px-3 py-2 text-sm">
+                    <span className="text-muted-foreground">Job details</span>
+                    <label className="sr-only" htmlFor="wf-wp-sheet">
+                      Workplace
+                    </label>
+                    <select
+                      id="wf-wp-sheet"
+                      className="max-w-[14rem] cursor-pointer truncate rounded border-0 bg-transparent text-sm text-foreground outline-none"
+                      value={wp}
+                      onChange={(e) => setWp(e.target.value)}
+                    >
+                      {workplaces.map((w) => (
+                        <option key={w.id} value={w.id} style={menuOptionStyle}>
+                          {w.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-end gap-4">
+                  <label className="min-w-[16rem] flex-1 space-y-1.5 text-sm">
+                    <span className="font-medium text-foreground">Date</span>
+                    <span className="relative block">
+                      <Input
+                        type="date"
+                        value={date}
+                        onChange={(e) => changeDate(e.target.value)}
+                        className="[&::-webkit-datetime-edit]:text-transparent"
+                      />
+                      {date ? (
+                        <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 right-10 flex items-center truncate text-sm text-foreground">
+                          {formatDateField(date)}
+                        </span>
+                      ) : null}
+                    </span>
                   </label>
+                  <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
+                    <Switch checked={allDay} onCheckedChange={setAllDay} aria-label="All day" />
+                    All day
+                  </label>
+                </div>
+
+                {!allDay ? (
+                  <div className="flex flex-wrap items-end gap-4">
+                    <label className="space-y-1.5 text-sm">
+                      <span className="font-medium">Start</span>
+                      <Input type="time" value={from} onChange={(e) => setFrom(e.target.value)} className="w-[12.5rem] min-w-[12.5rem] shrink-0" />
+                    </label>
+                    <label className="space-y-1.5 text-sm">
+                      <span className="font-medium">End</span>
+                      <Input type="time" value={to} onChange={(e) => setTo(e.target.value)} className="w-[12.5rem] min-w-[12.5rem] shrink-0" />
+                    </label>
+                    <p className="pb-2 text-sm font-semibold tabular-nums text-foreground">{durationLabel}</p>
+                  </div>
+                ) : (
+                  <p className="text-sm font-semibold tabular-nums text-foreground">{durationLabel}</p>
+                )}
+
+                <div className="space-y-3 text-sm">
+                  <div className="flex flex-wrap gap-x-5 gap-y-2">
+                  <button
+                    type="button"
+                    className={cn("inline-flex items-center gap-1.5 font-medium text-primary hover:underline", repeatOpen && "underline")}
+                    aria-expanded={repeatOpen}
+                    onClick={toggleRepeat}
+                  >
+                    <Repeat2 className="size-4" aria-hidden />
+                    Repeating shift
+                  </button>
+                  </div>
+                  {repeatOpen ? (
+                    <div className="space-y-3 rounded-md border border-border bg-surface-subtle p-3">
+                      <div className="flex flex-wrap gap-2" role="group" aria-label="Days for this shift">
+                        {repeatWeek.map((day) => {
+                          const on = repeatDays.includes(day);
+                          return (
+                            <button
+                              key={day}
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => toggleRepeatDay(day)}
+                              className={cn(
+                                "rounded-md border px-2.5 py-1.5 text-sm",
+                                on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface text-foreground hover:border-border-strong",
+                              )}
+                            >
+                              {formatDayButton(day)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {repeatDays.length > 1 && !allDay ? (
+                        <div className="space-y-2">
+                          <p className="text-xs text-muted-foreground">Each day uses the start and finish above. Change a day here if that day needs a different time.</p>
+                          {[...repeatDays].sort().map((day) => {
+                            const times = timeOverrides[day] ?? { from, to };
+                            return (
+                              <div key={day} className="flex flex-wrap items-end gap-3">
+                                <span className="w-28 pb-2 text-sm font-medium">{formatDayButton(day)}</span>
+                                <label className="space-y-1 text-sm">
+                                  <span className="font-medium">Start</span>
+                                  <Input
+                                    type="time"
+                                    aria-label={`Start for ${formatDayButton(day)}`}
+                                    value={times.from}
+                                    onChange={(e) => setTimeOverrides((current) => ({ ...current, [day]: { from: e.target.value, to: times.to } }))}
+                                    className="w-[8.5rem]"
+                                  />
+                                </label>
+                                <label className="space-y-1 text-sm">
+                                  <span className="font-medium">End</span>
+                                  <Input
+                                    type="time"
+                                    aria-label={`End for ${formatDayButton(day)}`}
+                                    value={times.to}
+                                    onChange={(e) => setTimeOverrides((current) => ({ ...current, [day]: { from: times.from, to: e.target.value } }))}
+                                    className="w-[8.5rem]"
+                                  />
+                                </label>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
 
                 <label className="block space-y-1.5 text-sm">
@@ -574,9 +630,9 @@ export function CreateShiftSheet({
                 <label className="block space-y-1.5 text-sm">
                   <span className="font-medium">Shift tags</span>
                   <select className="h-10 w-full rounded-md border border-border bg-surface px-3 text-sm" value={tag} onChange={(e) => setTag(e.target.value)}>
-                    <option value="">Select</option>
+                    <option value="" style={menuOptionStyle}>Select</option>
                     {TAG_OPTIONS.map((t) => (
-                      <option key={t} value={t}>
+                      <option key={t} value={t} style={menuOptionStyle}>
                         {t}
                       </option>
                     ))}

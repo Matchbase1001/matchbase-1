@@ -191,24 +191,41 @@ export function WorkspaceLink({
   label,
   detail,
   icon: Icon,
+  disabled = false,
 }: {
   href: string;
   label: string;
   detail: string;
   icon: LucideIcon;
+  disabled?: boolean;
 }) {
+  const body = (
+    <>
+      <span className={cn("mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg", disabled ? "bg-muted text-muted-foreground" : "bg-primary-soft text-primary")}>
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <span className="min-w-0">
+        <span className={cn("flex items-center gap-1.5 text-sm font-medium", disabled ? "text-muted-foreground" : "text-foreground")}>
+          {label}
+          {disabled ? <span className="text-[10px] font-medium">Coming soon</span> : null}
+        </span>
+        <span className="block text-xs text-muted-foreground">{detail}</span>
+      </span>
+    </>
+  );
+  if (disabled) {
+    return (
+      <span aria-disabled="true" title={`${label} is coming soon`} className="flex cursor-not-allowed items-start gap-3 rounded-xl px-3 py-2.5 text-muted-foreground/70">
+        {body}
+      </span>
+    );
+  }
   return (
     <Link
       href={href}
       className="flex items-start gap-3 rounded-xl border border-transparent px-3 py-2.5 transition-colors hover:border-border hover:bg-surface-subtle"
     >
-      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-        <Icon className="size-4" aria-hidden />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-medium text-foreground">{label}</span>
-        <span className="block text-xs text-muted-foreground">{detail}</span>
-      </span>
+      {body}
     </Link>
   );
 }

@@ -6,9 +6,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form-controls";
-import { WhatChangesPanel } from "@/components/workforce/what-changes-panel";
-import type { WhatChangesPreview } from "@/lib/workforce/what-changes";
-import { previewTeamMemberTermChanges, updateTeamMemberCore } from "@/server/actions/workforce";
+import { updateTeamMemberCore } from "@/server/actions/workforce";
 import { employerPayrollEmployeeHref, employerScheduleHref, employerTeamMessagesHref } from "@/lib/workforce/workplace-hrefs";
 import { splitEmployeeName } from "@/lib/workforce/team-list";
 
@@ -43,36 +41,6 @@ export function TeamMemberProfileForm({
   const [employmentType, setEmploymentType] = useState(employee.employmentTypes[0] ?? "casual");
   const [maxWeeklyHours, setMaxWeeklyHours] = useState(employee.maxWeeklyHours != null ? String(employee.maxWeeklyHours) : "");
   const [workplaceIds, setWorkplaceIds] = useState<string[]>(employee.workplaceIds);
-  const [whatChanges, setWhatChanges] = useState<WhatChangesPreview | null>(null);
-  const [diverged, setDiverged] = useState<string[] | undefined>(undefined);
-
-  const termsDirty =
-    roleTitle !== employee.roleTitle ||
-    employmentType !== (employee.employmentTypes[0] ?? "casual") ||
-    JSON.stringify([...workplaceIds].sort()) !== JSON.stringify([...employee.workplaceIds].sort());
-
-  function clearTermPreview() {
-    setWhatChanges(null);
-    setDiverged(undefined);
-  }
-
-  function runTermPreview() {
-    start(async () => {
-      const res = await previewTeamMemberTermChanges({
-        employeeId: employee.id,
-        roleTitle,
-        workplaceIds,
-        employmentType: employmentType as "full_time" | "part_time" | "casual",
-        plannedFingerprint: whatChanges?.plannedFingerprint,
-      });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      setWhatChanges(res.data!.whatChanges);
-      setDiverged(res.data!.whatChangesStillValid === false ? res.data!.whatChangesDiverged : undefined);
-    });
-  }
 
   return (
     <div className="space-y-4">
@@ -99,31 +67,6 @@ export function TeamMemberProfileForm({
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
-            let termFingerprint: string | undefined;
-            if (termsDirty) {
-              if (!whatChanges) {
-                toast.error("Preview What changes? before saving employment terms.");
-                return;
-              }
-              const check = await previewTeamMemberTermChanges({
-                employeeId: employee.id,
-                roleTitle,
-                workplaceIds,
-                employmentType: employmentType as "full_time" | "part_time" | "casual",
-                plannedFingerprint: whatChanges.plannedFingerprint,
-              });
-              if (!check.ok) {
-                toast.error(check.error);
-                return;
-              }
-              setWhatChanges(check.data!.whatChanges);
-              if (check.data!.whatChangesStillValid === false) {
-                setDiverged(check.data!.whatChangesDiverged);
-                toast.error("What changes? drifted — review the updated preview, then save again.");
-                return;
-              }
-              termFingerprint = check.data!.whatChanges.plannedFingerprint;
-            }
             const res = await updateTeamMemberCore({
               employeeId: employee.id,
               firstName,
@@ -134,11 +77,9 @@ export function TeamMemberProfileForm({
               workplaceIds,
               employmentType: employmentType as "full_time" | "part_time" | "casual",
               maxWeeklyHours: maxWeeklyHours === "" ? undefined : Number(maxWeeklyHours),
-              plannedFingerprint: termFingerprint,
             });
             if (res.ok) {
               toast.success("Profile saved");
-              clearTermPreview();
               router.refresh();
             } else toast.error(res.error);
           });
@@ -157,24 +98,10 @@ export function TeamMemberProfileForm({
           <Input id="tm-mobile" value={mobile} onChange={(e) => setMobile(e.target.value)} />
         </Field>
         <Field label="Title" htmlFor="tm-role">
-          <Input
-            id="tm-role"
-            value={roleTitle}
-            onChange={(e) => {
-              setRoleTitle(e.target.value);
-              clearTermPreview();
-            }}
-          />
+          <Input id="tm-role" value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} />
         </Field>
         <Field label="Worker type" htmlFor="tm-type">
-          <Select
-            id="tm-type"
-            value={employmentType}
-            onChange={(e) => {
-              setEmploymentType(e.target.value);
-              clearTermPreview();
-            }}
-          >
+          <Select id="tm-type" value={employmentType} onChange={(e) => setEmploymentType(e.target.value)}>
             <option value="full_time">Full time</option>
             <option value="part_time">Part time</option>
             <option value="casual">Casual</option>
@@ -194,10 +121,7 @@ export function TeamMemberProfileForm({
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() => {
-                        setWorkplaceIds((prev) => (checked ? prev.filter((id) => id !== w.id) : [...prev, w.id]));
-                        clearTermPreview();
-                      }}
+                      onChange={() => setWorkplaceIds((prev) => (checked ? prev.filter((id) => id !== w.id) : [...prev, w.id]))}
                     />
                     {w.label}
                   </label>
@@ -206,18 +130,6 @@ export function TeamMemberProfileForm({
             })}
           </ul>
         </fieldset>
-
-        {termsDirty ? (
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">
-              Role, worker type, or workplaces changed — preview What changes? (people, pay drafts, access, notifications) before saving.
-            </p>
-            <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={runTermPreview}>
-              Preview What changes?
-            </Button>
-            {whatChanges ? <WhatChangesPanel preview={whatChanges} diverged={diverged} /> : null}
-          </div>
-        ) : null}
 
         <Button type="submit" size="sm" disabled={pending}>
           {pending ? "Saving…" : "Save details"}

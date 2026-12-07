@@ -229,21 +229,22 @@ describe("leave decide stale fingerprint block", () => {
 });
 
 describe("employment terms stale fingerprint block", () => {
-  it("updateTeamMemberCore requires preview fingerprint for term fields and blocks drift", async () => {
+  it("updateTeamMemberCore saves term fields directly and still blocks a stale fingerprint", async () => {
     asMaya();
     const emp = ensureStaleBlockEmployee();
     const originalRole = emp.roleTitle;
 
-    const noPreview = await updateTeamMemberCore({
+    const direct = await updateTeamMemberCore({
       employeeId: emp.id,
       roleTitle: `${originalRole} Lead`,
     });
-    expect(noPreview.ok).toBe(false);
-    if (!noPreview.ok) expect(noPreview.error).toMatch(/Preview What changes/i);
+    expect(direct.ok).toBe(true);
+    expect(emp.roleTitle).toBe(`${originalRole} Lead`);
 
+    const nextRole = `${originalRole} Manager`;
     const preview = await previewTeamMemberTermChanges({
       employeeId: emp.id,
-      roleTitle: `${originalRole} Lead`,
+      roleTitle: nextRole,
       workplaceIds: emp.workplaceIds,
       employmentType: (emp.employmentTypes[0] as "full_time" | "part_time" | "casual") ?? "casual",
     });
@@ -252,20 +253,20 @@ describe("employment terms stale fingerprint block", () => {
 
     const stale = await updateTeamMemberCore({
       employeeId: emp.id,
-      roleTitle: `${originalRole} Lead`,
+      roleTitle: nextRole,
       plannedFingerprint: "wc_stale_terms_0",
     });
     expect(stale.ok).toBe(false);
     if (!stale.ok) expect(stale.error).toBe(STALE_WHAT_CHANGES_MESSAGE);
-    expect(emp.roleTitle).toBe(originalRole);
+    expect(emp.roleTitle).toBe(`${originalRole} Lead`);
 
     const ok = await updateTeamMemberCore({
       employeeId: emp.id,
-      roleTitle: `${originalRole} Lead`,
+      roleTitle: nextRole,
       plannedFingerprint: preview.data!.whatChanges.plannedFingerprint,
     });
     expect(ok.ok).toBe(true);
-    expect(emp.roleTitle).toBe(`${originalRole} Lead`);
+    expect(emp.roleTitle).toBe(nextRole);
   });
 });
 

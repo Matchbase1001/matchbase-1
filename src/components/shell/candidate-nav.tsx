@@ -382,7 +382,7 @@ export function CandidateSidebar({
               </ul>
             }
           >
-            <CandidateSidebarMyJobItems collapsed={collapsed} renderItem={renderItem} messagesBadge={badges.messages} />
+            <CandidateSidebarMyJobItems collapsed={collapsed} renderItem={renderItem} messagesBadge={badges.messages} betaMode={betaMode} />
           </Suspense>
         ) : (
           <ul className="space-y-0.5">
@@ -426,10 +426,12 @@ function CandidateSidebarMyJobItems({
   collapsed,
   renderItem,
   messagesBadge,
+  betaMode = false,
 }: {
   collapsed: boolean;
-  renderItem: (key: string, href: string, label: string, Icon: typeof House, active: boolean, count?: number) => React.ReactNode;
+  renderItem: (key: string, href: string, label: string, Icon: typeof House, active: boolean, count?: number, disabled?: boolean) => React.ReactNode;
   messagesBadge?: number;
+  betaMode?: boolean;
 }) {
   void collapsed;
   const pathname = usePathname();
@@ -451,7 +453,9 @@ function CandidateSidebarMyJobItems({
         return renderItem(item.view!, q(item.view!), item.label, item.icon, !onTeamMessages && view === item.view);
       })}
       <li className="my-2 border-t border-sidebar-border/60" aria-hidden />
-      {MY_JOB_SECONDARY.map((item) => renderItem(item.view, q(item.view), item.label, item.icon, !onTeamMessages && view === item.view))}
+      {MY_JOB_SECONDARY.map((item) =>
+        renderItem(item.view, q(item.view), item.label, item.icon, !onTeamMessages && view === item.view, undefined, betaMode && item.view === "requests"),
+      )}
     </ul>
   );
 }
