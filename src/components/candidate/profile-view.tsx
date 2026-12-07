@@ -31,6 +31,7 @@ export function CandidateProfileView({
   extraActions,
   availabilityHref,
   preferencesHref,
+  hideVerify,
 }: {
   candidate: Pick<
     Candidate,
@@ -67,6 +68,8 @@ export function CandidateProfileView({
   extraActions?: React.ReactNode;
   availabilityHref?: string;
   preferencesHref?: string;
+  /** Private beta removes every way into candidate verification. */
+  hideVerify?: boolean;
 }) {
   const audience: Audience = editable ? "owner" : discoverable ? "discoverable" : "applicant";
   const name = audience === "discoverable" ? alias || "Candidate" : candidate.fullName;
@@ -97,7 +100,7 @@ export function CandidateProfileView({
       completion={editable ? completion : undefined}
     >
       <div className="mt-4 flex flex-wrap gap-2">
-        {editable ? (
+        {editable && !hideVerify ? (
           <Button asChild>
             <Link href="/candidate/verify">
               <BadgeCheck /> Verify my account
@@ -137,7 +140,7 @@ export function CandidateProfileView({
   const body = (
     <div className="space-y-4">
       {hero}
-      {counts ? (
+      {counts && !hideVerify ? (
         <Link href="/candidate/verify" className="block rounded-xl border border-border bg-surface p-4 text-sm hover:border-border-strong">
           <p className="font-medium">Verification</p>
           <p className="mt-1 text-muted-foreground">
@@ -148,7 +151,7 @@ export function CandidateProfileView({
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="space-y-4">
           <section className="rounded-xl border border-border bg-surface p-5 sm:p-6">
-            <h3 className="text-sm font-semibold">Overview</h3>
+            <h3 className="text-sm font-semibold">About</h3>
             {editable ? (
               <InlineProfileField field="summary" value={candidate.summary} />
             ) : candidate.summary ? (

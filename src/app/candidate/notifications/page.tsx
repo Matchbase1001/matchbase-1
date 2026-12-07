@@ -6,7 +6,7 @@ import { candidateNotificationSection, type CandidateNotificationSection } from 
 import { userHasActiveTeam } from "@/server/auth/candidate-teams";
 import { getSessionUser } from "@/server/auth/session";
 import { TEAMS_LOCKED_HREF } from "@/lib/products/routing";
-import { betaNotificationVisible, isBetaMode } from "@/server/beta/mode";
+import { betaNotificationVisible, isBetaMode, verifyHrefBlocked } from "@/server/beta/mode";
 import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "Notifications" };
@@ -33,7 +33,7 @@ export default async function CandidateNotificationsPage({
         kind: n.kind,
         title: n.title,
         body: n.body,
-        href: n.href,
+        href: verifyHrefBlocked(n.href, beta) ? undefined : n.href,
         section,
         createdAt: n.createdAt,
         read: !!n.readAt,

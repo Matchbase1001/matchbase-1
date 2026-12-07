@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PreferencesEditor } from "@/components/candidate/preferences-editor";
 import { PageHeader } from "@/components/ui/misc";
-import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
+import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
 import { LOCATION_PRESETS } from "@/lib/jobs/details";
 import { requireCandidate } from "@/server/auth/session";
 
@@ -13,7 +13,7 @@ export default async function PreferencesPage() {
   const currency = LOCATION_PRESETS.find((x) => x.city === c.location.city)?.currency ?? "AUD";
   return (
     <>
-      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
+      <MeSectionSubnav className="lg:hidden" />
       <PageHeader
         eyebrow="Me"
         title="What works for you"

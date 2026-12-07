@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { PremiumGate } from "@/components/premium/premium-gate";
 import { ResumeUpload } from "@/components/candidate/resume-upload";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
-import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
+import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
+import { isBetaMode } from "@/server/beta/mode";
 import { requireCandidate } from "@/server/auth/session";
 import { hasPremium } from "@/server/premium/access";
 
@@ -14,12 +15,13 @@ export default async function ProfilePage() {
   const premium = await hasPremium(user.id);
   return (
     <>
-      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
+      <MeSectionSubnav className="lg:hidden" />
       <CandidateProfileView
         candidate={candidate}
         email={candidate.email}
         photoUrl={candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
         coverImageUrl={candidate.cover?.kind === "upload" ? `/candidate/profile/cover?v=${encodeURIComponent(candidate.cover.uploadedAt)}` : undefined}
+        hideVerify={isBetaMode()}
         editable
         availabilityHref="/candidate/availability"
         preferencesHref="/candidate/preferences"

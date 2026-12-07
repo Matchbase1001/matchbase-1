@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
-import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
+import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import type { ConsentType } from "@/lib/domain/types";
 import { requireCandidate } from "@/server/auth/session";
@@ -38,7 +38,7 @@ export default async function PrivacyPage() {
 
   return (
     <>
-      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
+      <MeSectionSubnav className="lg:hidden" />
       <PageHeader
         eyebrow="Me"
         title="You're in control"

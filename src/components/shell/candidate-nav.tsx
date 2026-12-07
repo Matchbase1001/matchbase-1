@@ -304,13 +304,19 @@ export function CandidateSidebar({
   const renderItem = (key: string, href: string, label: string, Icon: typeof House, active: boolean, count?: number, disabled = false) => {
     const tone = href === "/candidate/verify" ? verifyToneStyle(verificationTone) : null;
     if (disabled) {
+      const unavailable = `${label} is coming soon`;
       const locked = (
-        <span aria-disabled="true" title="Find work is unavailable during the private beta" className={cn(itemClass(false), "cursor-not-allowed text-sidebar-muted/45 hover:bg-transparent hover:text-sidebar-muted/45")}>
+        <span aria-disabled="true" title={unavailable} className={cn(itemClass(false), "cursor-not-allowed text-sidebar-muted/45 hover:bg-transparent hover:text-sidebar-muted/45")}>
           <Icon className="size-[18px] shrink-0" aria-hidden />
-          {collapsed ? <span className="sr-only">{label}</span> : <span className="flex-1 truncate">{label}</span>}
+          {collapsed ? <span className="sr-only">{label}. Coming soon</span> : (
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span className="truncate">{label}</span>
+              <span className="shrink-0 text-[10px] font-medium text-sidebar-muted/80">Coming soon</span>
+            </span>
+          )}
         </span>
       );
-      return <li key={key}>{collapsed ? <Tooltip content="Find work is unavailable during the private beta" side="right">{locked}</Tooltip> : locked}</li>;
+      return <li key={key}>{collapsed ? <Tooltip content={unavailable} side="right">{locked}</Tooltip> : locked}</li>;
     }
     const link = (
       <Link href={href} aria-current={active ? "page" : undefined} className={itemClass(active)}>
@@ -387,7 +393,7 @@ export function CandidateSidebar({
         )}
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Me</p>
         <ul className="space-y-0.5">
-          {ME_VIEWS.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href, i.href === "/candidate/profile" ? badges.profile : i.href === "/candidate/availability" ? badges.availability : undefined))}
+          {ME_VIEWS.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href, i.href === "/candidate/profile" ? badges.profile : i.href === "/candidate/availability" ? badges.availability : undefined, betaMode && i.href === "/candidate/verify"))}
         </ul>
       </nav>
       <div className="space-y-1 border-t border-sidebar-border p-2.5">
@@ -509,8 +515,9 @@ export function CandidateNav({
             const active = isDestActive(n, pathname, searchParams);
             if (n.disabled) {
               return (
-                <span key={n.href} aria-disabled="true" title="Find work is unavailable during the private beta" className={cn(tabClass(false), "cursor-not-allowed text-muted-foreground/45 hover:text-muted-foreground/45")}>
+                <span key={n.href} aria-disabled="true" title="Find work is coming soon" className={cn(tabClass(false), "cursor-not-allowed text-muted-foreground/45 hover:text-muted-foreground/45")}>
                   <n.icon className="size-4" aria-hidden /> {n.label}
+                  <span className="text-[10px] font-medium">Coming soon</span>
                 </span>
               );
             }
@@ -548,9 +555,10 @@ export function CandidateBottomBar({ badges, stage = "seeking", betaMode = false
           return (
             <li key={n.href}>
               {n.disabled ? (
-                <span aria-disabled="true" title="Find work is unavailable during the private beta" className="flex min-h-14 cursor-not-allowed flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium text-muted-foreground/40">
+                <span aria-disabled="true" title="Find work is coming soon" className="flex min-h-14 cursor-not-allowed flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium text-muted-foreground/40">
                   <n.icon className="size-5" aria-hidden />
                   {n.label}
+                  <span className="text-[9px] leading-none font-medium">Coming soon</span>
                 </span>
               ) : (
               <Link

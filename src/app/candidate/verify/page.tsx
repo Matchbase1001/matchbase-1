@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Check, ClipboardCheck, Info, Layers, UserRound } from "lucide-react";
-import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
+import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
 import { StartVerificationDialog, type VerificationCheck } from "@/components/verification/start-verification-dialog";
 import { identityCentreLabel, passportCounts } from "@/lib/profile/verification-centre";
 import { identityIsVerified } from "@/lib/profile/identity-outcome";
@@ -65,7 +65,7 @@ export default async function VerifyAccountPage() {
 
   return (
     <>
-      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
+      <MeSectionSubnav className="lg:hidden" />
       <div className="@container">
       <div className="grid items-center gap-8 @2xl:grid-cols-[minmax(0,1fr)_18rem]">
         <div>

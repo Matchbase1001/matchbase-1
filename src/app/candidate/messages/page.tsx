@@ -170,12 +170,6 @@ export default async function MessagesPage({
                 <CheckCircle2 className="size-4" aria-hidden /> You&apos;re all caught up.
               </p>
             )}
-            <p className="text-xs text-muted-foreground">
-              Employers can ask at most {candidate?.notificationPrefs?.maxClarificationsPerWeek ?? 5} questions per week.{" "}
-              <Link href="/candidate/settings" className="text-primary hover:underline">
-                Change this limit
-              </Link>
-            </p>
           </section>
 
           {history.length ? (

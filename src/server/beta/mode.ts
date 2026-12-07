@@ -85,3 +85,9 @@ export function betaNotificationVisible(sourceKey: string | undefined, beta: boo
   if (beta) return true;
   return !sourceKey?.startsWith("beta-");
 }
+
+/** Candidate Verify stays in the product, but private beta does not let anyone open it. */
+export function verifyHrefBlocked(href: string | undefined, beta: boolean): boolean {
+  if (!beta || !href) return false;
+  return href === "/candidate/verify" || href.startsWith("/candidate/verify/");
+}

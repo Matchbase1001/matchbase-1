@@ -3,7 +3,7 @@ import Link from "next/link";
 import { NotificationSettings } from "@/components/candidate/notification-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
-import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
+import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
 import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 
@@ -13,7 +13,7 @@ export default async function CandidateSettingsPage() {
   const { candidate, user } = await requireCandidate();
   return (
     <>
-      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
+      <MeSectionSubnav className="lg:hidden" />
       <PageHeader
         eyebrow="Me"
         title="Account settings"

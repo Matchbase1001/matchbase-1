@@ -7,7 +7,6 @@ import { Save } from "lucide-react";
 import type { NotificationPreferences } from "@/lib/domain/types";
 import { updateNotificationPrefs } from "@/server/actions/candidate";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/form-controls";
 import { Switch } from "@/components/ui/primitives";
 
 const ROWS: { key: keyof Omit<NotificationPreferences, "maxClarificationsPerWeek">; title: string; description: string }[] = [
@@ -33,21 +32,6 @@ export function NotificationSettings({ initial }: { initial: NotificationPrefere
           <Switch checked={v[r.key]} onCheckedChange={(c) => setV({ ...v, [r.key]: c })} aria-label={r.title} />
         </label>
       ))}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <label htmlFor="max-q" className="text-sm">
-          <span className="block font-medium">Maximum follow-up questions per week</span>
-          <span className="block text-[13px] text-muted-foreground">Across all employers. Set to 0 to pause them.</span>
-        </label>
-        <Input
-          id="max-q"
-          type="number"
-          min={0}
-          max={10}
-          className="w-20"
-          value={v.maxClarificationsPerWeek}
-          onChange={(e) => setV({ ...v, maxClarificationsPerWeek: Math.max(0, Math.min(10, Number(e.target.value) || 0)) })}
-        />
-      </div>
       <Button
         disabled={pending}
         onClick={() =>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/misc";
 import { AvailabilityPanel } from "@/components/candidate/availability-panel";
 import { FreshnessBadge } from "@/components/matching/status";
-import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
+import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
 import { freshness } from "@/lib/domain/freshness";
 import { requireCandidate } from "@/server/auth/session";
 import { candidateApplications } from "@/server/queries/candidate";
@@ -23,7 +23,7 @@ export default async function AvailabilityPage() {
         title="When you can work"
         description="Your general hours for job search and matching. Workplace rosters use a separate schedule."
       />
-      <SectionSubnav label="Me" items={ME_VIEWS} className="lg:hidden" />
+      <MeSectionSubnav className="lg:hidden" />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <FreshnessBadge status={avFresh.status} label={avFresh.label} />
       </div>

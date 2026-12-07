@@ -106,6 +106,9 @@ export function InlineProfileField({ field, value, prominent }: { field: "fullNa
           <h3 className="text-sm font-semibold">Description</h3>
           {editing ? null : editButton}
         </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Write about your years of experience, the industry you work in, or the skills you bring. You can also mention achievements or what you did in earlier jobs.
+        </p>
         {editing ? (
           <FieldEditor multiline value={draft} pending={pending} onChange={setDraft} onSave={save} onCancel={cancel} label="Description" />
         ) : value ? (

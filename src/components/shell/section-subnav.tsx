@@ -37,7 +37,17 @@ export const ME_VIEWS = [
 ];
 
 /** Contextual secondary navigation inside a primary destination (e.g. Talent → Applicants | Talent pool, Schedule → Roster | Timesheets). */
-export function SectionSubnav({ items, label, className }: { items: { href: string; label: string; badge?: number }[]; label: string; className?: string }) {
+export function SectionSubnav({
+  items,
+  label,
+  className,
+  disabledHrefs = [],
+}: {
+  items: { href: string; label: string; badge?: number }[];
+  label: string;
+  className?: string;
+  disabledHrefs?: string[];
+}) {
   const pathname = usePathname();
   const verificationTone = useVerificationTone();
   // Longest matching href wins, so a nested page highlights only its own item.
@@ -47,21 +57,32 @@ export function SectionSubnav({ items, label, className }: { items: { href: stri
       {items.map((i) => {
         const active = i.href === activeHref;
         const tone = i.href === "/candidate/verify" ? verifyToneStyle(verificationTone) : null;
-        return (
-          <Link
-            key={i.href}
-            href={i.href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "-mb-px flex shrink-0 items-center gap-1.5 rounded-lg border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors",
-              active
-                ? "border-primary bg-primary-soft/60 text-foreground"
-                : "border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
-            )}
-          >
-            <span className={tone?.mark}>{i.label}</span>
-            {tone ? <span className="sr-only">, {tone.label}</span> : null}
+        const disabled = disabledHrefs.includes(i.href);
+        const classNameForItem = cn(
+          "-mb-px flex shrink-0 items-center gap-1.5 rounded-lg border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors",
+          active
+            ? "border-primary bg-primary-soft/60 text-foreground"
+            : "border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
+          disabled && "cursor-not-allowed border-transparent text-muted-foreground/45 hover:bg-transparent hover:text-muted-foreground/45",
+        );
+        const inner = (
+          <>
+            <span className={disabled ? undefined : tone?.mark}>{i.label}</span>
+            {disabled ? <span className="text-[10px] font-medium">Coming soon</span> : null}
+            {tone && !disabled ? <span className="sr-only">, {tone.label}</span> : null}
             {i.badge ? <span className="rounded-md bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg tabular-nums">{i.badge}<span className="sr-only"> waiting</span></span> : null}
+          </>
+        );
+        if (disabled) {
+          return (
+            <span key={i.href} aria-disabled="true" title={`${i.label} is unavailable during the private beta`} className={classNameForItem}>
+              {inner}
+            </span>
+          );
+        }
+        return (
+          <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined} className={classNameForItem}>
+            {inner}
           </Link>
         );
       })}
