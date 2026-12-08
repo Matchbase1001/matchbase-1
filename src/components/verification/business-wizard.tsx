@@ -22,7 +22,8 @@ export function BusinessWizard({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [step, setStep] = useState<2 | 3 | 4 | 5>(initial?.step && initial.step >= 2 ? initial.step : 2);
+  const savedStep = initial?.step;
+  const [step, setStep] = useState<2 | 3 | 4 | 5>(savedStep === 3 || savedStep === 4 || savedStep === 5 ? savedStep : 2);
   const [error, setError] = useState<string | null>(null);
   const [person, setPerson] = useState({
     legalName: initial?.person?.legalName ?? "",

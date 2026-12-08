@@ -67,7 +67,7 @@ export function MyTeamTable({
   const rows = useMemo(() => {
     const matched = filterTeamEmployees(employees, tab, q, workplaceId || undefined);
     if (!employmentType) return matched;
-    return matched.filter((employee) => employee.employmentTypes.includes(employmentType));
+    return matched.filter((employee) => employee.employmentTypes.some((type) => type === employmentType));
   }, [employees, tab, q, workplaceId, employmentType]);
   const selectedIds = rows.filter((r) => selected[r.id]).map((r) => r.id);
   const allSelected = rows.length > 0 && rows.every((r) => selected[r.id]);
