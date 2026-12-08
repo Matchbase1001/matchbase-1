@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { verificationStatus } from "@/lib/abn/legitimacy";
+import { BetaModeControl } from "@/components/admin-portal/beta-mode";
 import { db } from "@/server/demo/store";
 import { Logo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { logout } from "@/server/actions/auth";
+import { isBetaMode } from "@/server/beta/mode";
 import { requirePlatformAdmin } from "@/server/auth/session";
 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const user = await requirePlatformAdmin();
+  const beta = isBetaMode();
   const reviewCount = db().organisations.filter((o) => verificationStatus(o) === "pending_review").length;
   return (
     <div className="min-h-dvh bg-background">
@@ -36,7 +39,8 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
             </nav>
           </div>
           <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <span>{user.name}</span>
+            <BetaModeControl key={beta ? "on" : "off"} enabled={beta} />
+            <span className="hidden sm:inline">{user.name}</span>
             <form action={logout}>
               <Button type="submit" variant="ghost" size="sm">
                 <LogOut aria-hidden /> Sign out

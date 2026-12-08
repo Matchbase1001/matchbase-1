@@ -212,52 +212,50 @@ export function TeamChatPanel({
   const threadOpen = !!open;
 
   const listPane = (
-    <div className={cn("flex min-h-0 flex-col gap-2", threadOpen && "hidden md:flex")}>
+    <div className={cn("flex min-h-0 flex-col gap-2 border-border md:border-r md:pr-3", threadOpen && "hidden md:flex")}>
       <div className="flex items-center gap-2">
         <label className="relative block min-w-0 flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search chats"
-            className="h-9 pl-8 text-sm"
+            placeholder="Search"
+            className="h-9 rounded-full border-transparent bg-surface-subtle pl-8 text-sm"
             aria-label="Search conversations"
           />
         </label>
         <Button
           type="button"
-          size="sm"
+          size="icon-sm"
           variant="secondary"
-          className="shrink-0 gap-1.5"
+          className="shrink-0 rounded-full"
+          aria-label="New message"
           onClick={() => {
             setComposeOpen(true);
             setComposeQuery("");
           }}
         >
           <PenSquare className="size-3.5" aria-hidden />
-          <span className="hidden sm:inline">New message</span>
-          <span className="sm:hidden">New</span>
         </Button>
       </div>
       <div ref={listScrollRef} className="min-h-0 flex-1 overflow-y-auto">
-        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border" aria-label="Conversations">
+        <ul className="space-y-0.5" aria-label="Conversations">
           {filteredConvos.map((c) => (
             <li key={c.id}>
               <button
                 type="button"
                 onClick={() => openConvo(c.id)}
                 aria-current={openId === c.id ? "true" : undefined}
+                aria-label={c.unread ? `${c.title}, ${c.unread} unread` : c.title}
                 className={cn(
-                  "flex w-full items-center gap-2 px-2.5 py-2 text-left text-sm",
-                  openId === c.id ? "bg-surface-subtle font-medium" : "hover:bg-surface-subtle/70",
+                  "flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-sm",
+                  openId === c.id ? "bg-primary-soft font-medium text-foreground" : "hover:bg-surface-subtle",
                 )}
               >
-                <Avatar name={c.title} className="size-7 text-[10px]" />
+                <Avatar name={c.title} className="size-9 text-xs" />
                 <span className="min-w-0 flex-1 truncate">{c.title}</span>
                 {c.unread ? (
-                  <span className="rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold text-warning-fg tabular-nums">
-                    {c.unread}
-                  </span>
+                  <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
                 ) : null}
               </button>
             </li>
@@ -275,28 +273,28 @@ export function TeamChatPanel({
   const threadPane = (
     <div
       className={cn(
-        "flex min-h-0 flex-col rounded-lg border border-border bg-surface",
+        "flex min-h-0 flex-col",
         threadOpen
           ? // Mobile: sit above the candidate bottom bar + home indicator so the composer stays reachable.
-            "fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 rounded-none border-0 bg-surface md:static md:inset-auto md:z-auto md:min-h-[32rem] md:rounded-lg md:border"
-          : "hidden min-h-[32rem] md:flex",
+            "fixed inset-x-0 top-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 bg-surface md:static md:inset-auto md:z-auto"
+          : "hidden md:flex",
       )}
     >
       {open ? (
         <>
-          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+          <div className="flex items-center gap-2 border-b border-border px-1 pb-2">
             <button
               type="button"
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-sm text-muted-foreground hover:bg-surface-subtle hover:text-foreground md:hidden"
+              className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-subtle hover:text-foreground md:hidden"
               onClick={backToList}
               aria-label="Back to conversations"
             >
               <ArrowLeft className="size-4" aria-hidden />
-              Back
             </button>
-            <p className="min-w-0 flex-1 truncate text-sm font-medium">{open.title}</p>
+            <Avatar name={open.title} className="size-8 text-[11px]" />
+            <p className="min-w-0 flex-1 truncate text-sm font-semibold">{open.title}</p>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col p-3">
+          <div className="flex min-h-0 flex-1 flex-col px-1 pt-2">
             <MessageThread
               conversationId={open.id}
               fill
@@ -330,7 +328,7 @@ export function TeamChatPanel({
   );
 
   return (
-    <div className="grid gap-3 md:grid-cols-[240px_1fr] md:gap-4" data-testid="team-chat-panel">
+    <div className="grid h-[min(42rem,calc(100dvh-11rem))] overflow-hidden rounded-3xl border border-border bg-surface p-3 md:grid-cols-[260px_1fr] md:gap-3" data-testid="team-chat-panel">
       {listPane}
       {threadPane}
 

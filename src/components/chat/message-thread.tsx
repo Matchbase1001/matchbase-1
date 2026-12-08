@@ -366,7 +366,7 @@ export function MessageThread({
     <div className={cn("relative flex flex-col gap-3", fill && "min-h-0 flex-1")}>
       <ol
         ref={listRef}
-        className={cn("flex flex-col gap-3 px-1", fill ? "min-h-0 flex-1 overflow-y-auto" : "min-h-72")}
+        className={cn("flex flex-col gap-1 px-1", fill ? "min-h-0 flex-1 overflow-y-auto" : "min-h-72")}
         aria-label="Messages"
         onScroll={() => {
           const list = listRef.current;
@@ -411,22 +411,22 @@ export function MessageThread({
           const prev = shown[index - 1];
           const showDay = !m.id.startsWith("local-") && (!prev || dayLabel(prev.at) !== dayLabel(m.at));
           const right = m.side === "right";
+          const groupedWithPrev = !!prev && !showDay && prev.senderName === m.senderName && prev.side === m.side;
+          const lastOwn = m.own && !shown.slice(index + 1).some((item) => item.own && item.delivery);
           return (
-            <li key={m.id} className="space-y-2">
+            <li key={m.id} className={cn(groupedWithPrev ? "mt-0.5" : "mt-3 first:mt-0")}>
               {showDay ? (
-                <p className="flex items-center gap-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  <span className="h-px flex-1 bg-border" />
-                  {dayLabel(m.at)}
-                  <span className="h-px flex-1 bg-border" />
-                </p>
+                <p className="mb-3 text-center text-[11px] font-medium text-muted-foreground">{dayLabel(m.at)}</p>
               ) : null}
-              <div className={cn("group flex w-full items-end gap-2", right && "flex-row-reverse")}>
-                <Avatar name={m.senderName} src={m.avatarUrl} tone={right ? "primary" : "neutral"} className="mb-5 size-8 shrink-0 ring-1 ring-border" />
+              <div className="group flex w-full">
                 <div className={cn("flex min-w-0 flex-1 flex-col", right && "items-end")}>
-                  <p className={cn("mb-1 flex items-baseline gap-2 text-xs", right && "flex-row-reverse")}>
-                    <span className="font-medium text-foreground">{m.own ? "You" : m.senderName}</span>
-                    {m.badge ? <span className="rounded bg-primary px-1 text-[9px] font-bold tracking-wide text-primary-foreground">{m.badge}</span> : null}
-                  </p>
+                  {!right && !groupedWithPrev ? (
+                    <p className="mb-1 flex items-center gap-2 px-1 text-xs">
+                      <Avatar name={m.senderName} src={m.avatarUrl} className="size-6" />
+                      <span className="font-medium text-foreground">{m.senderName}</span>
+                      {m.badge ? <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">{m.badge}</span> : null}
+                    </p>
+                  ) : null}
                   {m.unsent ? (
                     <p className="text-sm text-muted-foreground italic">{m.own ? "You unsent a message" : `${m.senderName} unsent a message`}</p>
                   ) : editing?.messageId === m.id ? (
@@ -469,12 +469,11 @@ export function MessageThread({
                       </div>
                     </form>
                   ) : (
-                    <div className={cn("flex w-full min-w-0 items-center gap-2", right && "flex-row-reverse")}>
+                    <div className={cn("relative flex w-fit max-w-[min(28rem,85%)]", right && "ml-auto", !right && groupedWithPrev && "ml-8")}>
                       <div
                         className={cn(
-                          "w-fit min-w-0 px-3.5 py-2 text-sm",
-                          m.delivery === "sending" || m.delivery === "failed" ? "max-w-full" : "max-w-[calc(100%-6.75rem)]",
-                          right ? "rounded-2xl rounded-tr-md bg-primary text-primary-foreground" : "rounded-2xl rounded-tl-md bg-surface-subtle",
+                          "w-fit min-w-0 px-3.5 py-2 text-sm leading-relaxed",
+                          right ? "rounded-3xl rounded-br-md bg-navy text-navy-foreground" : "rounded-3xl rounded-bl-md bg-surface-subtle",
                           m.delivery === "failed" && "opacity-80 ring-1 ring-danger-fg/40",
                         )}
                         onClick={() => setRevealed((current) => (current === m.id ? null : m.id))}
@@ -500,7 +499,7 @@ export function MessageThread({
                           <RotateCcw className="size-3.5" aria-hidden /> Retry
                         </Button>
                       ) : (
-                        <div className={cn("pointer-events-none flex w-24 shrink-0 items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100", revealed === m.id && "pointer-events-auto opacity-100")}>
+                        <div className={cn("pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100", right ? "right-full mr-1" : "left-full ml-1", revealed === m.id && "pointer-events-auto opacity-100")}>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button type="button" variant="ghost" size="icon-sm" aria-label="Message options"><MoreHorizontal /></Button>
@@ -570,8 +569,8 @@ export function MessageThread({
                       ))}
                     </div>
                   ) : null}
-                  {m.own && m.delivery ? (
-                    <p className="mt-1 text-[11px] text-muted-foreground">
+                  {lastOwn && m.delivery ? (
+                    <p className="mt-1 px-1 text-[11px] text-muted-foreground">
                       {now ? deliveryPhrase(m.delivery, m.at, now) : m.delivery === "sending" ? "Sending…" : m.delivery === "failed" ? "Not sent" : m.delivery === "read" ? "Read" : "Sent"}
                       {m.editedAt && m.delivery !== "sending" && m.delivery !== "failed" ? " · Edited" : ""}
                     </p>
@@ -633,7 +632,7 @@ export function MessageThread({
       ) : null}
 
       <form
-        className="rounded-xl border border-border bg-surface-subtle"
+        className="mt-2 rounded-3xl bg-surface-subtle"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -674,8 +673,8 @@ export function MessageThread({
           rows={1}
           maxLength={MAX_MESSAGE_CHARS}
           value={draft.text}
-          placeholder="Write a message"
-          className="min-h-14 w-full resize-none overflow-y-auto bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
+          placeholder="Message"
+          className="max-h-32 min-h-10 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-2.5 text-sm outline-none placeholder:text-muted-foreground"
           onChange={(e) => {
             setDrafts((d) => patchDraft(d, conversationId, { text: e.target.value, cursor: e.target.selectionStart ?? e.target.value.length }));
             growTextarea(e.target);
@@ -705,7 +704,7 @@ export function MessageThread({
               ))}
             </PopoverContent>
           </Popover>
-          <Button type="submit" size="sm" className="ml-auto" disabled={busy || (!draft.text.trim() && draft.files.length === 0)}>
+          <Button type="submit" size="sm" className="ml-auto rounded-full" disabled={busy || (!draft.text.trim() && draft.files.length === 0)}>
             {busy ? "Sending…" : "Send"}
           </Button>
         </div>

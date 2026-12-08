@@ -279,6 +279,15 @@ export async function requirePortalAdmin(): Promise<User> {
   return session.user;
 }
 
+/** Either admin console. Used for the shared private-beta switch. */
+export async function requireAdmin(): Promise<User> {
+  const session = await getSessionUser();
+  if (!session) redirect("/login");
+  if (session.user.platformRole === "platform_admin") return session.user;
+  if (session.user.platformRole === "portal_admin" && portalHome(session.user)) return session.user;
+  notFound();
+}
+
 /** Sync home routing for demo mode (and callers that already know membership). */
 export function homeFor(user: User): string {
   if (dataMode() === "supabase") {

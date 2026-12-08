@@ -5,7 +5,6 @@ import { ClarificationCard } from "@/components/candidate/clarification-card";
 import { MessagesInbox, type InboxChat } from "@/components/candidate/messages-inbox";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/misc";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { messagePreview } from "@/lib/chat/message";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
@@ -102,15 +101,16 @@ export default async function MessagesPage({
   const showHiring = view === "hiring" && !!candidate;
   return (
     <>
-      <PageHeader
-        eyebrow="Inbox"
-        title="Talk hiring and team"
-        description="One inbox, two views. Team access comes from active employment — never from an application."
-      />
-      <nav aria-label="Message views" className="mb-5 flex gap-1 border-b border-border">
-        <Link href="/candidate/messages?view=team" aria-current={showTeam && !showHiring ? "page" : undefined} className={`border-b-2 px-3 py-2 text-sm font-medium ${showTeam && !showHiring ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>Team</Link>
-        {candidate ? <Link href="/candidate/messages?view=hiring" aria-current={showHiring ? "page" : undefined} className={`border-b-2 px-3 py-2 text-sm font-medium ${showHiring ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>Hiring</Link> : null}
-      </nav>
+      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-navy">Messages</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Team is a job you already have. Hiring stays separate.</p>
+        </div>
+        <nav aria-label="Message views" className="inline-flex rounded-full bg-surface-subtle p-1">
+          <Link href="/candidate/messages?view=team" aria-current={showTeam && !showHiring ? "page" : undefined} className={`rounded-full px-3.5 py-1.5 text-sm font-medium ${showTeam && !showHiring ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Team</Link>
+          {candidate ? <Link href="/candidate/messages?view=hiring" aria-current={showHiring ? "page" : undefined} className={`rounded-full px-3.5 py-1.5 text-sm font-medium ${showHiring ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Hiring</Link> : null}
+        </nav>
+      </header>
       {showTeam ? (
         <section className="mb-6 space-y-3" aria-labelledby="team-h">
           <h2 id="team-h" className="sr-only">Team</h2>
