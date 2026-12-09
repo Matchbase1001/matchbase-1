@@ -12,6 +12,7 @@ import { portalHome } from "./portal-admin";
 import { encodeSession, getSessionUser } from "./session";
 import {
   accountSite,
+  authorizeUrlWithApiKey,
   assessGoogleIdentity,
   classifySupabaseAuthError,
   decideGoogleAccess,
@@ -124,7 +125,7 @@ export async function startSupabaseGoogle(request: NextRequest): Promise<NextRes
   });
   if (error || !data.url) return fail(request, jar, site, classifySupabaseAuthError(error?.message ?? null), context.next);
   jar.push(contextCookie(seal(context, CONTEXT_SECONDS)));
-  return applyCookies(NextResponse.redirect(data.url, 303), jar);
+  return applyCookies(NextResponse.redirect(authorizeUrlWithApiKey(data.url, creds.anonKey), 303), jar);
 }
 
 async function ownedRows(userId: string) {

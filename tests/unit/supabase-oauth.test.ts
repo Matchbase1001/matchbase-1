@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { safeNextPath } from "@/server/auth/oidc";
 import {
   accountSite,
+  authorizeUrlWithApiKey,
   assessGoogleIdentity,
   classifySupabaseAuthError,
   decideGoogleAccess,
@@ -12,6 +13,14 @@ import {
 } from "@/server/auth/supabase-oauth";
 
 describe("Supabase Google OAuth policy", () => {
+  it("puts the public Supabase key on the browser authorize URL", () => {
+    const url = authorizeUrlWithApiKey("https://example.supabase.co/auth/v1/authorize?provider=google&redirect_to=https%3A%2F%2Fmatchbase.com.au%2Fauth%2Fcallback", "public-anon-key");
+    const parsed = new URL(url);
+    expect(parsed.searchParams.get("apikey")).toBe("public-anon-key");
+    expect(parsed.searchParams.get("provider")).toBe("google");
+    expect(authorizeUrlWithApiKey(url, "other-key")).toBe(url);
+  });
+
   it("builds a callback only from the app origin", () => {
     expect(sameOriginCallback("https://matchbase.com.au")).toBe("https://matchbase.com.au/auth/callback");
     expect(sameOriginCallback("http://localhost:3000")).toBe("http://localhost:3000/auth/callback");

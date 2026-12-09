@@ -37,6 +37,16 @@ export function oauthPaths(site: OAuthAccountSite) {
   return sitePaths(site === "employer" ? "employer" : undefined);
 }
 
+/**
+ * The browser follows Supabase's authorize URL directly. That request has no
+ * client headers, so the public anon key has to travel on the URL.
+ */
+export function authorizeUrlWithApiKey(authorizeUrl: string, apiKey: string): string {
+  const url = new URL(authorizeUrl);
+  if (!url.searchParams.get("apikey") && apiKey) url.searchParams.set("apikey", apiKey);
+  return url.toString();
+}
+
 /** The only callback this app will send to Supabase. Built from the request origin, never from a query parameter. */
 export function sameOriginCallback(origin: string): string | null {
   let url: URL;
