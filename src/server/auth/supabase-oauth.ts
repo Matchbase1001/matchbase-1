@@ -27,6 +27,13 @@ export type GoogleIdentityAssessment =
   | { ok: true; subject: string; email?: string; emailVerified: boolean; name?: string }
   | { ok: false; reason: "missing" | "unverified_existing_account" };
 
+/** The only Google account that opens the Matchbase admin portal. */
+export const SOLE_PORTAL_EMAIL = "admin@matchbase.com.au";
+
+export function isSolePortalEmail(email: string | undefined): boolean {
+  return email?.trim().toLowerCase() === SOLE_PORTAL_EMAIL;
+}
+
 export type GoogleAccessDecision = { kind: "wrong_account" } | { kind: "missing_profile" } | { kind: "returning" } | { kind: "finish_signup" };
 
 export function accountSite(value: unknown): OAuthAccountSite {
@@ -112,8 +119,11 @@ export function decideGoogleAccess(input: {
   hasEmployment: boolean;
   intent: SupabaseOAuthIntent;
   expectedUserId?: string;
+  /** This Auth user is the sole portal account. Skip candidate signup. */
+  solePortal?: boolean;
 }): GoogleAccessDecision {
   if (input.profileId && input.profileId !== input.authUserId) return { kind: "wrong_account" };
+  if (input.solePortal) return { kind: "returning" };
   if (input.intent === "reauth") {
     if (!input.expectedUserId || input.expectedUserId !== input.authUserId) return { kind: "wrong_account" };
     return { kind: "returning" };

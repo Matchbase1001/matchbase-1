@@ -12,6 +12,7 @@ import {
   queryErrorText,
   decideGoogleAccess,
   homeAfterGoogle,
+  isSolePortalEmail,
   readOAuthRequest,
   returnPath,
   sameOriginCallback,
@@ -136,6 +137,19 @@ describe("Supabase Google OAuth policy", () => {
         intent: "signin",
       }),
     ).toEqual({ kind: "finish_signup" });
+    expect(isSolePortalEmail("Admin@Matchbase.com.au")).toBe(true);
+    expect(isSolePortalEmail("jonahskordos@gmail.com")).toBe(false);
+    expect(
+      decideGoogleAccess({
+        authUserId: "portal-user",
+        profileId: "portal-user",
+        hasOrg: false,
+        hasCandidate: true,
+        hasEmployment: false,
+        intent: "signin",
+        solePortal: true,
+      }),
+    ).toEqual({ kind: "returning" });
   });
 
   it("rejects a reauth that comes back as a different user", () => {

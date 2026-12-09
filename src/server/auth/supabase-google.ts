@@ -21,6 +21,7 @@ import {
   queryErrorText,
   decideGoogleAccess,
   homeAfterGoogle,
+  isSolePortalEmail,
   loginRedirect,
   oauthPaths,
   readOAuthRequest,
@@ -261,6 +262,17 @@ export async function finishSupabaseGoogle(request: NextRequest): Promise<NextRe
     return fail(request, jar, site, "account_exists", next);
   }
 
+  const solePortal = identity.emailVerified && isSolePortalEmail(identity.email) && isSolePortalEmail(rows.profile.email);
+  if (solePortal) {
+    const service = serviceClient();
+    const cleared = await service.from("profiles").update({ platform_role: null }).eq("platform_role", "portal_admin").neq("id", authUser.id);
+    if (cleared.error) throw cleared.error;
+    const promoted = await service.from("profiles").update({ platform_role: "portal_admin", must_change_password: false }).eq("id", authUser.id);
+    if (promoted.error) throw promoted.error;
+    rows.profile.platform_role = "portal_admin";
+    rows.profile.must_change_password = false;
+  }
+
   const decision = decideGoogleAccess({
     authUserId: authUser.id,
     profileId: rows.profile.id,
@@ -269,6 +281,7 @@ export async function finishSupabaseGoogle(request: NextRequest): Promise<NextRe
     hasEmployment: rows.hasEmployment,
     intent: stored?.intent ?? "signin",
     expectedUserId: stored?.uid,
+    solePortal,
   });
   if (decision.kind === "wrong_account") {
     await supabase.auth.signOut({ scope: "global" });
