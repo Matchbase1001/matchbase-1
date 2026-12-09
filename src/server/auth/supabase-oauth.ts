@@ -123,6 +123,25 @@ export function decideGoogleAccess(input: {
   return { kind: "finish_signup" };
 }
 
+/** PostgREST often returns a plain object, not an Error. Read its text without assuming a class. */
+export function queryErrorText(error: unknown): string {
+  if (!error || typeof error !== "object") return typeof error === "string" ? error : "";
+  const record = error as { code?: unknown; message?: unknown; details?: unknown; hint?: unknown };
+  return [record.code, record.message, record.details, record.hint].filter((part) => typeof part === "string").join(" ");
+}
+
+/** A later optional column is absent. The base profile columns can still be read. */
+export function missingPasswordFlagColumn(error: unknown): boolean {
+  const text = queryErrorText(error).toLowerCase();
+  return text.includes("must_change_password") && (text.includes("does not exist") || text.includes("schema cache") || text.includes("42703") || text.includes("pgrst204"));
+}
+
+/** The membership table itself is absent, so this person simply has no row there. */
+export function missingRelation(error: unknown): boolean {
+  const text = queryErrorText(error).toLowerCase();
+  return text.includes("pgrst205") || text.includes("42p01") || (text.includes("relation") && text.includes("does not exist"));
+}
+
 export function classifySupabaseAuthError(error: string | null, description: string | null = null): "cancelled" | "account_exists" | "unverified_email" | "exchange" {
   const blob = `${error ?? ""} ${description ?? ""}`.toLowerCase();
   if (!blob.trim()) return "exchange";

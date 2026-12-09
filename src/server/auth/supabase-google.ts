@@ -16,6 +16,9 @@ import {
   authorizeUrlWithApiKey,
   assessGoogleIdentity,
   classifySupabaseAuthError,
+  missingPasswordFlagColumn,
+  missingRelation,
+  queryErrorText,
   decideGoogleAccess,
   homeAfterGoogle,
   loginRedirect,
@@ -139,25 +142,43 @@ export async function startSupabaseGoogle(request: NextRequest): Promise<NextRes
   return applyCookies(NextResponse.redirect(authorizeUrlWithApiKey(data.url, creds.anonKey), 303), jar);
 }
 
-async function ownedRows(userId: string) {
+type ProfileRow = { id: string; email: string; name: string; platform_role: string | null; created_at: string; is_demo: boolean; must_change_password: boolean | null };
+
+async function loadProfile(userId: string): Promise<ProfileRow | null> {
   const service = serviceClient();
-  const [profile, candidate, member, employee] = await Promise.all([
-    service.from("profiles").select("id, email, name, platform_role, created_at, is_demo, must_change_password").eq("id", userId).maybeSingle(),
-    service.from("candidates").select("id").eq("user_id", userId).maybeSingle(),
-    service.from("org_members").select("org_id").eq("user_id", userId).limit(1).maybeSingle(),
-    service.from("employees").select("id").eq("user_id", userId).limit(1).maybeSingle(),
+  const full = await service.from("profiles").select("id, email, name, platform_role, created_at, is_demo, must_change_password").eq("id", userId).maybeSingle();
+  if (!full.error) return full.data as ProfileRow | null;
+  if (!missingPasswordFlagColumn(full.error)) throw full.error;
+  const basic = await service.from("profiles").select("id, email, name, platform_role, created_at, is_demo").eq("id", userId).maybeSingle();
+  if (basic.error) throw basic.error;
+  return basic.data ? { ...(basic.data as Omit<ProfileRow, "must_change_password">), must_change_password: false } : null;
+}
+
+async function firstId(table: "candidates" | "org_members" | "employees", column: "id" | "org_id", userId: string): Promise<string | undefined> {
+  const { data, error } = await serviceClient().from(table).select(column).eq("user_id", userId).limit(1);
+  if (error) {
+    if (missingRelation(error)) return undefined;
+    throw error;
+  }
+  const row = (data?.[0] ?? null) as Record<string, unknown> | null;
+  const value = row?.[column];
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+async function ownedRows(userId: string) {
+  const [profile, candidateId, orgId, employmentId] = await Promise.all([
+    loadProfile(userId),
+    firstId("candidates", "id", userId),
+    firstId("org_members", "org_id", userId),
+    firstId("employees", "id", userId),
   ]);
-  if (profile.error) throw profile.error;
-  if (candidate.error) throw candidate.error;
-  if (member.error) throw member.error;
-  if (employee.error) throw employee.error;
   return {
-    profile: profile.data as { id: string; email: string; name: string; platform_role: string | null; created_at: string; is_demo: boolean; must_change_password: boolean | null } | null,
-    hasCandidate: Boolean(candidate.data?.id),
-    candidateId: candidate.data?.id ? String(candidate.data.id) : undefined,
-    hasOrg: Boolean(member.data?.org_id),
-    orgId: member.data?.org_id ? String(member.data.org_id) : undefined,
-    hasEmployment: Boolean(employee.data?.id),
+    profile,
+    hasCandidate: Boolean(candidateId),
+    candidateId,
+    hasOrg: Boolean(orgId),
+    orgId,
+    hasEmployment: Boolean(employmentId),
   };
 }
 
@@ -230,9 +251,10 @@ export async function finishSupabaseGoogle(request: NextRequest): Promise<NextRe
       rows = await ownedRows(authUser.id);
     }
   } catch (err) {
-    console.error("google sign-in profile load failed", err instanceof Error ? err.name : "unknown");
+    const text = queryErrorText(err);
+    console.error("google sign-in profile load failed", text.slice(0, 240) || "empty");
     await supabase.auth.signOut({ scope: "global" });
-    return fail(request, jar, site, "exchange", next);
+    return fail(request, jar, site, classifySupabaseAuthError(text), next);
   }
   if (!rows.profile || rows.profile.id !== authUser.id) {
     await supabase.auth.signOut({ scope: "global" });

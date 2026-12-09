@@ -7,6 +7,9 @@ import {
   authorizeUrlWithApiKey,
   assessGoogleIdentity,
   classifySupabaseAuthError,
+  missingPasswordFlagColumn,
+  missingRelation,
+  queryErrorText,
   decideGoogleAccess,
   homeAfterGoogle,
   readOAuthRequest,
@@ -166,5 +169,10 @@ describe("Supabase Google OAuth policy", () => {
     expect(classifySupabaseAuthError("server_error", "Multiple accounts with the same email address")).toBe("account_exists");
     expect(classifySupabaseAuthError("email_not_confirmed")).toBe("unverified_email");
     expect(classifySupabaseAuthError("server_error")).toBe("exchange");
+    const column = { code: "42703", message: "column profiles.must_change_password does not exist", details: null, hint: null };
+    expect(queryErrorText(column)).toContain("must_change_password");
+    expect(missingPasswordFlagColumn(column)).toBe(true);
+    expect(missingPasswordFlagColumn({ message: "permission denied for table profiles" })).toBe(false);
+    expect(missingRelation({ code: "PGRST205", message: "Could not find the table 'public.employees' in the schema cache" })).toBe(true);
   });
 });
