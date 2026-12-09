@@ -135,7 +135,11 @@ export function classifySupabaseAuthError(error: string | null, description: str
     blob.includes("duplicate key") ||
     blob.includes("database error saving new user") ||
     blob.includes("user already") ||
-    blob.includes("identity already")
+    blob.includes("identity already") ||
+    blob.includes("email_exists") ||
+    blob.includes("user_already_exists") ||
+    blob.includes("multiple accounts") ||
+    (blob.includes("email address") && blob.includes("already"))
   ) {
     return "account_exists";
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { safeNextPath } from "@/server/auth/oidc";
+import { mergePendingCookies } from "@/server/supabase/pending-cookies";
 import { supabaseProjectUrl } from "@/server/supabase/project-url";
 import {
   accountSite,
@@ -12,6 +13,21 @@ import {
   returnPath,
   sameOriginCallback,
 } from "@/server/auth/supabase-oauth";
+
+describe("Supabase cookie writes", () => {
+  it("keeps every sign-in cookie instead of the last write", () => {
+    const jar: { name: string; value: string }[] = [];
+    mergePendingCookies(jar, [{ name: "sb-flow", value: "slot" }]);
+    mergePendingCookies(jar, [{ name: "sb-index", value: "index" }]);
+    mergePendingCookies(jar, [{ name: "sb-verifier", value: "verifier" }]);
+    mergePendingCookies(jar, [{ name: "sb-verifier", value: "latest" }]);
+    expect(jar).toEqual([
+      { name: "sb-flow", value: "slot" },
+      { name: "sb-index", value: "index" },
+      { name: "sb-verifier", value: "latest" },
+    ]);
+  });
+});
 
 describe("Supabase project URL", () => {
   it("keeps the project origin and drops a Data API path", () => {
@@ -147,6 +163,7 @@ describe("Supabase Google OAuth policy", () => {
     expect(classifySupabaseAuthError("access_denied")).toBe("cancelled");
     expect(classifySupabaseAuthError(null, "Database error saving new user")).toBe("account_exists");
     expect(classifySupabaseAuthError("user already registered")).toBe("account_exists");
+    expect(classifySupabaseAuthError("server_error", "Multiple accounts with the same email address")).toBe("account_exists");
     expect(classifySupabaseAuthError("email_not_confirmed")).toBe("unverified_email");
     expect(classifySupabaseAuthError("server_error")).toBe("exchange");
   });

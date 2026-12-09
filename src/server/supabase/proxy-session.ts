@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { mergePendingCookies } from "./pending-cookies";
 import { supabaseProjectUrl } from "./project-url";
 
 interface PendingCookie {
@@ -31,7 +32,7 @@ export async function refreshSupabaseSession(request: NextRequest): Promise<Pend
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (toSet) => {
-        pending.splice(0, pending.length, ...(toSet as PendingCookie[]));
+        mergePendingCookies(pending, toSet as PendingCookie[]);
         for (const cookie of toSet) request.cookies.set(cookie.name, cookie.value);
       },
     },

@@ -1,6 +1,7 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { mergePendingCookies } from "@/server/supabase/pending-cookies";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/config/env";
 import type { User } from "@/lib/domain/types";
@@ -52,12 +53,22 @@ function supabaseEnv(): { url: string; anonKey: string } | null {
 function clientFor(request: NextRequest, jar: PendingCookie[]) {
   const creds = supabaseEnv();
   if (!creds) return null;
+  const secure = request.nextUrl.protocol === "https:";
   return createServerClient(creds.url, creds.anonKey, {
+    cookieOptions: { path: "/", sameSite: "lax", secure, httpOnly: true },
     cookies: {
       getAll: () => request.cookies.getAll(),
-      setAll: (toSet) => {
-        jar.splice(0, jar.length, ...(toSet as PendingCookie[]));
-        for (const cookie of toSet) request.cookies.set(cookie.name, cookie.value);
+      setAll: async (toSet) => {
+        mergePendingCookies(jar, toSet as PendingCookie[]);
+        const store = await cookies();
+        for (const cookie of toSet) {
+          request.cookies.set(cookie.name, cookie.value);
+          try {
+            store.set(cookie.name, cookie.value, cookie.options);
+          } catch {
+            // The redirect response still receives the merged jar.
+          }
+        }
       },
     },
   });
@@ -192,6 +203,7 @@ export async function finishSupabaseGoogle(request: NextRequest): Promise<NextRe
 
   const exchanged = await supabase.auth.exchangeCodeForSession(code);
   if (exchanged.error || !exchanged.data.user) {
+    console.error("google sign-in exchange failed", exchanged.error?.code ?? exchanged.error?.name ?? "no user");
     return fail(request, jar, site, classifySupabaseAuthError(exchanged.error?.message ?? null), next);
   }
   const authUser = exchanged.data.user;
@@ -217,7 +229,8 @@ export async function finishSupabaseGoogle(request: NextRequest): Promise<NextRe
       }
       rows = await ownedRows(authUser.id);
     }
-  } catch {
+  } catch (err) {
+    console.error("google sign-in profile load failed", err instanceof Error ? err.name : "unknown");
     await supabase.auth.signOut({ scope: "global" });
     return fail(request, jar, site, "exchange", next);
   }

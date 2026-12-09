@@ -10,8 +10,10 @@ import { applyRefreshedCookies, refreshSupabaseSession } from "@/server/supabase
 const PROTECTED = /^\/(employer|candidate|admin|admin-portal)(\/|$)/;
 
 export async function proxy(request: NextRequest) {
-  const refreshed = await refreshSupabaseSession(request);
   const path = request.nextUrl.pathname;
+  // The Google return carries a one-time code. Refreshing the session here can
+  // clear the sign-in cookie before that code is exchanged.
+  const refreshed = path === "/auth" || path.startsWith("/auth/") ? [] : await refreshSupabaseSession(request);
   if (PROTECTED.test(path) && !request.cookies.has(SESSION_COOKIE)) {
     const mainLogin = path.startsWith("/candidate") || path.startsWith("/admin-portal");
     const url = new URL(mainLogin ? "/login" : "/employers/login", request.url);
