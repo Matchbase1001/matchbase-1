@@ -132,6 +132,7 @@ describe("sign-in handshake", () => {
     expect(safeNextPath("//evil.example")).toBeUndefined();
     expect(safeNextPath("/\\evil.example")).toBeUndefined();
     expect(safeNextPath("https://evil.example")).toBeUndefined();
+    expect(safeNextPath("/next?to=https://evil.example")).toBeUndefined();
   });
 
   it("uses PKCE for Google and a form post for Apple, without exposing secrets", () => {

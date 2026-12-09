@@ -1,9 +1,11 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/config/env";
+import { dataMode } from "@/server/db/mode";
 import { OAUTH_STATE_COOKIE } from "@/server/auth/cookie-name";
 import { authorizationUrl, isOAuthProvider, newHandshake, providerConfigured, safeNextPath, seal, sitePaths, standInAvailable } from "@/server/auth/oidc";
 import { getSessionUser } from "@/server/auth/session";
+import { startSupabaseGoogle } from "@/server/auth/supabase-google";
 
 const HANDSHAKE_SECONDS = 10 * 60;
 
@@ -15,6 +17,7 @@ const HANDSHAKE_SECONDS = 10 * 60;
 export async function GET(request: NextRequest, { params }: RouteContext<"/auth/[provider]/start">) {
   const { provider } = await params;
   if (!isOAuthProvider(provider)) return new NextResponse("Not found", { status: 404 });
+  if (provider === "google" && dataMode() === "supabase") return startSupabaseGoogle(request);
   const next = safeNextPath(request.nextUrl.searchParams.get("next"));
   const intent = request.nextUrl.searchParams.get("intent") === "reauth" ? "reauth" : "signin";
   // Confirming it's you only happens in the employer app.

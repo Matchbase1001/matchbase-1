@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { supabaseProjectUrl } from "@/server/supabase/project-url";
 
 /**
  * Server environment, validated once at import time. Optional integrations
@@ -111,6 +112,7 @@ if (raw.NODE_ENV === "production" && !raw.SESSION_SECRET && process.env.NEXT_PHA
 
 export const env = {
   ...raw,
+  NEXT_PUBLIC_SUPABASE_URL: raw.NEXT_PUBLIC_SUPABASE_URL ? supabaseProjectUrl(raw.NEXT_PUBLIC_SUPABASE_URL) : undefined,
   SESSION_SECRET: raw.SESSION_SECRET ?? "matchbase-local-dev-session-secret-change-me",
 };
 

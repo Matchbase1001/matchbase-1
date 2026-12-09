@@ -74,19 +74,26 @@ export async function bootstrapSupabaseAccount(input: BootstrapAccountInput): Pr
 
   const now = new Date().toISOString();
 
-  // profiles: trigger may have inserted; upsert is idempotent.
-  const { error: profileErr } = await service.from("profiles").upsert(
-    {
-      id: authUserId,
-      email,
-      name: input.name,
-      is_demo: false,
-      created_at: now,
-    },
-    { onConflict: "id" },
-  );
-  if (profileErr) {
-    throw new StorageError(`Failed to upsert profile: ${profileErr.message}`, "unavailable", { cause: profileErr });
+  // Password signup creates the profile. Google signup already has one from the
+  // auth.users trigger. An existing profile is not rewritten except for the
+  // name a new person confirms before they have a candidate or membership.
+  if (input.existingAuthUserId) {
+    const kept = await keepExistingOAuthProfile(service, authUserId, input);
+    if (kept) return kept;
+  } else {
+    const { error: profileErr } = await service.from("profiles").upsert(
+      {
+        id: authUserId,
+        email,
+        name: input.name,
+        is_demo: false,
+        created_at: now,
+      },
+      { onConflict: "id" },
+    );
+    if (profileErr) {
+      throw new StorageError(`Failed to upsert profile: ${profileErr.message}`, "unavailable", { cause: profileErr });
+    }
   }
 
   const user: User = {
@@ -291,4 +298,69 @@ export async function supabaseEmailTaken(email: string): Promise<boolean> {
   const { data, error } = await service.from("profiles").select("id").eq("email", email.toLowerCase()).maybeSingle();
   if (error) throw new StorageError(`Failed to check email: ${error.message}`, "unavailable", { cause: error });
   return !!data;
+}
+
+/** True when a different Auth user already owns this email. Never treats that row as the current user. */
+export async function supabaseEmailTakenByOther(email: string, userId: string): Promise<boolean> {
+  const service = serviceClient();
+  const { data, error } = await service.from("profiles").select("id").eq("email", email.toLowerCase()).maybeSingle();
+  if (error) throw new StorageError(`Failed to check email: ${error.message}`, "unavailable", { cause: error });
+  return !!data && data.id !== userId;
+}
+
+async function keepExistingOAuthProfile(
+  service: ReturnType<typeof serviceClient>,
+  authUserId: string,
+  input: BootstrapAccountInput,
+): Promise<BootstrapAccountResult | null> {
+  const email = input.email.trim().toLowerCase();
+  const { data: existingProfile, error: existingErr } = await service
+    .from("profiles")
+    .select("id, email, name, created_at, is_demo")
+    .eq("id", authUserId)
+    .maybeSingle();
+  if (existingErr) {
+    throw new StorageError(`Failed to load profile: ${existingErr.message}`, "unavailable", { cause: existingErr });
+  }
+  if (!existingProfile) {
+    const { error: insertErr } = await service.from("profiles").insert({
+      id: authUserId,
+      email,
+      name: input.name,
+      is_demo: false,
+    });
+    if (insertErr) {
+      if (/duplicate|unique/i.test(insertErr.message)) {
+        throw new StorageError("An account with this email already exists. Try signing in.", "conflict", { cause: insertErr });
+      }
+      throw new StorageError(`Failed to create profile: ${insertErr.message}`, "unavailable", { cause: insertErr });
+    }
+    return null;
+  }
+
+  const [{ data: candidateRow, error: candErr }, { data: memberRow, error: memErr }] = await Promise.all([
+    service.from("candidates").select("id").eq("user_id", authUserId).maybeSingle(),
+    service.from("org_members").select("org_id").eq("user_id", authUserId).limit(1).maybeSingle(),
+  ]);
+  if (candErr) throw new StorageError(`Failed to load candidate: ${candErr.message}`, "unavailable", { cause: candErr });
+  if (memErr) throw new StorageError(`Failed to load membership: ${memErr.message}`, "unavailable", { cause: memErr });
+
+  const user: User = {
+    id: authUserId,
+    email: String(existingProfile.email),
+    name: String(existingProfile.name),
+    createdAt: String(existingProfile.created_at),
+    isDemo: Boolean(existingProfile.is_demo),
+    candidateId: candidateRow?.id ? String(candidateRow.id) : undefined,
+  };
+
+  if (input.accountType === "candidate" && candidateRow?.id) return { user };
+  if (input.accountType === "employer" && memberRow?.org_id) return { user, orgId: String(memberRow.org_id) };
+
+  if (!candidateRow && !memberRow) {
+    const { error: nameErr } = await service.from("profiles").update({ name: input.name }).eq("id", authUserId);
+    if (nameErr) throw new StorageError(`Failed to update profile: ${nameErr.message}`, "unavailable", { cause: nameErr });
+    user.name = input.name;
+  }
+  return null;
 }

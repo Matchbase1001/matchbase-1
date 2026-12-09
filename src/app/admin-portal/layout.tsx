@@ -7,6 +7,9 @@ import { logout } from "@/server/actions/auth";
 import { requirePortalAdmin } from "@/server/auth/session";
 import { isBetaMode } from "@/server/beta/mode";
 
+/** The admin portal shell reads the session cookie on every request. */
+export const dynamic = "force-dynamic";
+
 export default async function PortalLayout({ children }: LayoutProps<"/admin-portal">) {
   const user = await requirePortalAdmin();
   const beta = isBetaMode();

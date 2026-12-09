@@ -5,6 +5,7 @@ import type { User } from "@/lib/domain/types";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import type { DemoState } from "@/server/demo/state";
 import { dataMode } from "@/server/db/mode";
+import { isSolePortalEmail } from "@/server/auth/supabase-oauth";
 import { serviceClient } from "@/server/supabase/clients";
 
 /** Stable id so the portal account is not looked up by email when its role is applied. */
@@ -88,7 +89,7 @@ export async function ensureSupabasePortalAdmin(attemptedEmail: string): Promise
   if (dataMode() !== "supabase" || provisionFlag.__matchbasePortalProvisioned) return;
   const email = env.PORTAL_ADMIN_EMAIL?.toLowerCase();
   const password = env.PORTAL_ADMIN_PASSWORD;
-  if (!email || !password || attemptedEmail.trim().toLowerCase() !== email) return;
+  if (!email || !password || !isSolePortalEmail(email) || attemptedEmail.trim().toLowerCase() !== email) return;
   try {
     const service = serviceClient();
     const { data: existing, error: lookupError } = await service.from("profiles").select("id, platform_role").eq("email", email).maybeSingle();

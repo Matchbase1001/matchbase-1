@@ -31,7 +31,7 @@ create table public.candidate_invoices (
   issued_at timestamptz not null
 );
 
-create table public.stripe_events (
+create table if not exists public.stripe_events (
   id text primary key,
   type text not null,
   processed_at timestamptz not null
@@ -157,6 +157,11 @@ create policy premium_interviews_read on public.premium_interview_sessions for s
 create policy premium_goals_read on public.premium_career_goals for select using (user_id = auth.uid()::text);
 create policy premium_searches_read on public.premium_saved_searches for select using (user_id = auth.uid()::text);
 create policy premium_alerts_read on public.premium_job_alert_profiles for select using (user_id = auth.uid()::text);
-create policy premium_signals_read on public.premium_job_signals for select using (user_id = auth.uid()::text);
+create policy premium_signals_read on public.premium_job_signals for select using (
+  exists (
+    select 1 from public.candidates c
+    where c.id = premium_job_signals.candidate_id and c.user_id = auth.uid()
+  )
+);
 create policy premium_usage_read on public.premium_ai_usage for select using (user_id = auth.uid()::text);
 create policy premium_notes_read on public.premium_match_notes for select using (user_id = auth.uid()::text);
