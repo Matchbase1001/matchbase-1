@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { safeNextPath } from "@/server/auth/oidc";
+import { supabaseProjectUrl } from "@/server/supabase/project-url";
 import {
   accountSite,
   authorizeUrlWithApiKey,
@@ -12,13 +13,35 @@ import {
   sameOriginCallback,
 } from "@/server/auth/supabase-oauth";
 
+describe("Supabase project URL", () => {
+  it("keeps the project origin and drops a Data API path", () => {
+    expect(supabaseProjectUrl("https://example.supabase.co")).toBe("https://example.supabase.co");
+    expect(supabaseProjectUrl("https://example.supabase.co/rest/v1")).toBe("https://example.supabase.co");
+    expect(supabaseProjectUrl("https://example.supabase.co/rest/v1/")).toBe("https://example.supabase.co");
+    expect(supabaseProjectUrl("http://127.0.0.1:54321")).toBe("http://127.0.0.1:54321");
+  });
+});
+
 describe("Supabase Google OAuth policy", () => {
   it("puts the public Supabase key on the browser authorize URL", () => {
     const url = authorizeUrlWithApiKey("https://example.supabase.co/auth/v1/authorize?provider=google&redirect_to=https%3A%2F%2Fmatchbase.com.au%2Fauth%2Fcallback", "public-anon-key");
     const parsed = new URL(url);
     expect(parsed.searchParams.get("apikey")).toBe("public-anon-key");
     expect(parsed.searchParams.get("provider")).toBe("google");
+    expect(parsed.pathname).toBe("/auth/v1/authorize");
     expect(authorizeUrlWithApiKey(url, "other-key")).toBe(url);
+  });
+
+  it("drops a Data API prefix so Google sign-in reaches Auth", () => {
+    const url = authorizeUrlWithApiKey(
+      "https://example.supabase.co/rest/v1/auth/v1/authorize?provider=google",
+      "public-anon-key",
+    );
+    const parsed = new URL(url);
+    expect(parsed.origin).toBe("https://example.supabase.co");
+    expect(parsed.pathname).toBe("/auth/v1/authorize");
+    expect(parsed.searchParams.get("provider")).toBe("google");
+    expect(parsed.searchParams.get("apikey")).toBe("public-anon-key");
   });
 
   it("builds a callback only from the app origin", () => {

@@ -40,9 +40,12 @@ export function oauthPaths(site: OAuthAccountSite) {
 /**
  * The browser follows Supabase's authorize URL directly. That request has no
  * client headers, so the public anon key has to travel on the URL.
+ * A Data API base ending in /rest/v1 makes this path land on PostgREST.
  */
 export function authorizeUrlWithApiKey(authorizeUrl: string, apiKey: string): string {
   const url = new URL(authorizeUrl);
+  const restAuth = "/rest/v1/auth/v1/";
+  if (url.pathname.startsWith(restAuth)) url.pathname = `/auth/v1/${url.pathname.slice(restAuth.length)}`;
   if (!url.searchParams.get("apikey") && apiKey) url.searchParams.set("apikey", apiKey);
   return url.toString();
 }

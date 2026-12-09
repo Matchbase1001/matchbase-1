@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { supabaseProjectUrl } from "./project-url";
 
 interface PendingCookie {
   name: string;
@@ -22,7 +23,7 @@ interface PendingCookie {
  */
 export async function refreshSupabaseSession(request: NextRequest): Promise<PendingCookie[]> {
   if (process.env.APP_DATA_MODE !== "supabase") return [];
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ? supabaseProjectUrl(process.env.NEXT_PUBLIC_SUPABASE_URL) : undefined;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anonKey) return [];
   const pending: PendingCookie[] = [];
