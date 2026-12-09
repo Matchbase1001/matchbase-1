@@ -99,6 +99,7 @@ const ACCOUNTS = [
   { id: "hiring_manager", label: "Priya — Hiring manager" },
   { id: "hybe_owner", label: "Andy — Hybe Owner" },
   { id: "candidate", label: "Jonah — Candidate" },
+  { id: "portal_admin", label: "Matchbase Admin — Portal" },
 ];
 
 export function UserMenu({

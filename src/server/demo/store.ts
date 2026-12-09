@@ -10,7 +10,7 @@ import { ensureOrgVerification, needsOrgVerification } from "./org-backfill";
 import { consolidateDuplicateEmployees } from "./employee-dedupe";
 import { ensureWorkforce, needsWorkforce } from "./workforce-backfill";
 import { ensurePortalAdmin } from "@/server/auth/portal-admin";
-import { DEMO_MEMBER_PROFILES, seedDemoState } from "./seed";
+import { DEMO_MEMBER_PROFILES, ensureDemoPortalUser, seedDemoState } from "./seed";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
 
 /**
@@ -78,6 +78,7 @@ function load(): DemoState {
       if (parsed.version === DEMO_STATE_VERSION) {
         const loaded = ensureWorkforce(ensureJobEmploymentTypes(ensureOrgVerification(ensureAccessModel(parsed, DEMO_MEMBER_PROFILES))));
         ensurePortalAdmin(loaded);
+        ensureDemoPortalUser(loaded);
         return loaded;
       }
       console.warn(`[demo-store] Demo data version ${parsed.version} is outdated; reseeding.`);
@@ -87,6 +88,7 @@ function load(): DemoState {
   }
   const seeded = seedDemoState();
   ensurePortalAdmin(seeded);
+  ensureDemoPortalUser(seeded);
   writeNow(seeded);
   return seeded;
 }
@@ -125,6 +127,7 @@ export function db(): DemoState {
     // Heal duplicate People cards left over from older invite/manual-add paths.
     if (consolidateDuplicateEmployees(holder.state)) commit();
     if (ensurePortalAdmin(holder.state) === "created") commit();
+    if (ensureDemoPortalUser(holder.state)) commit();
   }
   return holder.state;
 }

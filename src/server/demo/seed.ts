@@ -44,6 +44,9 @@ import { DEMO_STATE_VERSION, type DemoState } from "./state";
 
 export const DEMO_PASSWORD = "matchbase-demo";
 
+/** Clickable demo account for the Matchbase Admin Portal. Distinct from the env-provisioned portal bootstrap. */
+export const DEMO_PORTAL_EMAIL = "admin@matchbase.demo";
+
 /** Personal passcodes and contact details for the Northwind demo team (fictional). */
 export const DEMO_MEMBER_PROFILES: Record<string, DemoMemberProfile> = {
   usr_maya: { passcode: "1234", phone: "+61 400 555 101", legalName: "Maya Lin Chen" },
@@ -70,12 +73,49 @@ export const DEMO_IDS = {
   lena: "usr_lena",
   marcus: "usr_marcus",
   andy: "usr_andy",
+  /** Demo Matchbase Admin Portal account. Not an employer membership. */
+  portalAdmin: "usr_demo_portal",
   samCandidate: "cand_sam",
   flagshipJob: "job_flagship",
   cafeJob: "job_cafe",
 } as const;
 
 const SEED = 20261011;
+
+/**
+ * Adds the clickable admin-portal demo account to an existing demo file.
+ * Leaves a password that was already set. Returns true when the state changed.
+ */
+export function ensureDemoPortalUser(state: DemoState): boolean {
+  const existing = state.users.find((user) => user.id === DEMO_IDS.portalAdmin);
+  if (existing) {
+    let changed = false;
+    if (existing.platformRole !== "portal_admin") {
+      existing.platformRole = "portal_admin";
+      changed = true;
+    }
+    if (existing.mustChangePassword) {
+      existing.mustChangePassword = false;
+      changed = true;
+    }
+    if (!state.credentials.some((cred) => cred.userId === existing.id)) {
+      state.credentials.push({ userId: existing.id, passwordHash: hashPassword(DEMO_PASSWORD) });
+      changed = true;
+    }
+    return changed;
+  }
+  if (state.users.some((user) => user.email.toLowerCase() === DEMO_PORTAL_EMAIL)) return false;
+  state.users.push({
+    id: DEMO_IDS.portalAdmin,
+    name: "Matchbase Admin",
+    email: DEMO_PORTAL_EMAIL,
+    createdAt: new Date().toISOString(),
+    isDemo: true,
+    platformRole: "portal_admin",
+  });
+  state.credentials.push({ userId: DEMO_IDS.portalAdmin, passwordHash: hashPassword(DEMO_PASSWORD) });
+  return true;
+}
 
 export function seedDemoState(now: Date = new Date()): DemoState {
   const rng = createRng(SEED);
@@ -187,6 +227,7 @@ export function seedDemoState(now: Date = new Date()): DemoState {
     mkUser(DEMO_IDS.lena, "Lena Moreau", "lena@brightpath.demo"),
     mkUser(DEMO_IDS.marcus, "Marcus Reyes", "marcus@atlas.demo"),
     mkUser(DEMO_IDS.andy, "Andy Kang", "andy@hybe.demo"),
+    mkUser(DEMO_IDS.portalAdmin, "Matchbase Admin", DEMO_PORTAL_EMAIL, { platformRole: "portal_admin" }),
   ];
   const credentials = users.map((u) => ({ userId: u.id, passwordHash: pw }));
 
