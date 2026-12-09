@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { safeNextPath } from "@/server/auth/oidc";
+import {
+  accountSite,
+  assessGoogleIdentity,
+  classifySupabaseAuthError,
+  decideGoogleAccess,
+  homeAfterGoogle,
+  readOAuthRequest,
+  returnPath,
+  sameOriginCallback,
+} from "@/server/auth/supabase-oauth";
+
+describe("Supabase Google OAuth policy", () => {
+  it("builds a callback only from the app origin", () => {
+    expect(sameOriginCallback("https://matchbase.com.au")).toBe("https://matchbase.com.au/auth/callback");
+    expect(sameOriginCallback("http://localhost:3000")).toBe("http://localhost:3000/auth/callback");
+    expect(sameOriginCallback("https://evil.example/auth/callback")).toBeNull();
+    expect(sameOriginCallback("javascript:alert(1)")).toBeNull();
+    expect(sameOriginCallback("https://user:pass@matchbase.com.au")).toBeNull();
+  });
+
+  it("accepts an employer or seeker site and a same-site return path", () => {
+    expect(accountSite("employer")).toBe("employer");
+    expect(accountSite("admin")).toBe("seeker");
+    expect(accountSite("https://evil.example")).toBe("seeker");
+    expect(safeNextPath("/candidate/dashboard")).toBe("/candidate/dashboard");
+    expect(safeNextPath("//evil.example")).toBeUndefined();
+    expect(safeNextPath("https://evil.example")).toBeUndefined();
+    const request = readOAuthRequest({ provider: "google", site: "employer", next: "/join/abc", intent: "signin" });
+    expect(request).toEqual({ provider: "google", site: "employer", next: "/join/abc", intent: "signin", uid: undefined });
+    expect(readOAuthRequest({ provider: "apple", site: "employer", intent: "signin" })).toBeNull();
+    expect(readOAuthRequest({ provider: "google", site: "employer", intent: "reauth" })).toBeNull();
+  });
+
+  it("does not treat an unverified Google email as an existing password account", () => {
+    expect(
+      assessGoogleIdentity([
+        { provider: "email", identity_data: { email: "owner@matchbase.com.au" } },
+        { provider: "google", identity_data: { email: "owner@matchbase.com.au", email_verified: false, sub: "g-1" } },
+      ]),
+    ).toEqual({ ok: false, reason: "unverified_existing_account" });
+  });
+
+  it("keeps a verified Google identity on the Auth user Supabase returned", () => {
+    expect(
+      assessGoogleIdentity([
+        { provider: "email", identity_data: { email: "owner@matchbase.com.au" } },
+        { provider: "google", identity_data: { email: "Owner@Matchbase.com.au", email_verified: true, sub: "g-1", name: "Owner" } },
+      ]),
+    ).toEqual({ ok: true, subject: "g-1", email: "owner@matchbase.com.au", emailVerified: true, name: "Owner" });
+  });
+
+  it("never grants a profile whose id is not the authenticated user", () => {
+    expect(
+      decideGoogleAccess({
+        authUserId: "user-new",
+        profileId: "user-existing",
+        hasOrg: true,
+        hasCandidate: false,
+        hasEmployment: false,
+        intent: "signin",
+      }),
+    ).toEqual({ kind: "wrong_account" });
+  });
+
+  it("sends an existing membership or candidate home without a new signup", () => {
+    expect(
+      decideGoogleAccess({
+        authUserId: "user-1",
+        profileId: "user-1",
+        hasOrg: true,
+        hasCandidate: true,
+        hasEmployment: false,
+        intent: "signin",
+      }),
+    ).toEqual({ kind: "returning" });
+    expect(
+      decideGoogleAccess({
+        authUserId: "user-1",
+        profileId: "user-1",
+        hasOrg: false,
+        hasCandidate: false,
+        hasEmployment: false,
+        intent: "signin",
+      }),
+    ).toEqual({ kind: "finish_signup" });
+  });
+
+  it("rejects a reauth that comes back as a different user", () => {
+    expect(
+      decideGoogleAccess({
+        authUserId: "other-user",
+        profileId: "other-user",
+        hasOrg: true,
+        hasCandidate: false,
+        hasEmployment: false,
+        intent: "reauth",
+        expectedUserId: "user-1",
+      }),
+    ).toEqual({ kind: "wrong_account" });
+  });
+
+  it("routes by existing records and drops external or signup return paths", () => {
+    expect(homeAfterGoogle({ hasOrg: true, hasCandidate: true, hasEmployment: false, portalHome: null })).toBe("/app/hiring");
+    expect(homeAfterGoogle({ hasOrg: false, hasCandidate: true, hasEmployment: true, portalHome: null })).toBe("/candidate/dashboard");
+    expect(homeAfterGoogle({ hasOrg: false, hasCandidate: false, hasEmployment: true, portalHome: null })).toBe("/app/teams");
+    expect(homeAfterGoogle({ platformRole: "portal_admin", hasOrg: true, hasCandidate: false, hasEmployment: false, portalHome: "/admin-portal" })).toBe("/admin-portal");
+    expect(returnPath("/candidate/dashboard", "/signup")).toBe("/candidate/dashboard");
+    expect(returnPath("/signup", "/candidate/dashboard")).toBe("/candidate/dashboard");
+    expect(returnPath(undefined, "/app/hiring")).toBe("/app/hiring");
+  });
+
+  it("classifies provider failures without turning them into a session", () => {
+    expect(classifySupabaseAuthError("access_denied")).toBe("cancelled");
+    expect(classifySupabaseAuthError(null, "Database error saving new user")).toBe("account_exists");
+    expect(classifySupabaseAuthError("user already registered")).toBe("account_exists");
+    expect(classifySupabaseAuthError("email_not_confirmed")).toBe("unverified_email");
+    expect(classifySupabaseAuthError("server_error")).toBe("exchange");
+  });
+});

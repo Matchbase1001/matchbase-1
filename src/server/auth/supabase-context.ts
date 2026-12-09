@@ -264,8 +264,8 @@ export async function supabaseUserHasEmployment(userId: string): Promise<boolean
 export async function signOutSupabaseAuth(): Promise<void> {
   try {
     const sb = await userClient();
-    await sb.auth.signOut();
+    await sb.auth.signOut({ scope: "global" });
   } catch {
-    // Best-effort; cookie session is cleared by the caller.
+    // Best-effort; the Matchbase cookie is cleared by the caller.
   }
 }

@@ -1,23 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/server/auth/cookie-name";
+import { applyRefreshedCookies, refreshSupabaseSession } from "@/server/supabase/proxy-session";
 
 /**
- * Optimistic check only: redirects signed-out visitors away from app areas.
- * Real authentication and authorisation happen on the server for every page,
- * action and route handler (see src/server/auth).
+ * Refreshes a Supabase session on navigation, then keeps signed-out visitors
+ * out of app areas. Real authorisation still happens in server code.
+ * Demo mode does not call Supabase.
  */
-export function proxy(request: NextRequest) {
-  if (!request.cookies.has(SESSION_COOKIE)) {
-    // Job seekers and the Admin Portal use the main login. Employers and the
-    // existing operations console use the employer login.
-    const mainLogin = request.nextUrl.pathname.startsWith("/candidate") || request.nextUrl.pathname.startsWith("/admin-portal");
+const PROTECTED = /^\/(employer|candidate|admin|admin-portal)(\/|$)/;
+
+export async function proxy(request: NextRequest) {
+  const refreshed = await refreshSupabaseSession(request);
+  const path = request.nextUrl.pathname;
+  if (PROTECTED.test(path) && !request.cookies.has(SESSION_COOKIE)) {
+    const mainLogin = path.startsWith("/candidate") || path.startsWith("/admin-portal");
     const url = new URL(mainLogin ? "/login" : "/employers/login", request.url);
-    url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
-    return NextResponse.redirect(url);
+    url.searchParams.set("next", path + request.nextUrl.search);
+    return applyRefreshedCookies(NextResponse.redirect(url), refreshed);
   }
-  return NextResponse.next();
+  return applyRefreshedCookies(NextResponse.next({ request }), refreshed);
 }
 
 export const config = {
-  matcher: ["/employer/:path*", "/candidate/:path*", "/admin/:path*", "/admin-portal/:path*"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

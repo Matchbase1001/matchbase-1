@@ -13,7 +13,7 @@ import { emptyAvailability } from "@/lib/domain/time";
 import type { Candidate, Organisation, OrganisationClaim, User } from "@/lib/domain/types";
 import { PRODUCT_HOME, PRODUCT_INTENT_KEY, parseProductIntent } from "@/lib/products/routing";
 import { lookupAbn } from "@/server/abr/client";
-import { bootstrapSupabaseAccount, supabaseEmailTaken } from "@/server/auth/account-bootstrap";
+import { bootstrapSupabaseAccount, supabaseEmailTaken, supabaseEmailTakenByOther } from "@/server/auth/account-bootstrap";
 import { linkIdentity } from "@/server/auth/oauth-accounts";
 import { clearPendingSignup, readPendingSignup } from "@/server/auth/oauth-signup";
 import type { OAuthProvider } from "@/server/auth/oidc";
@@ -456,23 +456,16 @@ async function completeSupabaseOAuthSignup(
     };
   }
 
-  const providerEmail = pending.email ?? authUser.email ?? undefined;
-  let email = providerEmail;
-  if (!email) {
-    const typed = z
-      .email("Enter a valid email address")
-      .max(120)
-      .safeParse(
-        String(form.get("email") ?? "")
-          .trim()
-          .toLowerCase(),
-      );
-    if (!typed.success) return { fieldErrors: { email: typed.error.issues[0]?.message ?? "Enter a valid email address" } };
-    email = typed.data;
+  const email = pending.email?.trim().toLowerCase();
+  const authEmail = authUser.email?.trim().toLowerCase();
+  if (!email || !authEmail || email !== authEmail) {
+    return {
+      error: "Google didn't confirm this email address, so it can't be used to open or join a Matchbase account. Sign in with your email and password instead.",
+    };
   }
 
-  if (await supabaseEmailTaken(email)) {
-    return { error: "An account with this email already exists. Go back and sign in instead." };
+  if (await supabaseEmailTakenByOther(email, authUser.id)) {
+    return { error: "An account with this email already exists. Sign in with your email and password instead." };
   }
 
   const parsed = readOAuthSignupFields(form);

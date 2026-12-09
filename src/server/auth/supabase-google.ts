@@ -1,0 +1,281 @@
+import "server-only";
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
+import { NextResponse, type NextRequest } from "next/server";
+import { env } from "@/config/env";
+import type { User } from "@/lib/domain/types";
+import { serviceClient } from "@/server/supabase/clients";
+import { SUPABASE_OAUTH_COOKIE, OAUTH_SIGNUP_COOKIE, SESSION_COOKIE } from "./cookie-name";
+import { safeNextPath, seal, unseal, type OAuthProvider } from "./oidc";
+import type { PendingOAuthSignup } from "./oauth-accounts";
+import { portalHome } from "./portal-admin";
+import { encodeSession, getSessionUser } from "./session";
+import {
+  accountSite,
+  assessGoogleIdentity,
+  classifySupabaseAuthError,
+  decideGoogleAccess,
+  homeAfterGoogle,
+  loginRedirect,
+  oauthPaths,
+  readOAuthRequest,
+  returnPath,
+  sameOriginCallback,
+  type OAuthAccountSite,
+  type SupabaseOAuthRequest,
+} from "./supabase-oauth";
+
+const CONTEXT_SECONDS = 10 * 60;
+const PENDING_SIGNUP_SECONDS = 30 * 60;
+const SESSION_SECONDS = 60 * 60 * 24 * 7;
+
+interface PendingCookie {
+  name: string;
+  value: string;
+  options?: {
+    domain?: string;
+    expires?: Date;
+    httpOnly?: boolean;
+    maxAge?: number;
+    path?: string;
+    sameSite?: boolean | "lax" | "strict" | "none";
+    secure?: boolean;
+  };
+}
+
+function supabaseEnv(): { url: string; anonKey: string } | null {
+  if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return null;
+  return { url: env.NEXT_PUBLIC_SUPABASE_URL, anonKey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY };
+}
+
+function clientFor(request: NextRequest, jar: PendingCookie[]) {
+  const creds = supabaseEnv();
+  if (!creds) return null;
+  return createServerClient(creds.url, creds.anonKey, {
+    cookies: {
+      getAll: () => request.cookies.getAll(),
+      setAll: (toSet) => {
+        jar.splice(0, jar.length, ...(toSet as PendingCookie[]));
+        for (const cookie of toSet) request.cookies.set(cookie.name, cookie.value);
+      },
+    },
+  });
+}
+
+function applyCookies(response: NextResponse, jar: PendingCookie[]) {
+  for (const cookie of jar) response.cookies.set(cookie.name, cookie.value, cookie.options);
+  return response;
+}
+
+function contextCookie(value: string): PendingCookie {
+  return {
+    name: SUPABASE_OAUTH_COOKIE,
+    value,
+    options: { httpOnly: true, sameSite: "lax", secure: env.NODE_ENV === "production", path: "/auth", maxAge: CONTEXT_SECONDS },
+  };
+}
+
+function clearContextCookie(): PendingCookie {
+  return { name: SUPABASE_OAUTH_COOKIE, value: "", options: { httpOnly: true, sameSite: "lax", secure: env.NODE_ENV === "production", path: "/auth", maxAge: 0 } };
+}
+
+function fail(request: NextRequest, jar: PendingCookie[], site: OAuthAccountSite, code: string, next?: string) {
+  jar.push(clearContextCookie());
+  return applyCookies(NextResponse.redirect(loginRedirect(request.url, site, code, next), 303), jar);
+}
+
+/**
+ * Starts Google sign-in through the existing Supabase server client.
+ * Demo mode never reaches this function.
+ */
+export async function startSupabaseGoogle(request: NextRequest): Promise<NextResponse> {
+  const next = request.nextUrl.searchParams.get("next") ?? undefined;
+  const site = accountSite(request.nextUrl.searchParams.get("site"));
+  const intent = request.nextUrl.searchParams.get("intent") === "reauth" ? "reauth" : "signin";
+  const callback = sameOriginCallback(request.nextUrl.origin);
+  const creds = supabaseEnv();
+  if (!callback || !creds) return NextResponse.redirect(loginRedirect(request.url, site, "not_configured", next), 303);
+
+  let uid: string | undefined;
+  if (intent === "reauth") {
+    const session = await getSessionUser();
+    if (!session) return NextResponse.redirect(loginRedirect(request.url, site, "state", next), 303);
+    uid = session.user.id;
+  }
+
+  const context: SupabaseOAuthRequest = {
+    provider: "google",
+    site,
+    next: safeNextPath(next),
+    intent,
+    uid,
+  };
+
+  const jar: PendingCookie[] = [];
+  const supabase = clientFor(request, jar);
+  if (!supabase) return NextResponse.redirect(loginRedirect(request.url, site, "not_configured", next), 303);
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: callback,
+      skipBrowserRedirect: true,
+      queryParams: { prompt: intent === "reauth" ? "login" : "select_account" },
+    },
+  });
+  if (error || !data.url) return fail(request, jar, site, classifySupabaseAuthError(error?.message ?? null), context.next);
+  jar.push(contextCookie(seal(context, CONTEXT_SECONDS)));
+  return applyCookies(NextResponse.redirect(data.url, 303), jar);
+}
+
+async function ownedRows(userId: string) {
+  const service = serviceClient();
+  const [profile, candidate, member, employee] = await Promise.all([
+    service.from("profiles").select("id, email, name, platform_role, created_at, is_demo, must_change_password").eq("id", userId).maybeSingle(),
+    service.from("candidates").select("id").eq("user_id", userId).maybeSingle(),
+    service.from("org_members").select("org_id").eq("user_id", userId).limit(1).maybeSingle(),
+    service.from("employees").select("id").eq("user_id", userId).limit(1).maybeSingle(),
+  ]);
+  if (profile.error) throw profile.error;
+  if (candidate.error) throw candidate.error;
+  if (member.error) throw member.error;
+  if (employee.error) throw employee.error;
+  return {
+    profile: profile.data as { id: string; email: string; name: string; platform_role: string | null; created_at: string; is_demo: boolean; must_change_password: boolean | null } | null,
+    hasCandidate: Boolean(candidate.data?.id),
+    candidateId: candidate.data?.id ? String(candidate.data.id) : undefined,
+    hasOrg: Boolean(member.data?.org_id),
+    orgId: member.data?.org_id ? String(member.data.org_id) : undefined,
+    hasEmployment: Boolean(employee.data?.id),
+  };
+}
+
+function toUser(profile: NonNullable<Awaited<ReturnType<typeof ownedRows>>["profile"]>, candidateId?: string): User {
+  const role = profile.platform_role === "platform_admin" || profile.platform_role === "portal_admin" ? profile.platform_role : undefined;
+  return {
+    id: profile.id,
+    email: profile.email,
+    name: profile.name,
+    platformRole: role,
+    mustChangePassword: Boolean(profile.must_change_password),
+    candidateId,
+    createdAt: profile.created_at,
+    isDemo: profile.is_demo,
+  };
+}
+
+async function insertOwnProfile(userId: string, email: string, name: string): Promise<"ok" | "taken"> {
+  const { error } = await serviceClient().from("profiles").insert({ id: userId, email, name: name.slice(0, 120), is_demo: false });
+  if (!error) return "ok";
+  if (/duplicate|unique/i.test(error.message)) return "taken";
+  throw error;
+}
+
+/**
+ * Supabase redirects here with its own authorization code. The code is exchanged
+ * on the server. Profile, role and membership rows are only read for this Auth
+ * user id. A verified Google email never selects a different profile.
+ */
+export async function finishSupabaseGoogle(request: NextRequest): Promise<NextResponse> {
+  const jar: PendingCookie[] = [];
+  const stored = readOAuthRequest(unseal<SupabaseOAuthRequest>((await cookies()).get(SUPABASE_OAUTH_COOKIE)?.value));
+  const site = stored?.site ?? "seeker";
+  const next = stored?.next;
+  const providerError = request.nextUrl.searchParams.get("error");
+  const providerDescription = request.nextUrl.searchParams.get("error_description");
+  if (providerError) return fail(request, jar, site, classifySupabaseAuthError(providerError, providerDescription), next);
+
+  const code = request.nextUrl.searchParams.get("code");
+  if (!code) return fail(request, jar, site, "state", next);
+  const supabase = clientFor(request, jar);
+  if (!supabase) return fail(request, jar, site, "not_configured", next);
+
+  const exchanged = await supabase.auth.exchangeCodeForSession(code);
+  if (exchanged.error || !exchanged.data.user) {
+    return fail(request, jar, site, classifySupabaseAuthError(exchanged.error?.message ?? null), next);
+  }
+  const authUser = exchanged.data.user;
+  const identity = assessGoogleIdentity(authUser.identities as { provider?: string; identity_data?: Record<string, unknown> }[] | undefined);
+  if (!identity.ok) {
+    await supabase.auth.signOut({ scope: "global" });
+    return fail(request, jar, site, identity.reason === "unverified_existing_account" ? "unverified_email" : "token", next);
+  }
+
+  let rows: Awaited<ReturnType<typeof ownedRows>>;
+  try {
+    rows = await ownedRows(authUser.id);
+    if (!rows.profile) {
+      const email = identity.email;
+      if (!email || authUser.email?.trim().toLowerCase() !== email) {
+        await supabase.auth.signOut({ scope: "global" });
+        return fail(request, jar, site, "unverified_email", next);
+      }
+      const inserted = await insertOwnProfile(authUser.id, email, identity.name ?? email.split("@")[0] ?? "User");
+      if (inserted === "taken") {
+        await supabase.auth.signOut({ scope: "global" });
+        return fail(request, jar, site, "account_exists", next);
+      }
+      rows = await ownedRows(authUser.id);
+    }
+  } catch {
+    await supabase.auth.signOut({ scope: "global" });
+    return fail(request, jar, site, "exchange", next);
+  }
+  if (!rows.profile || rows.profile.id !== authUser.id) {
+    await supabase.auth.signOut({ scope: "global" });
+    return fail(request, jar, site, "account_exists", next);
+  }
+
+  const decision = decideGoogleAccess({
+    authUserId: authUser.id,
+    profileId: rows.profile.id,
+    hasOrg: rows.hasOrg,
+    hasCandidate: rows.hasCandidate,
+    hasEmployment: rows.hasEmployment,
+    intent: stored?.intent ?? "signin",
+    expectedUserId: stored?.uid,
+  });
+  if (decision.kind === "wrong_account") {
+    await supabase.auth.signOut({ scope: "global" });
+    return fail(request, jar, site, "wrong_account", next);
+  }
+
+  jar.push(clearContextCookie());
+  const user = toUser(rows.profile, rows.candidateId);
+  if (decision.kind === "finish_signup") {
+    const pending: PendingOAuthSignup = {
+      provider: "google" satisfies OAuthProvider,
+      subject: identity.subject || authUser.id,
+      email: identity.email,
+      name: identity.name ?? rows.profile.name,
+    };
+    jar.push({
+      name: OAUTH_SIGNUP_COOKIE,
+      value: seal(pending, PENDING_SIGNUP_SECONDS),
+      options: { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: PENDING_SIGNUP_SECONDS },
+    });
+    const complete = new URL(oauthPaths(site).completeSignup, request.url);
+    if (next) complete.searchParams.set("next", next);
+    const now = Math.floor(Date.now() / 1000);
+    jar.push(sessionCookie(authUser.id, undefined, now));
+    return applyCookies(NextResponse.redirect(complete, 303), jar);
+  }
+
+  const home = homeAfterGoogle({
+    platformRole: user.platformRole === "platform_admin" || user.platformRole === "portal_admin" ? user.platformRole : undefined,
+    hasOrg: rows.hasOrg,
+    hasCandidate: rows.hasCandidate,
+    hasEmployment: rows.hasEmployment,
+    portalHome: user.platformRole === "portal_admin" ? portalHome(user) : null,
+  });
+  const now = Math.floor(Date.now() / 1000);
+  jar.push(sessionCookie(authUser.id, rows.orgId, now));
+  return applyCookies(NextResponse.redirect(new URL(returnPath(next, home), request.url), 303), jar);
+}
+
+function sessionCookie(userId: string, orgId: string | undefined, now: number): PendingCookie {
+  return {
+    name: SESSION_COOKIE,
+    value: encodeSession({ uid: userId, org: orgId, exp: now + SESSION_SECONDS, at: now }),
+    options: { httpOnly: true, sameSite: "lax", secure: env.NODE_ENV === "production", path: "/", maxAge: SESSION_SECONDS },
+  };
+}

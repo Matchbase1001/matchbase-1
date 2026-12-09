@@ -9,7 +9,7 @@ import type { FeatureKey } from "@/lib/domain/types";
 import { memberSeesJob, resolveAccess, type MemberAccess } from "@/lib/access/member-access";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import { SESSION_COOKIE, UNLOCK_COOKIE } from "./cookie-name";
+import { OAUTH_SIGNUP_COOKIE, SESSION_COOKIE, SUPABASE_OAUTH_COOKIE, UNLOCK_COOKIE } from "./cookie-name";
 import type { Permission } from "./permissions";
 import { portalHome } from "@/server/auth/portal-admin";
 import {
@@ -83,6 +83,8 @@ export async function endSession() {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
   jar.delete(UNLOCK_COOKIE);
+  jar.delete(OAUTH_SIGNUP_COOKIE);
+  jar.delete({ name: SUPABASE_OAUTH_COOKIE, path: "/auth" });
   if (dataMode() === "supabase") {
     await signOutSupabaseAuth();
   }

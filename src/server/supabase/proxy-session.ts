@@ -1,0 +1,49 @@
+import { createServerClient } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
+
+interface PendingCookie {
+  name: string;
+  value: string;
+  options?: {
+    domain?: string;
+    expires?: Date;
+    httpOnly?: boolean;
+    maxAge?: number;
+    path?: string;
+    sameSite?: boolean | "lax" | "strict" | "none";
+    secure?: boolean;
+  };
+}
+
+/**
+ * Refreshes the Supabase Auth cookies on navigation when the app is in
+ * supabase mode. Demo mode makes no Supabase call. The Matchbase session
+ * cookie is not treated as proof of identity.
+ */
+export async function refreshSupabaseSession(request: NextRequest): Promise<PendingCookie[]> {
+  if (process.env.APP_DATA_MODE !== "supabase") return [];
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return [];
+  const pending: PendingCookie[] = [];
+  const supabase = createServerClient(url, anonKey, {
+    cookies: {
+      getAll: () => request.cookies.getAll(),
+      setAll: (toSet) => {
+        pending.splice(0, pending.length, ...(toSet as PendingCookie[]));
+        for (const cookie of toSet) request.cookies.set(cookie.name, cookie.value);
+      },
+    },
+  });
+  try {
+    await supabase.auth.getUser();
+  } catch {
+    return [];
+  }
+  return pending;
+}
+
+export function applyRefreshedCookies(response: NextResponse, cookies: PendingCookie[]) {
+  for (const cookie of cookies) response.cookies.set(cookie.name, cookie.value, cookie.options);
+  return response;
+}
