@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { seedDemoState, DEMO_IDS } from "@/server/demo/seed";
+import { seedDemoState, DEMO_IDS, DEMO_PASSWORD, DEMO_PORTAL_EMAIL } from "@/server/demo/seed";
+import { verifyPassword } from "@/server/auth/password";
+import { portalHome } from "@/server/auth/portal-admin";
 import { evaluateApplication } from "@/lib/matching/evaluate";
 
 describe("demo seed", () => {
@@ -14,6 +16,16 @@ describe("demo seed", () => {
     expect(state.applications.length).toBeGreaterThan(3400);
     expect(state.applications.filter((a) => a.jobId === DEMO_IDS.flagshipJob).length).toBeGreaterThanOrEqual(2400);
     expect(ms).toBeLessThan(15_000);
+  });
+
+  it("seeds a demo admin who can open the portal without a password change", () => {
+    const admin = state.users.find((user) => user.id === DEMO_IDS.portalAdmin);
+    expect(admin).toMatchObject({ name: "Matchbase Admin", email: DEMO_PORTAL_EMAIL, platformRole: "portal_admin", isDemo: true });
+    expect(admin?.mustChangePassword).toBeFalsy();
+    expect(portalHome(admin!)).toBe("/admin-portal");
+    const cred = state.credentials.find((item) => item.userId === DEMO_IDS.portalAdmin);
+    expect(verifyPassword(DEMO_PASSWORD, cred?.passwordHash ?? "")).toBe(true);
+    expect(state.members.some((member) => member.userId === DEMO_IDS.portalAdmin)).toBe(false);
   });
 
   it("seeds Andy Kang / Hybe Collective as a fresh employer with no jobs or applications", () => {

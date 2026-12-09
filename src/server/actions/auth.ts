@@ -118,6 +118,7 @@ const PERSONAS: Record<string, { userId: string; orgId?: string }> = {
   /** Fresh Hybe Collective owner — no seeded jobs or applications. */
   hybe_owner: { userId: DEMO_IDS.andy, orgId: DEMO_IDS.hybe },
   candidate: { userId: DEMO_IDS.sam },
+  portal_admin: { userId: DEMO_IDS.portalAdmin },
 };
 
 /** One-click persona sign-in. Only available while running on the demo data adapter. */
@@ -130,7 +131,7 @@ export async function demoLogin(form: FormData | { persona: string; next?: strin
   const user = db().users.find((u) => u.id === persona.userId);
   if (!user) throw new Error("Demo persona is missing from the demo data. Reset the demo data and try again.");
   await startSession(user.id, persona.orgId);
-  redirect(safeNext(nextRaw) ?? homeFor(user));
+  redirect(user.platformRole === "portal_admin" ? homeFor(user) : (safeNext(nextRaw) ?? homeFor(user)));
 }
 
 export async function logout() {
