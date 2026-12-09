@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 export interface SignInOption {
@@ -31,6 +34,7 @@ function AppleMark() {
  * browser never prefetches the start route (which sets a handshake cookie).
  */
 export function OAuthButtons({ options, next, site, verb = "Continue" }: { options: SignInOption[]; next?: string; site: "seeker" | "employer"; verb?: string }) {
+  const [pending, setPending] = useState<string | null>(null);
   if (options.length === 0) return null;
   const params = new URLSearchParams();
   if (site === "employer") params.set("site", "employer");
@@ -38,21 +42,32 @@ export function OAuthButtons({ options, next, site, verb = "Continue" }: { optio
   const query = params.size ? `?${params}` : "";
   return (
     <div className="space-y-2" data-testid="oauth-buttons">
-      {options.map((o) => (
-        <a
-          key={o.provider}
-          href={`/auth/${o.provider}/start${query}`}
-          className={cn(
-            "flex h-10 w-full items-center justify-center gap-2 rounded-md border text-sm font-medium outline-ring transition-colors focus-visible:outline-2",
-            o.provider === "apple" ? "border-black bg-black text-white hover:bg-black/85" : "border-border-strong bg-surface hover:bg-surface-subtle",
-          )}
-        >
-          {o.provider === "google" ? <GoogleMark /> : <AppleMark />}
-          <span>
-            {verb} with {o.label}
-          </span>
-        </a>
-      ))}
+      {options.map((o) => {
+        const busy = pending === o.provider;
+        return (
+          <a
+            key={o.provider}
+            href={`/auth/${o.provider}/start${query}`}
+            aria-busy={busy}
+            aria-disabled={pending !== null}
+            onClick={(event) => {
+              if (pending) {
+                event.preventDefault();
+                return;
+              }
+              setPending(o.provider);
+            }}
+            className={cn(
+              "flex h-10 w-full items-center justify-center gap-2 rounded-md border text-sm font-medium outline-ring transition-colors focus-visible:outline-2",
+              pending && !busy ? "pointer-events-none opacity-60" : "",
+              o.provider === "apple" ? "border-black bg-black text-white hover:bg-black/85" : "border-border-strong bg-surface hover:bg-surface-subtle",
+            )}
+          >
+            {o.provider === "google" ? <GoogleMark /> : <AppleMark />}
+            <span>{busy ? "Continuing…" : `${verb} with ${o.label}`}</span>
+          </a>
+        );
+      })}
     </div>
   );
 }

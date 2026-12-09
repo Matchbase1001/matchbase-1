@@ -21,6 +21,9 @@ import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queri
 import { listConversations } from "@/server/services/chat";
 import { canAccessRoomOnSnapshot, unreadTeamCount } from "@/server/services/team-chat";
 
+/** The employer shell reads the session cookie on every request. */
+export const dynamic = "force-dynamic";
+
 const ACCOUNT_BY_USER: Record<string, string> = {
   [DEMO_IDS.maya]: "owner",
   [DEMO_IDS.daniel]: "recruiter",

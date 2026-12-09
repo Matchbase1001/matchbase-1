@@ -3,7 +3,7 @@ import Link from "next/link";
 import { JoinForm } from "@/components/team/join-form";
 import { OAuthButtons, OrDivider } from "@/components/auth/oauth-buttons";
 import { readPendingSignup } from "@/server/auth/oauth-signup";
-import { PROVIDER_LABELS, signInOptions } from "@/server/auth/oidc";
+import { displayedSignInOptions, PROVIDER_LABELS } from "@/server/auth/oidc";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ORG_ROLE_LABELS } from "@/lib/domain/labels";
 import { getSessionUser } from "@/server/auth/session";
@@ -61,7 +61,7 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
                 </Link>
                 .
               </p>
-              <OAuthButtons options={signInOptions()} next={joinPath} site="employer" />
+              <OAuthButtons options={displayedSignInOptions()} next={joinPath} site="employer" />
             </div>
           ) : mode === "wrong_account" ? (
             <p className="text-sm text-muted-foreground">
@@ -76,7 +76,7 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
                   You signed in as {pending.email}, but this invitation is for {inv.email}. Continue with the account that uses {inv.email}, or create a password below.
                 </p>
               ) : null}
-              <OAuthButtons options={signInOptions()} next={joinPath} site="employer" />
+              <OAuthButtons options={displayedSignInOptions()} next={joinPath} site="employer" />
               <OrDivider label="or create a password" />
               <JoinForm token={token} mode={mode} />
             </div>

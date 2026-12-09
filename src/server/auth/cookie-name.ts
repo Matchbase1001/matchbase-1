@@ -4,3 +4,5 @@ export const UNLOCK_COOKIE = "mf_unlock";
 export const OAUTH_STATE_COOKIE = "mf_oauth";
 /** A verified Google/Apple profile waiting for the person to finish signing up. */
 export const OAUTH_SIGNUP_COOKIE = "mf_oauth_signup";
+/** Signed site and return path for a Supabase Google round trip. */
+export const SUPABASE_OAUTH_COOKIE = "mf_supabase_oauth";

@@ -1,6 +1,8 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import type { Candidate, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
+import { acceptedPlatformRole } from "@/server/auth/supabase-oauth";
 import { userClient } from "@/server/supabase/clients";
 import { StorageError } from "@/server/db/errors";
 
@@ -105,8 +107,7 @@ function mapUser(profile: Record<string, unknown>, candidateId?: string): User {
     id: String(camel.id),
     email: String(camel.email ?? ""),
     name: String(camel.name ?? ""),
-    platformRole:
-      camel.platformRole === "platform_admin" || camel.platformRole === "portal_admin" ? camel.platformRole : undefined,
+    platformRole: acceptedPlatformRole(String(camel.email ?? ""), camel.platformRole),
     mustChangePassword: Boolean(camel.mustChangePassword),
     candidateId,
     createdAt: String(camel.createdAt ?? new Date(0).toISOString()),
@@ -126,6 +127,9 @@ export async function loadSupabaseSessionUser(): Promise<{
   try {
     sb = await userClient();
   } catch (err) {
+    // cookies() throws a framework bailout while a route is prerendered. Wrapping it
+    // hides that signal and fails the build instead of rendering the route per request.
+    unstable_rethrow(err);
     throw new StorageError(
       err instanceof Error ? err.message : "Supabase client is unavailable",
       "unavailable",
@@ -162,6 +166,7 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
   try {
     sb = await userClient();
   } catch (err) {
+    unstable_rethrow(err);
     throw new StorageError(
       err instanceof Error ? err.message : "Supabase client is unavailable",
       "unavailable",
@@ -232,6 +237,7 @@ export async function loadSupabaseCandidate(userId: string, candidateId?: string
   try {
     sb = await userClient();
   } catch (err) {
+    unstable_rethrow(err);
     throw new StorageError(
       err instanceof Error ? err.message : "Supabase client is unavailable",
       "unavailable",
@@ -264,8 +270,9 @@ export async function supabaseUserHasEmployment(userId: string): Promise<boolean
 export async function signOutSupabaseAuth(): Promise<void> {
   try {
     const sb = await userClient();
-    await sb.auth.signOut();
-  } catch {
-    // Best-effort; cookie session is cleared by the caller.
+    await sb.auth.signOut({ scope: "global" });
+  } catch (err) {
+    unstable_rethrow(err);
+    // Best-effort; the Matchbase cookie is cleared by the caller.
   }
 }

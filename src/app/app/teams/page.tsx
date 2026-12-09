@@ -6,6 +6,9 @@ import { PRODUCT_HOME, TEAMS_LOCKED_HREF, TEAMS_MANAGE_HOME, TEAMS_MY_WORK_HOME,
 import { getEmployerContext, getSessionUser } from "@/server/auth/session";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 
+/** Teams entry reads the session cookie and is never a static page. */
+export const dynamic = "force-dynamic";
+
 /**
  * Authenticated Matchbase Teams entry. Public marketing lives at /teams.
  * - Employees without manage authority → My work

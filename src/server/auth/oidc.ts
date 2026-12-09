@@ -66,13 +66,27 @@ export function signInOptions(): { provider: OAuthProvider; label: string; mode:
   });
 }
 
+/**
+ * Buttons to show. Demo mode keeps the direct Google/Apple flow.
+ * Supabase mode shows Google through Supabase Auth, so the app does not need
+ * GOOGLE_CLIENT_SECRET. Apple stays on the direct flow.
+ */
+export function displayedSignInOptions(): { provider: OAuthProvider; label: string; mode: "live" | "standin" }[] {
+  if (env.APP_DATA_MODE !== "supabase") return signInOptions();
+  const apple = signInOptions().filter((option) => option.provider === "apple");
+  return [{ provider: "google", label: PROVIDER_LABELS.google, mode: "live" }, ...apple];
+}
+
 export function clientId(provider: OAuthProvider): string {
   return (provider === "google" ? env.GOOGLE_CLIENT_ID : env.APPLE_CLIENT_ID) ?? "";
 }
 
 /** Only same-site paths, so a sign-in link can't bounce people to another website. */
 export function safeNextPath(next: unknown): string | undefined {
-  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : undefined;
+  if (typeof next !== "string") return undefined;
+  if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return undefined;
+  if (next.includes("\\") || next.includes("://") || next.includes("\0")) return undefined;
+  return next;
 }
 
 export function redirectUri(provider: OAuthProvider): string {

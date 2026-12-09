@@ -10,8 +10,8 @@ import { SiteLogo, SITES, type Site } from "@/components/marketing/site-chrome";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { demoLogin } from "@/server/actions/auth";
 import { readPendingSignup } from "@/server/auth/oauth-signup";
-import { PROVIDER_LABELS, signInOptions } from "@/server/auth/oidc";
-import { getSessionUser, homeFor } from "@/server/auth/session";
+import { displayedSignInOptions, PROVIDER_LABELS } from "@/server/auth/oidc";
+import { getSessionUser, homeForAsync } from "@/server/auth/session";
 import { DEMO_MEMBER_PROFILES, DEMO_PASSWORD } from "@/server/demo/seed";
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -95,6 +95,7 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   token: "We couldn't confirm your sign-in. Please try again.",
   unverified_email: "Your email address hasn't been confirmed with that provider yet. Confirm it there, or sign in with your email here.",
   wrong_account: "That account isn't linked to the person who's signed in.",
+  account_exists: "An account with this email already exists. Sign in with your email and password. Google does not open that account unless Google has verified the email and it is already linked.",
 };
 
 export async function LoginScreen({ site, searchParams: sp }: { site: Site; searchParams: SearchParams }) {
@@ -106,7 +107,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
       ? sp.next
       : productNext;
   const session = await getSessionUser();
-  if (session && !sp.demo) redirect(next ?? homeFor(session.user));
+  if (session && !sp.demo) redirect(next ?? (await homeForAsync(session.user)));
   const demoMode = env.APP_DATA_MODE === "demo";
   const oauthError = typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
   const employer = site === "employer";
@@ -126,7 +127,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
             </p>
           ) : null}
           {oauthError ? <ErrorBanner message={oauthError} testId="oauth-error" /> : null}
-          <OAuthButtons options={signInOptions()} next={next} site={authAudience(site)} />
+          <OAuthButtons options={displayedSignInOptions()} next={next} site={authAudience(site)} />
           <OrDivider label="or sign in with email" />
           <LoginForm next={next} site={authAudience(site)} />
           <p className="text-center text-sm text-muted-foreground">
@@ -219,7 +220,7 @@ export function SignupScreen({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <OAuthButtons options={signInOptions()} next={next} site={authAudience(site)} verb="Sign up" />
+        <OAuthButtons options={displayedSignInOptions()} next={next} site={authAudience(site)} verb="Sign up" />
         <OrDivider label="or sign up with email" />
         <SignupForm accountType={ACCOUNT_TYPE[site]} productIntent={productIntent} next={next} />
         <p className="text-center text-sm text-muted-foreground">
@@ -239,7 +240,7 @@ export async function CompleteSignupScreen({ site, next }: { site: Site; next?: 
   const pending = await readPendingSignup();
   if (!pending) {
     const session = await getSessionUser();
-    redirect(session ? homeFor(session.user) : SITES[site].signup);
+    redirect(session ? await homeForAsync(session.user) : SITES[site].signup);
   }
   const provider = PROVIDER_LABELS[pending.provider];
   const employer = site === "employer";
