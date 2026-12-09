@@ -20,6 +20,7 @@ import {
   missingRelation,
   queryErrorText,
   decideGoogleAccess,
+  acceptedPlatformRole,
   homeAfterGoogle,
   isSolePortalEmail,
   loginRedirect,
@@ -184,7 +185,7 @@ async function ownedRows(userId: string) {
 }
 
 function toUser(profile: NonNullable<Awaited<ReturnType<typeof ownedRows>>["profile"]>, candidateId?: string): User {
-  const role = profile.platform_role === "platform_admin" || profile.platform_role === "portal_admin" ? profile.platform_role : undefined;
+  const role = acceptedPlatformRole(profile.email, profile.platform_role);
   return {
     id: profile.id,
     email: profile.email,

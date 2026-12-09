@@ -11,6 +11,7 @@ import {
   missingRelation,
   queryErrorText,
   decideGoogleAccess,
+  acceptedPlatformRole,
   homeAfterGoogle,
   isSolePortalEmail,
   readOAuthRequest,
@@ -139,6 +140,9 @@ describe("Supabase Google OAuth policy", () => {
     ).toEqual({ kind: "finish_signup" });
     expect(isSolePortalEmail("Admin@Matchbase.com.au")).toBe(true);
     expect(isSolePortalEmail("jonahskordos@gmail.com")).toBe(false);
+    expect(acceptedPlatformRole("admin@matchbase.com.au", "portal_admin")).toBe("portal_admin");
+    expect(acceptedPlatformRole("jonahskordos@gmail.com", "portal_admin")).toBeUndefined();
+    expect(acceptedPlatformRole("admin@matchbase.com.au", "platform_admin")).toBe("platform_admin");
     expect(
       decideGoogleAccess({
         authUserId: "portal-user",

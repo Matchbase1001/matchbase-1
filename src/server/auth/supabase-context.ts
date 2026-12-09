@@ -2,6 +2,7 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import type { Candidate, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
+import { acceptedPlatformRole } from "@/server/auth/supabase-oauth";
 import { userClient } from "@/server/supabase/clients";
 import { StorageError } from "@/server/db/errors";
 
@@ -106,8 +107,7 @@ function mapUser(profile: Record<string, unknown>, candidateId?: string): User {
     id: String(camel.id),
     email: String(camel.email ?? ""),
     name: String(camel.name ?? ""),
-    platformRole:
-      camel.platformRole === "platform_admin" || camel.platformRole === "portal_admin" ? camel.platformRole : undefined,
+    platformRole: acceptedPlatformRole(String(camel.email ?? ""), camel.platformRole),
     mustChangePassword: Boolean(camel.mustChangePassword),
     candidateId,
     createdAt: String(camel.createdAt ?? new Date(0).toISOString()),

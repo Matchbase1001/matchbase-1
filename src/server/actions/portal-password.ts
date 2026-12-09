@@ -7,6 +7,7 @@ import { dataMode } from "@/server/db/mode";
 import { commit, db } from "@/server/demo/store";
 import { getSessionUser } from "@/server/auth/session";
 import { PORTAL_HOME, rotatePortalPassword } from "@/server/auth/portal-admin";
+import { isSolePortalEmail } from "@/server/auth/supabase-oauth";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { rateLimit } from "@/server/util/rate-limit";
 
@@ -26,6 +27,7 @@ const schema = z
 export async function changePortalPassword(_prev: PortalPasswordState, form: FormData): Promise<PortalPasswordState> {
   const session = await getSessionUser();
   if (!session || session.user.platformRole !== "portal_admin") redirect("/login");
+  if (dataMode() === "supabase" && !isSolePortalEmail(session.user.email)) redirect("/login");
   const limit = rateLimit(`portal-password:${session.user.id}`, 5, 10 * 60_000);
   if (!limit.ok) return { error: "Too many attempts. Please wait a few minutes and try again." };
 

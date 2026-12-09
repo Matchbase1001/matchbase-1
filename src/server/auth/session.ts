@@ -12,6 +12,7 @@ import { db } from "@/server/demo/store";
 import { OAUTH_SIGNUP_COOKIE, SESSION_COOKIE, SUPABASE_OAUTH_COOKIE, UNLOCK_COOKIE } from "./cookie-name";
 import type { Permission } from "./permissions";
 import { portalHome } from "@/server/auth/portal-admin";
+import { isSolePortalEmail } from "@/server/auth/supabase-oauth";
 import {
   loadSupabaseCandidate,
   loadSupabaseEmployerMemberships,
@@ -273,10 +274,11 @@ export async function requirePlatformAdmin(): Promise<User> {
   return session.user;
 }
 
-/** Matchbase Admin Portal. Missing or non-admin sessions get a 404, not the employer app. */
+/** Matchbase Admin Portal. Only the reserved admin address is admitted. Everyone else gets a 404. */
 export async function requirePortalAdmin(): Promise<User> {
   const session = await getSessionUser();
   if (!session) redirect("/login");
+  if (dataMode() === "supabase" && !isSolePortalEmail(session.user.email)) notFound();
   if (session.user.platformRole !== "portal_admin" || !portalHome(session.user)) notFound();
   return session.user;
 }
@@ -286,7 +288,10 @@ export async function requireAdmin(): Promise<User> {
   const session = await getSessionUser();
   if (!session) redirect("/login");
   if (session.user.platformRole === "platform_admin") return session.user;
-  if (session.user.platformRole === "portal_admin" && portalHome(session.user)) return session.user;
+  if (session.user.platformRole === "portal_admin" && portalHome(session.user)) {
+    if (dataMode() === "supabase" && !isSolePortalEmail(session.user.email)) notFound();
+    return session.user;
+  }
   notFound();
 }
 

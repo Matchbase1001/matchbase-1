@@ -34,6 +34,16 @@ export function isSolePortalEmail(email: string | undefined): boolean {
   return email?.trim().toLowerCase() === SOLE_PORTAL_EMAIL;
 }
 
+/** Portal access is the role plus the one reserved address. Any other address loses the role. */
+export function acceptedPlatformRole(
+  email: string | undefined,
+  role: string | null | undefined,
+): "platform_admin" | "portal_admin" | undefined {
+  if (role === "platform_admin") return "platform_admin";
+  if (role === "portal_admin" && isSolePortalEmail(email)) return "portal_admin";
+  return undefined;
+}
+
 export type GoogleAccessDecision = { kind: "wrong_account" } | { kind: "missing_profile" } | { kind: "returning" } | { kind: "finish_signup" };
 
 export function accountSite(value: unknown): OAuthAccountSite {
