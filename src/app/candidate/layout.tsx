@@ -22,6 +22,9 @@ import { accountVerificationTone, type AccountVerificationTone } from "@/lib/pro
 import { betaNotificationVisible, isBetaMode, syncBetaReminders, verifyHrefBlocked } from "@/server/beta/mode";
 import { hasPremium } from "@/server/premium/access";
 
+/** The candidate shell reads the session cookie on every request. */
+export const dynamic = "force-dynamic";
+
 export default async function CandidateLayout({ children }: LayoutProps<"/candidate">) {
   // A candidate record is NOT required for the work portal: imported employees
   // sign in with an employment record only. Pages that need an applicant

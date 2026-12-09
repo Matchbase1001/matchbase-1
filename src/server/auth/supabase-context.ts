@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import type { Candidate, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { userClient } from "@/server/supabase/clients";
@@ -126,6 +127,9 @@ export async function loadSupabaseSessionUser(): Promise<{
   try {
     sb = await userClient();
   } catch (err) {
+    // cookies() throws a framework bailout while a route is prerendered. Wrapping it
+    // hides that signal and fails the build instead of rendering the route per request.
+    unstable_rethrow(err);
     throw new StorageError(
       err instanceof Error ? err.message : "Supabase client is unavailable",
       "unavailable",
@@ -162,6 +166,7 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
   try {
     sb = await userClient();
   } catch (err) {
+    unstable_rethrow(err);
     throw new StorageError(
       err instanceof Error ? err.message : "Supabase client is unavailable",
       "unavailable",
@@ -232,6 +237,7 @@ export async function loadSupabaseCandidate(userId: string, candidateId?: string
   try {
     sb = await userClient();
   } catch (err) {
+    unstable_rethrow(err);
     throw new StorageError(
       err instanceof Error ? err.message : "Supabase client is unavailable",
       "unavailable",
@@ -265,7 +271,8 @@ export async function signOutSupabaseAuth(): Promise<void> {
   try {
     const sb = await userClient();
     await sb.auth.signOut({ scope: "global" });
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     // Best-effort; the Matchbase cookie is cleared by the caller.
   }
 }

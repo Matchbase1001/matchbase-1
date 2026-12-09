@@ -5,6 +5,9 @@ import { PRODUCT_PREF_KEY } from "@/lib/products/types";
 import { HIRING_IMPLEMENTATION_HOME, PRODUCT_HOME } from "@/lib/products/routing";
 import { requireEmployer } from "@/server/auth/session";
 
+/** Hiring entry reads the session cookie and is never a static page. */
+export const dynamic = "force-dynamic";
+
 /**
  * Authenticated Matchbase Hiring entry. Public marketing lives at /hiring.
  * Validates org entitlement + member permissions; never loops.
