@@ -10,8 +10,10 @@ import { formatSalaryRange } from "@/lib/matching/units";
 import { TEAMS_LOCKED_MESSAGE, TEAMS_MY_WORK_HOME } from "@/lib/products/routing";
 import { cn } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
+import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import { candidateApplications, homeRecommendations } from "@/server/queries/candidate";
+import { candidateApplications, homeRecommendations, type HomeRecommendationResult } from "@/server/queries/candidate";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 import { wf } from "@/server/services/workforce";
 
@@ -26,46 +28,85 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
   if (!session) redirect("/login");
   const user = session.user;
   const teamsLocked = (await searchParams).teams === "locked";
-  const state = wf(db());
-  const candidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
-  if (!candidate) {
-    if (teamsLocked) {
-      return (
-        <div className="space-y-6">
-          <header>
-            <p className="text-sm font-medium text-primary">Job search</p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight text-navy">Home</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Your job search stays available while you wait to join a team.</p>
-          </header>
-          <ExceptionStrip>
-            <span role="status">{TEAMS_LOCKED_MESSAGE}</span>
-          </ExceptionStrip>
-        </div>
-      );
+  const liveAccount = dataMode() === "supabase";
+
+  let candidate: {
+    id: string;
+    fullName: string;
+    preferredName: string;
+    experience: unknown[];
+    skills: unknown[];
+    qualifications: unknown[];
+    photo?: unknown;
+  };
+  let apps: ReturnType<typeof candidateApplications> = [];
+  let pending: { question: string }[] = [];
+  let invitations: { orgId: string; jobTitle?: string; orgName?: string }[] = [];
+  let recommendations: HomeRecommendationResult = { jobs: [], appliedMatches: 0 };
+  let upcomingShiftCount = 0;
+  let workplaces: { id: string }[] = [];
+
+  if (!liveAccount) {
+    const state = wf(db());
+    const demoCandidate = user.candidateId ? state.candidates.find((c) => c.id === user.candidateId) : undefined;
+    if (!demoCandidate) {
+      if (teamsLocked) {
+        return (
+          <div className="space-y-6">
+            <header>
+              <p className="text-sm font-medium text-primary">Job search</p>
+              <h1 className="mt-1 text-3xl font-semibold tracking-tight text-navy">Home</h1>
+              <p className="mt-1 text-sm text-muted-foreground">Your job search stays available while you wait to join a team.</p>
+            </header>
+            <ExceptionStrip>
+              <span role="status">{TEAMS_LOCKED_MESSAGE}</span>
+            </ExceptionStrip>
+          </div>
+        );
+      }
+      redirect("/candidate/employee");
     }
-    redirect("/candidate/employee");
+    candidate = demoCandidate;
+    apps = candidateApplications(demoCandidate);
+    pending = state.clarifications.filter((c) => c.candidateId === demoCandidate.id && c.status === "pending");
+    invitations = state.candidateInvitations
+      .filter((i) => i.candidateId === demoCandidate.id && i.status === "pending")
+      .map((invite) => ({
+        orgId: invite.orgId,
+        jobTitle: state.jobs.find((item) => item.id === invite.jobId)?.title,
+        orgName: state.organisations.find((item) => item.id === invite.orgId)?.name,
+      }));
+    recommendations = homeRecommendations(demoCandidate, 3);
+    const employments = await listEmploymentsForUser(user.id, { candidateId: demoCandidate.id });
+    const employeeIds = new Set(employments.map((item) => item.id));
+    upcomingShiftCount = (state.shiftAssignments ?? []).filter(
+      (shift) =>
+        employeeIds.has(shift.employeeId) &&
+        (shift.status === "accepted" || shift.status === "confirmed") &&
+        Date.parse(shift.startsAt) > Date.now(),
+    ).length;
+    workplaces = employments.filter((item) => item.status === "active" || item.status === "onboarding");
+  } else {
+    const loaded = await loadSupabaseCandidate(user.id, user.candidateId);
+    candidate = {
+      id: loaded?.id ?? user.id,
+      fullName: loaded?.fullName || user.name || "there",
+      preferredName: loaded?.preferredName ?? "",
+      experience: Array.isArray(loaded?.experience) ? loaded.experience : [],
+      skills: Array.isArray(loaded?.skills) ? loaded.skills : [],
+      qualifications: Array.isArray(loaded?.qualifications) ? loaded.qualifications : [],
+      photo: loaded?.photo,
+    };
+    const employments = await listEmploymentsForUser(user.id, { candidateId: candidate.id || undefined });
+    workplaces = employments.filter((item) => item.status === "active" || item.status === "onboarding");
   }
 
-  const apps = candidateApplications(candidate);
   const active = apps.filter((a) => a.stage !== "closed" && a.stage !== "hired");
-  const pending = state.clarifications.filter((c) => c.candidateId === candidate.id && c.status === "pending");
-  const invitations = state.candidateInvitations.filter((i) => i.candidateId === candidate.id && i.status === "pending");
   const interviewCount = apps.filter((a) => a.nextInterview).length;
-  const recommendations = homeRecommendations(candidate, 3);
-  const employments = await listEmploymentsForUser(user.id, { candidateId: candidate.id });
-  const workplaces = employments.filter((item) => item.status === "active" || item.status === "onboarding");
-  const employeeIds = new Set(employments.map((item) => item.id));
-  const upcomingShifts = (state.shiftAssignments ?? []).filter(
-    (shift) =>
-      employeeIds.has(shift.employeeId) &&
-      (shift.status === "accepted" || shift.status === "confirmed") &&
-      Date.parse(shift.startsAt) > Date.now(),
-  );
 
-  const firstName = candidate.preferredName || candidate.fullName.split(" ")[0];
+  const firstName = candidate.preferredName || candidate.fullName.split(" ")[0] || "there";
   const hour = Number(new Intl.DateTimeFormat("en-AU", { hour: "numeric", hourCycle: "h23", timeZone: "Australia/Sydney" }).format(new Date()));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  const orgName = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "An employer";
 
   const profileItems = [
     { label: "Employment history", done: candidate.experience.length > 0, optional: false, href: "/candidate/profile" },
@@ -79,11 +120,10 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
   const attention: { id: string; title: string; body: string; href: string; action: string; icon: "mail" | "user" }[] = [];
   if (invitations.length) {
     const invite = invitations[0]!;
-    const job = state.jobs.find((item) => item.id === invite.jobId);
     attention.push({
       id: "invite",
       title: invitations.length === 1 ? "New employer invitation" : `${invitations.length} employer invitations`,
-      body: job ? `${orgName(invite.orgId)} invited you to apply for ${job.title}.` : "You've been invited to apply for a position.",
+      body: invite.jobTitle ? `${invite.orgName ?? "An employer"} invited you to apply for ${invite.jobTitle}.` : "You've been invited to apply for a position.",
       href: "/candidate/invitations",
       action: "Review invitation",
       icon: "mail",
@@ -314,7 +354,7 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
                 href={workplaces.length ? TEAMS_MY_WORK_HOME : "/candidate/employee"}
                 icon={Clock}
                 title="Upcoming shifts"
-                body={upcomingShifts.length ? `${upcomingShifts.length} on your roster.` : "See your scheduled working hours."}
+                body={upcomingShiftCount ? `${upcomingShiftCount} on your roster.` : "See your scheduled working hours."}
               />
             </ul>
           </CardContent>
