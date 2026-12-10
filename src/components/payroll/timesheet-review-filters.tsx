@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DateField } from "@/components/ui/date-field";
 import {
   buildTimesheetReviewHref,
   type TimesheetReviewQuery,
@@ -32,11 +33,11 @@ export function TimesheetReviewFilters({
       {query.status !== "all" ? <input type="hidden" name="status" value={query.status} /> : null}
       <label className="block text-[12px] font-medium text-[#6b7785]">
         From
-        <input type="date" name="from" defaultValue={query.from ?? ""} className={`mt-1 ${fieldClass}`} />
+        <DateField name="from" defaultValue={query.from ?? ""} className={`mt-1 ${fieldClass}`} />
       </label>
       <label className="block text-[12px] font-medium text-[#6b7785]">
         To
-        <input type="date" name="to" defaultValue={query.to ?? ""} className={`mt-1 ${fieldClass}`} />
+        <DateField name="to" defaultValue={query.to ?? ""} className={`mt-1 ${fieldClass}`} />
       </label>
       <label className="block text-[12px] font-medium text-[#6b7785]">
         Workplace

@@ -1,5 +1,6 @@
 import "server-only";
 import type { DecideOutcome } from "@/lib/abn/decide";
+import { workplaceIndustryById } from "@/lib/workforce/industry-awards";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { emptyAvailability } from "@/lib/domain/time";
 import type { User } from "@/lib/domain/types";
@@ -17,6 +18,7 @@ export type BootstrapAccountInput = {
   organisation?: string;
   tradingName?: string;
   workplace?: string;
+  industry?: string;
   business?: Extract<DecideOutcome, { ok: true }>;
   /** When completing OAuth after Auth already created the user. */
   existingAuthUserId?: string;
@@ -115,6 +117,7 @@ export async function bootstrapSupabaseAccount(input: BootstrapAccountInput): Pr
         .slice(0, 40) || "org";
     orgId = newId("org");
     const slug = `${orgSlugBase}-${orgId.slice(-6)}`;
+    const chosen = workplaceIndustryById(input.industry);
     const settings = {
       defaultCurrency: "AUD",
       timezone: "Australia/Sydney",
@@ -122,13 +125,19 @@ export async function bootstrapSupabaseAccount(input: BootstrapAccountInput): Pr
       clarificationResponseDays: 4,
       clarificationMaxReminders: 2,
       pipelineStages: DEFAULT_PIPELINE,
+      ...(chosen
+        ? {
+            workplaceIndustryId: chosen.id,
+            ...(chosen.mealMax != null && chosen.mealMin != null ? { unpaidMealMinutes: chosen.mealMin } : {}),
+          }
+        : {}),
     };
     const verification = input.business?.verification;
     const { error: orgErr } = await service.from("organisations").insert({
       id: orgId,
       name: input.organisation!,
       slug,
-      industry: "Not specified",
+      industry: chosen?.label ?? "Not specified",
       headquarters: "",
       settings,
       is_demo: false,

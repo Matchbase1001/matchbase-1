@@ -1,20 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
-import { PayrollActions } from "@/components/workforce/actions";
-import { aud, PAYROLL_WORKFLOW_STEPS, payFrequencyLabel, payRunStatusLabel, timesheetFilter } from "@/lib/payroll/display";
+import { NewPayRunMenu } from "@/components/payroll/new-pay-run-menu";
+import { aud, payFrequencyLabel, timesheetFilter } from "@/lib/payroll/display";
+import { buildPayRunPicker } from "@/lib/payroll/pay-period";
 import { getActivePayrollProvider, payrollConnectionSummary } from "@/lib/payroll/provider";
-import { selectablePayRunPacks } from "@/lib/payroll/rule-packs/registry";
-import { Badge } from "@/components/ui/badge";
-import {
-  XeroFilterPill,
-  XeroPageHeader,
-  XeroPanel,
-  XeroPrimaryButton,
-  XeroStatusPill,
-} from "@/components/payroll/payroll-chrome";
+import { zonedParts } from "@/lib/workforce/intervals";
+import { isUnlocked } from "@/server/auth/passcode";
+import { XeroPageHeader, XeroPanel, XeroStatusPill } from "@/components/payroll/payroll-chrome";
 
 export const metadata: Metadata = { title: "Pay employees · Payroll" };
 
@@ -23,147 +19,166 @@ function fmtDate(iso: string) {
   return d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 }
 
+function periodCell(startIso: string, endIso: string) {
+  const start = startIso.slice(0, 10);
+  const end = endIso.slice(0, 10);
+  const startDate = new Date(`${start}T12:00:00`);
+  const endDate = new Date(`${end}T12:00:00`);
+  const days = Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000);
+  if (days === 6) return `Week ending ${fmtDate(end)}`;
+  return `${fmtDate(start)} – ${fmtDate(end)}`;
+}
+
+function listStatus(status: string) {
+  if (status === "calculated" || status === "draft") return "Draft";
+  if (status === "finalised") return "Payslips issued";
+  if (status === "needs_recalculation") return "Needs recalc";
+  if (status === "cancelled") return "Cancelled";
+  if (status === "approved") return "Approved";
+  if (status === "reversed") return "Reversed";
+  return "Draft";
+}
+
+function dateParam(value?: string) {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
+}
+
 export default async function PayEmployeesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; payRunId?: string }>;
+  searchParams: Promise<{
+    view?: string;
+    new?: string;
+    payRunId?: string;
+    periodStart?: string;
+    periodEnd?: string;
+    payDate?: string;
+    payScheduleId?: string;
+  }>;
 }) {
   const ctx = await requireEmployer("payroll:view");
-  const { view, payRunId: focusPayRunId } = await searchParams;
+  const { view, new: newKind, payRunId, periodStart, periodEnd, payDate, payScheduleId } = await searchParams;
+  if (payRunId) redirect(`/employer/payroll/pay-runs/${payRunId}`);
+
   const draftOnly = view === "draft";
   const state = wf(db());
+  const tz = ctx.org.settings.timezone || "Australia/Sydney";
   const schedules = (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
-  const scheduleOpts = schedules.map((s) => ({ id: s.id, label: `${s.label} (${s.frequency})` }));
   const timesheets = (state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id);
   const pendingTs = timesheets.filter((t) => timesheetFilter(t) === "pending").length;
-  const runs = (state.payRuns ?? [])
-    .filter((p) => p.orgId === ctx.org.id)
-    .filter((p) => (draftOnly ? p.status !== "finalised" && p.status !== "cancelled" : true) || p.id === focusPayRunId)
-    .sort((a, b) => {
-      if (focusPayRunId) {
-        const af = a.id === focusPayRunId ? 0 : 1;
-        const bf = b.id === focusPayRunId ? 0 : 1;
-        if (af !== bf) return af - bf;
-      }
-      return b.payDate.localeCompare(a.payDate);
-    });
+  const allRuns = (state.payRuns ?? []).filter((p) => p.orgId === ctx.org.id);
+  const today = zonedParts(new Date().toISOString(), tz).date;
+  const picker = buildPayRunPicker(schedules, allRuns, timesheets, tz, today);
+  const requestedStart = dateParam(periodStart);
+  const runs = allRuns
+    .filter((p) => (draftOnly ? p.status !== "finalised" && p.status !== "cancelled" : true))
+    .sort((a, b) => b.payDate.localeCompare(a.payDate));
   const needsRecalc = runs.filter((r) => r.status === "needs_recalculation").length;
   const connection = payrollConnectionSummary(getActivePayrollProvider());
-  const rulePacks = selectablePayRunPacks().map((p) => ({ id: p.id, label: `${p.label} [${p.status}]` }));
   const payments = (state.paymentSubmissions ?? []).filter((p) => p.orgId === ctx.org.id);
+  const unlocked = await isUnlocked(ctx);
+  const initialKind = newKind === "unscheduled" ? "unscheduled" : newKind === "regular" || periodStart ? "regular" : null;
+  const draftCount = allRuns.filter((run) => run.status !== "finalised" && run.status !== "cancelled").length;
   const paymentByRun = new Map(payments.map((p) => [p.payRunId, p]));
 
   return (
     <>
       <XeroPageHeader
         title="Pay employees"
-        actions={<XeroPrimaryButton href="#new-pay-run">New pay run</XeroPrimaryButton>}
+        actions={
+          ctx.can("payroll:calculate") ? (
+            <NewPayRunMenu
+              picker={picker}
+              pendingTimesheets={pendingTs}
+              unlocked={unlocked}
+              initialKind={initialKind}
+              initialStart={requestedStart}
+              initialScheduleId={payScheduleId}
+            />
+          ) : null
+        }
       />
 
-      <p className="mb-3 text-[13px] text-[#6b7785]">
-        Workflow: {PAYROLL_WORKFLOW_STEPS.join(" → ")}. Finalise ≠ paid — payment, STP, and super are separate statuses.
+      <p className="mb-4 max-w-3xl text-[13px] leading-relaxed text-[#42526e] dark:text-muted-foreground">
+        Finalising issues payslips. It does not pay wages, lodge STP, or pay super.
+        {connection.status === "demo" ? " Rates are synthetic, and bank payment stays blocked until a real provider is connected." : ` ${connection.detail}`}
       </p>
 
       {(pendingTs > 0 || needsRecalc > 0) && (
         <div className="mb-4 rounded-lg border border-[#ff8b00]/45 bg-[#FFFAE6] px-4 py-3 text-[14px] text-[#172b4d] dark:border-warning-fg/40 dark:bg-warning-bg/40 dark:text-foreground">
-          <p className="font-semibold">Exceptions</p>
-          <p className="mt-1 text-[#6b7785] dark:text-muted-foreground">
-            {needsRecalc > 0 ? (
-              <>
-                {needsRecalc} pay run{needsRecalc === 1 ? "" : "s"} need recalculation before review/finalise.{" "}
-              </>
-            ) : null}
-            {pendingTs > 0 ? (
-              <>
-                {pendingTs} timesheet{pendingTs === 1 ? "" : "s"} still pending approval.{" "}
-                <Link href="/employer/payroll/timesheets?status=pending" className="font-medium text-[#0052cc] hover:underline dark:text-primary">
-                  Review hours
-                </Link>
-              </>
-            ) : null}
-          </p>
+          {needsRecalc > 0 ? (
+            <p>
+              {needsRecalc} pay run{needsRecalc === 1 ? "" : "s"} need recalculation before you finalise. Open the run and recalculate.
+            </p>
+          ) : null}
+          {pendingTs > 0 ? (
+            <p className={needsRecalc > 0 ? "mt-1" : undefined}>
+              {pendingTs} timesheet{pendingTs === 1 ? "" : "s"} still need approval.{" "}
+              <Link href="/employer/payroll/timesheets?status=pending" className="font-medium text-[#0052cc] hover:underline dark:text-primary">
+                Review hours
+              </Link>
+            </p>
+          ) : null}
         </div>
       )}
 
-      <div className="mb-4 rounded-lg border border-[#dfe1e6] bg-white px-4 py-3 text-[13px] text-[#42526e] shadow-sm dark:border-border dark:bg-surface dark:text-muted-foreground">
-        <span className="font-semibold text-[#172b4d] dark:text-foreground">{connection.headline}</span>
-        {" · "}
-        STP {connection.supportsStp ? "available" : "blocked"} · bank payment{" "}
-        {connection.supportsLiveAbaPayment ? "available" : "blocked in demo"}
-      </div>
-
-      <div className="mb-3 rounded-lg border border-[#ff5630]/40 bg-white p-4 shadow-sm dark:border-danger-fg/40 dark:bg-surface">
-        <div className="flex gap-3">
-          <span className="mt-0.5 w-1 shrink-0 rounded-full bg-[#ff5630]" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-semibold text-[#172b4d] dark:text-foreground">STP reporting is separate from finalise</p>
-            <p className="mt-1 text-[14px] text-[#6b7785]">ATO lodging stays blocked while the demo provider is active. Finalising a run never lodges STP.</p>
-            <div className="mt-3 flex justify-end">
-              <Link href="/employer/payroll/stp" className="text-[14px] font-medium text-[#0052cc] hover:underline dark:text-primary">
-                View STP status
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div id="new-pay-run" className="mb-5 scroll-mt-24">
-        <XeroPanel className="p-5">
-          <h2 className="mb-1 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">1. Choose period</h2>
-          <p className="mb-3 text-[13px] text-[#6b7785]">Select a pay frequency, then calculate. Review exceptions before finalise.</p>
-          <PayrollActions schedules={scheduleOpts} rulePacks={rulePacks} />
-        </XeroPanel>
-      </div>
-
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <XeroFilterPill href="/employer/payroll/pay-runs" active={!draftOnly}>
+        <Link
+          href="/employer/payroll/pay-runs"
+          aria-current={!draftOnly ? "page" : undefined}
+          className={!draftOnly
+            ? "inline-flex h-8 items-center rounded-md bg-[#0052cc] px-3 text-[13px] font-medium text-white"
+            : "inline-flex h-8 items-center rounded-md bg-white px-3 text-[13px] font-medium text-[#172b4d] shadow-sm dark:bg-surface dark:text-foreground"}
+        >
           All pay runs
-        </XeroFilterPill>
-        <XeroFilterPill href="/employer/payroll/pay-runs?view=draft" active={draftOnly}>
-          Draft / open
-        </XeroFilterPill>
+        </Link>
+        <Link
+          href="/employer/payroll/pay-runs?view=draft"
+          aria-current={draftOnly ? "page" : undefined}
+          className={draftOnly
+            ? "inline-flex h-8 items-center rounded-md bg-[#0052cc] px-3 text-[13px] font-medium text-white"
+            : "inline-flex h-8 items-center rounded-md bg-white px-3 text-[13px] font-medium text-[#172b4d] shadow-sm dark:bg-surface dark:text-foreground"}
+        >
+          Draft{draftCount ? ` (${draftCount})` : ""}
+        </Link>
       </div>
 
       <XeroPanel>
         {!runs.length ? (
-          <p className="px-4 py-10 text-center text-[15px] text-[#6b7785]">No pay runs yet.</p>
+          <p className="px-4 py-10 text-center text-[15px] text-[#6b7785]">
+            {draftOnly ? "No drafts. Finalised pay runs stay on All pay runs." : "No pay runs yet. Use New pay run when approved hours are ready."}
+          </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-[14px]">
+            <table className="w-full table-fixed text-left text-[14px]">
               <thead>
                 <tr className="border-b border-[#dfe1e6] text-[#6b7785] dark:border-border">
-                  <th className="px-4 py-3 font-medium">Frequency</th>
-                  <th className="px-3 py-3 font-medium">Period</th>
-                  <th className="px-3 py-3 font-medium">Payment date</th>
-                  <th className="px-3 py-3 text-right font-medium">Wages</th>
-                  <th className="px-3 py-3 text-right font-medium">Tax</th>
-                  <th className="px-3 py-3 text-right font-medium">Super</th>
-                  <th className="px-3 py-3 text-right font-medium">Net pay</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
-                  <th className="px-3 py-3 font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
+                  <th className="w-[16%] px-4 py-3 font-medium">Frequency</th>
+                  <th className="w-[22%] px-3 py-3 font-medium">Period</th>
+                  <th className="w-[14%] px-3 py-3 font-medium">Payment date</th>
+                  <th className="w-[11%] px-3 py-3 text-right font-medium">Wages</th>
+                  <th className="w-[9%] px-3 py-3 text-right font-medium">Tax</th>
+                  <th className="w-[10%] px-3 py-3 text-right font-medium">Super</th>
+                  <th className="w-[11%] px-3 py-3 text-right font-medium">Net pay</th>
+                  <th className="w-[12%] px-3 py-3 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {runs.map((r) => {
-                  const schedule = schedules.find((s) => s.id === r.payScheduleId);
-                  const focused = r.id === focusPayRunId;
+                  const runSchedule = schedules.find((s) => s.id === r.payScheduleId);
                   const payment = paymentByRun.get(r.id);
+                  const href = `/employer/payroll/pay-runs/${r.id}`;
                   return (
-                    <tr
-                      key={r.id}
-                      id={`pay-run-${r.id}`}
-                      data-focus={focused ? "true" : undefined}
-                      className={`border-b border-[#ebecf0] last:border-0 dark:border-border ${focused ? "bg-[#deebff]/60 dark:bg-primary/10" : ""}`}
-                    >
+                    <tr key={r.id} className="border-b border-[#ebecf0] last:border-0 dark:border-border">
                       <td className="px-4 py-3">
-                        <Link href="/employer/payroll/settings" className="font-medium text-[#0052cc] hover:underline dark:text-primary">
-                          {payFrequencyLabel(schedule) || "Pay run"}
+                        <Link href={runSchedule ? "/employer/payroll/settings?tab=pay-frequencies" : href} className="font-medium text-[#0052cc] hover:underline dark:text-primary">
+                          {runSchedule ? payFrequencyLabel(runSchedule) : "Unscheduled"}
                         </Link>
                       </td>
-                      <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">
-                        {fmtDate(r.periodStartsAt)} – {fmtDate(r.periodEndsAt)}
+                      <td className="px-3 py-3">
+                        <Link href={href} className="font-medium text-[#0052cc] hover:underline dark:text-primary">
+                          {periodCell(r.periodStartsAt, r.periodEndsAt)}
+                        </Link>
                       </td>
                       <td className="px-3 py-3 text-[#172b4d] tabular-nums dark:text-foreground">{fmtDate(r.payDate)}</td>
                       <td className="px-3 py-3 text-right tabular-nums">{aud(r.totals.grossCents)}</td>
@@ -171,26 +186,10 @@ export default async function PayEmployeesPage({
                       <td className="px-3 py-3 text-right tabular-nums">{aud(r.totals.superCents)}</td>
                       <td className="px-3 py-3 text-right font-medium tabular-nums">{aud(r.totals.netCents)}</td>
                       <td className="px-3 py-3">
-                        <div className="flex flex-col gap-1">
-                          <XeroStatusPill>{payRunStatusLabel(r.status)}</XeroStatusPill>
-                          {r.synthetic ? (
-                            <Badge tone="outline" className="w-fit">
-                              Synthetic calc
-                            </Badge>
-                          ) : null}
-                          {payment ? (
-                            <Badge tone="outline" className="w-fit">
-                              Sandbox payment: {payment.status}
-                            </Badge>
-                          ) : r.status === "finalised" ? (
-                            <Badge tone="outline" className="w-fit">
-                              Not paid (finalise ≠ payment)
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <PayrollActions payRunId={r.id} status={r.status} paymentStatus={payment?.status} />
+                        <XeroStatusPill tone={r.status === "needs_recalculation" ? "pending" : r.status === "cancelled" ? "declined" : "neutral"}>
+                          {r.status === "finalised" && !payment ? "Not paid" : listStatus(r.status)}
+                        </XeroStatusPill>
+                        {payment ? <span className="mt-1 block text-[12px] text-[#6b7785]">Payment {payment.status}</span> : null}
                       </td>
                     </tr>
                   );

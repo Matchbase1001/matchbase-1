@@ -86,6 +86,14 @@ describe("groupEmployerNotificationsByRecord", () => {
 
     expect(employerNotificationRecordKey(items[0]!)).toBe("employment:lv_1");
     expect(employerNotificationRecordKey(items[2]!)).toBe("payroll:pr_9");
+    expect(
+      employerNotificationRecordKey({
+        id: "n5",
+        kind: "payroll",
+        title: "Pay run",
+        href: "/employer/payroll/pay-runs/pr_9",
+      }),
+    ).toBe("payroll:pr_9");
     expect(employerNotificationRecordKey(items[3]!)).toBe("shift:sh_3");
 
     const grouped = groupEmployerNotificationsByRecord(items);

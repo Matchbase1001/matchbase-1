@@ -22,6 +22,7 @@ import {
 } from "@/server/queries/workplace";
 import { employeeTodayTasks } from "@/server/services/today";
 import { AssignmentRespondButtons, ExtraHoursButtons, LeaveEmployeeActions, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import { workplaceIndustryForOrg } from "@/lib/workforce/award-breaks";
 import {
   ScheduleRequestSwapButton,
   ScheduleSwapRespondButtons,
@@ -1081,7 +1082,12 @@ export default async function CandidateEmployeePage({
                 <p className="text-sm text-muted-foreground">Only if you worked hours that were not on the roster. You cannot re-enter hours already sent from a confirmed shift.</p>
               </CardHeader>
               <CardContent>
-                <TimesheetForm employeeId={employee.id} />
+                <TimesheetForm
+                  employeeId={employee.id}
+                  confirmation={employee.instrumentConfirmation ?? null}
+                  workplaceIndustry={workplaceIndustryForOrg(demoState?.organisations?.find((org) => org.id === employee.orgId)).industry}
+                  unpaidMealMinutes={workplaceIndustryForOrg(demoState?.organisations?.find((org) => org.id === employee.orgId)).unpaidMealMinutes}
+                />
               </CardContent>
             </Card>
           ) : null}

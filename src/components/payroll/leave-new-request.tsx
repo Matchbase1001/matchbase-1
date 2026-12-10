@@ -2,12 +2,47 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, X } from "lucide-react";
+import { ChevronDown, Trees, X } from "lucide-react";
 import { toast } from "sonner";
 import { scheduleLeaveForEmployee } from "@/server/actions/workforce";
+import { DateField } from "@/components/ui/date-field";
 import { cn } from "@/lib/utils";
 
 type Emp = { id: string; name: string };
+
+/** Intro card on Leave. The close control hides it for this visit. */
+export function LeaveIntroBanner() {
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
+  return (
+    <div className="relative mb-5 overflow-hidden rounded-2xl border border-border bg-surface/90 shadow-xs">
+      <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+        <div
+          className="flex h-[100px] w-full shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#deebff] via-[#e6fcff] to-[#e3fcef] sm:w-[160px]"
+          aria-hidden
+        >
+          <Trees className="size-12 text-[#0052cc]/70" />
+        </div>
+        <div className="min-w-0 flex-1 pr-10">
+          <p className="text-[17px] font-semibold text-[#172b4d] dark:text-foreground">Employee Leave</p>
+          <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-[#6b7785]">
+            Manage requests for leave for one or more employees. Review and approve requests, schedule leave, and see
+            who&apos;s away. Public holidays used in leave are listed under Payroll settings, Holidays.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setHidden(true)}
+          aria-label="Close"
+          className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[13px] text-[#6b7785] hover:bg-[#f4f5f7] dark:hover:bg-neutral-bg"
+        >
+          Close
+          <X className="size-3.5" aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /** Xero-style “New Request ▾” that opens a schedule-leave dialog. */
 export function LeaveNewRequestButton({
@@ -25,8 +60,11 @@ export function LeaveNewRequestButton({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
+  const [tried, setTried] = useState(false);
 
   const canSubmit = Boolean(employeeId && from && to);
+  const missingFrom = tried && !from;
+  const missingTo = tried && !to;
 
   return (
     <>
@@ -56,16 +94,26 @@ export function LeaveNewRequestButton({
               </button>
             </div>
             <form
+              noValidate
               className="space-y-4 px-5 py-4"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!canSubmit) return;
+                if (!canSubmit) {
+                  setTried(true);
+                  const missing = !from ? "leave-from" : "leave-to";
+                  document.getElementById(missing)?.focus();
+                  return;
+                }
                 start(async () => {
+                  if (to < from) {
+                    toast.error("The end date needs to be on or after the start date.");
+                    return;
+                  }
                   const res = await scheduleLeaveForEmployee({
                     employeeId,
                     kind,
-                    startsAt: new Date(from).toISOString(),
-                    endsAt: new Date(to).toISOString(),
+                    startsAt: new Date(`${from}T00:00:00`).toISOString(),
+                    endsAt: new Date(`${to}T23:59:59`).toISOString(),
                     note: note || undefined,
                   });
                   if (res.ok) {
@@ -74,6 +122,7 @@ export function LeaveNewRequestButton({
                     setFrom("");
                     setTo("");
                     setNote("");
+                    setTried(false);
                     router.refresh();
                   } else toast.error(res.error);
                 });
@@ -85,7 +134,6 @@ export function LeaveNewRequestButton({
                   className="mt-1.5 h-10 w-full rounded-md border border-[#dfe1e6] bg-white px-3 text-[14px] dark:border-border dark:bg-surface"
                   value={employeeId}
                   onChange={(e) => setEmployeeId(e.target.value)}
-                  required
                 >
                   {!employees.length ? <option value="">No employees</option> : null}
                   {employees.map((e) => (
@@ -110,25 +158,34 @@ export function LeaveNewRequestButton({
                 </select>
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-[13px] font-medium text-[#172b4d] dark:text-foreground">
+                <label className="block text-[13px] font-medium text-[#172b4d] dark:text-foreground" htmlFor="leave-from">
                   From
-                  <input
-                    type="datetime-local"
-                    required
+                  <DateField
+                    id="leave-from"
                     value={from}
+                    aria-invalid={missingFrom || undefined}
                     onChange={(e) => setFrom(e.target.value)}
-                    className="mt-1.5 h-10 w-full rounded-md border border-[#dfe1e6] bg-white px-3 text-[14px] dark:border-border dark:bg-surface"
+                    className={cn(
+                      "mt-1.5 h-10 w-full rounded-md border bg-white px-3 text-[14px] dark:bg-surface",
+                      missingFrom ? "border-[#de350b]" : "border-[#dfe1e6] dark:border-border",
+                    )}
                   />
+                  {missingFrom ? <p className="mt-1 text-[12px] text-[#de350b]">Choose a start date.</p> : null}
                 </label>
-                <label className="block text-[13px] font-medium text-[#172b4d] dark:text-foreground">
+                <label className="block text-[13px] font-medium text-[#172b4d] dark:text-foreground" htmlFor="leave-to">
                   To
-                  <input
-                    type="datetime-local"
-                    required
+                  <DateField
+                    id="leave-to"
                     value={to}
+                    min={from || undefined}
+                    aria-invalid={missingTo || undefined}
                     onChange={(e) => setTo(e.target.value)}
-                    className="mt-1.5 h-10 w-full rounded-md border border-[#dfe1e6] bg-white px-3 text-[14px] dark:border-border dark:bg-surface"
+                    className={cn(
+                      "mt-1.5 h-10 w-full rounded-md border bg-white px-3 text-[14px] dark:bg-surface",
+                      missingTo ? "border-[#de350b]" : "border-[#dfe1e6] dark:border-border",
+                    )}
                   />
+                  {missingTo ? <p className="mt-1 text-[12px] text-[#de350b]">Choose an end date.</p> : null}
                 </label>
               </div>
               <label className="block text-[13px] font-medium text-[#172b4d] dark:text-foreground">
@@ -149,11 +206,8 @@ export function LeaveNewRequestButton({
                 </button>
                 <button
                   type="submit"
-                  disabled={pending || !canSubmit}
-                  className={cn(
-                    "h-9 rounded-md px-3.5 text-[14px] font-medium text-white disabled:opacity-50",
-                    canSubmit ? "bg-[#0052cc] hover:bg-[#0747a6]" : "bg-[#6b7785]",
-                  )}
+                  disabled={pending}
+                  className="h-9 rounded-md bg-[#0052cc] px-3.5 text-[14px] font-medium text-white hover:bg-[#0747a6] disabled:opacity-50"
                 >
                   {pending ? "Saving…" : "Create"}
                 </button>

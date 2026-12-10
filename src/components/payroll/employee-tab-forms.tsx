@@ -12,6 +12,7 @@ import {
 } from "@/server/actions/workforce";
 import { X } from "lucide-react";
 import { Field, FormSection, inputClass, selectClass } from "@/components/payroll/employee-form-styles";
+import { DateField } from "@/components/ui/date-field";
 import { AddressAutocomplete } from "@/components/payroll/address-autocomplete";
 import { LeaveNewRequestButton } from "@/components/payroll/leave-new-request";
 import { LeaveEmployerActions } from "@/components/workforce/actions";
@@ -145,7 +146,7 @@ export function DetailsTabForm({ employee }: { employee: Emp }) {
           </Field>
         </div>
         <Field label="Date of birth" htmlFor="dateOfBirth" optional>
-          <input id="dateOfBirth" name="dateOfBirth" type="date" defaultValue={employee.dateOfBirth?.slice(0, 10) ?? ""} className={inputClass} />
+          <DateField id="dateOfBirth" name="dateOfBirth" defaultValue={employee.dateOfBirth?.slice(0, 10) ?? ""} className={inputClass} />
         </Field>
         <Field label="Job title" htmlFor="jobTitle" optional>
           <input id="jobTitle" name="jobTitle" defaultValue={employee.roleTitle} className={inputClass} />
@@ -257,7 +258,7 @@ function EndEmploymentModal({
             {employeeName} will not appear in pay runs dated after the termination date. You can still access their past records.
           </p>
           <Field label="Termination date" htmlFor="terminationDate">
-            <input id="terminationDate" type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} required />
+            <DateField id="terminationDate" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} required />
           </Field>
           <Field label="Reason for termination" htmlFor="terminationReason" hint="Termination details will be reported in the next pay run or finalisation">
             <select id="terminationReason" className={selectClass} value={reason} onChange={(e) => setReason(e.target.value)} required>
@@ -383,7 +384,7 @@ export function EmploymentTabForm({
         </FormSection>
         <FormSection title="Date and classification">
           <Field label="Start date" htmlFor="startDate">
-            <input id="startDate" name="startDate" type="date" defaultValue={employee.startDate.slice(0, 10)} className={inputClass} />
+            <DateField id="startDate" name="startDate" defaultValue={employee.startDate.slice(0, 10)} className={inputClass} />
           </Field>
           <Field label="Classification" htmlFor="classification" optional>
             <input id="classification" name="classification" placeholder="Enter award classification" defaultValue={profile?.classification ?? ""} className={inputClass} />
@@ -914,7 +915,7 @@ export function OpeningBalancesTab({
         Use opening balances when migrating from another payroll system. Line amounts are demo-local until you finalise a pay run.
       </p>
       <label className="mb-1 block text-[13px] font-semibold">{firstName}&apos;s opening balances start date</label>
-      <input type="date" className={inputClass} style={{ maxWidth: 280 }} value={date} onChange={(e) => setDate(e.target.value)} />
+      <DateField className={inputClass} style={{ maxWidth: 280 }} value={date} onChange={(e) => setDate(e.target.value)} />
       <p className="mt-1 text-[12px] text-[#6b7785]">This should be the last payment date in the previous payroll system.</p>
 
       {(Object.keys(lines) as (keyof typeof lines)[]).map((section) => (

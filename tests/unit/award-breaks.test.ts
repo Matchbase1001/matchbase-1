@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAwardBreakSummary, planAwardBreaks, placeRetailBreaks, placeRetailBreaksChecked } from "@/lib/workforce/award-breaks";
+import { formatAwardBreakSummary, payableFromWorkedMinutes, planAwardBreaks, placeRetailBreaks, placeRetailBreaksChecked, unpaidMinutesByLine } from "@/lib/workforce/award-breaks";
 import type { InstrumentConfirmation } from "@/lib/domain/workforce";
 
 const confirmedRetail: InstrumentConfirmation = {
@@ -142,5 +142,57 @@ describe("MA000004 rest and meal breaks", () => {
 
   it("treats a 120 minute daylight-saving elapsed shift as under 4 hours", () => {
     expect(placeRetailBreaks(120)).toEqual([]);
+  });
+});
+
+describe("payable hours from worked time", () => {
+  it("deducts only the unpaid meal for a confirmed ordinary retail shift", () => {
+    const six = payableFromWorkedMinutes({ workedMinutes: 6 * 60, confirmation: confirmedRetail, onDate: "2026-11-02" });
+    expect(six.applied).toBe(true);
+    expect(six.paidMinutes).toBe(10);
+    expect(six.unpaidMinutes).toBe(30);
+    expect(six.payableMinutes).toBe(6 * 60 - 30);
+
+    const eight = payableFromWorkedMinutes({ workedMinutes: 8 * 60, confirmation: confirmedRetail, onDate: "2026-11-02" });
+    expect(eight.paidMinutes).toBe(20);
+    expect(eight.unpaidMinutes).toBe(30);
+    expect(eight.payableMinutes).toBe(8 * 60 - 30);
+
+    const ten = payableFromWorkedMinutes({ workedMinutes: 10 * 60, confirmation: confirmedRetail, onDate: "2026-11-02" });
+    expect(ten.unpaidMinutes).toBe(60);
+    expect(ten.paidMinutes).toBe(20);
+    expect(ten.payableMinutes).toBe(10 * 60 - 60);
+
+    const five = payableFromWorkedMinutes({ workedMinutes: 5 * 60, confirmation: confirmedRetail, onDate: "2026-11-02" });
+    expect(five.unpaidMinutes).toBe(0);
+    expect(five.paidMinutes).toBe(10);
+    expect(five.payableMinutes).toBe(5 * 60);
+  });
+
+  it("does not deduct a break when the instrument is missing, shiftwork, or not yet in effect", () => {
+    const missing = payableFromWorkedMinutes({ workedMinutes: 8 * 60 });
+    expect(missing.applied).toBe(false);
+    expect(missing.unpaidMinutes).toBe(0);
+    expect(missing.payableMinutes).toBe(8 * 60);
+
+    const shiftwork = payableFromWorkedMinutes({
+      workedMinutes: 8 * 60,
+      confirmation: { ...confirmedRetail, shiftwork: true },
+      onDate: "2026-11-02",
+    });
+    expect(shiftwork.payableMinutes).toBe(8 * 60);
+
+    const early = payableFromWorkedMinutes({
+      workedMinutes: 6 * 60,
+      confirmation: confirmedRetail,
+      onDate: "2026-06-01",
+    });
+    expect(early.applied).toBe(false);
+    expect(early.payableMinutes).toBe(6 * 60);
+  });
+
+  it("puts the day's unpaid meal on the longest earnings line", () => {
+    expect(unpaidMinutesByLine([5 * 60, 3 * 60], 30)).toEqual([30, 0]);
+    expect(unpaidMinutesByLine([0, 8 * 60], 30)).toEqual([0, 30]);
   });
 });

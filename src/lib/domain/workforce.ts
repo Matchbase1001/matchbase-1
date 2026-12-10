@@ -667,7 +667,12 @@ export interface PaySchedule {
   orgId: ID;
   label: string;
   frequency: "weekly" | "fortnightly" | "monthly";
+  /** Weekday name, kept for calendars that were saved before a first period was chosen. */
   payDay: string;
+  /** First day of the first pay period. Later periods repeat from this date. */
+  periodAnchor?: string;
+  /** Payment date for the period that starts on periodAnchor. */
+  paymentAnchor?: string;
 }
 
 /**
@@ -844,6 +849,8 @@ export interface PayRun {
   id: ID;
   orgId: ID;
   payScheduleId?: ID;
+  /** Extra run for a calendar period. It does not move the next regular payday. */
+  unscheduled?: boolean;
   periodStartsAt: ISODate;
   periodEndsAt: ISODate;
   payDate: ISODate;

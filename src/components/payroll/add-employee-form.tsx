@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createManualEmployee } from "@/server/actions/workforce";
 import { Field, FormSection, inputClass, selectClass } from "@/components/payroll/employee-form-styles";
+import { DateField } from "@/components/ui/date-field";
 import { AddressAutocomplete } from "@/components/payroll/address-autocomplete";
 
 export function AddEmployeeForm() {
@@ -73,7 +74,7 @@ export function AddEmployeeForm() {
             </Field>
           </div>
           <Field label="Date of birth" htmlFor="dateOfBirth" optional>
-            <input id="dateOfBirth" name="dateOfBirth" type="date" className={inputClass} />
+            <DateField id="dateOfBirth" name="dateOfBirth" className={inputClass} />
           </Field>
           <Field label="Job title" htmlFor="jobTitle" optional>
             <input id="jobTitle" name="jobTitle" className={inputClass} />

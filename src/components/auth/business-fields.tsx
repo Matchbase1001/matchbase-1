@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/form-controls";
+import { Field, Input, Select } from "@/components/ui/form-controls";
+import { WORKPLACE_INDUSTRIES } from "@/lib/workforce/industry-awards";
 import { AbnResultPanel, abnMatchConfirmed, initialAbnChoice, type AbnChoice } from "@/components/auth/abn-result-panel";
 import { normaliseAbn } from "@/lib/abn/format";
 import type { AbnCheckView } from "@/lib/abn/types";
@@ -14,6 +15,7 @@ export function useBusinessFields(serverView: AbnCheckView | undefined) {
   const [differentTradingName, setDifferentTradingName] = useState(false);
   const [tradingName, setTradingName] = useState("");
   const [workplace, setWorkplace] = useState("");
+  const [industry, setIndustry] = useState("");
   const [view, setView] = useState<AbnCheckView | null>(null);
   const [choice, setChoice] = useState<AbnChoice>({ decision: "", name: "" });
   const [editing, setEditing] = useState(false);
@@ -44,6 +46,8 @@ export function useBusinessFields(serverView: AbnCheckView | undefined) {
     setTradingName,
     workplace,
     setWorkplace,
+    industry,
+    setIndustry,
     choice,
     setChoice,
     setEditing,
@@ -120,6 +124,32 @@ export function BusinessFields({
           />
         </Field>
       ) : null}
+      <Field
+        label="Industry"
+        htmlFor="industry"
+        error={fe.industry}
+        required
+        hint="Required. Employees take their break rules from the Fair Work award for this industry. The ATO does not set break times."
+      >
+        <Select
+          id="industry"
+          name="industry"
+          required
+          value={biz.industry}
+          onChange={(e) => {
+            biz.setIndustry(e.target.value);
+            dismiss("industry");
+          }}
+          aria-invalid={!!fe.industry}
+        >
+          <option value="">Choose an industry</option>
+          {WORKPLACE_INDUSTRIES.map((industry) => (
+            <option key={industry.id} value={industry.id}>
+              {industry.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
       <Field label="Workplace or store (optional)" htmlFor="workplace" error={fe.workplace} hint="For example, Sydney CBD store. It's kept separate from your business details.">
         <Input
           id="workplace"

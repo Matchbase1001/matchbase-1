@@ -2211,6 +2211,28 @@ export async function createTimesheet(input: {
     const rosterShift = (state.shiftAssignments ?? []).find((a) => a.employeeId === employee.id && a.status === "confirmed" && new Date(a.startsAt).getTime() === startMs);
     const demand = rosterShift ? state.shiftDemands!.find((d) => d.id === rosterShift.shiftId) : undefined;
     const timezone = demand?.timezone ?? state.organisations?.find((o) => o.id === employee.orgId)?.settings?.timezone ?? "Australia/Sydney";
+    // A blank break uses the confirmed ordinary MA000004 table. A break the person typed is kept.
+    let awardUnpaid = 0;
+    if (breakMinutes === 0 && (v.unpaidBreakMinutes ?? 0) === 0) {
+      const { confirmationOnDate } = await import("@/lib/workforce/pay-rate");
+      const { payableFromWorkedMinutes, workplaceIndustryForOrg } = await import("@/lib/workforce/award-breaks");
+      const onDate = zonedParts(v.startsAt, timezone).date;
+      const applied = confirmationOnDate(employee.instrumentConfirmation, employee.classificationChanges, onDate);
+      const workplace = workplaceIndustryForOrg(state.organisations?.find((o) => o.id === employee.orgId));
+      const plan = payableFromWorkedMinutes({
+        workedMinutes: Math.round((endMs - startMs) / 60_000),
+        confirmation: applied.confirmation,
+        onDate,
+        workplaceIndustry: workplace.industry,
+        unpaidMealMinutes: workplace.unpaidMealMinutes,
+      });
+      if (plan.applied && plan.unpaidMinutes > 0) {
+        if (plan.unpaidMinutes * 60_000 >= endMs - startMs) {
+          throw new UserFacingError("Unpaid break cannot cover the whole shift.");
+        }
+        awardUnpaid = plan.unpaidMinutes;
+      }
+    }
     // Block manual overlap with an active roster-sourced sheet for the same work —
     // roster is the system of record; use a linked correction if hours must change.
     const rosterLocked = state.timesheets!.some(
@@ -2233,7 +2255,7 @@ export async function createTimesheet(input: {
       endsAt: v.endsAt,
       // Minutes-only input is stored as a total; a break position is never invented.
       breaks: (v.breaks ?? []).map((b) => ({ startsAt: b.startsAt, endsAt: b.endsAt, paid: b.paid })),
-      unpaidBreakMinutes: breakMinutes > 0 ? undefined : v.unpaidBreakMinutes || undefined,
+      unpaidBreakMinutes: breakMinutes > 0 ? undefined : v.unpaidBreakMinutes || awardUnpaid || undefined,
       correctsTimesheetId: input.correctsTimesheetId,
       unrostered: !rosterShift,
       status: "submitted",
@@ -2407,7 +2429,8 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
       const localDay = zonedParts(t.startsAt, t.timezone || tz).date;
       const idx = Math.round((new Date(`${localDay}T12:00:00.000Z`).getTime() - new Date(`${v.monday}T12:00:00.000Z`).getTime()) / 86_400_000);
       if (idx < 0 || idx > 6) continue;
-      const mins = Math.max(0, Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60_000) - (t.unpaidBreakMinutes ?? 0));
+      // Fingerprint the hours at work, not payable hours. The unpaid meal is derived from that span.
+      const mins = Math.max(0, Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60_000));
       days[idx] = Math.round((days[idx]! + mins / 60) * 100) / 100;
       existingLines.set(rate, days);
     }
@@ -2482,16 +2505,40 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
     state.timesheets = (state.timesheets ?? []).filter((t) => !dropIds.has(t.id));
 
     const status = wantsApprove ? ("approved" as const) : ("submitted" as const);
+    const { confirmationOnDate } = await import("@/lib/workforce/pay-rate");
+    const { payableFromWorkedMinutes, unpaidMinutesByLine, workplaceIndustryForOrg } = await import("@/lib/workforce/award-breaks");
+    const workplace = workplaceIndustryForOrg(ctx.org);
+    const dayDates = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(`${v.monday}T12:00:00.000Z`);
+      d.setUTCDate(d.getUTCDate() + i);
+      return d.toISOString().slice(0, 10);
+    });
+    // One break table for the day's total span, then the unpaid meal sits on the longest line.
+    const unpaidByLine = desired.map(() => [0, 0, 0, 0, 0, 0, 0]);
+    for (let i = 0; i < 7; i++) {
+      const onDate = dayDates[i]!;
+      const applied = confirmationOnDate(employee.instrumentConfirmation, employee.classificationChanges, onDate);
+      const lineMinutes = desired.map((line) => Math.round(Math.max(0, line.days[i] ?? 0) * 60));
+      const plan = payableFromWorkedMinutes({
+        workedMinutes: lineMinutes.reduce((sum, mins) => sum + mins, 0),
+        confirmation: applied.confirmation,
+        onDate,
+        workplaceIndustry: workplace.industry,
+        unpaidMealMinutes: workplace.unpaidMealMinutes,
+      });
+      if (!plan.applied || plan.unpaidMinutes <= 0) continue;
+      unpaidMinutesByLine(lineMinutes, plan.unpaidMinutes).forEach((mins, lineIdx) => {
+        unpaidByLine[lineIdx]![i] = mins;
+      });
+    }
     let count = 0;
-    for (const line of desired) {
+    for (let lineIdx = 0; lineIdx < desired.length; lineIdx++) {
+      const line = desired[lineIdx]!;
       for (let i = 0; i < 7; i++) {
         const hours = line.days[i] ?? 0;
         if (hours <= 0) continue;
-        const dayDate = (() => {
-          const d = new Date(`${v.monday}T12:00:00.000Z`);
-          d.setUTCDate(d.getUTCDate() + i);
-          return d.toISOString().slice(0, 10);
-        })();
+        const dayDate = dayDates[i]!;
+        const unpaidMeal = unpaidByLine[lineIdx]?.[i] ?? 0;
         if (employee.startDate && dayDate < employee.startDate) {
           throw new UserFacingError(`Cannot enter time before employment start (${employee.startDate}).`);
         }
@@ -2527,6 +2574,7 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
           startsAt,
           endsAt,
           breaks: [],
+          unpaidBreakMinutes: unpaidMeal > 0 ? unpaidMeal : undefined,
           unrostered: true,
           status,
           revision: 1,
@@ -2593,13 +2641,17 @@ function employeeActiveInPeriod(employee: Employee, periodStart: string, periodE
  * synthetic until pack.status === "reviewed".
  */
 export async function createSyntheticPayRun(
-  input: { payScheduleId?: string; periodStart?: string; periodEnd?: string; payDate?: string; employeeIds?: string[]; replaceRunId?: string; rulePackId?: string } = {},
+  input: { payScheduleId?: string; periodStart?: string; periodEnd?: string; payDate?: string; employeeIds?: string[]; replaceRunId?: string; rulePackId?: string; unscheduled?: boolean } = {},
 ): Promise<ActionResult<{ payRunId: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("payroll:calculate");
     await requireUnlocked(ctx);
     const state = wf();
-    const schedule = input.payScheduleId ? state.paySchedules!.find((s) => s.id === input.payScheduleId && s.orgId === ctx.org.id) : state.paySchedules!.find((s) => s.orgId === ctx.org.id);
+    const schedule = input.payScheduleId
+      ? state.paySchedules!.find((s) => s.id === input.payScheduleId && s.orgId === ctx.org.id)
+      : input.unscheduled
+        ? undefined
+        : state.paySchedules!.find((s) => s.orgId === ctx.org.id);
     if (input.payScheduleId && !schedule) throw new UserFacingError("Pay schedule not found in this organisation.");
     const periodStart = input.periodStart ?? now().slice(0, 10);
     const periodEnd = input.periodEnd ?? periodStart;
@@ -2743,6 +2795,7 @@ export async function createSyntheticPayRun(
       id: runId,
       orgId: ctx.org.id,
       payScheduleId: schedule?.id,
+      unscheduled: input.unscheduled || undefined,
       periodStartsAt: `${periodStart}T00:00:00.000Z`,
       periodEndsAt: `${periodEnd}T23:59:59.999Z`,
       payDate,

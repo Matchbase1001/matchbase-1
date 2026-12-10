@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -31,6 +31,8 @@ import { cn } from "@/lib/utils";
 
 const SIDE_KEY = "mf-messaging-side";
 const OPEN_KEY = "mf-messaging-open-tabs";
+const OFFSET_KEY = "mf-messaging-offset";
+const HIDDEN_KEY = "mf-messaging-hidden";
 
 type Props = {
   selfName: string;
@@ -51,6 +53,53 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
   const [muted, setMuted] = useState<Set<string>>(new Set());
   const [labels, setLabels] = useState<Record<string, "other" | "jobs" | undefined>>({});
   const [hydrated, setHydrated] = useState(false);
+  const [offsetRight, setOffsetRight] = useState(20);
+  const [hidden, setHidden] = useState(false);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const ignoreClick = useRef(false);
+
+  const clampOffset = (value: number) => {
+    const width = dockRef.current?.offsetWidth ?? 240;
+    const max = Math.max(8, window.innerWidth - width - 8);
+    return Math.min(Math.max(8, value), max);
+  };
+
+  const beginDrag = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("[data-dock-no-drag]")) return;
+    const startX = e.clientX;
+    const startRight = offsetRight;
+    const pointerId = e.pointerId;
+    let moved = false;
+
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = startX - ev.clientX;
+      if (Math.abs(dx) < 6) return;
+      moved = true;
+      setOffsetRight(clampOffset(startRight + dx));
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (moved) ignoreClick.current = true;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
+
+  const dragProps = { onPointerDown: beginDrag };
+
+  const toggleList = () => {
+    if (ignoreClick.current) {
+      ignoreClick.current = false;
+      return;
+    }
+    setListOpen((open) => !open);
+  };
 
   useEffect(() => {
     try {
@@ -61,6 +110,9 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
         const ids = JSON.parse(raw) as string[];
         if (Array.isArray(ids)) setOpenIds(ids.filter((x) => typeof x === "string").slice(0, 4));
       }
+      const savedOffset = localStorage.getItem(OFFSET_KEY);
+      if (savedOffset != null && Number.isFinite(Number(savedOffset))) setOffsetRight(Number(savedOffset));
+      setHidden(localStorage.getItem(HIDDEN_KEY) === "1");
     } catch {
       /* ignore */
     }
@@ -72,10 +124,18 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
     try {
       sessionStorage.setItem(SIDE_KEY, side);
       sessionStorage.setItem(OPEN_KEY, JSON.stringify(openIds));
+      localStorage.setItem(OFFSET_KEY, String(Math.round(offsetRight)));
+      localStorage.setItem(HIDDEN_KEY, hidden ? "1" : "0");
     } catch {
       /* ignore */
     }
-  }, [side, openIds, hydrated]);
+  }, [side, openIds, hydrated, offsetRight, hidden]);
+
+  useEffect(() => {
+    const fit = () => setOffsetRight((value) => clampOffset(value));
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
 
   const byId = useMemo(() => {
     const map = new Map<string, DockConversation>();
@@ -200,8 +260,28 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
     }
   };
 
+  if (hidden) {
+    return (
+      <button
+        type="button"
+        onClick={() => setHidden(false)}
+        className="fixed right-4 bottom-20 z-50 flex h-10 items-center gap-2 rounded-full border border-border bg-surface px-3 shadow-lg"
+        aria-label="Show messaging"
+        data-testid="messaging-dock-restore"
+      >
+        <Avatar name={selfName} tone="primary" className="size-6" />
+        <span className="text-sm font-semibold">Messaging</span>
+      </button>
+    );
+  }
+
   return (
-    <div className="pointer-events-none fixed right-3 bottom-0 z-50 flex items-end gap-2 sm:right-5" data-testid="messaging-dock">
+    <div
+      ref={dockRef}
+      className="pointer-events-none fixed bottom-0 z-50 flex items-end gap-2"
+      style={{ right: offsetRight }}
+      data-testid="messaging-dock"
+    >
       {/* Minimized conversation tabs */}
       {openTabs
         .filter((c) => c.id !== activeId)
@@ -233,7 +313,11 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
               : "h-[min(34rem,70vh)] w-[min(100vw-1.5rem,22.5rem)]",
           )}
         >
-          <header className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+          <header
+            data-dock-drag
+            {...dragProps}
+            className="flex cursor-grab items-center gap-2 border-b border-border px-3 py-2.5 active:cursor-grabbing"
+          >
             <button type="button" onClick={minimizeActive} className="flex min-w-0 flex-1 items-center gap-2 text-left">
               <span className="relative shrink-0">
                 <Avatar name={active.title} src={active.avatarUrl} className="size-9" />
@@ -243,19 +327,21 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
                 <span className="block truncate text-[12px] text-muted-foreground">{active.subtitle}</span>
               </span>
             </button>
-            <ThreadMenu conversation={active} onAction={(a) => runMenu(active, a)} />
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={chatExpanded ? "Shrink chat" : "Expand chat"}
-              title={chatExpanded ? "Shrink chat" : "Expand chat"}
-              onClick={() => setChatExpanded((v) => !v)}
-            >
-              {chatExpanded ? <Minimize2 /> : <Maximize2 />}
-            </Button>
-            <Button variant="ghost" size="icon-sm" aria-label="Close chat" onClick={() => closeTab(active.id)}>
-              <X />
-            </Button>
+            <div data-dock-no-drag className="flex items-center">
+              <ThreadMenu conversation={active} onAction={(a) => runMenu(active, a)} />
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={chatExpanded ? "Shrink chat" : "Expand chat"}
+                title={chatExpanded ? "Shrink chat" : "Expand chat"}
+                onClick={() => setChatExpanded((v) => !v)}
+              >
+                {chatExpanded ? <Minimize2 /> : <Maximize2 />}
+              </Button>
+              <Button variant="ghost" size="icon-sm" aria-label="Close chat" onClick={() => closeTab(active.id)}>
+                <X />
+              </Button>
+            </div>
           </header>
 
           <div className="flex flex-col items-center gap-1 border-b border-border px-4 py-4 text-center">
@@ -316,18 +402,24 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
       <div className="pointer-events-auto flex flex-col items-end">
         {listOpen ? (
           <div className="mb-0 flex h-[min(28rem,60vh)] w-[min(100vw-1.5rem,22.5rem)] flex-col overflow-hidden rounded-t-xl border border-b-0 border-border bg-surface shadow-2xl">
-            <header className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+            <header
+              data-dock-drag
+              {...dragProps}
+              className="flex cursor-grab items-center gap-2 border-b border-border px-3 py-2.5 active:cursor-grabbing"
+            >
               <Avatar name={selfName} tone="primary" className="size-8" />
               <p className="flex-1 text-sm font-semibold">Messaging</p>
-              <HubMenu side={side} onSide={setSide} />
-              <Button variant="ghost" size="icon-sm" aria-label="Compose" asChild title="Open full inbox">
-                <Link href={side === "hiring" ? "/employer/messages" : "/employer/messages/team"}>
-                  <PenSquare />
-                </Link>
-              </Button>
-              <Button variant="ghost" size="icon-sm" aria-label="Minimize messaging" onClick={() => setListOpen(false)}>
-                <ChevronDown />
-              </Button>
+              <div data-dock-no-drag className="flex items-center">
+                <HubMenu side={side} onSide={setSide} />
+                <Button variant="ghost" size="icon-sm" aria-label="Compose" asChild title="Open full inbox">
+                  <Link href={side === "hiring" ? "/employer/messages" : "/employer/messages/team"}>
+                    <PenSquare />
+                  </Link>
+                </Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Minimize messaging" onClick={() => setListOpen(false)}>
+                  <ChevronDown />
+                </Button>
+              </div>
             </header>
 
             <div className="flex gap-1 border-b border-border p-2" role="tablist" aria-label="Message workspace">
@@ -418,26 +510,51 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
           </div>
         ) : null}
 
-        <button
-          type="button"
-          onClick={() => setListOpen((o) => !o)}
-          className="flex h-12 items-center gap-2 rounded-t-xl border border-b-0 border-border bg-surface px-3 shadow-lg"
-          aria-expanded={listOpen}
-          aria-controls="messaging-dock-list"
+        <div
+          data-dock-drag
+          {...dragProps}
+          className="flex h-12 cursor-grab items-center gap-1 rounded-t-xl border border-b-0 border-border bg-surface pr-1 pl-3 shadow-lg active:cursor-grabbing"
+          title="Drag left or right"
         >
-          <span className="relative">
-            <Avatar name={selfName} tone="primary" className="size-7" />
-            {unreadSide ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-primary ring-2 ring-surface" aria-label="Unread" /> : null}
-          </span>
-          <span className="text-sm font-semibold">Messaging</span>
-          {unreadSide ? (
-            <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums">{unreadSide}</span>
-          ) : null}
-          <span className="ml-1 flex items-center gap-0.5 text-muted-foreground">
-            <MoreHorizontal className="size-4 opacity-0 sm:opacity-100" aria-hidden />
+          <button
+            type="button"
+            onClick={toggleList}
+            className="flex h-12 items-center gap-2"
+            aria-expanded={listOpen}
+            aria-controls="messaging-dock-list"
+          >
+            <span className="relative">
+              <Avatar name={selfName} tone="primary" className="size-7" />
+              {unreadSide ? <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-primary ring-2 ring-surface" aria-label="Unread" /> : null}
+            </span>
+            <span className="text-sm font-semibold">Messaging</span>
+            {unreadSide ? (
+              <span className="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground tabular-nums">{unreadSide}</span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            data-dock-no-drag
+            aria-label={listOpen ? "Hide messages" : "Show messages"}
+            aria-expanded={listOpen}
+            aria-controls="messaging-dock-list"
+            title={listOpen ? "Hide messages" : "Show messages"}
+            onClick={toggleList}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
+          >
             {listOpen ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
-          </span>
-        </button>
+          </button>
+          <button
+            type="button"
+            data-dock-no-drag
+            aria-label="Hide messaging"
+            title="Hide messaging"
+            onClick={() => setHidden(true)}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
       </div>
     </div>
   );

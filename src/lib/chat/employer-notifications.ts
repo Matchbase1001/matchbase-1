@@ -74,10 +74,12 @@ export function employerNotificationRecordKey(n: {
   const href = n.href ?? "";
   try {
     const url = new URL(href, "https://matchbase.local");
+    const pathPayRun = url.pathname.match(/\/payroll\/pay-runs\/([^/]+)/)?.[1];
     const focus =
       url.searchParams.get("highlight") ||
       url.searchParams.get("leaveId") ||
       url.searchParams.get("payRunId") ||
+      pathPayRun ||
       url.searchParams.get("shiftId") ||
       url.searchParams.get("assignmentId") ||
       url.searchParams.get("conversationId") ||

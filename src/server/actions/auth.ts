@@ -12,6 +12,7 @@ import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { emptyAvailability } from "@/lib/domain/time";
 import type { Candidate, Organisation, OrganisationClaim, User } from "@/lib/domain/types";
 import { PRODUCT_HOME, PRODUCT_INTENT_KEY, parseProductIntent } from "@/lib/products/routing";
+import { workplaceIndustryById } from "@/lib/workforce/industry-awards";
 import { lookupAbn } from "@/server/abr/client";
 import { bootstrapSupabaseAccount, supabaseEmailTaken, supabaseEmailTakenByOther } from "@/server/auth/account-bootstrap";
 import { linkIdentity } from "@/server/auth/oauth-accounts";
@@ -281,6 +282,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
         organisation: v.organisation,
         tradingName: v.tradingName,
         workplace: v.workplace,
+        industry: v.industry,
         business,
       });
       await startSession(user.id, orgId);
@@ -487,6 +489,7 @@ async function completeSupabaseOAuthSignup(
       organisation: v.organisation,
       tradingName: v.tradingName,
       workplace: v.workplace,
+      industry: v.industry,
       business,
       existingAuthUserId: authUser.id,
       identity: { provider: pending.provider, subject: pending.subject },
@@ -552,8 +555,24 @@ interface NewAccount {
   organisation?: string;
   tradingName?: string;
   workplace?: string;
+  industry?: string;
   business?: Extract<DecideOutcome, { ok: true }>;
   identity?: { provider: OAuthProvider; subject: string };
+}
+
+function workplaceFromSignup(industryId: string | undefined): {
+  industry: string;
+  settings: { workplaceIndustryId?: "retail" | "hospitality" | "restaurants" | "other"; unpaidMealMinutes?: number };
+} {
+  const industry = workplaceIndustryById(industryId);
+  if (!industry) return { industry: "Not specified", settings: {} };
+  return {
+    industry: industry.label,
+    settings: {
+      workplaceIndustryId: industry.id,
+      ...(industry.mealMax != null && industry.mealMin != null ? { unpaidMealMinutes: industry.mealMin } : {}),
+    },
+  };
 }
 
 /** Creates the user plus their organisation (employers) or candidate profile, and commits. */
@@ -577,12 +596,20 @@ function createAccount(v: NewAccount): { user: User; orgId?: string } {
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/(^-|-$)/g, "")
           .slice(0, 40) || "org",
-      industry: "Not specified",
+      industry: workplaceFromSignup(v.industry).industry,
       headquarters: "",
       planId: "free",
       createdAt: now,
       isDemo: false,
-      settings: { defaultCurrency: "AUD", timezone: "Australia/Sydney", clarificationAutopilot: true, clarificationResponseDays: 4, clarificationMaxReminders: 2, pipelineStages: DEFAULT_PIPELINE },
+      settings: {
+        defaultCurrency: "AUD",
+        timezone: "Australia/Sydney",
+        clarificationAutopilot: true,
+        clarificationResponseDays: 4,
+        clarificationMaxReminders: 2,
+        pipelineStages: DEFAULT_PIPELINE,
+        ...workplaceFromSignup(v.industry).settings,
+      },
       // Exclusive ABN is never assigned at signup — only after authority verification.
       abn: undefined,
       legalName: business?.legalName,

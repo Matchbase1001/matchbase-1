@@ -9,6 +9,13 @@ import { XeroPageHeader, XeroPanel, XeroStatusPill } from "@/components/payroll/
 
 export const metadata: Metadata = { title: "Payroll history · Payroll" };
 
+function fmtDay(raw: string): string {
+  const day = raw.slice(0, 10);
+  const d = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return day;
+  return d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+}
+
 export default async function PayrollHistoryPage() {
   const ctx = await requireEmployer("payroll:view");
   const state = wf(db());
@@ -41,9 +48,9 @@ export default async function PayrollHistoryPage() {
               <tbody>
                 {runs.map((r) => (
                   <tr key={r.id} className="border-b border-[#ebecf0] last:border-0 dark:border-border">
-                    <td className="px-4 py-3 tabular-nums">{r.payDate.slice(0, 10)}</td>
+                    <td className="px-4 py-3 tabular-nums">{fmtDay(r.payDate)}</td>
                     <td className="px-3 py-3 text-[#6b7785]">
-                      {r.periodStartsAt.slice(0, 10)} – {r.periodEndsAt.slice(0, 10)}
+                      {fmtDay(r.periodStartsAt)} – {fmtDay(r.periodEndsAt)}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">{aud(r.totals.grossCents)}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{aud(r.totals.netCents)}</td>
@@ -63,7 +70,11 @@ export default async function PayrollHistoryPage() {
       <h2 className="mb-2 text-[17px] font-semibold text-[#172b4d] dark:text-foreground">Payslips</h2>
       <XeroPanel className="mb-6">
         {!slips.length ? (
-          <p className="px-4 py-6 text-[14px] text-[#6b7785]">Payslips appear when a pay run is finalised.</p>
+          <p className="px-4 py-6 text-[14px] text-[#6b7785]">
+            {runs.length
+              ? "These finalised pay runs have no payslip records stored."
+              : "Payslips appear when a pay run is finalised."}
+          </p>
         ) : (
           <ul className="divide-y divide-[#ebecf0] text-[14px] dark:divide-border">
             {slips.map((s) => (

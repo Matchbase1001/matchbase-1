@@ -96,7 +96,19 @@ export type WeekGrid = {
   timesheetIds: string[];
 };
 
-export function buildWeekGrid(entries: Timesheet[], monday: string, timeZone: string): WeekGrid {
+/** Clock span, before the unpaid meal is taken off. The week editor edits this figure. */
+export function timesheetSpanHours(t: Timesheet): number {
+  const ms = new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime();
+  if (!Number.isFinite(ms) || ms <= 0) return 0;
+  return ms / 3_600_000;
+}
+
+export function buildWeekGrid(
+  entries: Timesheet[],
+  monday: string,
+  timeZone: string,
+  hours: "payable" | "span" = "payable",
+): WeekGrid {
   const dates = weekDates(monday);
   const sunday = dates[6]!;
   const inWeek = entries.filter((t) => {
@@ -109,7 +121,7 @@ export function buildWeekGrid(entries: Timesheet[], monday: string, timeZone: st
     const rate = earningsRateForTimesheet(t);
     const days = byRate.get(rate) ?? [0, 0, 0, 0, 0, 0, 0];
     const wd = zonedParts(t.startsAt, t.timezone || timeZone).weekday;
-    days[wd] = (days[wd] ?? 0) + timesheetHours(t);
+    days[wd] = (days[wd] ?? 0) + (hours === "span" ? timesheetSpanHours(t) : timesheetHours(t));
     byRate.set(rate, days);
   }
 

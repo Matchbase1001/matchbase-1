@@ -17,13 +17,16 @@ import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { wf } from "@/server/services/workforce";
-import { aud, employeePayrollTab, PAYROLL_WORKFLOW_STEPS, payRunStatusLabel, timesheetFilter } from "@/lib/payroll/display";
+import { aud, employeePayrollTab, payRunStatusLabel, safeDateLabel, timesheetFilter, timesheetHours } from "@/lib/payroll/display";
+import { addPayRunHref, inPayPeriod, suggestedPayPeriod } from "@/lib/payroll/pay-period";
+import { zonedParts } from "@/lib/workforce/intervals";
 import { SYNTHETIC_RULE_PACK } from "@/lib/payroll/calc";
 import { getActivePayrollProvider, payrollConnectionSummary } from "@/lib/payroll/provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PayrollFlowBanner } from "@/components/payroll/payroll-flow-banner";
 import { PayrollMenuDropdown } from "@/components/payroll/payroll-chrome";
-import { ExceptionStrip, MetricTile, MetricTileGrid, SurfaceSection, WorkspaceLink } from "@/components/shell/app-page";
+import { MetricTile, MetricTileGrid, SurfaceSection, WorkspaceLink } from "@/components/shell/app-page";
 
 export const metadata: Metadata = { title: "Payroll overview" };
 
@@ -46,14 +49,21 @@ export default async function PayrollOverviewPage() {
   const onboarding = employees.filter((e) => employeePayrollTab(e) === "onboarding").length;
   const timesheets = workforce.timesheets;
   const pendingTs = timesheets.filter((t) => timesheetFilter(t) === "pending").length;
-  const approvedUnconsumed = timesheets.filter((t) => t.status === "approved" && !t.consumedByPayRunId).length;
+  const schedules =
+    dataMode() === "demo" ? (wf(db()).paySchedules ?? []).filter((s) => s.orgId === ctx.org.id) : [];
+  const tz = ctx.org.settings.timezone || "Australia/Sydney";
+  const today = zonedParts(new Date().toISOString(), tz).date;
   const runs =
     dataMode() === "demo" ? (wf(db()).payRuns ?? []).filter((p) => p.orgId === ctx.org.id) : [];
+  const period = suggestedPayPeriod(schedules[0], runs, timesheets, tz, today);
+  const periodSheets = period ? timesheets.filter((t) => inPayPeriod(t, period, tz)) : [];
+  const pendingInPeriod = periodSheets.filter((t) => timesheetFilter(t) === "pending").length;
+  const readySheets = periodSheets.filter((t) => t.status === "approved" && !t.consumedByPayRunId && !t.reservedByPayRunId);
+  const readyHours = readySheets.reduce((sum, t) => sum + timesheetHours(t), 0);
   const draftRuns = runs
     .filter((r) => r.status === "draft" || r.status === "calculated" || r.status === "needs_recalculation")
     .sort((a, b) => b.payDate.localeCompare(a.payDate));
   const needsRecalc = draftRuns.filter((r) => r.status === "needs_recalculation").length;
-  const draftNet = draftRuns.reduce((s, r) => s + r.totals.netCents, 0);
   const finalised = runs.filter((r) => r.status === "finalised").length;
   const connection = payrollConnectionSummary(getActivePayrollProvider());
 
@@ -68,7 +78,7 @@ export default async function PayrollOverviewPage() {
           <p className="text-sm font-medium tracking-wide text-primary">Payroll</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-navy">Payroll overview</h1>
           <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            {PAYROLL_WORKFLOW_STEPS.join(" → ")}. Finalise issues payslips; payment, STP, and super stay separate.
+            Approve this period’s timesheets, add a pay run, review each payslip, then finalise. Finalising issues payslips. Payment, STP, and super stay separate.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -84,44 +94,17 @@ export default async function PayrollOverviewPage() {
         </div>
       </header>
 
-      <ol className="mb-5 flex flex-wrap gap-1.5 text-[12px]" aria-label="Payroll workflow">
-        {PAYROLL_WORKFLOW_STEPS.map((step, i) => (
-          <li
-            key={step}
-            className="inline-flex items-center rounded-md border border-border bg-surface-subtle px-2 py-1 text-muted-foreground"
-          >
-            <span className="mr-1.5 tabular-nums text-foreground/70">{i + 1}</span>
-            {step}
-          </li>
-        ))}
-      </ol>
-
-      {pendingTs > 0 || needsRecalc > 0 || draftRuns.length > 0 ? (
-        <ExceptionStrip
-          href={needsRecalc || draftRuns.length ? "/employer/payroll/pay-runs?view=draft" : "/employer/payroll/timesheets?status=pending"}
-          linkLabel={needsRecalc ? "Recalculate" : draftRuns.length ? "Continue pay run" : "Review hours"}
-        >
-          <span className="font-medium">
-            {needsRecalc
-              ? `${needsRecalc} run${needsRecalc === 1 ? "" : "s"} need recalculation`
-              : pendingTs
-                ? `${pendingTs} pending timesheet${pendingTs === 1 ? "" : "s"}`
-                : `${aud(draftNet)} open`}
-          </span>
-          <span className="text-muted-foreground">
-            {" "}
-            ·{" "}
-            {needsRecalc
-              ? "Inputs changed — numbers are stale until recalculated"
-              : pendingTs
-                ? "Approve hours before calculate"
-                : `${draftRuns.length} draft · ${approvedUnconsumed} approved timesheet${approvedUnconsumed === 1 ? "" : "s"} ready`}
-          </span>
-          <Badge tone="outline" className="ml-2 align-middle">
-            Demo · not paid
-          </Badge>
-        </ExceptionStrip>
-      ) : null}
+      <PayrollFlowBanner
+        pendingInPeriod={period ? pendingInPeriod : pendingTs}
+        pendingOutside={period ? Math.max(0, pendingTs - pendingInPeriod) : 0}
+        readyCount={readySheets.length}
+        readyHours={readyHours}
+        periodLabel={period ? `${safeDateLabel(period.start)} – ${safeDateLabel(period.end)}` : undefined}
+        payDateLabel={period ? safeDateLabel(period.payDate) : undefined}
+        reviewHref="/employer/payroll/timesheets?status=pending"
+        usingWeeklyFallback={Boolean(period && !schedules[0])}
+        addHref={period ? addPayRunHref(period, schedules[0]?.id) : undefined}
+      />
 
       <MetricTileGrid>
         <MetricTile href="/employer/payroll/employees?tab=current" label="On payroll" value={current} sub="Current employees" />
@@ -151,7 +134,7 @@ export default async function PayrollOverviewPage() {
               {draftRuns.slice(0, 5).map((r) => (
                 <li key={r.id}>
                   <Link
-                    href="/employer/payroll/pay-runs"
+                    href={`/employer/payroll/pay-runs/${r.id}`}
                     className="flex flex-wrap items-center justify-between gap-3 py-3.5 transition-colors hover:bg-surface-subtle/80 sm:px-2"
                   >
                     <div className="min-w-0">
@@ -172,7 +155,7 @@ export default async function PayrollOverviewPage() {
           ) : (
             <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center">
               <p className="font-medium text-foreground">No open pay runs</p>
-              <p className="mt-1 text-sm text-muted-foreground">Choose a period on Pay runs after timesheets are approved.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Approve timesheets, then add a pay run for the period.</p>
               <Button asChild className="mt-4" size="sm">
                 <Link href="/employer/payroll/pay-runs">Open pay runs</Link>
               </Button>

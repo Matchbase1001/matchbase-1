@@ -1,42 +1,34 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Info, MoreVertical } from "lucide-react";
+import { ChevronLeft, ChevronRight, Info, MoreVertical } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db";
+import { db } from "@/server/demo/store";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
-import { TimesheetEmployerActions } from "@/components/workforce/actions";
+import { wf } from "@/server/services/workforce";
 import { CreateTimesheetButton } from "@/components/payroll/create-timesheet-dialog";
-import { TimesheetBulkApprove } from "@/components/payroll/timesheet-bulk-approve";
 import { TimesheetReviewFilters } from "@/components/payroll/timesheet-review-filters";
 import {
   formatHours,
-  periodLabel,
+  safeDateLabel,
   timesheetFilter,
   timesheetHours,
   type TimesheetFilter,
 } from "@/lib/payroll/display";
-import { weekMondayDate } from "@/lib/payroll/timesheet-week";
-import {
-  XeroFilterPill,
-  XeroPageHeader,
-  XeroPanel,
-  XeroStatusPill,
-} from "@/components/payroll/payroll-chrome";
+import { addPayRunHref, inPayPeriod, suggestedPayPeriod } from "@/lib/payroll/pay-period";
+import { timesheetSpanHours, weekDates, weekMondayDate } from "@/lib/payroll/timesheet-week";
+import { zonedParts } from "@/lib/workforce/intervals";
+import { PayrollFlowBanner } from "@/components/payroll/payroll-flow-banner";
+import { XeroPageHeader, XeroPanel, XeroStatusPill } from "@/components/payroll/payroll-chrome";
 import { AttendanceExceptionStrip } from "@/components/workforce/attendance-exception-strip";
 import { buildAttendanceExceptions } from "@/lib/workforce/attendance";
 import {
   buildTimesheetReviewHref,
-  compactVarianceSignal,
-  isBulkApproveEligible,
   parseTimesheetReviewQuery,
-  resolveScheduleContext,
   timesheetMatchesFilters,
-  timesheetReviewFlags,
 } from "@/lib/workforce/timesheet-review";
-import {
-  employerPayrollEmployeeHref,
-  employerScheduleHref,
-  employerTimesheetsHref,
-} from "@/lib/workforce/workplace-hrefs";
+import { employerPayrollEmployeeHref, employerTimesheetsHref } from "@/lib/workforce/workplace-hrefs";
+import type { Timesheet } from "@/lib/domain/workforce";
 
 export const metadata: Metadata = { title: "Timesheets · Payroll" };
 
@@ -50,6 +42,79 @@ const FILTERS: { id: TimesheetFilter; label: string }[] = [
   { id: "processed", label: "Processed" },
 ];
 
+type WeekSheetStatus = "pending" | "draft" | "approved" | "declined" | "processed";
+
+type WeekSheet = {
+  key: string;
+  employeeId: string;
+  name: string;
+  monday: string;
+  sunday: string;
+  hours: number;
+  status: WeekSheetStatus;
+  edited?: string;
+};
+
+const WEEK_STATUS_LABEL: Record<WeekSheetStatus, string> = {
+  pending: "Pending approval",
+  draft: "Draft",
+  approved: "Approved",
+  declined: "Declined",
+  processed: "Processed",
+};
+
+function weekStatusOf(sheets: Timesheet[]): WeekSheetStatus {
+  const buckets = sheets.map((t) => timesheetFilter(t));
+  if (buckets.includes("pending")) return "pending";
+  if (buckets.includes("draft")) return "draft";
+  if (buckets.includes("declined")) return "declined";
+  if (buckets.includes("approved")) return "approved";
+  return "processed";
+}
+
+function groupWeekSheets(
+  rows: Timesheet[],
+  nameFor: (employeeId: string) => string,
+  timeZone: string,
+): WeekSheet[] {
+  const groups = new Map<string, Timesheet[]>();
+  for (const t of rows) {
+    const monday = weekMondayDate(t.startsAt, t.timezone || timeZone);
+    const key = `${monday}\t${t.employeeId}`;
+    const list = groups.get(key) ?? [];
+    list.push(t);
+    groups.set(key, list);
+  }
+  return [...groups.entries()]
+    .map(([key, sheets]) => {
+      const monday = key.slice(0, key.indexOf("\t"));
+      const sunday = weekDates(monday)[6]!;
+      const employeeId = sheets[0]!.employeeId;
+      const status = weekStatusOf(sheets);
+      const edited = sheets.reduce((latest, t) => (t.updatedAt > latest ? t.updatedAt : latest), "");
+      return {
+        key,
+        employeeId,
+        name: nameFor(employeeId),
+        monday,
+        sunday,
+        hours: sheets.reduce((sum, t) => sum + timesheetSpanHours(t), 0),
+        status,
+        edited: status === "draft" && edited ? edited : undefined,
+      };
+    })
+    .sort((a, b) => b.monday.localeCompare(a.monday) || a.name.localeCompare(b.name));
+}
+
+function shiftIso(iso: string, days: number): string {
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function formatRangeLabel(fromIso: string, toIso: string): string {
   const a = new Date(`${fromIso.slice(0, 10)}T12:00:00`);
   const b = new Date(`${toIso.slice(0, 10)}T12:00:00`);
@@ -60,7 +125,32 @@ function formatRangeLabel(fromIso: string, toIso: string): string {
     month: "short",
     year: "numeric",
   });
-  return `${left} – ${right}`;
+  return `${left.replace(/,/g, "")} – ${right.replace(/,/g, "")}`;
+}
+
+function weekCaption(monday: string, sunday: string, edited?: string): string {
+  const left = new Date(`${monday}T12:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric" });
+  const right = new Date(`${sunday}T12:00:00`).toLocaleDateString("en-AU", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const range = `${left.replace(/,/g, "")} – ${right.replace(/,/g, "")}`;
+  if (!edited) return range;
+  const when = new Date(edited).toLocaleDateString("en-AU", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  return `${range} · Last edited ${when.replace(/,/g, "")}`;
+}
+
+function statusTone(status: WeekSheetStatus): "neutral" | "approved" | "pending" | "declined" {
+  if (status === "approved") return "approved";
+  if (status === "pending") return "pending";
+  if (status === "declined") return "declined";
+  return "neutral";
 }
 
 export default async function PayrollTimesheetsPage({
@@ -76,7 +166,50 @@ export default async function PayrollTimesheetsPage({
   const employees = workforce.employees.filter((e) => e.status !== "ended");
   const allRows = workforce.timesheets;
 
-  const filteredRows = allRows.filter((t) => timesheetMatchesFilters(t, { ...query, status: "all" }, tz));
+  const nameFor = (id: string) =>
+    employees.find((e) => e.id === id)?.fullName ??
+    workforce.employees.find((e) => e.id === id)?.fullName ??
+    "Employee";
+
+  const scopedRows = allRows.filter((t) =>
+    timesheetMatchesFilters(t, { ...query, status: "all", from: undefined, to: undefined }, tz),
+  );
+  const today = zonedParts(new Date().toISOString(), tz).date;
+  const earliestSheet = scopedRows
+    .map((t) => zonedParts(t.startsAt, t.timezone || tz).date)
+    .sort()[0];
+  const recentStart = shiftIso(today, -29);
+  const oldestShown = shiftIso(today, -89);
+  const windowFrom =
+    query.from ??
+    (earliestSheet && earliestSheet < recentStart && earliestSheet >= oldestShown ? earliestSheet : recentStart);
+  const windowTo = query.to ?? today;
+  const windowRows = scopedRows.filter((t) => {
+    const day = zonedParts(t.startsAt, t.timezone || tz).date;
+    return day >= windowFrom && day <= windowTo;
+  });
+  const allWeeks = groupWeekSheets(scopedRows, nameFor, tz);
+  const weeksInWindow = allWeeks.filter((week) => week.sunday >= windowFrom && week.monday <= windowTo);
+  const visibleWeeks =
+    query.status === "all" || query.status === "missing"
+      ? weeksInWindow
+      : weeksInWindow.filter((week) => week.status === query.status);
+
+  const spanDays = Math.max(
+    1,
+    Math.round(
+      (new Date(`${windowTo}T12:00:00`).getTime() - new Date(`${windowFrom}T12:00:00`).getTime()) / 86_400_000,
+    ) + 1,
+  );
+  const rangeQuery = { ...query, from: windowFrom, to: windowTo };
+  const prevHref = buildTimesheetReviewHref("/employer/payroll/timesheets", rangeQuery, {
+    from: shiftIso(windowFrom, -spanDays),
+    to: shiftIso(windowTo, -spanDays),
+  });
+  const nextHref = buildTimesheetReviewHref("/employer/payroll/timesheets", rangeQuery, {
+    from: shiftIso(windowFrom, spanDays),
+    to: shiftIso(windowTo, spanDays),
+  });
 
   const attendanceExceptions = buildAttendanceExceptions({
     orgId: ctx.org.id,
@@ -84,7 +217,7 @@ export default async function PayrollTimesheetsPage({
     events: workforce.attendanceEvents,
     corrections: workforce.attendanceCorrections,
     assignments: workforce.shiftAssignments,
-    timesheets: filteredRows,
+    timesheets: windowRows,
   });
 
   const missingExceptions = attendanceExceptions.filter((ex) => {
@@ -95,54 +228,30 @@ export default async function PayrollTimesheetsPage({
     return true;
   });
 
-  const pendingCorrections = workforce.attendanceCorrections.filter((c) => c.status === "pending");
-
   const counts = FILTERS.reduce(
     (acc, f) => {
-      if (f.id === "all") acc[f.id] = filteredRows.length;
+      if (f.id === "all") acc[f.id] = weeksInWindow.length;
       else if (f.id === "missing") acc[f.id] = missingExceptions.length;
-      else acc[f.id] = filteredRows.filter((t) => timesheetFilter(t) === f.id).length;
+      else acc[f.id] = weeksInWindow.filter((week) => week.status === f.id).length;
       return acc;
     },
     {} as Record<TimesheetFilter, number>,
   );
 
-  const visible =
-    query.status === "missing"
-      ? []
-      : filteredRows
-          .filter((t) => (query.status === "all" ? true : timesheetFilter(t) === query.status))
-          .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
-
-  const reviewMeta = visible.map((t) => {
-    const { assignment, comparison } = resolveScheduleContext(
-      t,
-      workforce.shiftAssignments,
-      workforce.shiftDemands,
-    );
-    const pendingCorrection = pendingCorrections.some(
-      (c) =>
-        c.employeeId === t.employeeId &&
-        (!c.relatedTimesheetId || c.relatedTimesheetId === t.id),
-    );
-    const flags = timesheetReviewFlags({ timesheet: t, comparison, pendingCorrection });
-    const bulkEligible = isBulkApproveEligible({ timesheet: t, comparison, pendingCorrection });
-    return { t, assignment, comparison, flags, bulkEligible };
-  });
-
-  const bulkIds = reviewMeta.filter((r) => r.bulkEligible).map((r) => r.t.id);
-
-  const sortedStarts = [...filteredRows].map((t) => t.startsAt).sort();
-  const sortedEnds = [...filteredRows].map((t) => t.endsAt).sort();
-  const rangeStart =
-    query.from ??
-    sortedStarts[0]?.slice(0, 10) ??
-    new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-  const rangeEnd =
-    query.to ?? sortedEnds[sortedEnds.length - 1]?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
-
   const workplaces = [...new Set(allRows.map((t) => t.workplaceLabel).filter(Boolean))].sort();
   const roles = [...new Set(allRows.map((t) => t.roleTitle).filter(Boolean))].sort();
+
+  const demo = dataMode() === "demo" ? wf(db()) : null;
+  const schedules = (demo?.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
+  const payRuns = (demo?.payRuns ?? []).filter((p) => p.orgId === ctx.org.id);
+  const schedule = schedules[0];
+  const period = suggestedPayPeriod(schedule, payRuns, allRows, tz, today);
+  const periodSheets = period ? allRows.filter((t) => inPayPeriod(t, period, tz)) : [];
+  const periodWeeks = period ? groupWeekSheets(periodSheets, nameFor, tz) : [];
+  const pendingInPeriod = periodWeeks.filter((week) => week.status === "pending").length;
+  const pendingOutside = Math.max(0, allWeeks.filter((week) => week.status === "pending").length - pendingInPeriod);
+  const readySheets = periodSheets.filter((t) => t.status === "approved" && !t.consumedByPayRunId && !t.reservedByPayRunId);
+  const readyHours = readySheets.reduce((sum, t) => sum + timesheetHours(t), 0);
 
   return (
     <>
@@ -156,22 +265,51 @@ export default async function PayrollTimesheetsPage({
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#dfe1e6] bg-[#f4f5f7] px-4 py-2.5 text-[13px] text-[#42526e] dark:border-border dark:bg-surface-subtle dark:text-muted-foreground">
-        <p>
-          Timesheets bridge schedule and payroll. Planned shifts ≠ worked punches ≠ approved pay.
-        </p>
-      </div>
+      <div className="-mx-4 bg-[#f4f5f7] px-4 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 dark:bg-transparent">
+      <PayrollFlowBanner
+        pendingInPeriod={period ? pendingInPeriod : counts.pending}
+        pendingOutside={period ? pendingOutside : 0}
+        readyCount={readySheets.length}
+        readyHours={readyHours}
+        periodLabel={period ? `${safeDateLabel(period.start)} – ${safeDateLabel(period.end)}` : undefined}
+        payDateLabel={period ? safeDateLabel(period.payDate) : undefined}
+        reviewHref={buildTimesheetReviewHref("/employer/payroll/timesheets", rangeQuery, { status: "pending" })}
+        usingWeeklyFallback={Boolean(period && !schedule)}
+        addHref={period ? addPayRunHref(period, schedule?.id) : undefined}
+      />
 
       <AttendanceExceptionStrip exceptions={attendanceExceptions} />
 
       <XeroPanel className="mb-4">
-        <div className="grid grid-cols-2 divide-x divide-[#dfe1e6] sm:grid-cols-4 dark:divide-border">
-          <div className="px-5 py-4">
+        <div className="grid grid-cols-2 divide-[#dfe1e6] sm:grid-cols-[minmax(22rem,1.6fr)_repeat(3,minmax(0,1fr))] sm:divide-x dark:divide-border">
+          <div className="px-4 py-4">
             <p className="text-[13px] text-[#6b7785]">Date range</p>
-            <p className="mt-1 inline-flex items-center gap-1.5 text-[15px] font-medium text-[#172b4d] dark:text-foreground">
-              {formatRangeLabel(rangeStart, rangeEnd)}
-              <Info className="size-3.5 text-[#6b7785]" aria-hidden />
-            </p>
+            <div className="mt-1 flex items-center gap-1">
+              <Link
+                href={prevHref}
+                aria-label="Previous date range"
+                className="rounded-md p-1 text-[#42526e] hover:bg-[#f4f5f7] dark:text-muted-foreground dark:hover:bg-surface-subtle"
+              >
+                <ChevronLeft className="size-4" />
+              </Link>
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-[#dfe1e6] bg-white px-3 py-1.5 text-[14px] font-medium whitespace-nowrap text-[#172b4d] dark:border-border dark:bg-surface dark:text-foreground">
+                {formatRangeLabel(windowFrom, windowTo)}
+                <Info className="size-3.5 text-[#6b7785]" aria-hidden />
+              </span>
+              {windowTo >= today ? (
+                <span className="rounded-md p-1 text-[#c1c7d0]" aria-hidden>
+                  <ChevronRight className="size-4" />
+                </span>
+              ) : (
+                <Link
+                  href={nextHref}
+                  aria-label="Next date range"
+                  className="rounded-md p-1 text-[#42526e] hover:bg-[#f4f5f7] dark:text-muted-foreground dark:hover:bg-surface-subtle"
+                >
+                  <ChevronRight className="size-4" />
+                </Link>
+              )}
+            </div>
           </div>
           <div className="px-5 py-4">
             <p className="text-[13px] text-[#6b7785]">Pending Approval</p>
@@ -202,22 +340,24 @@ export default async function PayrollTimesheetsPage({
       />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {FILTERS.map((f) => (
-          <XeroFilterPill
-            key={f.id}
-            href={buildTimesheetReviewHref("/employer/payroll/timesheets", query, { status: f.id })}
-            active={query.status === f.id}
-          >
-            {f.id === "all" ? f.label : `${f.label} (${counts[f.id]})`}
-          </XeroFilterPill>
-        ))}
+        {FILTERS.map((f) => {
+          const active = query.status === f.id;
+          return (
+            <Link
+              key={f.id}
+              href={buildTimesheetReviewHref("/employer/payroll/timesheets", rangeQuery, { status: f.id })}
+              aria-current={active ? "page" : undefined}
+              className={
+                active
+                  ? "inline-flex h-8 items-center rounded-md bg-[#0052cc] px-3 text-[13px] font-medium text-white"
+                  : "inline-flex h-8 items-center rounded-md bg-white px-3 text-[13px] font-medium text-[#172b4d] shadow-sm hover:bg-[#fafbfc] dark:bg-surface dark:text-foreground dark:hover:bg-surface-subtle"
+              }
+            >
+              {f.id === "all" ? f.label : `${f.label} (${counts[f.id]})`}
+            </Link>
+          );
+        })}
       </div>
-
-      {bulkIds.length > 0 && query.status !== "missing" ? (
-        <div className="mb-3">
-          <TimesheetBulkApprove timesheetIds={bulkIds} canApprove />
-        </div>
-      ) : null}
 
       <XeroPanel>
         {query.status === "missing" ? (
@@ -267,125 +407,46 @@ export default async function PayrollTimesheetsPage({
               ))}
             </ul>
           )
-        ) : !reviewMeta.length ? (
+        ) : !visibleWeeks.length ? (
           <div className="px-4 py-10 text-center">
             <p className="text-[15px] font-medium text-[#172b4d] dark:text-foreground">
               No timesheets match these filters
             </p>
             <p className="mt-1 text-[14px] text-[#6b7785]">
-              Adjust the period or filters, or create a timesheet for an employee.
+              Move the date range, or create a timesheet for an employee.
             </p>
           </div>
         ) : (
           <ul className="divide-y divide-[#ebecf0] dark:divide-border">
-            {reviewMeta.map(({ t, assignment, comparison, flags, bulkEligible }) => {
-              const emp =
-                employees.find((e) => e.id === t.employeeId) ??
-                workforce.employees.find((e) => e.id === t.employeeId);
-              const bucket = timesheetFilter(t);
-              const statusLabel =
-                bucket === "processed"
-                  ? "Processed"
-                  : bucket === "pending"
-                    ? "Pending approval"
-                    : bucket === "declined"
-                      ? "Returned"
-                      : t.status === "approved"
-                        ? "Approved"
-                        : "Draft";
-              const week = weekMondayDate(t.startsAt, t.timezone || tz);
-              const href = employerTimesheetsHref({ employeeId: t.employeeId, week, timesheetId: t.id });
-              const variance = compactVarianceSignal(comparison);
-              const shiftHref =
-                t.shiftId || assignment
-                  ? employerScheduleHref({
-                      shiftId: t.shiftId ?? assignment?.shiftId,
-                      assignmentId: assignment?.id,
-                      employeeId: t.employeeId,
-                      week,
-                    })
-                  : undefined;
-
+            {visibleWeeks.map((week) => {
+              const href = employerTimesheetsHref({ employeeId: week.employeeId, week: week.monday });
               return (
-                <li
-                  key={t.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-[#fafbfc] dark:hover:bg-surface-subtle"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        href={href}
-                        className="text-[15px] font-semibold text-[#172b4d] hover:text-[#0052cc] dark:text-foreground dark:hover:text-primary"
-                      >
-                        {emp?.fullName ?? t.employeeId}
-                      </Link>
-                      <XeroStatusPill>{statusLabel}</XeroStatusPill>
-                      {t.source === "roster" ? <XeroStatusPill>From roster</XeroStatusPill> : null}
-                      {bulkEligible ? <XeroStatusPill>Clean</XeroStatusPill> : null}
-                      {flags.slice(0, 2).map((f) => (
-                        <XeroStatusPill key={f}>
-                          {f === "schedule_variance"
-                            ? "Variance"
-                            : f === "needs_re_review"
-                              ? "Re-review"
-                              : f === "pending_correction"
-                                ? "Correction"
-                                : f === "unrostered"
-                                  ? "Unrostered"
-                                  : "Returned"}
-                        </XeroStatusPill>
-                      ))}
+                <li key={week.key}>
+                  <Link
+                    href={href}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-[#fafbfc] dark:hover:bg-surface-subtle"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[15px] font-semibold text-[#172b4d] dark:text-foreground">{week.name}</span>
+                        <XeroStatusPill tone={statusTone(week.status)}>{WEEK_STATUS_LABEL[week.status]}</XeroStatusPill>
+                      </div>
+                      <p className="mt-0.5 text-[13px] text-[#6b7785]">{weekCaption(week.monday, week.sunday, week.edited)}</p>
                     </div>
-                    <p className="mt-0.5 text-[14px] text-[#172b4d] dark:text-foreground">
-                      <Link href={href} className="hover:underline">
-                        {periodLabel(t.startsAt, t.endsAt)}
-                      </Link>
-                      {variance ? (
-                        <span className="ml-2 text-[13px] text-[#6b7785]">{variance}</span>
-                      ) : null}
-                    </p>
-                    <p className="text-[13px] text-[#6b7785]">
-                      {t.workplaceLabel} · {t.roleTitle}
-                      {t.lastApprovalSnapshot ? " · Prior approval revoked" : ""}
-                      {` · Updated ${t.updatedAt.slice(0, 10)}`}
-                    </p>
-                    <div className="mt-1 flex flex-wrap gap-3 text-[12px]">
-                      <Link
-                        href={employerPayrollEmployeeHref(t.employeeId)}
-                        className="font-medium text-[#0052cc] hover:underline"
-                      >
-                        Employee
-                      </Link>
-                      {shiftHref ? (
-                        <Link href={shiftHref} className="font-medium text-[#0052cc] hover:underline">
-                          Shift
-                        </Link>
-                      ) : null}
+                    <div className="flex items-center gap-4">
+                      <span className="text-[15px] font-medium text-[#172b4d] tabular-nums dark:text-foreground">
+                        {formatHours(week.hours)}
+                      </span>
+                      <MoreVertical className="size-5 text-[#6b7785]" aria-hidden />
                     </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Link
-                      href={href}
-                      className="text-[15px] font-medium text-[#172b4d] tabular-nums dark:text-foreground"
-                    >
-                      {formatHours(timesheetHours(t))}
-                    </Link>
-                    {/* Exceptions get inline review; clean submitted also keep one-tap approve. */}
-                    <TimesheetEmployerActions timesheetId={t.id} status={t.status} />
-                    <Link
-                      href={href}
-                      className="rounded p-1 text-[#6b7785] hover:bg-[#ebecf0]"
-                      aria-label="Open timesheet"
-                    >
-                      <MoreVertical className="size-5" />
-                    </Link>
-                  </div>
+                  </Link>
                 </li>
               );
             })}
           </ul>
         )}
       </XeroPanel>
+      </div>
     </>
   );
 }

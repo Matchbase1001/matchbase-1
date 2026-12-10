@@ -35,7 +35,7 @@ export function MoveToCurrentButton({
         type="button"
         disabled={pending}
         onClick={move}
-        className="rounded-md bg-[#0052cc] px-2.5 py-1.5 text-[13px] font-medium text-white hover:bg-[#0747a6] disabled:opacity-60 dark:bg-primary"
+        className="whitespace-nowrap rounded-md bg-[#0052cc] px-2.5 py-1.5 text-[13px] font-medium text-white hover:bg-[#0747a6] disabled:opacity-60 dark:bg-primary"
       >
         {pending ? "Moving…" : "Move to Current"}
       </button>

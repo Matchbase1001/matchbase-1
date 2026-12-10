@@ -16,8 +16,17 @@ import {
 } from "@/lib/payroll/timesheet-week";
 import { XeroStatusPill } from "@/components/payroll/payroll-chrome";
 import { saveWeeklyTimesheet } from "@/server/actions/workforce";
+import { payableFromWorkedMinutes } from "@/lib/workforce/award-breaks";
+import { breakPolicyNote, resolveWorkplaceIndustry, workplaceIndustryById } from "@/lib/workforce/industry-awards";
+import type { InstrumentConfirmation } from "@/lib/domain/workforce";
 
 type Line = { key: string; rate: string; days: number[] };
+
+function formatBreakMinutes(minutes: number): string {
+  if (minutes <= 0) return "—";
+  if (minutes % 60 === 0) return formatDurationTotal(minutes / 60, "decimal");
+  return `${minutes} min`;
+}
 
 function emptyLine(): Line {
   return { key: `L${Math.random().toString(36).slice(2, 9)}`, rate: "", days: [0, 0, 0, 0, 0, 0, 0] };
@@ -103,12 +112,21 @@ export function TimesheetWeekView({
   canApprove = false,
   canOwnerException = false,
   backHref = "/employer/payroll/timesheets",
+  confirmation = null,
+  workplaceIndustryId = null,
+  industryLabel = null,
+  unpaidMealMinutes = null,
 }: {
   employeeId: string;
   employeeName: string;
   statusLabel: string;
   approvedLine?: string;
   grid: WeekGrid;
+  /** Confirmed instrument for this person. A different confirmed arrangement is not replaced by the workplace industry. */
+  confirmation?: InstrumentConfirmation | null;
+  workplaceIndustryId?: string | null;
+  industryLabel?: string | null;
+  unpaidMealMinutes?: number | null;
   /** Processed / locked weeks stay view-only. */
   readOnly?: boolean;
   /** Server-enforced timesheets:approve — create-only users never see Approve. */
@@ -131,6 +149,42 @@ export function TimesheetWeekView({
     [lines],
   );
   const grandTotal = useMemo(() => rowTotals.reduce((s, n) => s + n, 0), [rowTotals]);
+  const workplaceIndustry = useMemo(
+    () => resolveWorkplaceIndustry({ industry: industryLabel, settings: { workplaceIndustryId } }),
+    [industryLabel, workplaceIndustryId],
+  );
+  const dayPay = useMemo(
+    () =>
+      grid.dates.map((date, i) => {
+        const workedMinutes = Math.round(lines.reduce((sum, line) => sum + Math.max(0, line.days[i] ?? 0), 0) * 60);
+        return {
+          workedMinutes,
+          ...payableFromWorkedMinutes({
+            workedMinutes,
+            confirmation,
+            onDate: date,
+            workplaceIndustry,
+            unpaidMealMinutes,
+          }),
+        };
+      }),
+    [lines, grid.dates, confirmation, workplaceIndustry, unpaidMealMinutes],
+  );
+  const awardApplies = dayPay.some((day) => day.applied);
+  const payableHours = dayPay.reduce((sum, day) => sum + day.payableMinutes, 0) / 60;
+  const unpaidHours = dayPay.reduce((sum, day) => sum + day.unpaidMinutes, 0) / 60;
+  const paidRestHours = dayPay.reduce((sum, day) => sum + day.paidMinutes, 0) / 60;
+  const breakBasis = dayPay.find((day) => day.workedMinutes > 0 && !day.applied)?.summary;
+  const confirmedRetail =
+    confirmation?.reviewStatus === "confirmed" && confirmation.awardCode === "MA000004" && !confirmation.shiftwork;
+  const policyNote =
+    grandTotal > 0
+      ? breakPolicyNote({
+          industry: awardApplies ? (confirmedRetail ? workplaceIndustryById("retail") : workplaceIndustry) : null,
+          mealMinutes: unpaidMealMinutes,
+          blockedReason: awardApplies ? null : breakBasis,
+        })
+      : null;
   const rateSummary = useMemo(() => {
     const map = new Map<string, number>();
     for (const l of lines) {
@@ -213,7 +267,19 @@ export function TimesheetWeekView({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-[16px] font-semibold text-[#172b4d] dark:text-foreground">{employeeName}</p>
-              <XeroStatusPill>{statusLabel}</XeroStatusPill>
+              <XeroStatusPill
+                tone={
+                  statusLabel === "Approved"
+                    ? "approved"
+                    : statusLabel === "Pending approval"
+                      ? "pending"
+                      : statusLabel === "Declined" || statusLabel === "Returned"
+                        ? "declined"
+                        : "neutral"
+                }
+              >
+                {statusLabel}
+              </XeroStatusPill>
             </div>
             {approvedLine ? <p className="mt-0.5 text-[13px] text-[#6b7785]">{approvedLine}</p> : null}
           </div>
@@ -263,7 +329,7 @@ export function TimesheetWeekView({
                     {d.label} {d.dayNum}
                   </th>
                 ))}
-                <th className="px-3 py-3 text-right font-medium">Total</th>
+                <th className="px-3 py-3 text-right font-medium whitespace-nowrap">Total</th>
                 <th className="w-10" />
               </tr>
             </thead>
@@ -295,12 +361,12 @@ export function TimesheetWeekView({
                         disabled={locked}
                         hours={h}
                         format={format}
-                        ariaLabel={`${grid.dayHeaders[i]?.label} hours`}
+                        ariaLabel={`${grid.dayHeaders[i]?.label} hours at work`}
                         onCommit={(raw) => setDay(line.key, i, raw)}
                       />
                     </td>
                   ))}
-                  <td className="px-3 py-2 text-right font-medium tabular-nums text-[#172b4d] dark:text-foreground">
+                  <td className="px-3 py-2 text-right font-medium whitespace-nowrap tabular-nums text-[#172b4d] dark:text-foreground">
                     {formatDurationTotal(rowTotals[rowIdx] ?? 0, format)}
                   </td>
                   <td className="px-1 py-2">
@@ -327,9 +393,43 @@ export function TimesheetWeekView({
                     {formatDurationTotal(h, format)}
                   </td>
                 ))}
-                <td className="px-3 py-3 text-right text-[16px] font-semibold tabular-nums">{formatDurationTotal(grandTotal, format)}</td>
+                <td className="px-3 py-3 text-right text-[16px] font-semibold whitespace-nowrap tabular-nums">{formatDurationTotal(grandTotal, format)}</td>
                 <td />
               </tr>
+              {awardApplies && grandTotal > 0 ? (
+                <>
+                  <tr className="border-t border-[#dfe1e6] text-[#42526e] dark:border-border dark:text-muted-foreground">
+                    <td className="px-3 py-2 text-[13px]">Unpaid meal</td>
+                    {dayPay.map((day, i) => (
+                      <td key={i} className="px-1 py-2 text-center text-[13px] tabular-nums">
+                        {formatBreakMinutes(day.unpaidMinutes)}
+                      </td>
+                    ))}
+                    <td className="px-3 py-2 text-right text-[13px] whitespace-nowrap tabular-nums">{formatBreakMinutes(Math.round(unpaidHours * 60))}</td>
+                    <td />
+                  </tr>
+                  <tr className="text-[#42526e] dark:text-muted-foreground">
+                    <td className="px-3 py-2 text-[13px]">Paid rest (kept)</td>
+                    {dayPay.map((day, i) => (
+                      <td key={i} className="px-1 py-2 text-center text-[13px] tabular-nums">
+                        {formatBreakMinutes(day.paidMinutes)}
+                      </td>
+                    ))}
+                    <td className="px-3 py-2 text-right text-[13px] whitespace-nowrap tabular-nums">{formatBreakMinutes(Math.round(paidRestHours * 60))}</td>
+                    <td />
+                  </tr>
+                  <tr className="bg-[#f4f5f7] font-medium text-[#172b4d] dark:bg-neutral-bg dark:text-foreground">
+                    <td className="px-3 py-3">Payable hours</td>
+                    {dayPay.map((day, i) => (
+                      <td key={i} className="px-1 py-3 text-center tabular-nums">
+                        {day.workedMinutes > 0 ? formatDurationTotal(day.payableMinutes / 60, format) : "—"}
+                      </td>
+                    ))}
+                    <td className="px-3 py-3 text-right text-[16px] font-semibold whitespace-nowrap tabular-nums">{formatDurationTotal(payableHours, format)}</td>
+                    <td />
+                  </tr>
+                </>
+              ) : null}
             </tbody>
           </table>
         </div>
@@ -347,6 +447,16 @@ export function TimesheetWeekView({
         ) : null}
       </div>
 
+      {policyNote ? (
+        <p className="mt-4 max-w-3xl text-[13px] leading-5 text-[#42526e] dark:text-muted-foreground">
+          {policyNote}
+          {awardApplies ? null : " Payable hours stay equal to the hours entered."}{" "}
+          <Link href="/employer/payroll/settings" className="font-medium text-[#0052cc] hover:underline dark:text-primary">
+            Payroll settings
+          </Link>
+        </p>
+      ) : null}
+
       <div className="mt-6 flex justify-end">
         <div className="w-full max-w-sm space-y-2 text-[14px]">
           {rateSummary.map(([rate, hours]) => (
@@ -355,10 +465,18 @@ export function TimesheetWeekView({
               <span className="tabular-nums">{formatDurationTotal(hours, format)}</span>
             </div>
           ))}
+          {awardApplies && unpaidHours > 0 ? (
+            <div className="flex justify-between gap-4 text-[#42526e] dark:text-muted-foreground">
+              <span>Unpaid meal</span>
+              <span className="tabular-nums">− {formatBreakMinutes(Math.round(unpaidHours * 60))}</span>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between gap-4 rounded-md bg-[#f4f5f7] px-4 py-3 dark:bg-neutral-bg">
-            <span className="font-medium text-[#172b4d] dark:text-foreground">Pay period total</span>
+            <span className="font-medium text-[#172b4d] dark:text-foreground">
+              {awardApplies && grandTotal > 0 ? "Payable hours" : "Pay period total"}
+            </span>
             <span className="text-[22px] font-semibold tabular-nums text-[#172b4d] dark:text-foreground">
-              {formatDurationTotal(grandTotal, format)}
+              {formatDurationTotal(awardApplies && grandTotal > 0 ? payableHours : grandTotal, format)}
             </span>
           </div>
         </div>

@@ -1,12 +1,16 @@
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DateField } from "@/components/ui/date-field";
 
 const fieldBase =
   "w-full rounded-md border border-border bg-surface px-3 text-sm text-foreground shadow-xs transition-colors placeholder:text-muted-foreground/80 hover:border-border-strong focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary/30 disabled:cursor-not-allowed disabled:opacity-60 aria-invalid:border-danger-fg";
 
-export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cn(fieldBase, "h-9", className)} {...props} />;
+export function Input({ className, type, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  if (type === "date") {
+    return <DateField className={cn(fieldBase, "h-9", className)} {...props} />;
+  }
+  return <input type={type} className={cn(fieldBase, "h-9", className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {

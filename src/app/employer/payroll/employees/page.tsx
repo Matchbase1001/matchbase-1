@@ -80,7 +80,7 @@ export default async function PayrollEmployeesPage({
       <XeroPanel>
         <div className="flex flex-wrap items-center gap-3 border-b border-[#dfe1e6] p-4 dark:border-border">
           <XeroSearch action="/employer/payroll/employees" defaultValue={q ?? ""} hidden={{ tab }} />
-          <XeroGhostButton href="/employer/payroll/employees">Invite to Matchbase</XeroGhostButton>
+          <XeroGhostButton href="/employer/payroll/employees/new?mode=invite">Invite to Matchbase</XeroGhostButton>
           <XeroGhostButton href="/employer/payroll/settings">Update pay rates</XeroGhostButton>
         </div>
 
@@ -88,23 +88,23 @@ export default async function PayrollEmployeesPage({
           <p className="px-4 py-10 text-center text-[15px] text-[#6b7785]">No {tab} employees.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-left text-[14px]">
+            <table className="w-full table-fixed text-left text-[14px]">
               <thead>
                 <tr className="border-b border-[#dfe1e6] text-[#6b7785] dark:border-border dark:text-muted-foreground">
                   <th className="w-10 px-4 py-3 font-normal">
                     <span className="sr-only">Select</span>
                   </th>
-                  <th className="px-3 py-3 font-medium">
+                  <th className="w-[12%] px-3 py-3 font-medium">
                     <span className="inline-flex items-center gap-1">
                       First name <ArrowUp className="size-3.5" aria-hidden />
                     </span>
                   </th>
-                  <th className="px-3 py-3 font-medium">Last name</th>
+                  <th className="w-[12%] px-3 py-3 font-medium">Last name</th>
                   <th className="px-3 py-3 font-medium">Email</th>
-                  <th className="px-3 py-3 font-medium">Employee group</th>
-                  <th className="px-3 py-3 font-medium">Pay frequency</th>
-                  <th className="px-3 py-3 font-medium">Next payment date</th>
-                  <th className="px-3 py-3 font-medium">Action required</th>
+                  <th className="w-[11%] px-3 py-3 font-medium">Employee group</th>
+                  <th className="w-[12%] px-3 py-3 font-medium">Pay frequency</th>
+                  <th className="w-[15%] px-3 py-3 font-medium">Next payment date</th>
+                  <th className="w-[9.5rem] px-3 py-3 font-medium">Action required</th>
                 </tr>
               </thead>
               <tbody>
@@ -125,11 +125,11 @@ export default async function PayrollEmployeesPage({
                       </Link>
                       </td>
                       <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{lastName || ""}</td>
-                      <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{e.email || ""}</td>
+                      <td className="truncate px-3 py-3 text-[#172b4d] dark:text-foreground" title={e.email || undefined}>{e.email || ""}</td>
                       <td className="px-3 py-3 text-[#6b7785]" />
                       <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{payFrequencyLabel(schedule)}</td>
                       <td className="px-3 py-3 text-[#172b4d] tabular-nums dark:text-foreground">{fmtPayDate(nextPaymentDate(schedule, runs))}</td>
-                      <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">
+                      <td className="px-3 py-3 whitespace-normal text-[#172b4d] dark:text-foreground">
                         {tab === "onboarding" && (e.status === "onboarding" || e.status === "pending") ? (
                           <MoveToCurrentButton employeeId={e.id} employeeName={e.fullName} variant="compact" />
                         ) : (

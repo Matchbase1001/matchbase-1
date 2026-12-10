@@ -25,9 +25,7 @@ export function PayrollSettingsHelpBanner({ hidden }: { hidden: boolean }) {
         <Settings2 className="size-9 text-[#0052cc]" />
       </div>
       <p className="min-w-0 flex-1 pr-16 text-[14px] leading-relaxed text-[#42526e] dark:text-muted-foreground">
-        Add bank details, accounts, pay frequencies &amp; pay items via the tabs below. You can also set up your
-        superannuation funds too. There are plenty of handy tips in the{" "}
-        <span className="font-medium text-[#0052cc] dark:text-primary">help guide for Payroll</span>.
+        Add bank details, accounts, pay frequencies, pay items, and superannuation funds from the tabs below.
       </p>
       <button
         type="button"
