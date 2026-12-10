@@ -33,16 +33,8 @@ export async function storeDocument(file: File, scope: { orgId: string }): Promi
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!spec.magic.every((b, i) => bytes[i] === b)) throw new UploadError("The file content doesn't match its type.");
   const storageKey = `${scope.orgId}/${newId("doc")}.${spec.ext}`;
-  const full = path.join(root(), storageKey);
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, bytes);
   const fileName = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || `document.${spec.ext}`;
-  try {
-    await rememberRemoteFile(storageKey, file.type, bytes);
-  } catch (err) {
-    deleteStoredDocument(storageKey);
-    throw err;
-  }
+  await keepFile(storageKey, file.type, bytes);
   return { storageKey, mimeType: file.type, sizeBytes: file.size, fileName };
 }
 
@@ -125,9 +117,7 @@ function looksLikeImage(file: File): boolean {
 function savePhoto(ownerId: string, ext: PhotoExt, bytes: Uint8Array): { storageKey: string; mimeType: PhotoMime; sizeBytes: number } {
   const mimeType: PhotoMime = ext === "jpg" ? "image/jpeg" : ext === "png" ? "image/png" : "image/webp";
   const storageKey = `${ownerId}/${newId("photo")}.${ext}`;
-  const full = path.join(root(), storageKey);
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, bytes);
+  if (dataMode() !== "supabase") writeLocalFile(storageKey, bytes);
   return { storageKey, mimeType, sizeBytes: bytes.byteLength };
 }
 
@@ -246,16 +236,8 @@ export async function storeQualificationEvidence(file: File, ownerId: string): P
     throw new UploadError("Upload a PDF or a screenshot (PNG, JPEG, or WEBP).");
   }
   const storageKey = `${ownerId}/${newId("qual")}.${ext}`;
-  const full = path.join(root(), storageKey);
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, bytes);
   const fileName = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || `qualification.${ext}`;
-  try {
-    await rememberRemoteFile(storageKey, mimeType, bytes);
-  } catch (err) {
-    deleteStoredDocument(storageKey);
-    throw err;
-  }
+  await keepFile(storageKey, mimeType, bytes);
   return { storageKey, mimeType, sizeBytes: bytes.byteLength, fileName };
 }
 
@@ -289,21 +271,21 @@ export async function removeStoredFile(storageKey: string): Promise<void> {
   await removeRemoteFile(storageKey);
 }
 
-/** Copies a privately stored file into another scope (for example, onto an application). */
-export function copyStoredDocument(fromKey: string, scope: { orgId: string }): { storageKey: string; mimeType: string; sizeBytes: number } | null {
+/** Copies a privately stored file into another scope (for example, onto an application). Reads the local disk, then the shared store used for Google accounts. */
+export async function copyStoredDocument(fromKey: string, scope: { orgId: string }): Promise<{ storageKey: string; mimeType: string; sizeBytes: number } | null> {
   if (!DOC_KEY.test(fromKey)) return null;
-  const bytes = readDocument(fromKey);
+  const bytes = await readStoredFile(fromKey);
   if (!bytes) return null;
   const ext = fromKey.endsWith(".docx") ? "docx" : "pdf";
+  const mimeType = ext === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf";
   const storageKey = `${scope.orgId}/${newId("doc")}.${ext}`;
-  const full = path.join(root(), storageKey);
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, bytes);
-  return {
-    storageKey,
-    mimeType: ext === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf",
-    sizeBytes: bytes.length,
-  };
+  try {
+    await keepFile(storageKey, mimeType, bytes);
+  } catch {
+    deleteStoredDocument(storageKey);
+    return null;
+  }
+  return { storageKey, mimeType, sizeBytes: bytes.length };
 }
 
 function safeUploadName(name: string, fallback: string): string {
@@ -393,6 +375,21 @@ async function finishPhoto(
 
 const DOCUMENT_BUCKET = "application-documents";
 const IMAGE_BUCKET = "chat-attachments";
+
+function writeLocalFile(storageKey: string, bytes: Uint8Array | Buffer): void {
+  const full = path.join(root(), storageKey);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, bytes);
+}
+
+/** Practice accounts keep the file on disk. Google accounts keep it in the shared store, because the live server disk cannot be written. */
+async function keepFile(storageKey: string, mimeType: string, bytes: Uint8Array | Buffer): Promise<void> {
+  if (dataMode() === "supabase") {
+    await rememberRemoteFile(storageKey, mimeType, bytes);
+    return;
+  }
+  writeLocalFile(storageKey, bytes);
+}
 
 /** Copies a profile or qualification file off the temporary server disk. */
 async function rememberRemoteFile(storageKey: string, mimeType: string, bytes: Uint8Array | Buffer): Promise<void> {

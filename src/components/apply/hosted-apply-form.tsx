@@ -10,7 +10,7 @@ import { Field, Input } from "@/components/ui/form-controls";
 import { Checkbox } from "@/components/ui/primitives";
 import { CopyButton } from "@/components/ui/copy-button";
 import { brand } from "@/config/brand";
-import { QuestionFields } from "./question-fields";
+import { QuestionFields, type ProfileResumeChoice } from "./question-fields";
 
 type Done = { statusUrl?: string; questionsAsked: number };
 
@@ -27,6 +27,7 @@ export function HostedApplyForm({
   siteUrl,
   mode = "public",
   initialAnswers = {},
+  savedResume = null,
   journey,
   onSuccess,
 }: {
@@ -38,6 +39,8 @@ export function HostedApplyForm({
   siteUrl: string;
   mode?: "public" | "profile";
   initialAnswers?: Record<string, AnswerValue>;
+  /** Resume stored on the signed-in candidate's profile. Used only in profile mode. */
+  savedResume?: { fileName: string } | null;
   /** Private beta confirmation. Shown only after the application is saved. */
   journey?: { jobTitle: string };
   onSuccess?: () => void;
@@ -47,6 +50,7 @@ export function HostedApplyForm({
   const [consent, setConsent] = useState(false);
   const [followUps, setFollowUps] = useState(true);
   const [file, setFile] = useState<File | null>(null);
+  const [resumeChoice, setResumeChoice] = useState<ProfileResumeChoice>(mode === "profile" && savedResume?.fileName ? "saved" : "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
@@ -59,7 +63,12 @@ export function HostedApplyForm({
     fd.set("jobId", jobId);
     fd.set("answers", JSON.stringify(answers));
     if (source) fd.set("source", source);
-    if (file) fd.set("file", file);
+    if (mode === "profile") {
+      fd.set("resumeChoice", resumeChoice);
+      if (resumeChoice === "upload" && file) fd.set("file", file);
+    } else if (file) {
+      fd.set("file", file);
+    }
     if (mode === "public") {
       fd.set("fullName", contact.fullName);
       fd.set("email", contact.email);
@@ -173,7 +182,21 @@ export function HostedApplyForm({
           errors={errors}
           disabled={pending}
           fileName={file?.name}
-          onFile={setFile}
+          onFile={(next) => {
+            setFile(next);
+            if (mode !== "profile") return;
+            setResumeChoice(next ? "upload" : savedResume?.fileName ? "saved" : "");
+          }}
+          savedResume={mode === "profile" ? savedResume : undefined}
+          resumeChoice={resumeChoice}
+          onResumeChoice={
+            mode === "profile"
+              ? (choice) => {
+                  setResumeChoice(choice);
+                  if (choice !== "upload") setFile(null);
+                }
+              : undefined
+          }
           fromProfile={mode === "profile" ? Object.keys(initialAnswers).filter((id) => !blankAnswer(initialAnswers[id])) : []}
         />
       </section>

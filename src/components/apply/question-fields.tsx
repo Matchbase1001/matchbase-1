@@ -1,13 +1,18 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { Upload } from "lucide-react";
 import type { AnswerValue, ApplicationQuestion, WeeklyAvailability } from "@/lib/domain/types";
 import { emptyAvailability, inputToMinutes } from "@/lib/domain/time";
 import { visibleQuestions } from "@/lib/forms/questions";
-import { Field, Input, Textarea } from "@/components/ui/form-controls";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
 import { Checkbox } from "@/components/ui/primitives";
 import { AvailabilityEditor } from "@/components/candidate/availability-editor";
 import { cn } from "@/lib/utils";
+
+/** Which resume a signed-in candidate is attaching. Empty means none chosen yet. */
+export type ProfileResumeChoice = "" | "saved" | "upload";
 
 /** Renders a job's application questions with conditional logic applied live. */
 export function QuestionFields({
@@ -18,6 +23,9 @@ export function QuestionFields({
   disabled,
   fileName,
   onFile,
+  savedResume,
+  resumeChoice,
+  onResumeChoice,
   fromProfile = [],
 }: {
   questions: ApplicationQuestion[];
@@ -27,6 +35,10 @@ export function QuestionFields({
   disabled?: boolean;
   fileName?: string;
   onFile?: (file: File | null) => void;
+  /** Resume already stored on the signed-in candidate's profile. Null when they have none. Omit on the public form. */
+  savedResume?: { fileName: string } | null;
+  resumeChoice?: ProfileResumeChoice;
+  onResumeChoice?: (choice: ProfileResumeChoice) => void;
   /** Question ids filled from the saved profile. The candidate can still change them. */
   fromProfile?: string[];
 }) {
@@ -146,6 +158,33 @@ export function QuestionFields({
           }
           case "file":
             if (!onFile) return null;
+            if (onResumeChoice) {
+              return (
+                <Field
+                  key={q.id}
+                  label={q.label}
+                  htmlFor={id}
+                  required={q.required}
+                  error={error}
+                  hint={
+                    <>
+                      PDF or DOCX, up to 5 MB. Stored privately and only shared with this employer. {resumeChoice === "saved" ? <ProfileNote /> : profileNote}
+                    </>
+                  }
+                >
+                  <ResumeSourcePicker
+                    id={id}
+                    savedFileName={savedResume?.fileName ?? null}
+                    uploadedName={fileName}
+                    choice={resumeChoice ?? ""}
+                    disabled={disabled}
+                    invalid={!!error}
+                    onChoice={onResumeChoice}
+                    onFile={onFile}
+                  />
+                </Field>
+              );
+            }
             return (
               <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={<>PDF or DOCX, up to 5 MB. Stored privately and only shared with this employer. {profileNote}</>}>
                 <Input
@@ -184,6 +223,65 @@ export function QuestionFields({
             );
         }
       })}
+    </div>
+  );
+}
+
+const RESUME_ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/** Saved-profile resume dropdown beside the upload control. A new file becomes the selected choice. */
+function ResumeSourcePicker({
+  id,
+  savedFileName,
+  uploadedName,
+  choice,
+  disabled,
+  invalid,
+  onChoice,
+  onFile,
+}: {
+  id: string;
+  savedFileName: string | null;
+  uploadedName?: string;
+  choice: ProfileResumeChoice;
+  disabled?: boolean;
+  invalid?: boolean;
+  onChoice: (choice: ProfileResumeChoice) => void;
+  onFile: (file: File | null) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const choose = (next: ProfileResumeChoice) => {
+    if (next !== "upload" && inputRef.current) inputRef.current.value = "";
+    onChoice(next);
+  };
+  return (
+    <div className="flex items-center gap-2">
+      <Select
+        id={id}
+        value={choice}
+        disabled={disabled}
+        aria-invalid={invalid || undefined}
+        wrapperClassName="min-w-0 flex-1"
+        onChange={(e) => {
+          const next = e.target.value;
+          if (next === "saved" || next === "upload" || next === "") choose(next);
+        }}
+      >
+        {savedFileName ? <option value="saved">{savedFileName}</option> : <option value="">No resume saved yet</option>}
+        {uploadedName ? <option value="upload">{uploadedName}</option> : null}
+      </Select>
+      <Button type="button" variant="secondary" className="shrink-0" disabled={disabled} onClick={() => inputRef.current?.click()}>
+        <Upload /> Upload
+      </Button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={RESUME_ACCEPT}
+        className="sr-only"
+        aria-label="Upload a resume"
+        disabled={disabled}
+        onChange={(e) => onFile(e.target.files?.[0] ?? null)}
+      />
     </div>
   );
 }

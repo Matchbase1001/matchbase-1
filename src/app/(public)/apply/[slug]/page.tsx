@@ -36,6 +36,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   const beta = await isBetaMode();
   const returnPath = beta ? `/apply/${job.slug}` : `/candidate/jobs/${job.id}`;
   const alreadyApplied = Boolean(isCandidate && state.applications.some((application) => application.jobId === job.id && application.candidateId === session?.user.candidateId));
+  const profileResume = isCandidate ? state.candidates.find((candidate) => candidate.id === session?.user.candidateId)?.resume : undefined;
 
   if (job.status !== "open") {
     return (
@@ -85,6 +86,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
           source={typeof sp.source === "string" ? sp.source : undefined}
           signedIn={isCandidate}
           alreadyApplied={alreadyApplied}
+          savedResume={profileResume ? { fileName: profileResume.fileName } : null}
         />
         )
       ) : (

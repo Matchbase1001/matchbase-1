@@ -74,6 +74,7 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
                   orgName={orgName}
                   siteUrl={brand.siteUrl}
                   initialAnswers={prefillAnswers(job, job.questions, candidate)}
+                  savedResume={candidate.resume ? { fileName: candidate.resume.fileName } : null}
                 />
               </CardContent>
             </Card>

@@ -39,28 +39,46 @@ function parseAnswers(raw: FormDataEntryValue | null): Record<string, unknown> {
   }
 }
 
+function resumeDocument(fileName: string, stored: { storageKey: string; mimeType: string; sizeBytes: number }): ApplicationDocument {
+  return { id: newId("doc"), kind: "resume", fileName, uploadedAt: new Date().toISOString(), ...stored };
+}
+
 async function collectDocuments(job: Job, form: FormData, answers: Record<string, AnswerValue>, saved?: ApplicationDocument): Promise<ApplicationDocument[]> {
   const open = jobOpenForApplications(job);
   if (!open.open) throw new UserFacingError(open.reason);
   const file = form.get("file");
+  const uploaded = file instanceof File && file.size > 0 ? file : null;
   const fileQ = visibleQuestions(job.questions, answers).find((q) => q.type === "file");
-  if (!(file instanceof File) || file.size === 0) {
-    if (saved) {
-      const copied = copyStoredDocument(saved.storageKey, { orgId: job.orgId });
-      if (copied) return [{ id: newId("doc"), kind: "resume", fileName: saved.fileName, uploadedAt: new Date().toISOString(), ...copied }];
-      if (fileQ?.required) throw new UserFacingError("Your saved resume couldn't be attached. Upload it again from your profile, or attach a file here.");
+  const rawChoice = form.get("resumeChoice");
+  const choice = rawChoice === "saved" || rawChoice === "upload" || rawChoice === "" ? rawChoice : null;
+  const couldNotAttach = "Your saved resume couldn't be attached. Upload it again from your profile, or attach a file here.";
+
+  if (choice === "saved") {
+    if (!saved) throw new UserFacingError(couldNotAttach);
+    const copied = await copyStoredDocument(saved.storageKey, { orgId: job.orgId });
+    if (!copied) throw new UserFacingError(couldNotAttach);
+    return [resumeDocument(saved.fileName, copied)];
+  }
+
+  if (uploaded && fileQ && choice !== "") {
+    try {
+      const stored = await storeDocument(uploaded, { orgId: job.orgId });
+      return [resumeDocument(stored.fileName, stored)];
+    } catch (err) {
+      if (err instanceof UploadError) throw new UserFacingError(err.message);
+      throw err;
     }
-    if (fileQ?.required) throw new UserFacingError("Please attach your resume.");
-    return [];
   }
-  if (!fileQ) return [];
-  try {
-    const stored = await storeDocument(file, { orgId: job.orgId });
-    return [{ id: newId("doc"), kind: "resume", ...stored, uploadedAt: new Date().toISOString() }];
-  } catch (err) {
-    if (err instanceof UploadError) throw new UserFacingError(err.message);
-    throw err;
+
+  // Older profile applies omit resumeChoice and still copy the profile resume when no file was posted.
+  if (choice === null && saved) {
+    const copied = await copyStoredDocument(saved.storageKey, { orgId: job.orgId });
+    if (copied) return [resumeDocument(saved.fileName, copied)];
+    if (fileQ?.required) throw new UserFacingError(couldNotAttach);
   }
+
+  if (fileQ?.required) throw new UserFacingError("Please attach your resume.");
+  return [];
 }
 
 function wrapErrors<T>(fn: () => Promise<T>) {
