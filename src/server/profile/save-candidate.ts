@@ -14,8 +14,16 @@ export async function persistCandidate(candidate: Candidate): Promise<void> {
   }
 
   const sb = await userClient();
-  const { error } = await sb.from("candidates").update(candidateSelfPatch(candidate)).eq("id", candidate.id);
+  const patch = candidateSelfPatch(candidate);
+  const extras = { cover: patch.cover, skill_offers: patch.skill_offers };
+  delete patch.cover;
+  delete patch.skill_offers;
+  const { error } = await sb.from("candidates").update(patch).eq("id", candidate.id);
   if (error) throw new StorageError(`Profile save failed: ${error.message}`, "unavailable", { cause: error });
+  const { error: extraError } = await sb.from("candidates").update(extras).eq("id", candidate.id);
+  if (extraError && !/column|schema cache/i.test(extraError.message)) {
+    throw new StorageError(`Profile save failed: ${extraError.message}`, "unavailable", { cause: extraError });
+  }
   await syncResume(candidate);
   await syncPhoto(candidate);
 }
@@ -78,15 +86,15 @@ function candidateSelfPatch(candidate: Candidate): Record<string, unknown> {
     skills: candidate.skills,
     education: candidate.education ?? [],
     interests: candidate.interests ?? [],
-    qualifications: candidate.qualifications,
-    years_experience: candidate.yearsExperience,
+    qualifications: candidate.qualifications ?? [],
+    years_experience: Number.isFinite(candidate.yearsExperience) ? candidate.yearsExperience : 0,
     availability: candidate.availability,
     preferences: candidate.preferences,
     work_rights: candidate.workRights ?? null,
     work_rights_text: candidate.workRightsText ?? null,
-    marketplace_discoverable: candidate.marketplace.discoverable,
-    marketplace_paused: candidate.marketplace.paused,
-    hidden_org_ids: candidate.marketplace.hiddenOrgIds,
+    marketplace_discoverable: candidate.marketplace?.discoverable ?? false,
+    marketplace_paused: candidate.marketplace?.paused ?? false,
+    hidden_org_ids: candidate.marketplace?.hiddenOrgIds ?? [],
     notification_prefs: candidate.notificationPrefs,
     cover: candidate.cover ?? null,
     skill_offers: candidate.skillOffers ?? [],

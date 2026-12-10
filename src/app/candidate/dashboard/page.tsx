@@ -143,7 +143,7 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
     attention.push({
       id: "profile",
       title: "Complete your professional profile",
-      body: "Add the employment history, skills, and qualifications still missing.",
+      body: "Add Employment history, skills and qualifications to your profile",
       href: "/candidate/profile",
       action: "Complete profile",
       icon: "user",
