@@ -17,6 +17,18 @@ import { run, UserFacingError, type ActionResult } from "./result";
 
 function refresh() {
   revalidatePath("/candidate", "layout");
+  revalidatePath("/login");
+  revalidatePath("/employers/login");
+}
+
+/** The profile name is also the account name, so menus and the practice sign-in card stay in step. */
+function syncSavedName(userId: string, fullName: string) {
+  const state = db();
+  const account = state.users.find((user) => user.id === userId);
+  if (account) account.name = fullName;
+  for (const employee of state.employees ?? []) {
+    if (employee.userId === userId) employee.fullName = fullName;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +106,7 @@ export async function updateProfile(input: ProfileInput): Promise<ActionResult> 
     const preset = AUSTRALIAN_REGIONS[v.locationPreset];
     candidate.fullName = v.fullName;
     candidate.preferredName = v.preferredName;
+    if (candidate.userId) syncSavedName(candidate.userId, v.fullName);
     candidate.phone = v.phone || undefined;
     candidate.headline = v.headline;
     candidate.summary = v.summary;
@@ -141,6 +154,7 @@ export async function updateProfileField(field: "fullName" | "headline" | "summa
     const parsed = profileFieldSchema.safeParse({ field, value });
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check that field.");
     candidate[parsed.data.field] = parsed.data.value;
+    if (parsed.data.field === "fullName" && candidate.userId) syncSavedName(candidate.userId, parsed.data.value);
     candidate.profileUpdatedAt = new Date().toISOString();
     commit();
     refresh();

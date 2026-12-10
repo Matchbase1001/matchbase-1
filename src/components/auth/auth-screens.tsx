@@ -12,7 +12,9 @@ import { demoLogin } from "@/server/actions/auth";
 import { readPendingSignup } from "@/server/auth/oauth-signup";
 import { displayedSignInOptions, PROVIDER_LABELS } from "@/server/auth/oidc";
 import { getSessionUser, homeForAsync } from "@/server/auth/session";
-import { DEMO_MEMBER_PROFILES, DEMO_PASSWORD } from "@/server/demo/seed";
+import { DEMO_IDS, DEMO_MEMBER_PROFILES, DEMO_PASSWORD } from "@/server/demo/seed";
+import { dataMode } from "@/server/db/mode";
+import { db } from "@/server/demo/store";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -112,6 +114,21 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
   const oauthError = typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
   const employer = site === "employer";
   const personas = employer ? PERSONAS.employer : [...PERSONAS.seeker, ...PERSONAS.employer];
+  const savedNames =
+    dataMode() === "demo"
+      ? new Map(
+          (
+            [
+              ["owner", DEMO_IDS.maya],
+              ["recruiter", DEMO_IDS.daniel],
+              ["hiring_manager", DEMO_IDS.priya],
+              ["hybe_owner", DEMO_IDS.andy],
+              ["candidate", DEMO_IDS.sam],
+              ["portal_admin", DEMO_IDS.portalAdmin],
+            ] as const
+          ).map(([persona, userId]) => [persona, db().users.find((user) => user.id === userId)?.name] as const),
+        )
+      : new Map<string, string | undefined>();
 
   return (
     <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_1.2fr]">
@@ -167,7 +184,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-baseline gap-x-2">
-                      <span className="text-sm font-semibold">{p.name}</span>
+                      <span className="text-sm font-semibold">{savedNames.get(p.id) || p.name}</span>
                       <span className="text-xs text-muted-foreground">
                         {p.role} · {p.org}
                       </span>
