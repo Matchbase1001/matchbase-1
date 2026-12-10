@@ -23,7 +23,7 @@ export default async function CandidateNotificationsPage({
   const teamsUnlocked = await userHasActiveTeam(session.user);
   if (requested === "my_job" && !teamsUnlocked) redirect(TEAMS_LOCKED_HREF);
 
-  const beta = isBetaMode();
+  const beta = await isBetaMode();
   const items = db()
     .notifications.filter((n) => n.userId === session.user.id && betaNotificationVisible(n.sourceKey, beta))
     .map((n) => {

@@ -21,7 +21,7 @@ export default async function ProfilePage() {
         email={candidate.email}
         photoUrl={candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
         coverImageUrl={candidate.cover?.kind === "upload" ? `/candidate/profile/cover?v=${encodeURIComponent(candidate.cover.uploadedAt)}` : undefined}
-        hideVerify={isBetaMode()}
+        hideVerify={await isBetaMode()}
         editable
         availabilityHref="/candidate/availability"
         preferencesHref="/candidate/preferences"

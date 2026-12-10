@@ -47,7 +47,7 @@ describe("demo admin portal account", () => {
   });
 
   it("lets that account turn beta mode on and off", async () => {
-    const previous = isBetaMode();
+    const previous = await isBetaMode();
     signInAs(DEMO_IDS.portalAdmin);
     const enable = new FormData();
     enable.set("enabled", "yes");
@@ -55,9 +55,9 @@ describe("demo admin portal account", () => {
     disable.set("enabled", "no");
     try {
       expect(await setPortalBetaMode(undefined, enable)).toEqual({ ok: true });
-      expect(isBetaMode()).toBe(true);
+      expect(await isBetaMode()).toBe(true);
       expect(await setPortalBetaMode(undefined, disable)).toEqual({ ok: true });
-      expect(isBetaMode()).toBe(false);
+      expect(await isBetaMode()).toBe(false);
     } finally {
       const restore = new FormData();
       restore.set("enabled", previous ? "yes" : "no");
