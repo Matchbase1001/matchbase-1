@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireCandidate } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { commit, db } from "@/server/demo/store";
+import { serviceClient, userClient } from "@/server/supabase/clients";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import type { AutoApplyPolicy } from "@/lib/domain/workforce";
@@ -36,6 +38,35 @@ export async function saveAutoApplyPolicy(input: z.infer<typeof policySchema>): 
     const { candidate } = await requireCandidate();
     const parsed = policySchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the policy fields.");
+    if (dataMode() === "supabase") {
+      const keywords = parsed.data.roleKeywords.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 10);
+      const suburbs = parsed.data.suburbs.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 10);
+      const reader = await userClient();
+      const { data: existing, error: readError } = await reader.from("auto_apply_policies").select("id, version").eq("candidate_id", candidate.id).maybeSingle();
+      if (readError) throw new UserFacingError("The application assistant couldn't be saved. Try again.");
+      const { error } = await serviceClient().from("auto_apply_policies").upsert(
+        {
+          id: existing?.id ?? newId("aap"),
+          candidate_id: candidate.id,
+          version: Number(existing?.version ?? 0) + 1,
+          enabled: true,
+          auto_submit_authorised: parsed.data.autoSubmitAuthorised,
+          threshold: parsed.data.threshold,
+          role_keywords: keywords,
+          suburbs,
+          employment_types: [],
+          blocked_org_ids: [...candidate.marketplace.hiddenOrgIds],
+          min_hourly_cents: parsed.data.minHourlyDollars ? Math.round(parsed.data.minHourlyDollars * 100) : null,
+          daily_cap: parsed.data.dailyCap,
+          weekly_cap: parsed.data.weeklyCap,
+          updated_at: now(),
+        },
+        { onConflict: "id" },
+      );
+      if (error) throw new UserFacingError("The application assistant couldn't be saved. Try again.");
+      revalidatePath("/candidate/auto-apply");
+      return undefined;
+    }
     const state = db();
     state.autoApplyPolicies ??= [];
     const existing = state.autoApplyPolicies.find((p) => p.candidateId === candidate.id);
@@ -71,6 +102,19 @@ export async function saveAutoApplyPolicy(input: z.infer<typeof policySchema>): 
 export async function setAutoApplyEnabled(enabled: boolean): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const { candidate } = await requireCandidate();
+    if (dataMode() === "supabase") {
+      const reader = await userClient();
+      const { data: existing, error: readError } = await reader.from("auto_apply_policies").select("id, version").eq("candidate_id", candidate.id).maybeSingle();
+      if (readError || !existing) throw new UserFacingError("Save a policy first.");
+      const { error } = await serviceClient()
+        .from("auto_apply_policies")
+        .update({ enabled, version: Number(existing.version) + 1, updated_at: now() })
+        .eq("id", existing.id)
+        .eq("candidate_id", candidate.id);
+      if (error) throw new UserFacingError("The application assistant couldn't be saved. Try again.");
+      revalidatePath("/candidate/auto-apply");
+      return undefined;
+    }
     const policy = policyFor(candidate.id);
     if (!policy) throw new UserFacingError("Save a policy first.");
     policy.enabled = enabled;
@@ -85,6 +129,7 @@ export async function setAutoApplyEnabled(enabled: boolean): Promise<ActionResul
 export async function refreshAutoApplyQueue(): Promise<ActionResult<{ queued: number; review: number; submitted: number }>> {
   return run(async () => {
     const { candidate, user } = await requireCandidate();
+    if (dataMode() === "supabase") return { queued: 0, review: 0, submitted: 0 };
     const state = db();
     const policy = policyFor(candidate.id);
     if (!policy || !policy.enabled) throw new UserFacingError("Your application assistant is off. Turn it on to build a queue.");

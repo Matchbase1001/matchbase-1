@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync, existsSync } from "
 import path from "node:path";
 import { env } from "@/config/env";
 import { MAX_PHOTO_BYTES } from "@/lib/profile-photo";
+import { dataMode } from "@/server/db/mode";
 import { newId } from "@/server/util/ids";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -36,6 +37,12 @@ export async function storeDocument(file: File, scope: { orgId: string }): Promi
   mkdirSync(path.dirname(full), { recursive: true });
   writeFileSync(full, bytes);
   const fileName = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || `document.${spec.ext}`;
+  try {
+    await rememberRemoteFile(storageKey, file.type, bytes);
+  } catch (err) {
+    deleteStoredDocument(storageKey);
+    throw err;
+  }
   return { storageKey, mimeType: file.type, sizeBytes: file.size, fileName };
 }
 
@@ -196,9 +203,9 @@ export async function storeProfilePhoto(file: File, scope: { ownerId: string }):
   if (file.size > MAX_PHOTO_BYTES) throw new UploadError("Photos must be 8 MB or smaller.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength === 0) throw new UploadError("The uploaded file is empty.");
-  if (isJpeg(bytes)) return savePhoto(scope.ownerId, "jpg", bytes);
-  if (isPng(bytes)) return savePhoto(scope.ownerId, "png", bytes);
-  if (isWebp(bytes)) return savePhoto(scope.ownerId, "webp", bytes);
+  if (isJpeg(bytes)) return finishPhoto(savePhoto(scope.ownerId, "jpg", bytes), bytes);
+  if (isPng(bytes)) return finishPhoto(savePhoto(scope.ownerId, "png", bytes), bytes);
+  if (isWebp(bytes)) return finishPhoto(savePhoto(scope.ownerId, "webp", bytes), bytes);
 
   let jpeg: Buffer;
   try {
@@ -208,7 +215,7 @@ export async function storeProfilePhoto(file: File, scope: { ownerId: string }):
     throw new UploadError(UNREADABLE);
   }
   if (!isJpeg(jpeg) || jpeg.byteLength === 0) throw new UploadError(UNREADABLE);
-  return savePhoto(scope.ownerId, "jpg", jpeg);
+  return finishPhoto(savePhoto(scope.ownerId, "jpg", jpeg), jpeg);
 }
 
 const QUAL_DOC_KEY = /^[\w-]+\/(qual_[\w]+)\.(pdf|jpg|png|webp)$/;
@@ -243,6 +250,12 @@ export async function storeQualificationEvidence(file: File, ownerId: string): P
   mkdirSync(path.dirname(full), { recursive: true });
   writeFileSync(full, bytes);
   const fileName = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || `qualification.${ext}`;
+  try {
+    await rememberRemoteFile(storageKey, mimeType, bytes);
+  } catch (err) {
+    deleteStoredDocument(storageKey);
+    throw err;
+  }
   return { storageKey, mimeType, sizeBytes: bytes.byteLength, fileName };
 }
 
@@ -259,6 +272,21 @@ export function readDocument(storageKey: string): Buffer | null {
   if (!FILE_KEY.test(storageKey)) return null;
   const full = path.join(root(), storageKey);
   return existsSync(full) ? readFileSync(full) : null;
+}
+
+/** Local file first, then the private store used for Google accounts. */
+export async function readStoredFile(storageKey: string): Promise<Buffer | null> {
+  const local = readDocument(storageKey);
+  if (local) return local;
+  if (dataMode() !== "supabase" || !FILE_KEY.test(storageKey)) return null;
+  return readRemoteFile(storageKey);
+}
+
+/** Removes a private upload from this server and, for a Google account, from the shared store. */
+export async function removeStoredFile(storageKey: string): Promise<void> {
+  deleteStoredDocument(storageKey);
+  if (dataMode() !== "supabase" || !FILE_KEY.test(storageKey)) return;
+  await removeRemoteFile(storageKey);
 }
 
 /** Copies a privately stored file into another scope (for example, onto an application). */
@@ -348,4 +376,79 @@ export function deleteStoredDocument(storageKey: string): void {
   if (!FILE_KEY.test(storageKey)) return;
   const full = path.join(root(), storageKey);
   if (existsSync(full)) unlinkSync(full);
+}
+
+async function finishPhoto(
+  saved: { storageKey: string; mimeType: PhotoMime; sizeBytes: number },
+  bytes: Uint8Array | Buffer,
+): Promise<{ storageKey: string; mimeType: PhotoMime; sizeBytes: number }> {
+  try {
+    await rememberRemoteFile(saved.storageKey, saved.mimeType, bytes);
+  } catch (err) {
+    deleteStoredDocument(saved.storageKey);
+    throw err;
+  }
+  return saved;
+}
+
+const DOCUMENT_BUCKET = "application-documents";
+const IMAGE_BUCKET = "chat-attachments";
+
+/** Copies a profile or qualification file off the temporary server disk. */
+async function rememberRemoteFile(storageKey: string, mimeType: string, bytes: Uint8Array | Buffer): Promise<void> {
+  if (dataMode() !== "supabase") return;
+  const payload = Buffer.from(bytes);
+  const uploaded = await uploadRemoteFile(storageKey, mimeType, payload);
+  if (!uploaded) throw new UploadError("That file could not be stored. Try again.");
+}
+
+async function uploadRemoteFile(storageKey: string, mimeType: string, bytes: Buffer): Promise<boolean> {
+  try {
+    const { serviceClient } = await import("@/server/supabase/clients");
+    const sb = serviceClient();
+    const bucket = mimeType.startsWith("image/") ? IMAGE_BUCKET : DOCUMENT_BUCKET;
+    const { error } = await sb.storage.from(bucket).upload(storageKey, bytes, { contentType: mimeType, upsert: true });
+    if (!error) return true;
+    if (!/bucket|not found|404|mime|invalid/i.test(error.message)) return false;
+    const { error: fallback } = await sb.from("chat_attachment_objects").upsert(
+      {
+        storage_key: storageKey,
+        mime_type: mimeType,
+        size_bytes: bytes.byteLength,
+        content_base64: bytes.toString("base64"),
+      },
+      { onConflict: "storage_key" },
+    );
+    return !fallback;
+  } catch {
+    return false;
+  }
+}
+
+async function readRemoteFile(storageKey: string): Promise<Buffer | null> {
+  try {
+    const { serviceClient } = await import("@/server/supabase/clients");
+    const sb = serviceClient();
+    for (const bucket of [IMAGE_BUCKET, DOCUMENT_BUCKET]) {
+      const { data, error } = await sb.storage.from(bucket).download(storageKey);
+      if (!error && data) return Buffer.from(await data.arrayBuffer());
+    }
+    const { data, error } = await sb.from("chat_attachment_objects").select("content_base64").eq("storage_key", storageKey).maybeSingle();
+    if (error || !data?.content_base64) return null;
+    return Buffer.from(String(data.content_base64), "base64");
+  } catch {
+    return null;
+  }
+}
+
+async function removeRemoteFile(storageKey: string): Promise<void> {
+  try {
+    const { serviceClient } = await import("@/server/supabase/clients");
+    const sb = serviceClient();
+    await sb.storage.from(IMAGE_BUCKET).remove([storageKey]);
+    await sb.storage.from(DOCUMENT_BUCKET).remove([storageKey]);
+    await sb.from("chat_attachment_objects").delete().eq("storage_key", storageKey);
+  } catch {
+    /* The profile row is already updated. A leftover file is not shown. */
+  }
 }

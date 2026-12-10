@@ -15,7 +15,9 @@ import { prefillAnswers } from "@/lib/forms/questions";
 import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { hasPremium } from "@/server/premium/access";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadOrganisationBrief } from "@/server/queries/workplace";
 import { jobOpenForApplications } from "@/server/services/applications";
 import { jobFit } from "@/server/queries/candidate";
 
@@ -25,14 +27,19 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
   const { id } = await params;
   const { user, candidate } = await requireCandidate();
   const premium = await hasPremium(user.id);
-  const state = db();
-  const job = state.jobs.find((j) => j.id === id);
+  const live = dataMode() === "supabase";
+  const state = live ? null : db();
+  const job = live ? await getHiringRepo().getJobById(id) : state!.jobs.find((j) => j.id === id);
   if (!job || job.status === "draft") notFound();
-  const application = state.applications.find((a) => a.jobId === job.id && a.candidateId === candidate.id);
-  const invited = state.candidateInvitations.some((i) => i.jobId === job.id && i.candidateId === candidate.id);
+  const application = live
+    ? (await getHiringRepo().listApplications(job.orgId, { candidateId: candidate.id, jobId: job.id }))[0]
+    : state!.applications.find((a) => a.jobId === job.id && a.candidateId === candidate.id);
+  const invited = live
+    ? (await getHiringRepo().listInvitations({ candidateId: candidate.id })).some((i) => i.jobId === job.id)
+    : state!.candidateInvitations.some((i) => i.jobId === job.id && i.candidateId === candidate.id);
   // Candidates can see listed jobs, plus unlisted ones they were invited to or already applied for.
   if (!(job.marketplaceVisible && job.status === "open") && !invited && !application) notFound();
-  const org = state.organisations.find((o) => o.id === job.orgId)!;
+  const orgName = live ? ((await loadOrganisationBrief(job.orgId))?.name ?? "Employer") : (state!.organisations.find((o) => o.id === job.orgId)?.name ?? "Employer");
   const fit = jobFit(candidate, job);
   const open = jobOpenForApplications(job);
 
@@ -43,7 +50,7 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
       </Link>
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <div className="min-w-0 space-y-6">
-          <JobPublicSummary job={job} orgName={org.name} />
+          <JobPublicSummary job={job} orgName={orgName} />
           <TwoWayFit fit={fit} />
           {premium ? (
             <Button asChild variant="secondary" size="sm">
@@ -64,7 +71,7 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
                   slug={job.slug}
                   jobId={job.id}
                   questions={job.questions}
-                  orgName={org.name}
+                  orgName={orgName}
                   siteUrl={brand.siteUrl}
                   initialAnswers={prefillAnswers(job, job.questions, candidate)}
                 />

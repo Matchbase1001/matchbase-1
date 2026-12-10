@@ -3,6 +3,7 @@ import type { Candidate, CriterionStatus, Job, MatchResult, PipelineStage } from
 import { profileToFacts } from "@/lib/forms/questions";
 import { evaluateApplication } from "@/lib/matching/evaluate";
 import { evaluateCandidateSide, type CandidateSideResult } from "@/lib/matching/two-way";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { scorePremiumMatch, type MatchScore } from "@/lib/premium/match-score";
 import { evaluateOptions } from "@/server/services/matching";
@@ -21,6 +22,7 @@ export interface CandidateApplicationRow {
 }
 
 export function candidateApplications(candidate: Candidate): CandidateApplicationRow[] {
+  if (dataMode() === "supabase") return [];
   const state = db();
   return state.applications
     .filter((a) => a.candidateId === candidate.id)
@@ -84,11 +86,13 @@ export const CANDIDATE_CRITERION_TEXT: Record<CriterionStatus, string> = {
 
 /** Jobs a candidate can browse: open and listed on the marketplace by the employer. */
 export function browsableJobs(candidate: Candidate): Job[] {
+  if (dataMode() === "supabase") return [];
   const state = db();
   return state.jobs.filter((j) => j.status === "open" && j.marketplaceVisible && !candidate.marketplace.hiddenOrgIds.includes(j.orgId));
 }
 
 export function recommendedJobs(candidate: Candidate, limit = 4): { job: Job; orgName: string; fit: JobFit }[] {
+  if (dataMode() === "supabase") return [];
   const state = db();
   const applied = new Set(state.applications.filter((a) => a.candidateId === candidate.id).map((a) => a.jobId));
   const order = { meets: 0, insufficient_info: 1, needs_review: 2, does_not_meet: 3 };
@@ -127,6 +131,7 @@ const GENERIC_ROLE_WORDS = new Set([
  * and unrelated open roles are left out.
  */
 export function homeRecommendations(candidate: Candidate, limit = 3): HomeRecommendationResult {
+  if (dataMode() === "supabase") return { jobs: [], appliedMatches: 0 };
   const state = db();
   const applied = new Set(state.applications.filter((a) => a.candidateId === candidate.id).map((a) => a.jobId));
   const relevant = browsableJobs(candidate)
