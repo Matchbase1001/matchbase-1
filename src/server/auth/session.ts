@@ -9,8 +9,9 @@ import type { FeatureKey } from "@/lib/domain/types";
 import { memberSeesJob, resolveAccess, type MemberAccess } from "@/lib/access/member-access";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import { OAUTH_SIGNUP_COOKIE, SESSION_COOKIE, SUPABASE_OAUTH_COOKIE, UNLOCK_COOKIE } from "./cookie-name";
+import { OAUTH_SIGNUP_COOKIE, PREVIEW_DEMO_COOKIE, SESSION_COOKIE, SUPABASE_OAUTH_COOKIE, UNLOCK_COOKIE } from "./cookie-name";
 import type { Permission } from "./permissions";
+import { previewHostsGoogle } from "@/server/auth/oidc";
 import { portalHome } from "@/server/auth/portal-admin";
 import { isSolePortalEmail } from "@/server/auth/supabase-oauth";
 import {
@@ -85,8 +86,9 @@ export async function endSession() {
   jar.delete(SESSION_COOKIE);
   jar.delete(UNLOCK_COOKIE);
   jar.delete(OAUTH_SIGNUP_COOKIE);
+  jar.delete(PREVIEW_DEMO_COOKIE);
   jar.delete({ name: SUPABASE_OAUTH_COOKIE, path: "/auth" });
-  if (dataMode() === "supabase") {
+  if (dataMode() === "supabase" || previewHostsGoogle()) {
     await signOutSupabaseAuth();
   }
 }

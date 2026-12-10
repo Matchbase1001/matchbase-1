@@ -108,7 +108,7 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
       : productNext;
   const session = await getSessionUser();
   if (session && !sp.demo) redirect(next ?? (await homeForAsync(session.user)));
-  const demoMode = env.APP_DATA_MODE === "demo";
+  const demoMode = env.APP_DATA_MODE === "demo" || process.env.VERCEL_ENV === "preview";
   const oauthError = typeof sp.oauth_error === "string" ? (Object.hasOwn(OAUTH_ERROR_MESSAGES, sp.oauth_error) ? OAUTH_ERROR_MESSAGES[sp.oauth_error] : OAUTH_ERROR_MESSAGES.exchange) : undefined;
   const employer = site === "employer";
   const personas = employer ? PERSONAS.employer : [...PERSONAS.seeker, ...PERSONAS.employer];

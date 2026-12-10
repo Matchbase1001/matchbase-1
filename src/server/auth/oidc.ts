@@ -67,12 +67,18 @@ export function signInOptions(): { provider: OAuthProvider; label: string; mode:
 }
 
 /**
- * Buttons to show. Demo mode keeps the direct Google/Apple flow.
- * Supabase mode shows Google through Supabase Auth, so the app does not need
- * GOOGLE_CLIENT_SECRET. Apple stays on the direct flow.
+ * Vercel preview builds can keep the demo dataset for feature testing and
+ * still offer real Google sign-in. Production never takes this path.
  */
+export function previewHostsGoogle(): boolean {
+  return (
+    process.env.VERCEL_ENV === "preview" &&
+    Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_ANON_KEY && env.SUPABASE_SERVICE_ROLE_KEY)
+  );
+}
+
 export function displayedSignInOptions(): { provider: OAuthProvider; label: string; mode: "live" | "standin" }[] {
-  if (env.APP_DATA_MODE !== "supabase") return signInOptions();
+  if (env.APP_DATA_MODE !== "supabase" && !previewHostsGoogle()) return signInOptions();
   const apple = signInOptions().filter((option) => option.provider === "apple");
   return [{ provider: "google", label: PROVIDER_LABELS.google, mode: "live" }, ...apple];
 }

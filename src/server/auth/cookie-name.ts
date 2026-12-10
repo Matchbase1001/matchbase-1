@@ -6,3 +6,5 @@ export const OAUTH_STATE_COOKIE = "mf_oauth";
 export const OAUTH_SIGNUP_COOKIE = "mf_oauth_signup";
 /** Signed site and return path for a Supabase Google round trip. */
 export const SUPABASE_OAUTH_COOKIE = "mf_supabase_oauth";
+/** Preview only. Marks this browser as a practice-account session so demo data stays in use. */
+export const PREVIEW_DEMO_COOKIE = "mb_preview_demo";

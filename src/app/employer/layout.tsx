@@ -168,7 +168,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
               name={ctx.user.name}
               email={ctx.user.email}
               subtitle={`${ctx.access.label} · ${ctx.org.name}`}
-              showAccounts={env.APP_DATA_MODE === "demo" && ctx.user.isDemo}
+              showAccounts={(env.APP_DATA_MODE === "demo" || process.env.VERCEL_ENV === "preview") && ctx.user.isDemo}
               currentAccount={ACCOUNT_BY_USER[ctx.user.id]}
               accountHref="/employer/account"
               jobSearchHref={ctx.user.candidateId ? "/candidate/dashboard" : undefined}
