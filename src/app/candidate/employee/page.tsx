@@ -57,6 +57,7 @@ import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
 import { questionRecordHref } from "@/lib/workforce/workplace-hrefs";
 import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
 import { cn } from "@/lib/utils";
+import { leaveBalanceView } from "@/lib/workforce/leave-balance";
 import type { Candidate } from "@/lib/domain/types";
 import type {
   AttendanceCorrection,
@@ -1315,7 +1316,13 @@ export default async function CandidateEmployeePage({
                 <CardTitle>Leave & absences</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <LeaveForm employmentId={employee.id} />
+                <LeaveForm
+                  employmentId={employee.id}
+                  annualRemaining={leaveBalanceView(employee).annualRemaining}
+                  personalRemaining={leaveBalanceView(employee).personalRemaining}
+                  annualAssigned={leaveBalanceView(employee).annualAssigned}
+                  personalAssigned={leaveBalanceView(employee).personalAssigned}
+                />
               </CardContent>
             </Card>
             <Card className="mb-4">

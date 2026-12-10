@@ -832,11 +832,29 @@ export function SignContractForm({ contractId }: { contractId: string }) {
   );
 }
 
-export function LeaveForm({ employmentId }: { employmentId?: string }) {
+export function LeaveForm({
+  employmentId,
+  annualRemaining = 0,
+  personalRemaining = 0,
+  annualAssigned = 0,
+  personalAssigned = 0,
+}: {
+  employmentId?: string;
+  annualRemaining?: number;
+  personalRemaining?: number;
+  annualAssigned?: number;
+  personalAssigned?: number;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [kind, setKind] = useState<"annual" | "sick" | "carers" | "unpaid" | "other">("annual");
+  const [hours, setHours] = useState("");
   const absence = kind === "sick" || kind === "carers";
+  const paid = kind === "annual" || kind === "sick" || kind === "carers";
+  const remaining = kind === "annual" ? annualRemaining : personalRemaining;
+  const assigned = kind === "annual" ? annualAssigned : personalAssigned;
+  const requested = Number(hours);
+  const overBalance = paid && Number.isFinite(requested) && requested > remaining + 0.00001;
   return (
     <form
       className="grid gap-3 sm:grid-cols-4"
@@ -849,6 +867,11 @@ export function LeaveForm({ employmentId }: { employmentId?: string }) {
         const note = String(fd.get("note") || "").trim();
         const nextAbsence = nextKind === "sick" || nextKind === "carers";
         start(async () => {
+          const taken = Number(String(fd.get("hours") || ""));
+          if ((nextKind === "annual" || nextKind === "sick" || nextKind === "carers") && !(taken > 0)) {
+            toast.error("Enter how many hours to take from the remaining balance.");
+            return;
+          }
           const res = await requestLeave({
             employmentId,
             kind: nextKind,
@@ -856,6 +879,7 @@ export function LeaveForm({ employmentId }: { employmentId?: string }) {
             endsAt: new Date(to).toISOString(),
             note: note || undefined,
             reportedAbsence: nextAbsence,
+            hours: nextKind === "annual" || nextKind === "sick" || nextKind === "carers" ? taken : undefined,
           });
           if (res.ok) {
             toast.success(nextAbsence ? "Absence reported to your manager" : "Leave requested");
@@ -888,14 +912,22 @@ export function LeaveForm({ employmentId }: { employmentId?: string }) {
       <Field label="Note (optional, private to your manager)" htmlFor="lv-note">
         <Input id="lv-note" name="note" defaultValue="" />
       </Field>
+      {paid ? (
+        <Field label="Hours" htmlFor="lv-hours">
+          <Input id="lv-hours" name="hours" inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} />
+        </Field>
+      ) : null}
       <div className="flex items-end">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || overBalance}>
           {absence ? "Report absence" : "Request leave"}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground sm:col-span-4">
-        Partial days: use the actual start/end times. Leave balances are not shown because entitlements depend on your employment type and applicable rules and are not yet verified here — your manager
-        confirms what applies. Medical details never appear on the roster or in team chat.
+        {paid
+          ? `${kind === "annual" ? "Annual" : "Personal"} leave remaining: ${remaining} hours.${assigned === 0 ? " Your employer has not assigned hours yet." : ""} A request can only take hours that are still remaining.`
+          : "Unpaid and other leave are not taken from a paid balance."}{" "}
+        Partial days use the actual start and end times. Medical details never appear on the roster or in team chat.
+        {overBalance ? ` This is more than the ${remaining} hours remaining.` : ""}
       </p>
     </form>
   );

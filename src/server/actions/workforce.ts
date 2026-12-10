@@ -37,6 +37,16 @@ import { extraHoursSourceKey, leaveSourceKey, offerSourceKey, recipientIdempoten
 import { moveStage } from "@/server/services/clarifications";
 import { placeApplicantInPeople } from "@/server/services/place-in-people";
 import { calculatePayWithPack, SYNTHETIC_RULE_PACK, UnsupportedPayrollCase } from "@/lib/payroll/calc";
+import { holidaysForGroup, type HolidayGroup } from "@/lib/payroll/au-holidays";
+import {
+  formatLeaveHours,
+  heldLeaveHours,
+  leaveBucket,
+  leaveBucketLabel,
+  remainingLeaveHours,
+  roundLeaveHours,
+} from "@/lib/workforce/leave-balance";
+import { deriveTaxScale, isValidTfn, taxWithholdingLabel, tfnDigits, type StudyLoan, type TfnExemptionId } from "@/lib/payroll/tfn";
 import { resolveRulePack, selectablePayRunPacks } from "@/lib/payroll/rule-packs/registry";
 import { packForcesSyntheticPayRun, type PayEmploymentCategory } from "@/lib/payroll/rule-packs/types";
 import { buildCoverPlans, intervalsBeyondBaseline, type PlannerPerson } from "@/lib/workforce/planner";
@@ -1409,6 +1419,28 @@ export async function createManualEmployee(input: z.infer<typeof manualEmployeeS
   });
 }
 
+function paidLeaveHoursOrThrow(
+  employee: { leave?: { kind: string; status: string; hours?: number }[]; leaveBalances?: { annualHours?: number; personalHours?: number } },
+  kind: string,
+  hours: number | undefined,
+): number | undefined {
+  const bucket = leaveBucket(kind);
+  if (!bucket) return undefined;
+  if (hours == null || !Number.isFinite(hours) || hours <= 0) {
+    throw new UserFacingError("Enter how many hours to take from the remaining balance.");
+  }
+  const taken = roundLeaveHours(hours);
+  const assigned = bucket === "annual" ? employee.leaveBalances?.annualHours : employee.leaveBalances?.personalHours;
+  const remaining = remainingLeaveHours(assigned, heldLeaveHours(employee.leave ?? [], bucket));
+  if (taken > remaining + 0.00001) {
+    const assignedNote = (assigned ?? 0) > 0 ? "" : " No hours have been assigned yet.";
+    throw new UserFacingError(
+      `${leaveBucketLabel(bucket)} has ${formatLeaveHours(remaining)} hours remaining. This request is ${formatLeaveHours(taken)} hours.${assignedNote}`,
+    );
+  }
+  return taken;
+}
+
 /** Employer schedules leave for an employee (Payroll → Leave → New Request). */
 export async function scheduleLeaveForEmployee(input: {
   employeeId: string;
@@ -1416,6 +1448,7 @@ export async function scheduleLeaveForEmployee(input: {
   startsAt: string;
   endsAt: string;
   note?: string;
+  hours?: number;
 }): Promise<ActionResult<{ leaveId: string }>> {
   return run(async () => {
     const ctx = await requireEmployer();
@@ -1434,6 +1467,7 @@ export async function scheduleLeaveForEmployee(input: {
     const employee = (state.employees ?? []).find((e) => e.id === input.employeeId && e.orgId === ctx.org.id);
     if (!employee) throw new UserFacingError("Employee not found in this organisation.");
     if (employee.status === "ended") throw new UserFacingError("This employment has ended; new leave cannot be recorded against it.");
+    const hours = paidLeaveHoursOrThrow(employee, parsed.data.kind, input.hours);
     const id = newId("leave");
     employee.leave.push({
       id,
@@ -1444,6 +1478,7 @@ export async function scheduleLeaveForEmployee(input: {
       status: "pending",
       note: parsed.data.note,
       reportedAbsence: parsed.data.reportedAbsence,
+      hours,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -1454,6 +1489,44 @@ export async function scheduleLeaveForEmployee(input: {
     revalidatePath("/employer/payroll/leave");
     revalidatePath("/employer/employees");
     return { leaveId: id };
+  });
+}
+
+/** Set the assigned annual and personal leave hours. Remaining is this minus requests already holding hours. */
+export async function assignEmployeeLeaveBalances(input: {
+  employeeId: string;
+  annualHours: number;
+  personalHours: number;
+}): Promise<ActionResult> {
+  return run(async () => {
+    const ctx = await requireEmployer();
+    if (!ctx.can("roster:edit") && !ctx.can("requests:approve") && !ctx.can("payroll:manage_data")) {
+      throw new AuthorizationError("Setting leave balances requires roster edit, request approval, or payroll data authority.");
+    }
+    const annualHours = roundLeaveHours(input.annualHours);
+    const personalHours = roundLeaveHours(input.personalHours);
+    if (!Number.isFinite(annualHours) || annualHours < 0 || annualHours > 10000) throw new UserFacingError("Enter annual leave hours between 0 and 10000.");
+    if (!Number.isFinite(personalHours) || personalHours < 0 || personalHours > 10000) throw new UserFacingError("Enter personal leave hours between 0 and 10000.");
+    const state = wf();
+    const employee = (state.employees ?? []).find((e) => e.id === input.employeeId && e.orgId === ctx.org.id);
+    if (!employee) throw new UserFacingError("Employee not found in this organisation.");
+    const annualHeld = heldLeaveHours(employee.leave ?? [], "annual");
+    const personalHeld = heldLeaveHours(employee.leave ?? [], "personal");
+    if (annualHours + 0.00001 < annualHeld) {
+      throw new UserFacingError(`Annual leave already has ${formatLeaveHours(annualHeld)} hours requested or approved. The balance can't be set below that.`);
+    }
+    if (personalHours + 0.00001 < personalHeld) {
+      throw new UserFacingError(`Personal leave already has ${formatLeaveHours(personalHeld)} hours requested or approved. The balance can't be set below that.`);
+    }
+    employee.leaveBalances = { annualHours, personalHours };
+    employee.version++;
+    employee.updatedAt = now();
+    workforceAudit(ctx.org.id, ctx.user.id, "leave.balance_assigned", employee.id, `${employee.fullName} annual ${annualHours} personal ${personalHours}`);
+    commit();
+    revalidatePath("/employer/payroll/leave");
+    revalidatePath(`/employer/payroll/employees/${employee.id}`);
+    revalidatePath("/candidate/employee");
+    return undefined;
   });
 }
 
@@ -1479,11 +1552,26 @@ const employeeUpdateSchema = z.object({
   // Employment / payroll profile (status + display labels only)
   employmentBasis: z.string().trim().max(40).optional(),
   incomeType: z.string().trim().max(80).optional(),
+  engagementType: z.enum(["employee", "contractor"]).optional(),
   startDate: z.string().optional(),
   classification: z.string().trim().max(120).optional(),
   payScheduleId: z.string().optional(),
   ordinaryEarningsRate: z.string().trim().max(80).optional(),
-  residencyStatus: z.enum(["australian", "foreign"]).optional(),
+  employeeGroup: z.string().trim().max(80).optional(),
+  holidayGroup: z.enum(["act", "nsw", "nt", "qld", "sa", "tas", "vic", "wa", ""]).optional(),
+  includeHolidaysInPayslips: z.boolean().optional(),
+  canApproveLeave: z.boolean().optional(),
+  canApproveTimesheets: z.boolean().optional(),
+  defaultTimesheetApproverId: z.string().optional(),
+  residencyStatus: z.enum(["australian", "foreign", "working_holiday"]).optional(),
+  tfn: z.string().trim().max(11).optional(),
+  keepExistingTfn: z.boolean().optional(),
+  tfnExemptionReason: z.enum(["applied", "under_18", "pension", "not_quoted", ""]).optional(),
+  claimsTaxFreeThreshold: z.boolean().optional(),
+  studyLoans: z.array(z.enum(["help", "vsl", "fs", "ssl", "aasl"])).max(5).optional(),
+  medicareLevy: z.enum(["standard", "half", "full"]).optional(),
+  whmVisa: z.enum(["417", "462", ""]).optional(),
+  whmCountry: z.string().trim().max(60).optional(),
   taxScaleType: z.string().trim().max(80).optional(),
   taxDeclarationStatus: z.enum(["missing", "provided_synthetic", "verified"]).optional(),
   bankStatus: z.enum(["missing", "provided_synthetic", "verified"]).optional(),
@@ -1492,6 +1580,12 @@ const employeeUpdateSchema = z.object({
   bankAccountName: z.string().trim().max(80).optional(),
   superStatus: z.enum(["missing", "provided_synthetic", "verified"]).optional(),
   superFundLabel: z.string().trim().max(160).optional(),
+  superMembershipNumber: z
+    .string()
+    .trim()
+    .max(20)
+    .optional()
+    .refine((value) => !value || /^[A-Za-z0-9][A-Za-z0-9 -]{3,19}$/.test(value), "Enter the super membership number using letters and numbers."),
   openingBalancesStartDate: z.string().optional(),
   payTemplate: z
     .object({
@@ -1513,9 +1607,24 @@ const PAYROLL_PROFILE_UPDATE_KEYS = [
   "classification",
   "payScheduleId",
   "incomeType",
+  "engagementType",
   "employmentBasis",
   "ordinaryEarningsRate",
+  "employeeGroup",
+  "holidayGroup",
+  "includeHolidaysInPayslips",
+  "canApproveLeave",
+  "canApproveTimesheets",
+  "defaultTimesheetApproverId",
   "residencyStatus",
+  "tfn",
+  "keepExistingTfn",
+  "tfnExemptionReason",
+  "claimsTaxFreeThreshold",
+  "studyLoans",
+  "medicareLevy",
+  "whmVisa",
+  "whmCountry",
   "taxScaleType",
   "taxDeclarationStatus",
   "bankStatus",
@@ -1524,6 +1633,7 @@ const PAYROLL_PROFILE_UPDATE_KEYS = [
   "bankAccountName",
   "superStatus",
   "superFundLabel",
+  "superMembershipNumber",
   "openingBalancesStartDate",
   "payTemplate",
 ] as const;
@@ -1624,17 +1734,68 @@ export async function updateEmployeeRecord(input: z.infer<typeof employeeUpdateS
     if (v.classification !== undefined) profile.classification = v.classification || undefined;
     if (v.payScheduleId !== undefined) profile.payScheduleId = v.payScheduleId || undefined;
     if (v.incomeType !== undefined) profile.incomeType = v.incomeType || undefined;
+    if (v.engagementType !== undefined) profile.engagementType = v.engagementType;
     if (v.employmentBasis !== undefined) profile.employmentBasis = v.employmentBasis || undefined;
     if (v.ordinaryEarningsRate !== undefined) profile.ordinaryEarningsRate = v.ordinaryEarningsRate || undefined;
+    if (v.employeeGroup !== undefined) profile.employeeGroup = v.employeeGroup || undefined;
+    if (v.holidayGroup !== undefined) profile.holidayGroup = v.holidayGroup || undefined;
+    if (v.includeHolidaysInPayslips !== undefined) profile.includeHolidaysInPayslips = v.includeHolidaysInPayslips;
+    if (v.canApproveLeave !== undefined) profile.canApproveLeave = v.canApproveLeave;
+    if (v.canApproveTimesheets !== undefined) profile.canApproveTimesheets = v.canApproveTimesheets;
+    if (v.defaultTimesheetApproverId !== undefined) {
+      if (v.defaultTimesheetApproverId && !state.employees!.some((e) => e.id === v.defaultTimesheetApproverId && e.orgId === ctx.org.id)) {
+        throw new UserFacingError("Choose a default approver from this workplace.");
+      }
+      profile.defaultTimesheetApproverId = v.defaultTimesheetApproverId || undefined;
+    }
     if (v.residencyStatus !== undefined) profile.residencyStatus = v.residencyStatus;
-    if (v.taxScaleType !== undefined) profile.taxScaleType = v.taxScaleType || undefined;
-    if (v.taxDeclarationStatus !== undefined) profile.taxDeclarationStatus = v.taxDeclarationStatus;
+    if (v.keepExistingTfn && profile.tfn && !tfnDigits(v.tfn ?? "")) {
+      profile.tfnExemptionReason = undefined;
+    } else if (tfnDigits(v.tfn ?? "")) {
+      if (!isValidTfn(v.tfn ?? "")) throw new UserFacingError("That TFN does not pass the Australian check. Enter the 8 or 9 digits from the tax file number.");
+      profile.tfn = tfnDigits(v.tfn ?? "");
+      profile.tfnExemptionReason = undefined;
+    } else if (v.tfnExemptionReason) {
+      profile.tfn = undefined;
+      profile.tfnExemptionReason = v.tfnExemptionReason as TfnExemptionId;
+    } else if (v.tfn !== undefined || v.tfnExemptionReason !== undefined) {
+      profile.tfn = undefined;
+      profile.tfnExemptionReason = undefined;
+    }
+    if (v.claimsTaxFreeThreshold !== undefined) profile.claimsTaxFreeThreshold = v.claimsTaxFreeThreshold;
+    if (v.studyLoans !== undefined) profile.studyLoans = v.studyLoans.length ? (v.studyLoans as StudyLoan[]) : undefined;
+    if (v.medicareLevy !== undefined) profile.medicareLevy = v.medicareLevy;
+    if (v.whmVisa !== undefined) profile.whmVisa = v.whmVisa || undefined;
+    if (v.whmCountry !== undefined) profile.whmCountry = v.whmCountry || undefined;
+    if (profile.residencyStatus === "foreign" || profile.residencyStatus === "working_holiday") {
+      profile.claimsTaxFreeThreshold = false;
+    }
+    if (v.tfn !== undefined || v.tfnExemptionReason !== undefined || v.residencyStatus !== undefined || v.claimsTaxFreeThreshold !== undefined || v.studyLoans !== undefined || v.medicareLevy !== undefined) {
+      const scale = deriveTaxScale({
+        residency: profile.residencyStatus ?? "australian",
+        tfn: profile.tfn,
+        exemption: profile.tfnExemptionReason,
+        claimsTaxFreeThreshold: profile.claimsTaxFreeThreshold,
+        studyLoans: profile.studyLoans,
+        medicareLevy: profile.medicareLevy,
+        startDate: employee.startDate,
+      });
+      profile.taxScaleType = scale.ready ? scale.label : undefined;
+      profile.taxDeclarationStatus = scale.ready ? "provided_synthetic" : "missing";
+    } else if (v.taxDeclarationStatus !== undefined) {
+      profile.taxDeclarationStatus = v.taxDeclarationStatus;
+    }
+    if (v.taxScaleType !== undefined && v.tfn === undefined && v.tfnExemptionReason === undefined) profile.taxScaleType = v.taxScaleType || undefined;
     if (v.bankStatus !== undefined) profile.bankStatus = v.bankStatus;
     if (v.bankMasked !== undefined) profile.bankMasked = v.bankMasked || undefined;
     if (v.bankStatementText !== undefined) profile.bankStatementText = v.bankStatementText || undefined;
     if (v.bankAccountName !== undefined) profile.bankAccountName = v.bankAccountName || undefined;
     if (v.superStatus !== undefined) profile.superStatus = v.superStatus;
     if (v.superFundLabel !== undefined) profile.superFundLabel = v.superFundLabel || undefined;
+    if (v.superMembershipNumber !== undefined) profile.superMembershipNumber = v.superMembershipNumber || undefined;
+    if (v.superFundLabel !== undefined || v.superMembershipNumber !== undefined) {
+      profile.superStatus = profile.superFundLabel && profile.superMembershipNumber ? "provided_synthetic" : "missing";
+    }
     if (v.payTemplate !== undefined) {
       profile.payTemplate = {
         earnings: v.payTemplate.earnings.map((e) => ({
@@ -1793,7 +1954,6 @@ export async function markSyntheticPayrollSetup(employeeId: string): Promise<Act
     profile.bankStatus = "provided_synthetic";
     profile.superStatus = "provided_synthetic";
     profile.classification = profile.classification ?? "Synthetic demo classification";
-    profile.payScheduleId = profile.payScheduleId ?? state.paySchedules!.find((s) => s.orgId === ctx.org.id)?.id;
     profile.bankMasked = "BSB •••-000 (synthetic)";
     profile.version++;
     profile.updatedAt = now();
@@ -1982,7 +2142,6 @@ export async function moveEmployeeToCurrent(employeeId: string): Promise<ActionR
       profile.bankStatus = profile.bankStatus === "missing" ? "provided_synthetic" : profile.bankStatus;
       profile.superStatus = profile.superStatus === "missing" ? "provided_synthetic" : profile.superStatus;
       profile.classification = profile.classification ?? "Synthetic demo classification";
-      profile.payScheduleId = profile.payScheduleId ?? state.paySchedules!.find((s) => s.orgId === ctx.org.id)?.id;
       profile.bankMasked = profile.bankMasked ?? "BSB •••-000 (synthetic)";
       profile.version++;
       profile.updatedAt = now();
@@ -2634,6 +2793,31 @@ function employeeActiveInPeriod(employee: Employee, periodStart: string, periodE
   return employee.status === "active" || (employee.status === "ended" && !!employee.endDate && employee.endDate >= periodStart);
 }
 
+function holidayPayslipLines(
+  profile: { includeHolidaysInPayslips?: boolean; holidayGroup?: string } | undefined,
+  periodStart: string,
+  periodEnd: string,
+) {
+  if (!profile?.includeHolidaysInPayslips || !profile.holidayGroup) return [];
+  return holidaysForGroup(profile.holidayGroup as HolidayGroup)
+    .filter((holiday) => holiday.date >= periodStart && holiday.date <= periodEnd)
+    .map((holiday) => ({
+      code: `holiday_${holiday.id}`,
+      label: `Public holiday — ${holiday.name}`,
+      kind: "leave" as const,
+      amountCents: 0,
+    }));
+}
+
+function superWithWageLabel(profile?: { superFundLabel?: string; superMembershipNumber?: string }): string {
+  const fund = profile?.superFundLabel?.trim();
+  const member = profile?.superMembershipNumber?.replace(/\s/g, "") ?? "";
+  const membership = member.length >= 4 ? ` · membership ••••${member.slice(-4)}` : "";
+  if (fund && member) return `Super guarantee to ${fund}${membership} — included with this wage`;
+  if (fund) return `Super guarantee to ${fund} — included with this wage. Add the membership number on the employee.`;
+  return "Super guarantee included with this wage. Choose a super fund and membership number on the employee.";
+}
+
 /**
  * Prepare a draft pay run for ONE selected schedule/period/payday. Inputs are
  * RESERVED, not consumed; cancellation or recalculation releases them. Only
@@ -2763,9 +2947,18 @@ export async function createSyntheticPayRun(
             salaryAndOvertimeRequested: false,
           },
         );
+        const payrollProfile = state.payrollProfiles!.find((p) => p.employeeId === employeeId && p.orgId === ctx.org.id);
+        const holidayLines = holidayPayslipLines(payrollProfile, periodStart, periodEnd);
         linesByEmployee.push({
           employeeId,
-          lines: calc.lines,
+          lines: [
+            ...calc.lines.map((item) => {
+              if (item.kind === "super") return { ...item, label: superWithWageLabel(payrollProfile) };
+              if (item.kind === "tax") return { ...item, label: taxWithholdingLabel(payrollProfile) };
+              return item;
+            }),
+            ...holidayLines,
+          ],
           grossCents: calc.grossCents,
           taxCents: calc.taxCents,
           superCents: calc.superCents,
@@ -3001,7 +3194,7 @@ const leaveSchema = z
     if (new Date(v.endsAt) <= new Date(v.startsAt)) ctx.addIssue({ code: "custom", message: "End must be after start.", path: ["endsAt"] });
   });
 
-/** Employee requests leave or reports an unexpected absence for THEIR chosen employment. No balance is invented or promised. */
+/** Employee requests leave or reports an unexpected absence for THEIR chosen employment. Paid hours can only come from the assigned remaining balance. */
 export async function requestLeave(input: {
   employmentId?: string;
   kind: "annual" | "sick" | "carers" | "unpaid" | "other";
@@ -3009,6 +3202,7 @@ export async function requestLeave(input: {
   endsAt: string;
   note?: string;
   reportedAbsence?: boolean;
+  hours?: number;
 }): Promise<ActionResult<{ leaveId: string }>> {
   return run(async () => {
     const parsed = leaveSchema.safeParse(input);
@@ -3020,6 +3214,7 @@ export async function requestLeave(input: {
     const employee = resolveEmployment(state, session.user.id, session.user.candidateId, input.employmentId);
     if (!employee) throw new UserFacingError("Choose which employment this leave belongs to.");
     if (employee.status === "ended") throw new UserFacingError("This employment has ended; new leave cannot be recorded against it.");
+    const hours = paidLeaveHoursOrThrow(employee, parsed.data.kind, input.hours);
     const id = newId("leave");
     employee.leave.push({
       id,
@@ -3030,6 +3225,7 @@ export async function requestLeave(input: {
       status: "pending",
       note: parsed.data.note,
       reportedAbsence: parsed.data.reportedAbsence ?? (parsed.data.kind === "sick" || parsed.data.kind === "carers"),
+      hours,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -3041,7 +3237,7 @@ export async function requestLeave(input: {
       action: parsed.data.reportedAbsence ? "leave.absence_reported" : "leave.requested",
       targetType: "workforce",
       targetId: id,
-      detail: `${employee.fullName} ${parsed.data.kind} ${parsed.data.startsAt}..${parsed.data.endsAt} (no entitlement balance asserted)`,
+      detail: `${employee.fullName} ${parsed.data.kind} ${parsed.data.startsAt}..${parsed.data.endsAt}${hours != null ? ` · ${formatLeaveHours(hours)}h from the assigned balance` : ""}`,
       idempotencyKey: `audit:leave.requested:${id}`,
     });
     outbox(

@@ -120,7 +120,8 @@ export function mapTeamConversationRow(row: Json, messages: ChatMessage[] = []):
   for (const [k, v] of Object.entries(lastReadRaw)) {
     if (typeof v === "string") lastReadBy[k] = v;
   }
-  const kind = asString(row.kind) === "workplace" ? "workplace" : "direct";
+  const rawKind = asString(row.kind);
+  const kind = rawKind === "workplace" || rawKind === "group" ? rawKind : "direct";
   const c: TeamConversation = {
     id: asString(row.id),
     orgId: asString(row.org_id ?? row.orgId),

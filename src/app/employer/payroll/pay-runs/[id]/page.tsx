@@ -25,6 +25,8 @@ export default async function PayRunDetailPage({ params }: { params: Promise<{ i
 
   const employees = state.employees ?? [];
   const nameOf = (employeeId: string) => employees.find((e) => e.id === employeeId)?.fullName ?? "Employee";
+  const classificationOf = (employeeId: string) =>
+    (state.payrollProfiles ?? []).find((p) => p.employeeId === employeeId && p.orgId === ctx.org.id)?.classification;
   const payment = (state.paymentSubmissions ?? []).find((p) => p.payRunId === run.id && p.orgId === ctx.org.id);
   const payslips = (state.payslips ?? []).filter((p) => p.payRunId === run.id && p.orgId === ctx.org.id);
   const open = run.status !== "finalised" && run.status !== "cancelled" && run.status !== "reversed";
@@ -58,9 +60,9 @@ export default async function PayRunDetailPage({ params }: { params: Promise<{ i
           </div>
           <p className="max-w-md text-[13px] leading-relaxed text-[#42526e] dark:text-muted-foreground">
             {open
-              ? "Check each person, then finalise. A different person from the one who prepared this run must finalise it. Finalising issues payslips and locks these timesheets. It does not pay wages."
+              ? "Check each person, then finalise. Super on each payslip is included with that wage for the employee's fund and membership. Finalising issues payslips. It does not send the wage or the super to a bank or fund."
               : run.status === "finalised"
-                ? "Payslips are issued. Payment, super, and STP stay separate, and none of them has moved money."
+                ? "Payslips are issued, including the super amount beside the wage. No money has been sent to the bank or the super fund."
                 : "This run is closed. Reserved hours were released when it was cancelled."}
           </p>
         </div>
@@ -107,12 +109,14 @@ export default async function PayRunDetailPage({ params }: { params: Promise<{ i
                       </Link>
                       <p className="text-[13px] text-[#6b7785]">
                         {minutes > 0 ? formatHours(minutes / 60) : "No timesheet hours"}
+                        {classificationOf(line.employeeId) ? ` · ${classificationOf(line.employeeId)}` : ""}
                         {lineCount ? ` · ${lineCount} line${lineCount === 1 ? "" : "s"}` : ""}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-4 text-[14px] tabular-nums">
                       <span className="text-[#6b7785]">{aud(line.grossCents)}</span>
                       <span className="text-[#6b7785]">{aud(line.taxCents)} tax</span>
+                      <span className="text-[#6b7785]">{aud(line.superCents)} super</span>
                       <span className="font-semibold text-[#172b4d] dark:text-foreground">{aud(line.netCents)}</span>
                       <span className="text-[12px] font-medium text-[#0052cc] group-open:hidden">Show</span>
                       <span className="hidden text-[12px] font-medium text-[#0052cc] group-open:inline">Hide</span>

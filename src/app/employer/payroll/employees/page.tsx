@@ -111,7 +111,7 @@ export default async function PayrollEmployeesPage({
                 {rows.map((e) => {
                   const { firstName, lastName } = splitName(e.fullName);
                   const profile = (state.payrollProfiles ?? []).find((p) => p.employeeId === e.id);
-                  const schedule = schedules.find((s) => s.id === profile?.payScheduleId) ?? schedules.find((s) => s.orgId === ctx.org.id);
+                  const schedule = schedules.find((s) => s.id === profile?.payScheduleId);
                   const readiness = readinessFor(state, e);
                   const action = actionRequiredForEmployee(e, profile, readiness.blockers.length);
                   return (

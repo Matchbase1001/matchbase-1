@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { wf } from "@/server/services/workforce";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { timesheetFilter } from "@/lib/payroll/display";
 import { buildWeekGrid, weekDates, weekMondayDate, weekRangeHeading } from "@/lib/payroll/timesheet-week";
@@ -63,14 +64,20 @@ export default async function EmployeeTimesheetWeekPage({
 
   const approved = weekEntries.find((t) => t.approvedBy && t.status === "approved");
   const approver = approved?.approvedBy ? userName(approved.approvedBy) : undefined;
+  const payrollProfile = wf(db()).payrollProfiles?.find((p) => p.employeeId === employee.id && p.orgId === ctx.org.id);
+  const defaultApprover = payrollProfile?.defaultTimesheetApproverId
+    ? workforce.employees.find((person) => person.id === payrollProfile.defaultTimesheetApproverId)?.fullName
+    : undefined;
   const approvedLine =
     approved && approver
       ? `Approved ${approved.updatedAt.slice(0, 10)} by ${approver}`
       : approved
         ? `Approved ${approved.updatedAt.slice(0, 10)}`
-        : anyApproved && weekEntries.some((t) => t.source === "roster")
-          ? "Hours from confirmed roster"
-          : undefined;
+        : defaultApprover
+          ? `Default timesheet approver: ${defaultApprover}`
+          : anyApproved && weekEntries.some((t) => t.source === "roster")
+            ? "Hours from confirmed roster"
+            : undefined;
 
   const mondays = [...new Set(entries.map((t) => weekMondayDate(t.startsAt, t.timezone || tz)))].sort();
   if (!mondays.includes(monday)) mondays.unshift(monday);

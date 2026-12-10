@@ -151,7 +151,7 @@ function revalidatePayCalendars() {
   revalidatePath("/employer/payroll");
 }
 
-/** Adds a weekly, fortnightly, or monthly pay calendar. The first one is applied to employees who have none. */
+/** Adds a weekly, fortnightly, or monthly pay calendar. Employees stay unassigned until one is chosen. */
 export async function createPayFrequency(input: {
   frequency: "weekly" | "fortnightly" | "monthly";
   label: string;
@@ -183,7 +183,6 @@ export async function createPayFrequency(input: {
     }
 
     const id = newId("sch");
-    const isFirst = orgSchedules.length === 0;
     state.paySchedules!.push({
       id,
       orgId: ctx.org.id,
@@ -194,17 +193,7 @@ export async function createPayFrequency(input: {
       paymentAnchor: paymentDate,
     });
 
-    let assignedEmployees = 0;
-    if (isFirst) {
-      const now = new Date().toISOString();
-      for (const profile of state.payrollProfiles ?? []) {
-        if (profile.orgId !== ctx.org.id || profile.payScheduleId) continue;
-        profile.payScheduleId = id;
-        profile.updatedAt = now;
-        profile.version += 1;
-        assignedEmployees += 1;
-      }
-    }
+    const assignedEmployees = 0;
 
     audit({
       orgId: ctx.org.id,

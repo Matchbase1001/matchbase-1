@@ -17,8 +17,9 @@ import {
   canAccessRoomOnSnapshot,
   canUseTeamChatOnSnapshot,
   directRoomKey,
+  groupRoster,
+  messageableTeamOnSnapshot,
   sliceTeamMessages,
-  teamPeopleOnSnapshot,
 } from "@/server/services/team-chat";
 import { MESSAGING_DENIAL } from "@/lib/chat/messaging-denial";
 import { getSessionUser } from "@/server/auth/session";
@@ -37,6 +38,7 @@ import { buildThreadMessage, everyoneElseReadAt, type ThreadMessage } from "@/li
 import type { ChatMessage } from "@/lib/domain/types";
 import type { TeamConversation } from "@/lib/domain/workforce";
 import { loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
+import { teamSenderAvatar } from "@/server/queries/team-avatar";
 
 function teamMessageHref(isManagerSide: boolean, conversationId: string) {
   return isManagerSide ? employerTeamMessagesHref({ conversationId }) : employeeTeamHref({ conversationId });
@@ -70,8 +72,8 @@ export async function openTeamDirect(orgId: string, otherUserId: string): Promis
     if (!canUseTeamChatOnSnapshot(snap, orgId, user.id)) {
       throw new UserFacingError(MESSAGING_DENIAL.noWorkplaceAccess);
     }
-    const people = teamPeopleOnSnapshot(snap, orgId, user.id);
-    if (!people.some((p) => p.userId === otherUserId)) {
+    const people = messageableTeamOnSnapshot(snap, orgId, user.id);
+    if (!people.some((p) => p.id === otherUserId)) {
       throw new UserFacingError("That person is not an active coworker or team member here.");
     }
     const key = directRoomKey(orgId, user.id, otherUserId);
@@ -151,6 +153,71 @@ export async function openTeamWorkplace(orgId: string, workplaceId: string, titl
   });
 }
 
+/** Start a group with teammates the actor is allowed to message. Outsiders are rejected. */
+export async function openTeamGroup(input: {
+  orgId: string;
+  memberUserIds: string[];
+  title?: string;
+}): Promise<ActionResult<{ conversationId: string }>> {
+  return run(async () => {
+    const user = await me();
+    const orgId = input.orgId;
+    const snap = await loadTeamAuthSnapshot(orgId);
+    if (!canUseTeamChatOnSnapshot(snap, orgId, user.id)) {
+      throw new UserFacingError(MESSAGING_DENIAL.noWorkplaceAccess);
+    }
+    const people = messageableTeamOnSnapshot(snap, orgId, user.id);
+    const roster = groupRoster(user.id, people.map((p) => p.id), input.memberUserIds);
+    if (!roster.ok) throw new UserFacingError(roster.error);
+    const names = roster.memberUserIds.filter((id) => id !== user.id).map((id) => people.find((p) => p.id === id)?.name ?? "Teammate");
+    const title = input.title?.trim() || (names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} others`);
+    const at = now();
+    const c: TeamConversation = {
+      id: newId("tch"),
+      orgId,
+      kind: "group",
+      title: title.slice(0, 80),
+      memberUserIds: roster.memberUserIds,
+      messages: [],
+      lastReadBy: { [user.id]: at },
+      createdAt: at,
+      updatedAt: at,
+    };
+    await getMessagingRepo().upsertTeamConversation(c);
+    revalidatePath("/candidate/messages");
+    revalidatePath("/employer/messages");
+    revalidatePath("/employer/messages/team");
+    return { conversationId: c.id };
+  });
+}
+
+/** Add more teammates to a group the actor is already in. */
+export async function addTeamGroupMembers(conversationId: string, memberUserIds: string[]): Promise<ActionResult> {
+  return run(async () => {
+    const user = await me();
+    const { c, snap } = await mine(conversationId, user.id);
+    if (c.kind !== "group") throw new UserFacingError("People can only be added to a group.");
+    const people = messageableTeamOnSnapshot(snap, c.orgId, user.id);
+    const allowed = new Set(people.map((p) => p.id));
+    const adding: string[] = [];
+    for (const id of memberUserIds) {
+      if (!id || id === user.id || c.memberUserIds.includes(id) || adding.includes(id)) continue;
+      if (!allowed.has(id)) throw new UserFacingError("You can only add people on your team.");
+      adding.push(id);
+    }
+    if (!adding.length) throw new UserFacingError("Choose a teammate who is not already in the group.");
+    if (c.memberUserIds.length + adding.length > 50) throw new UserFacingError("A group can include up to 50 people.");
+    await getMessagingRepo().updateTeamConversationMeta(c.id, {
+      memberUserIds: [...c.memberUserIds, ...adding],
+      updatedAt: now(),
+    });
+    revalidatePath("/candidate/messages");
+    revalidatePath("/employer/messages");
+    revalidatePath("/employer/messages/team");
+    return undefined;
+  });
+}
+
 /** Send a message. Idempotent per clientId: a retried send never duplicates. In-app only — no SMS/push is claimed. */
 export async function sendTeamMessage(conversationId: string, body: string, clientId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
@@ -226,7 +293,9 @@ export async function loadEarlierTeamMessages(
     const { c, snap } = await mine(conversationId, user.id);
     const { page, hasEarlier } = sliceTeamMessages(c.messages, { beforeMessageId });
     const nameOf = (id: string) =>
-      snap.users.find((u) => u.id === id)?.name ?? snap.employees.find((e) => e.userId === id)?.fullName ?? "Teammate";
+      snap.users.find((u) => u.id === id)?.name ??
+      snap.employees.find((e) => e.userId === id || e.id === id)?.fullName ??
+      "Teammate";
     const peerReadAt = everyoneElseReadAt(c.memberUserIds, c.lastReadBy, user.id);
     return {
       messages: page.map((m) =>
@@ -239,6 +308,9 @@ export async function loadEarlierTeamMessages(
           nameOf,
           conversationId: c.id,
           peerReadAt,
+          memberIds: c.memberUserIds,
+          lastReadBy: c.lastReadBy,
+          avatarUrl: teamSenderAvatar(m.senderUserId),
         }),
       ),
       hasEarlier,

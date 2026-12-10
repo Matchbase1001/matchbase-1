@@ -164,6 +164,7 @@ export async function loadTeamAuthSnapshot(orgId?: string): Promise<TeamAuthSnap
   return {
     members: (members ?? []).map((m) => ({ orgId: String(m.org_id), userId: String(m.user_id) })),
     employees: employeeRows.map((e) => ({
+      id: e.id,
       orgId: e.orgId,
       userId: e.userId,
       status: e.status,
