@@ -164,7 +164,7 @@ export function DateField({
             <div className="grid grid-cols-7 gap-1">
               {cells.map((day, index) => {
                 if (!day) return <span key={`empty-${index}`} />;
-                const blocked = (minIso && day < minIso) || (maxIso && day > maxIso);
+                const blocked = Boolean((minIso && day < minIso) || (maxIso && day > maxIso));
                 const selected = day === iso;
                 return (
                   <button

@@ -252,5 +252,6 @@ export async function deletePayFrequency(input: { id: string }): Promise<ActionR
     });
     commit();
     revalidatePayCalendars();
+    return undefined;
   });
 }
