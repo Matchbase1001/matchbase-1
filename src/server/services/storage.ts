@@ -44,6 +44,8 @@ type PhotoExt = "jpg" | "png" | "webp";
 const HEIF_MAJOR = new Set(["heic", "heix", "hevc", "hevx", "mif1", "msf1"]);
 const NOT_AN_IMAGE = "That file isn't an image. Choose a photo from your computer.";
 const UNREADABLE = "That photo couldn't be read. Try a different image.";
+/** `candidate_photos.size_bytes` accepts at most 2 MB. Larger uploads are stored as a smaller JPEG. */
+const PHOTO_ROW_MAX_BYTES = 2_097_152;
 
 function isJpeg(b: Uint8Array): boolean {
   return b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
@@ -186,26 +188,70 @@ async function transcodeToJpeg(file: File, bytes: Uint8Array): Promise<Buffer> {
 /**
  * Stores a profile photo. JPEG, PNG, and WEBP are kept as-is after a magic-byte
  * check (the browser MIME type is not trusted). HEIC/HEIF and other common
- * image formats are converted to JPEG. Anything that isn't an image is rejected.
+ * image formats are converted to JPEG. A photo over 2 MB is saved as a smaller
+ * JPEG, because that is the largest size the profile photo record accepts.
+ * Anything that isn't an image is rejected.
  */
 export async function storeProfilePhoto(file: File, scope: { ownerId: string }): Promise<{ storageKey: string; mimeType: PhotoMime; sizeBytes: number }> {
   if (file.size === 0) throw new UploadError("The uploaded file is empty.");
   if (file.size > MAX_PHOTO_BYTES) throw new UploadError("Photos must be 8 MB or smaller.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength === 0) throw new UploadError("The uploaded file is empty.");
-  if (isJpeg(bytes)) return finishPhoto(savePhoto(scope.ownerId, "jpg", bytes), bytes);
-  if (isPng(bytes)) return finishPhoto(savePhoto(scope.ownerId, "png", bytes), bytes);
-  if (isWebp(bytes)) return finishPhoto(savePhoto(scope.ownerId, "webp", bytes), bytes);
+  let ext: PhotoExt;
+  let image: Uint8Array | Buffer;
+  if (isJpeg(bytes)) {
+    ext = "jpg";
+    image = bytes;
+  } else if (isPng(bytes)) {
+    ext = "png";
+    image = bytes;
+  } else if (isWebp(bytes)) {
+    ext = "webp";
+    image = bytes;
+  } else {
+    try {
+      image = await transcodeToJpeg(file, bytes);
+    } catch (err) {
+      if (err instanceof UploadError) throw err;
+      throw new UploadError(UNREADABLE);
+    }
+    ext = "jpg";
+  }
+  if (!image.byteLength) throw new UploadError(UNREADABLE);
+  if (image.byteLength > PHOTO_ROW_MAX_BYTES) {
+    image = await shrinkToPhotoRow(image);
+    ext = "jpg";
+  }
+  return finishPhoto(savePhoto(scope.ownerId, ext, image), image);
+}
 
-  let jpeg: Buffer;
+/** Saves a profile photo inside the 2 MB database limit without asking the person to resize it. */
+async function shrinkToPhotoRow(bytes: Uint8Array | Buffer): Promise<Buffer> {
+  let width = 2000;
+  let quality = 80;
+  let output: Buffer;
   try {
-    jpeg = await transcodeToJpeg(file, bytes);
+    output = await renderPhotoJpeg(bytes, width, quality);
+    while (output.byteLength > PHOTO_ROW_MAX_BYTES && width > 480) {
+      width = Math.round(width * 0.75);
+      quality = Math.max(50, quality - 8);
+      output = await renderPhotoJpeg(bytes, width, quality);
+    }
   } catch (err) {
     if (err instanceof UploadError) throw err;
     throw new UploadError(UNREADABLE);
   }
-  if (!isJpeg(jpeg) || jpeg.byteLength === 0) throw new UploadError(UNREADABLE);
-  return finishPhoto(savePhoto(scope.ownerId, "jpg", jpeg), jpeg);
+  if (output.byteLength > PHOTO_ROW_MAX_BYTES || output.byteLength === 0 || !isJpeg(output)) throw new UploadError(UNREADABLE);
+  return output;
+}
+
+async function renderPhotoJpeg(bytes: Uint8Array | Buffer, width: number, quality: number): Promise<Buffer> {
+  const sharp = (await import("sharp")).default;
+  return sharp(bytes, { failOn: "error", animated: false, limitInputPixels: 100_000_000 })
+    .rotate()
+    .resize({ width, height: width, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality })
+    .toBuffer();
 }
 
 const QUAL_DOC_KEY = /^[\w-]+\/(qual_[\w]+)\.(pdf|jpg|png|webp)$/;
