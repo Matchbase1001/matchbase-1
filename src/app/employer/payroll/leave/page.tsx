@@ -7,6 +7,7 @@ import { wf } from "@/server/services/workforce";
 import { LeaveEmployerActions } from "@/components/workforce/actions";
 import { LeaveIntroBanner, LeaveNewRequestButton } from "@/components/payroll/leave-new-request";
 import { XeroPageHeader, XeroPanel, XeroSearch } from "@/components/payroll/payroll-chrome";
+import { leaveBalanceView } from "@/lib/workforce/leave-balance";
 
 export const metadata: Metadata = { title: "Leave · Payroll" };
 
@@ -48,6 +49,12 @@ export default async function PayrollLeavePage({
   });
 
   const qSuffix = query ? `&q=${encodeURIComponent(query)}` : "";
+  const profiles = state.payrollProfiles ?? [];
+  const requestEmployees = employees.map((e) => {
+    const view = leaveBalanceView(e);
+    const ordinary = profiles.find((p) => p.employeeId === e.id)?.payTemplate?.earnings.find((line) => line.hoursPerWeek > 0)?.hoursPerWeek;
+    return { id: e.id, name: e.fullName, ...view, ordinaryHoursPerWeek: ordinary };
+  });
 
   return (
     <>
@@ -57,7 +64,7 @@ export default async function PayrollLeavePage({
           { href: `/employer/payroll/leave?tab=current${qSuffix}`, label: "Current", active: tab === "current" },
           { href: `/employer/payroll/leave?tab=history${qSuffix}`, label: "History", active: tab === "history" },
         ]}
-        actions={<LeaveNewRequestButton employees={employees.map((e) => ({ id: e.id, name: e.fullName }))} />}
+        actions={<LeaveNewRequestButton employees={requestEmployees} />}
       />
 
       <LeaveIntroBanner />
@@ -76,7 +83,7 @@ export default async function PayrollLeavePage({
             <div className="mt-5 flex justify-center">
               <LeaveNewRequestButton
                 variant="outline"
-                employees={employees.map((e) => ({ id: e.id, name: e.fullName }))}
+                employees={requestEmployees}
               />
             </div>
           </div>
@@ -88,6 +95,7 @@ export default async function PayrollLeavePage({
                   <th className="px-4 py-3 font-medium">Employee</th>
                   <th className="px-3 py-3 font-medium">Type</th>
                   <th className="px-3 py-3 font-medium">Period</th>
+                  <th className="px-3 py-3 font-medium">Hours</th>
                   <th className="px-3 py-3 font-medium">Status</th>
                   <th className="px-3 py-3 font-medium">Actions</th>
                 </tr>
@@ -119,6 +127,7 @@ export default async function PayrollLeavePage({
                     <td className="px-3 py-3 text-[#6b7785]">
                       {new Date(l.startsAt).toLocaleString("en-AU")} – {new Date(l.endsAt).toLocaleString("en-AU")}
                     </td>
+                    <td className="px-3 py-3 text-[#6b7785]">{l.hours != null ? l.hours : "—"}</td>
                     <td className="px-3 py-3">
                       <Badge tone={l.status === "approved" ? "positive" : l.status === "declined" ? "danger" : "warning"}>
                         {l.status}

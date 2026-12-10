@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEdit, applyReaction, applyUnsend, deliveryPhrase, messagePreview, type MutableMessage } from "@/lib/chat/message";
+import { applyEdit, applyReaction, applyUnsend, deliveryPhrase, messagePreview, unreadByCount, type MutableMessage } from "@/lib/chat/message";
 
 function message(overrides: Partial<MutableMessage> = {}): MutableMessage {
   return { id: "m1", senderUserId: "usr_a", body: "Hello", at: "2026-10-29T04:00:00.000Z", ...overrides };
@@ -42,5 +42,14 @@ describe("chat message actions", () => {
     expect(deliveryPhrase("failed", at, now)).toBe("Not sent");
     expect(deliveryPhrase("sent", at, now)).toBe("Sent 1m ago");
     expect(deliveryPhrase("read", at, now)).toBe("Read 1m ago");
+  });
+
+  it("counts everyone except the sender, then drops as people read", () => {
+    const at = "2026-12-10T12:00:00.000Z";
+    const members = ["me", "a", "b", "c", "d"];
+    expect(unreadByCount(members, { me: at }, "me", at)).toBe(4);
+    expect(unreadByCount(members, { me: at, a: "2026-12-10T12:01:00.000Z" }, "me", at)).toBe(3);
+    expect(unreadByCount(members, { me: at, a: at, b: at }, "me", at)).toBe(2);
+    expect(unreadByCount(["me", "a"], { a: at }, "me", at)).toBe(0);
   });
 });

@@ -12,7 +12,9 @@ export function splitName(fullName: string): { firstName: string; lastName: stri
 export function payFrequencyLabel(schedule: PaySchedule | undefined): string {
   if (!schedule) return "—";
   const freq = schedule.frequency === "fortnightly" ? "Fortnightly" : schedule.frequency === "monthly" ? "Monthly" : "Weekly";
-  return schedule.label.includes(" - ") || schedule.label.includes("(") ? schedule.label : `${freq} — ${schedule.label}`;
+  return schedule.label.toLowerCase().startsWith(freq.toLowerCase()) || schedule.label.includes(" - ") || schedule.label.includes("(")
+    ? schedule.label
+    : `${freq} — ${schedule.label}`;
 }
 
 /** Safe calendar label for ISO/date strings; never throws on Invalid Date. */

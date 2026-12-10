@@ -4,6 +4,8 @@ import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { aud, nextPaymentDate, payFrequencyLabel, safeDateLabel } from "@/lib/payroll/display";
+import { maskTfn } from "@/lib/payroll/tfn";
+import { leaveBalanceView } from "@/lib/workforce/leave-balance";
 import { buildWeekGrid, weekMondayDate } from "@/lib/payroll/timesheet-week";
 import { EmployeeProfileShell } from "@/components/payroll/employee-profile-shell";
 import {
@@ -78,7 +80,7 @@ export default async function PayrollEmployeeProfilePage({
     ? (state.payrollProfiles ?? []).find((p) => p.employeeId === employee.id)
     : undefined;
   const schedules = canPayroll ? (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id) : [];
-  const schedule = schedules.find((s) => s.id === profile?.payScheduleId) ?? schedules[0];
+  const schedule = schedules.find((s) => s.id === profile?.payScheduleId);
   const runs = canPayroll ? (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id) : [];
   const slips = canPayroll
     ? (state.payslips ?? []).filter((p) => p.orgId === ctx.org.id && p.employeeId === employee.id)
@@ -117,9 +119,23 @@ export default async function PayrollEmployeeProfilePage({
         classification: profile.classification,
         payScheduleId: profile.payScheduleId,
         incomeType: profile.incomeType,
+        engagementType: profile.engagementType,
         employmentBasis: profile.employmentBasis,
         ordinaryEarningsRate: profile.ordinaryEarningsRate,
+        employeeGroup: profile.employeeGroup,
+        holidayGroup: profile.holidayGroup,
+        includeHolidaysInPayslips: profile.includeHolidaysInPayslips,
+        canApproveLeave: profile.canApproveLeave,
+        canApproveTimesheets: profile.canApproveTimesheets,
+        defaultTimesheetApproverId: profile.defaultTimesheetApproverId,
         residencyStatus: profile.residencyStatus,
+        tfn: profile.tfn,
+        tfnExemptionReason: profile.tfnExemptionReason,
+        claimsTaxFreeThreshold: profile.claimsTaxFreeThreshold,
+        studyLoans: profile.studyLoans,
+        medicareLevy: profile.medicareLevy,
+        whmVisa: profile.whmVisa,
+        whmCountry: profile.whmCountry,
         taxScaleType: profile.taxScaleType,
         taxDeclarationStatus: profile.taxDeclarationStatus,
         bankStatus: profile.bankStatus,
@@ -128,6 +144,7 @@ export default async function PayrollEmployeeProfilePage({
         bankAccountName: profile.bankAccountName,
         superStatus: profile.superStatus,
         superFundLabel: profile.superFundLabel,
+        superMembershipNumber: profile.superMembershipNumber,
       }
     : undefined;
 
@@ -157,9 +174,11 @@ export default async function PayrollEmployeeProfilePage({
           employee={empProp}
           profile={canPayroll ? profileProp : undefined}
           schedules={schedules.map((s) => ({ id: s.id, label: payFrequencyLabel(s) }))}
+          groups={[...new Set((state.payrollProfiles ?? []).filter((p) => p.orgId === ctx.org.id).map((p) => p.employeeGroup).filter((group): group is string => !!group))].sort((a, b) => a.localeCompare(b))}
+          approvers={peers.filter((person) => person.id !== employee.id)}
         />
       ) : null}
-      {tab === "taxes" && canPayroll ? <TaxesTabForm employeeId={employee.id} profile={profileProp} /> : null}
+      {tab === "taxes" && canPayroll ? <TaxesTabForm employeeId={employee.id} profile={profileProp} startDate={employee.startDate || ""} /> : null}
       {tab === "leave" ? (
         <LeaveTabPanel
           employeeId={employee.id}
@@ -170,8 +189,11 @@ export default async function PayrollEmployeeProfilePage({
             status: l.status,
             startsAt: l.startsAt,
             endsAt: l.endsAt,
+            hours: l.hours,
           }))}
           canApprove={ctx.can("roster:edit") || ctx.can("requests:approve")}
+          balances={leaveBalanceView(employee)}
+          ordinaryHoursPerWeek={profile?.payTemplate?.earnings.find((line) => line.hoursPerWeek > 0)?.hoursPerWeek}
         />
       ) : null}
       {tab === "bank" && canPayroll ? (
@@ -223,7 +245,7 @@ export default async function PayrollEmployeeProfilePage({
         <p className="border-t border-[#ebecf0] px-4 py-3 text-[13px] text-[#6b7785] dark:border-border">
           Created {safeDateLabel(employee.createdAt)} · Updated {safeDateLabel(employee.updatedAt)} · Status {employee.status}
           {canPayroll && profile
-            ? ` · Tax ${profile.taxDeclarationStatus} · Bank ${profile.bankStatus} · Super ${profile.superStatus}`
+            ? ` · ${profile.taxDeclarationStatus === "missing" ? "Tax declaration missing" : profile.tfn ? `TFN ${maskTfn(profile.tfn)}` : "TFN exemption recorded"} · Bank ${profile.bankStatus} · Super ${profile.superStatus}`
             : ""}
         </p>
       </details>

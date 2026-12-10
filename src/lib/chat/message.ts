@@ -69,6 +69,8 @@ export interface ThreadMessage {
   reactions: { emoji: ReactionEmoji; count: number; mine: boolean }[];
   attachments: ThreadAttachment[];
   delivery?: "sending" | "sent" | "read" | "failed";
+  /** People in the room, other than the sender, who have not opened the chat since this message. */
+  unreadBy?: number;
 }
 
 export function isReactionEmoji(value: string): value is ReactionEmoji {
@@ -101,6 +103,28 @@ export function deliveryPhrase(status: "sending" | "sent" | "read" | "failed", i
 
 export function deliveryStatus(at: string, peerReadAt: string | undefined): "sent" | "read" {
   return peerReadAt && peerReadAt >= at ? "read" : "sent";
+}
+
+/**
+ * How many room members still have not read this message.
+ * The sender is left out: they see it as soon as they send it.
+ * A read time equal to the message time counts as read.
+ */
+export function unreadByCount(
+  memberIds: string[],
+  lastReadBy: Record<string, string | undefined>,
+  senderId: string,
+  messageAt: string,
+): number {
+  const seen = new Set<string>();
+  let unread = 0;
+  for (const id of memberIds) {
+    if (!id || id === senderId || seen.has(id)) continue;
+    seen.add(id);
+    const readAt = lastReadBy[id];
+    if (!readAt || readAt < messageAt) unread += 1;
+  }
+  return unread;
 }
 
 /** Earliest moment every other participant had opened the room, or undefined when someone still hasn't. */
@@ -176,9 +200,20 @@ export function buildThreadMessage(opts: {
   badge?: string;
   conversationId: string;
   peerReadAt?: string;
+  memberIds?: string[];
+  lastReadBy?: Record<string, string | undefined>;
 }): ThreadMessage {
   const { message, all, viewerId, conversationId } = opts;
   const own = message.senderUserId === viewerId;
+  const unreadBy = message.unsentAt
+    ? undefined
+    : opts.memberIds
+      ? unreadByCount(opts.memberIds, opts.lastReadBy ?? {}, message.senderUserId, message.at)
+      : own
+        ? opts.peerReadAt && opts.peerReadAt >= message.at
+          ? 0
+          : 1
+        : undefined;
   const replySource = message.replyToId ? all.find((m) => m.id === message.replyToId) : undefined;
   return {
     id: message.id,
@@ -206,6 +241,7 @@ export function buildThreadMessage(opts: {
           href: attachmentHref(conversationId, message.id, a.id),
         })),
     delivery: own && !message.unsentAt ? deliveryStatus(message.at, opts.peerReadAt) : undefined,
+    unreadBy,
   };
 }
 

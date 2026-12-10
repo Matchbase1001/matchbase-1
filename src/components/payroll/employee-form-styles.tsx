@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 export function FormSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border-b border-[#dfe1e6] py-6 last:border-0 dark:border-border">
-      <h2 className="mb-4 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">{title}</h2>
+      {title ? <h2 className="mb-4 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">{title}</h2> : null}
       <div className="space-y-4">{children}</div>
     </section>
   );

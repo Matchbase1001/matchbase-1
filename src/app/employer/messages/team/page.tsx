@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { PageHeader } from "@/components/ui/misc";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { TeamSection } from "@/components/workforce/team-section";
 import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
@@ -39,13 +38,7 @@ export default async function EmployerTeamMessagesPage({
   const employeeId = enquiry?.ok ? enquiry.card.employeeId || sp.employeeId : sp.employeeId;
 
   return (
-    <>
-      <PageHeader
-        eyebrow="Workplace"
-        title="Team messages"
-        description="Direct messages and workplace rooms. Candidate threads stay in Hiring → Messages."
-      />
-
+    <div className="-mx-4 -mt-6 -mb-20 flex h-[calc(100dvh-3.5rem-5rem)] flex-col sm:-mx-6 md:h-[calc(100dvh-3.5rem)] lg:-mx-8">
       {enquiry?.ok ? (
         <RecordEnquiryCard card={enquiry.card} recipientName={enquiry.recipient?.name} />
       ) : wantsEnquiry ? (
@@ -54,13 +47,16 @@ export default async function EmployerTeamMessagesPage({
         />
       ) : null}
 
-      <TeamSection
-        userId={ctx.user.id}
-        orgId={ctx.org.id}
-        conversationId={sp.conversationId}
-        employeeId={employeeId}
-        preferOpenUserId={preferOpenUserId}
-      />
-    </>
+      <div className="min-h-0 flex-1">
+        <TeamSection
+          userId={ctx.user.id}
+          orgId={ctx.org.id}
+          conversationId={sp.conversationId}
+          employeeId={employeeId}
+          preferOpenUserId={preferOpenUserId}
+          layout="page"
+        />
+      </div>
+    </div>
   );
 }

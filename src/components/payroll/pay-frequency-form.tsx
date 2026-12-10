@@ -50,8 +50,8 @@ export function PayFrequenciesPanel({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
-  const [frequency, setFrequency] = useState<Frequency>("weekly");
-  const [label, setLabel] = useState("Weekly");
+  const [frequency, setFrequency] = useState<Frequency | "">("");
+  const [label, setLabel] = useState("");
   const [labelEdited, setLabelEdited] = useState(false);
   const [periodStart, setPeriodStart] = useState(mondayOnOrBefore(today));
   const [paymentDate, setPaymentDate] = useState(periodEnding("weekly", mondayOnOrBefore(today)));
@@ -59,21 +59,25 @@ export function PayFrequenciesPanel({
   const [error, setError] = useState<string | null>(null);
 
   const periodEnd = useMemo(
-    () => (parseFlexibleDate(periodStart) ? periodEnding(frequency, periodStart) : ""),
+    () => (frequency && parseFlexibleDate(periodStart) ? periodEnding(frequency, periodStart) : ""),
     [frequency, periodStart],
   );
 
-  function chooseFrequency(next: Frequency) {
+  function chooseFrequency(next: Frequency | "") {
     setFrequency(next);
     setError(null);
-    if (!labelEdited) setLabel(FREQUENCIES.find((item) => item.id === next)?.label ?? "Weekly");
+    if (!next) {
+      if (!labelEdited) setLabel("");
+      return;
+    }
+    if (!labelEdited) setLabel(FREQUENCIES.find((item) => item.id === next)?.label ?? "");
     if (!paymentEdited && parseFlexibleDate(periodStart)) setPaymentDate(periodEnding(next, periodStart));
   }
 
   function chooseStart(next: string) {
     setPeriodStart(next);
     setError(null);
-    if (!paymentEdited && parseFlexibleDate(next)) setPaymentDate(periodEnding(frequency, next));
+    if (frequency && !paymentEdited && parseFlexibleDate(next)) setPaymentDate(periodEnding(frequency, next));
   }
 
   function save() {
@@ -83,18 +87,17 @@ export function PayFrequenciesPanel({
     }
     start(async () => {
       setError(null);
+      if (!frequency) {
+        setError("Choose weekly, fortnightly, or monthly.");
+        return;
+      }
       const res = await createPayFrequency({ frequency, label, periodStart, paymentDate });
       if (!res.ok) {
         setError(res.error);
         toast.error(res.error);
         return;
       }
-      const assigned = res.data?.assignedEmployees ?? 0;
-      toast.success(
-        assigned > 0
-          ? `${label} saved. ${assigned} employee${assigned === 1 ? "" : "s"} with no pay frequency are on this calendar.`
-          : `${label} saved. Pay runs can use this calendar.`,
-      );
+      toast.success(`${label} saved. Choose it on each employee who should be paid on this calendar.`);
       setOpen(false);
       router.refresh();
     });
@@ -134,10 +137,7 @@ export function PayFrequenciesPanel({
       {open ? (
         <div className="space-y-4 border-b border-[#dfe1e6] px-4 py-4 dark:border-border">
           <p className="max-w-3xl text-[13px] leading-5 text-[#42526e] dark:text-muted-foreground">
-            Choose how often this workplace pays, the first day of the first pay period, and the date employees are paid for that period. Later pay runs repeat from these dates.
-            {rows.length === 0
-              ? " Employees who do not already have a pay frequency are placed on the first calendar you add."
-              : ""}
+            Choose how often this workplace pays, the first day of the first pay period, and the date employees are paid for that period. Later pay runs repeat from these dates. Employees keep an empty pay frequency until you choose one on their profile.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-[13px] text-[#172b4d] dark:text-foreground">
@@ -145,9 +145,10 @@ export function PayFrequenciesPanel({
               <select
                 value={frequency}
                 disabled={pending}
-                onChange={(event) => chooseFrequency(event.target.value as Frequency)}
+                onChange={(event) => chooseFrequency(event.target.value as Frequency | "")}
                 className="h-9 w-full rounded-md border border-[#dfe1e6] bg-white px-2 text-[14px] dark:border-border dark:bg-surface"
               >
+                <option value="">Select a pay period</option>
                 {FREQUENCIES.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.label}
@@ -192,13 +193,15 @@ export function PayFrequenciesPanel({
               />
             </label>
           </div>
-          <p className="text-[13px] text-[#42526e] dark:text-muted-foreground">
-            First pay period: {formatAu(periodStart)} – {formatAu(periodEnd)}. Employees are paid on {formatAu(paymentDate)} for that period.
-          </p>
+          {frequency && periodEnd ? (
+            <p className="text-[13px] text-[#42526e] dark:text-muted-foreground">
+              First pay period: {formatAu(periodStart)} – {formatAu(periodEnd)}. Employees are paid on {formatAu(paymentDate)} for that period.
+            </p>
+          ) : null}
           {error ? <p className="text-[13px] text-[#de350b]">{error}</p> : null}
           <button
             type="button"
-            disabled={pending || !label.trim() || !parseFlexibleDate(periodStart) || !parseFlexibleDate(paymentDate)}
+            disabled={pending || !frequency || !label.trim() || !parseFlexibleDate(periodStart) || !parseFlexibleDate(paymentDate)}
             onClick={save}
             className="inline-flex h-9 items-center rounded-md bg-[#0052cc] px-3 text-[14px] font-medium text-white disabled:opacity-50 dark:bg-primary"
           >
