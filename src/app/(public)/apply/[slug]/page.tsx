@@ -33,7 +33,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   const open = jobOpenForApplications(job);
   const session = await getSessionUser();
   const isCandidate = !!session?.user.candidateId;
-  const beta = isBetaMode();
+  const beta = await isBetaMode();
   const returnPath = beta ? `/apply/${job.slug}` : `/candidate/jobs/${job.id}`;
   const alreadyApplied = Boolean(isCandidate && state.applications.some((application) => application.jobId === job.id && application.candidateId === session?.user.candidateId));
 

@@ -144,7 +144,7 @@ export default async function CandidateEmployeePage({
   if (!session) redirect("/login");
   const user = session.user;
   const mode = dataMode();
-  const beta = isBetaMode();
+  const beta = await isBetaMode();
   const sp = await searchParams;
   const rememberedWorkplace = (await cookies()).get(ACTIVE_WORKPLACE_COOKIE)?.value;
   const {

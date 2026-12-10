@@ -209,7 +209,7 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
       invitation.respondedAt = now.toISOString();
       await repo.upsertInvitation(invitation);
     }
-    if (dataMode() === "demo" && candidate.userId) syncBetaReminders(candidate.userId, candidate);
+    if (dataMode() === "demo" && candidate.userId) await syncBetaReminders(candidate.userId, candidate);
     if (dataMode() === "demo") commit();
     revalidatePath("/candidate", "layout");
     return { applicationId: result.application.id, questionsAsked: result.clarifications.length };

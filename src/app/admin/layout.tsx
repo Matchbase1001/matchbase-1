@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const user = await requirePlatformAdmin();
-  const beta = isBetaMode();
+  const beta = await isBetaMode();
   const reviewCount = db().organisations.filter((o) => verificationStatus(o) === "pending_review").length;
   return (
     <div className="min-h-dvh bg-background">

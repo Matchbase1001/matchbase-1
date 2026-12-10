@@ -2,13 +2,35 @@ import "server-only";
 
 import type { Candidate } from "@/lib/domain/types";
 import { availabilityCompletion, COMPLETION_LABEL, profileCompletion } from "@/lib/beta/completion";
+import { StorageError } from "@/server/db/errors";
 import { dataMode } from "@/server/db/mode";
 import { commit, db } from "@/server/demo/store";
 import { notify } from "@/server/services/audit";
+import { serviceClient } from "@/server/supabase/clients";
 
-export function isBetaMode(): boolean {
-  if (dataMode() !== "demo") return false;
+const SETTINGS_ID = "default";
+
+async function readSupabaseBetaMode(): Promise<boolean> {
+  const { data, error } = await serviceClient().from("platform_settings").select("beta_mode").eq("id", SETTINGS_ID).maybeSingle();
+  if (error) throw new StorageError(`Couldn't read beta mode: ${error.message}`, "unavailable", { cause: error });
+  return data?.beta_mode === true;
+}
+
+/** Practice data keeps its own switch. The live site reads the real database, and the default is off. */
+export async function isBetaMode(): Promise<boolean> {
+  if (dataMode() === "supabase") return readSupabaseBetaMode();
   return db().platform?.betaMode === true;
+}
+
+export async function saveBetaMode(on: boolean): Promise<void> {
+  if (dataMode() !== "supabase") {
+    setBetaMode(on);
+    return;
+  }
+  const { error } = await serviceClient()
+    .from("platform_settings")
+    .upsert({ id: SETTINGS_ID, beta_mode: on, updated_at: new Date().toISOString() }, { onConflict: "id" });
+  if (error) throw new StorageError(`Couldn't save beta mode: ${error.message}`, "unavailable", { cause: error });
 }
 
 export function setBetaMode(on: boolean) {
@@ -20,8 +42,8 @@ const PROFILE_KEY = "beta-profile";
 const AVAILABILITY_KEY = "beta-availability";
 
 /** Keeps the two post-application reminders in step with saved profile and availability. Does not delete them when beta is off. */
-export function syncBetaReminders(userId: string, candidate: Candidate) {
-  if (!isBetaMode()) return;
+export async function syncBetaReminders(userId: string, candidate: Candidate) {
+  if (!(await isBetaMode())) return;
   const applied = db().applications.some((application) => application.candidateId === candidate.id);
   if (!applied) return;
   const changed = [

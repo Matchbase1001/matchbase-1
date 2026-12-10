@@ -45,7 +45,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     profile: 0,
     availability: 0,
   };
-  const beta = isBetaMode();
+  const beta = await isBetaMode();
   let stage: CandidateStage = "seeking";
   let hasLiveEmployment = false;
   let teamsUnlocked = false;
@@ -62,7 +62,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
         identity: candidate.identityVerification,
       });
     }
-    if (beta && candidate) syncBetaReminders(user.id, candidate);
+    if (beta && candidate) await syncBetaReminders(user.id, candidate);
     const allNotifications = state.notifications.filter((n) => n.userId === user.id && betaNotificationVisible(n.sourceKey, beta));
     notifications = allNotifications
       .slice(0, 20)
