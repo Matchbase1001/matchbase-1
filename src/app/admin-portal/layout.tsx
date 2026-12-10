@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PortalLayout({ children }: LayoutProps<"/admin-portal">) {
   const user = await requirePortalAdmin();
-  const beta = isBetaMode();
+  const beta = await isBetaMode();
   return (
     <div className="flex min-h-dvh bg-background">
       <aside className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
