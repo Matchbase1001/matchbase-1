@@ -202,7 +202,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
                 name={candidateName ?? user.name}
                 email={user.email}
                 subtitle={stageLabel}
-                showAccounts={env.APP_DATA_MODE === "demo" && user.isDemo}
+                showAccounts={(env.APP_DATA_MODE === "demo" || process.env.VERCEL_ENV === "preview") && user.isDemo}
                 currentAccount="candidate"
                 profileHref="/candidate/profile"
                 avatarSrc={candidatePhotoUploadedAt ? `/candidate/profile/photo?v=${encodeURIComponent(candidatePhotoUploadedAt)}` : undefined}

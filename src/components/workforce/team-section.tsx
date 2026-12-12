@@ -1,15 +1,23 @@
-import { buildThreadMessage, everyoneElseReadAt } from "@/lib/chat/message";
+import { buildThreadMessage, everyoneElseReadAt, messagePreview } from "@/lib/chat/message";
 import { dataMode, getMessagingRepo, getWorkforceRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import {
   canAccessRoomOnSnapshot,
   canUseTeamChatOnSnapshot,
+  messageableTeamOnSnapshot,
   sliceTeamMessages,
-  teamPeopleOnSnapshot,
   unreadTeamCount,
 } from "@/server/services/team-chat";
+import { teamPersonName } from "@/lib/chat/team-auth";
 import { loadOrgName, loadOrgWorkplaces, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
+import { teamSenderAvatar } from "@/server/queries/team-avatar";
 import { TeamChatPanel, type TeamConvoProp, type TeamPersonProp, type TeamWorkplaceProp } from "./team-chat-panel";
+
+function groupFallbackTitle(memberUserIds: string[], userId: string, nameOf: (id: string) => string) {
+  const names = memberUserIds.filter((id) => id !== userId).map(nameOf);
+  if (names.length <= 3) return names.join(", ") || "Group";
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} others`;
+}
 
 /** Server-built Team tab content for Messages (used from both employer and employee sides). */
 export async function TeamSection({
@@ -18,6 +26,7 @@ export async function TeamSection({
   conversationId,
   employeeId,
   preferOpenUserId,
+  layout = "embedded",
 }: {
   userId: string;
   orgId?: string;
@@ -29,6 +38,8 @@ export async function TeamSection({
    * Takes precedence over employeeId lookup — used by record-linked enquiries.
    */
   preferOpenUserId?: string;
+  /** Full-height messenger on the Messages page. Embedded keeps a card for other screens. */
+  layout?: "page" | "embedded";
 }) {
   const snap = await loadTeamAuthSnapshot(onlyOrgId);
   const repo = getMessagingRepo();
@@ -48,16 +59,35 @@ export async function TeamSection({
     }
   }
 
-  const nameOf = (id: string) =>
-    snap.users.find((u) => u.id === id)?.name ?? snap.employees.find((e) => e.userId === id)?.fullName ?? "Teammate";
+  const nameOf = (id: string) => teamPersonName(snap, id);
 
   const conversations: TeamConvoProp[] = convos.map((c) => {
     const { page, hasEarlier } = sliceTeamMessages(c.messages);
+    const peerId = c.memberUserIds.find((m) => m !== userId);
+    const peer = snap.employees.find((e) => e.orgId === c.orgId && (e.userId === peerId || e.id === peerId));
+    const last = c.messages[c.messages.length - 1];
     return {
       id: c.id,
       orgId: c.orgId,
       kind: c.kind,
-      title: c.kind === "workplace" ? (c.title ?? "Workplace") : nameOf(c.memberUserIds.find((m) => m !== userId) ?? userId),
+      title:
+        c.kind === "workplace"
+          ? (c.title ?? "Workplace")
+          : c.kind === "group"
+            ? (c.title ?? groupFallbackTitle(c.memberUserIds, userId, nameOf))
+            : nameOf(peerId ?? userId),
+      subtitle:
+        c.kind === "workplace"
+          ? "Workplace room"
+          : c.kind === "group"
+            ? `Group · ${c.memberUserIds.length} people`
+            : peer && !peer.userId
+              ? "No login yet"
+              : peer?.roleTitle || "Direct message",
+      memberUserIds: c.memberUserIds,
+      preview: messagePreview(last),
+      previewOwn: last?.senderUserId === userId,
+      updatedAt: c.updatedAt,
       unread: unreadTeamCount(c, userId),
       hasEarlier,
       messages: page.map((m) =>
@@ -70,6 +100,9 @@ export async function TeamSection({
           nameOf,
           conversationId: c.id,
           peerReadAt: everyoneElseReadAt(c.memberUserIds, c.lastReadBy, userId),
+          memberIds: c.memberUserIds,
+          lastReadBy: c.lastReadBy,
+          avatarUrl: teamSenderAvatar(m.senderUserId),
         }),
       ),
     };
@@ -85,7 +118,9 @@ export async function TeamSection({
   for (const orgId of orgIds) {
     if (!canUseTeamChatOnSnapshot(snap, orgId, userId)) continue;
     const orgName = await loadOrgName(orgId);
-    for (const p of teamPeopleOnSnapshot(snap, orgId, userId)) people.push({ orgId, orgName, ...p });
+    for (const p of messageableTeamOnSnapshot(snap, orgId, userId)) {
+      people.push({ orgId, orgName, userId: p.id, name: p.name, role: p.role, hasLogin: p.hasLogin, reachable: true });
+    }
     const wpIds = new Set<string>();
     for (const e of snap.employees) {
       if (e.orgId === orgId && e.userId === userId && e.status === "active") e.workplaceIds.forEach((w) => wpIds.add(w));
@@ -95,6 +130,8 @@ export async function TeamSection({
       if (wpIds.has(w.id) || isMember) workplaces.push({ orgId, orgName, workplaceId: w.id, label: w.label });
     }
   }
+
+  people.sort((a, b) => Number(a.reachable === false) - Number(b.reachable === false) || a.name.localeCompare(b.name));
 
   let defaultOpen = conversationId;
   if (!defaultOpen && preferPeerUserId) {
@@ -112,6 +149,7 @@ export async function TeamSection({
       defaultOpen={defaultOpen}
       preferOpenUserId={preferPeerUserId}
       currentUserId={userId}
+      layout={layout}
     />
   );
 }

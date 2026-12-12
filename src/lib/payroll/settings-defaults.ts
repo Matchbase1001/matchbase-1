@@ -1,7 +1,7 @@
 import type { PayrollOrgSettings } from "@/lib/domain/types";
 import type { PayRun, PaySchedule, PayrollProfile } from "@/lib/domain/workforce";
 import { EARNINGS_RATES } from "@/lib/payroll/timesheet-week";
-import { nextPaymentDate } from "@/lib/payroll/display";
+import { calendarPayPeriod } from "@/lib/payroll/pay-period";
 
 export type SettingsTab =
   | "organisation"
@@ -106,46 +106,20 @@ function fmtAu(iso: string): string {
   return d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 }
 
-function addDays(iso: string, days: number): string {
-  const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 /** Next pay period label + payment date for a schedule (Xero Pay Frequencies columns). */
 export function schedulePeriodPreview(
   schedule: PaySchedule,
   runs: PayRun[],
+  today?: string,
 ): { payPeriod: string; nextPayPeriod: string; nextPaymentDate: string } {
   const freq =
     schedule.frequency === "fortnightly" ? "Fortnightly" : schedule.frequency === "monthly" ? "Monthly" : "Weekly";
-  const payIso = nextPaymentDate(schedule, runs);
-  if (!/^\d{4}-\d{2}-\d{2}/.test(payIso)) {
-    return { payPeriod: freq, nextPayPeriod: "—", nextPaymentDate: payIso };
-  }
-  const payment = payIso.slice(0, 10);
-  let start: string;
-  let end: string;
-  if (schedule.frequency === "monthly") {
-    const d = new Date(`${payment}T12:00:00`);
-    d.setDate(1);
-    d.setMonth(d.getMonth() - 1);
-    start = d.toISOString().slice(0, 10);
-    const endD = new Date(`${payment}T12:00:00`);
-    endD.setDate(0);
-    end = endD.toISOString().slice(0, 10);
-  } else if (schedule.frequency === "fortnightly") {
-    end = addDays(payment, -4);
-    start = addDays(end, -13);
-  } else {
-    // Weekly: period ends the Sunday before payment (matches Xero-style demo).
-    end = addDays(payment, -4);
-    start = addDays(end, -6);
-  }
+  const period = calendarPayPeriod(schedule, runs, today);
+  if (!period) return { payPeriod: freq, nextPayPeriod: "—", nextPaymentDate: "—" };
   return {
     payPeriod: freq,
-    nextPayPeriod: `${fmtAu(start)} - ${fmtAu(end)}`,
-    nextPaymentDate: fmtAu(payment),
+    nextPayPeriod: `${fmtAu(period.start)} - ${fmtAu(period.end)}`,
+    nextPaymentDate: fmtAu(period.payDate),
   };
 }
 

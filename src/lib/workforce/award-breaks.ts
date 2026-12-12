@@ -12,6 +12,7 @@
  */
 
 import type { InstrumentConfirmation } from "@/lib/domain/workforce";
+import { clampUnpaidMeal, resolveWorkplaceIndustry, spanBreakForIndustry, workplaceIndustryById, type WorkplaceIndustry } from "@/lib/workforce/industry-awards";
 
 export type AwardId = "MA000004";
 
@@ -266,4 +267,102 @@ export function formatAwardBreakSummary(plan: AwardBreakPlan): string {
     parts.push(meals.length === 1 ? `${meals[0]!.durationMinutes} min unpaid meal` : `${meals.length} × ${meals[0]!.durationMinutes} min unpaid meal`);
   }
   return parts.join(" · ");
+}
+
+export type PayableBreakResult = {
+  /** True when a Fair Work break table was applied to this span. */
+  applied: boolean;
+  unpaidMinutes: number;
+  paidMinutes: number;
+  payableMinutes: number;
+  summary: string;
+};
+
+function resultFromSpan(worked: number, span: { unpaidMinutes: number; paidMinutes: number; summary: string }): PayableBreakResult {
+  const unpaid = Math.min(Math.max(0, span.unpaidMinutes), worked);
+  return {
+    applied: true,
+    unpaidMinutes: unpaid,
+    paidMinutes: span.paidMinutes,
+    payableMinutes: worked - unpaid,
+    summary: span.summary,
+  };
+}
+
+/**
+ * Payable time for a worked span. Paid rest stays inside payable hours.
+ * A confirmed arrangement wins. Otherwise the workplace industry's award is used.
+ * A job title is not used. The ATO is not used.
+ */
+export function payableFromWorkedMinutes(input: {
+  workedMinutes: number;
+  confirmation?: InstrumentConfirmation | null;
+  onDate?: string;
+  workplaceIndustry?: WorkplaceIndustry | null;
+  unpaidMealMinutes?: number | null;
+}): PayableBreakResult {
+  const worked = Math.max(0, Math.round(input.workedMinutes));
+  const confirmation = input.confirmation ?? null;
+  const inForce = Boolean(confirmation && confirmation.reviewStatus === "confirmed" && (!input.onDate || confirmation.effectiveFrom <= input.onDate));
+  if (inForce) {
+    const plan = planAwardBreaks({
+      shiftMinutes: worked,
+      confirmation,
+      assigned: true,
+      onDate: input.onDate,
+    });
+    if (plan.awardId === "MA000004") {
+      const retail = workplaceIndustryById("retail");
+      return resultFromSpan(worked, spanBreakForIndustry(retail, worked, clampUnpaidMeal(retail, input.unpaidMealMinutes))!);
+    }
+    return {
+      applied: false,
+      unpaidMinutes: 0,
+      paidMinutes: 0,
+      payableMinutes: worked,
+      summary: plan.exception ?? plan.basis,
+    };
+  }
+  const industry = input.workplaceIndustry ?? null;
+  const span = spanBreakForIndustry(industry, worked, input.unpaidMealMinutes);
+  if (!span) {
+    return {
+      applied: false,
+      unpaidMinutes: 0,
+      paidMinutes: 0,
+      payableMinutes: worked,
+      summary: industry
+        ? `${industry.label} is saved for this workplace. Its Fair Work break table is not applied automatically.`
+        : "This workplace has not chosen an industry. No break was guessed from a job title.",
+    };
+  }
+  return resultFromSpan(worked, span);
+}
+
+export function workplaceIndustryForOrg(org: {
+  industry?: string | null;
+  settings?: { workplaceIndustryId?: string | null; unpaidMealMinutes?: number | null } | null;
+} | null | undefined): { industry: WorkplaceIndustry | null; unpaidMealMinutes: number | null } {
+  const industry = resolveWorkplaceIndustry(org);
+  return { industry, unpaidMealMinutes: org?.settings?.unpaidMealMinutes ?? null };
+}
+
+/**
+ * Put one day's unpaid meal onto the earnings lines that make up that day.
+ * The longest line takes the deduction. Paid rest is never assigned here.
+ */
+export function unpaidMinutesByLine(lineMinutes: readonly number[], unpaidMinutes: number): number[] {
+  const out = lineMinutes.map(() => 0);
+  let left = Math.max(0, Math.round(unpaidMinutes));
+  const order = lineMinutes
+    .map((mins, i) => ({ i, mins: Math.max(0, Math.round(mins)) }))
+    .filter((row) => row.mins > 0)
+    .sort((a, b) => b.mins - a.mins || a.i - b.i);
+  for (const cell of order) {
+    if (left <= 0) break;
+    const take = Math.min(left, cell.mins);
+    out[cell.i] = take;
+    left -= take;
+  }
+  return out;
 }

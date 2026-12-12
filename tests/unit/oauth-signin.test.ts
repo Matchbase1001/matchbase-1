@@ -310,7 +310,7 @@ describe("finishing a Google/Apple signup", () => {
 
   it("puts employers through the ABN check, then lets a password-less owner set a passcode after a recent sign-in", async () => {
     jar.set(OAUTH_SIGNUP_COOKIE, seal({ provider: "google", subject: "g-employer", email: "owner.oauth@example.com", name: "Olive Owner" }, 600));
-    const base = { accountType: "employer", name: "Olive Owner", organisation: "Olive Goods", abn: "53 000 000 851" };
+    const base = { accountType: "employer", name: "Olive Owner", organisation: "Olive Goods", abn: "53 000 000 851", industry: "retail" };
 
     const checked = await completeEmployerOAuthSignup(undefined, completeForm({ ...base, intent: "abn", terms: "" }));
     expect(checked?.abn?.checkedFor.abn).toBe("53000000851");

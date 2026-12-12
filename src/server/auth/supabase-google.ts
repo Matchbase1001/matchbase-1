@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/config/env";
 import type { User } from "@/lib/domain/types";
 import { serviceClient } from "@/server/supabase/clients";
-import { SUPABASE_OAUTH_COOKIE, OAUTH_SIGNUP_COOKIE, SESSION_COOKIE } from "./cookie-name";
+import { SUPABASE_OAUTH_COOKIE, OAUTH_SIGNUP_COOKIE, PREVIEW_DEMO_COOKIE, SESSION_COOKIE } from "./cookie-name";
 import { safeNextPath, seal, unseal, type OAuthProvider } from "./oidc";
 import type { PendingOAuthSignup } from "./oauth-accounts";
 import { portalHome } from "./portal-admin";
@@ -290,6 +290,7 @@ export async function finishSupabaseGoogle(request: NextRequest): Promise<NextRe
   }
 
   jar.push(clearContextCookie());
+  jar.push({ name: PREVIEW_DEMO_COOKIE, value: "", options: { httpOnly: true, sameSite: "lax", secure: env.NODE_ENV === "production", path: "/", maxAge: 0 } });
   const user = toUser(rows.profile, rows.candidateId);
   if (decision.kind === "finish_signup") {
     const pending: PendingOAuthSignup = {

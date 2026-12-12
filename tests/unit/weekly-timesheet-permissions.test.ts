@@ -82,7 +82,9 @@ describe("saveWeeklyTimesheet permissions + idempotency", () => {
 
   it("saves once and is idempotent on repeat without changes", async () => {
     signInAs("usr_maya", "org_northwind");
-    const emp = state().employees!.find((e) => e.orgId === "org_northwind" && e.status === "active")!;
+    const emp = state().employees!.find(
+      (e) => e.orgId === "org_northwind" && e.status === "active" && (!e.startDate || e.startDate <= "2026-11-09"),
+    )!;
     const monday = "2026-11-09";
     // Clear prior manual rows for a clean count.
     state().timesheets = (state().timesheets ?? []).filter(
@@ -108,6 +110,97 @@ describe("saveWeeklyTimesheet permissions + idempotency", () => {
     const weekRows = manual.filter((t) => t.startsAt.includes("2026-11-09") || t.startsAt.slice(0, 10) >= "2026-11-08");
     // Should not double-create for the same week cell.
     expect(weekRows.filter((t) => Math.abs(new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime() - 7.5 * 3600_000) < 60_000).length).toBeLessThanOrEqual(1);
+  });
+
+  it("deducts the confirmed retail unpaid meal and stays idempotent", async () => {
+    signInAs("usr_maya", "org_northwind");
+    const emp = state().employees!.find((e) => e.orgId === "org_northwind" && e.status === "active")!;
+    const previous = emp.instrumentConfirmation;
+    emp.instrumentConfirmation = {
+      kind: "modern_award",
+      awardCode: "MA000004",
+      classificationId: "retail_level_1",
+      employmentCategory: "part_time",
+      shiftwork: false,
+      effectiveFrom: "2026-07-01",
+      reviewStatus: "confirmed",
+    };
+    const monday = "2026-12-14";
+    try {
+      state().timesheets = (state().timesheets ?? []).filter(
+        (t) => !(t.employeeId === emp.id && t.source === "manual" && t.startsAt.slice(0, 10) >= "2026-12-13"),
+      );
+      const first = await saveWeeklyTimesheet({
+        employeeId: emp.id,
+        monday,
+        lines: [{ earningsRate: "Ordinary hours", days: [8, 6, 5, 4, 10, 3, 0] }],
+      });
+      expect(first.ok).toBe(true);
+      const rows = (state().timesheets ?? []).filter(
+        (t) => t.employeeId === emp.id && t.source === "manual" && t.earningsRate === "Ordinary hours" && t.startsAt.slice(0, 10) >= "2026-12-13",
+      );
+      const span = (t: { startsAt: string; endsAt: string }) =>
+        Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60_000);
+      const bySpan = (mins: number) => rows.find((t) => span(t) === mins);
+      expect(bySpan(8 * 60)?.unpaidBreakMinutes).toBe(30);
+      expect(bySpan(6 * 60)?.unpaidBreakMinutes).toBe(30);
+      expect(bySpan(5 * 60)?.unpaidBreakMinutes).toBeUndefined();
+      expect(bySpan(4 * 60)?.unpaidBreakMinutes).toBeUndefined();
+      expect(bySpan(10 * 60)?.unpaidBreakMinutes).toBe(60);
+      expect(bySpan(3 * 60)?.unpaidBreakMinutes).toBeUndefined();
+      const second = await saveWeeklyTimesheet({
+        employeeId: emp.id,
+        monday,
+        lines: [{ earningsRate: "Ordinary hours", days: [8, 6, 5, 4, 10, 3, 0] }],
+      });
+      expect(second.ok).toBe(true);
+      if (second.ok) expect(second.data?.unchanged).toBe(true);
+    } finally {
+      emp.instrumentConfirmation = previous;
+    }
+  });
+
+  it("uses the workplace retail meal length for an employee with no confirmed award", async () => {
+    signInAs("usr_maya", "org_northwind");
+    const org = state().organisations.find((item) => item.id === "org_northwind")!;
+    const previous = {
+      industry: org.industry,
+      workplaceIndustryId: org.settings.workplaceIndustryId,
+      unpaidMealMinutes: org.settings.unpaidMealMinutes,
+    };
+    const emp = state().employees!.find(
+      (e) => e.orgId === "org_northwind" && e.status === "active" && !e.instrumentConfirmation && (!e.startDate || e.startDate <= "2026-12-07"),
+    )!;
+    org.industry = "Retail";
+    org.settings.workplaceIndustryId = "retail";
+    org.settings.unpaidMealMinutes = 45;
+    const monday = "2026-12-07";
+    try {
+      state().timesheets = (state().timesheets ?? []).filter(
+        (t) => !(t.employeeId === emp.id && t.source === "manual" && t.startsAt.slice(0, 10) >= "2026-12-06"),
+      );
+      const saved = await saveWeeklyTimesheet({
+        employeeId: emp.id,
+        monday,
+        lines: [{ earningsRate: "Ordinary hours", days: [8, 6, 10, 0, 0, 0, 0] }],
+      });
+      expect(saved.ok).toBe(true);
+      const rows = (state().timesheets ?? []).filter(
+        (t) => t.employeeId === emp.id && t.source === "manual" && t.startsAt.slice(0, 10) >= "2026-12-06",
+      );
+      const span = (t: { startsAt: string; endsAt: string }) =>
+        Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60_000);
+      expect(rows.find((t) => span(t) === 8 * 60)?.unpaidBreakMinutes).toBe(45);
+      expect(rows.find((t) => span(t) === 6 * 60)?.unpaidBreakMinutes).toBe(45);
+      expect(rows.find((t) => span(t) === 10 * 60)?.unpaidBreakMinutes).toBe(90);
+    } finally {
+      org.industry = previous.industry;
+      org.settings.workplaceIndustryId = previous.workplaceIndustryId;
+      org.settings.unpaidMealMinutes = previous.unpaidMealMinutes;
+      state().timesheets = (state().timesheets ?? []).filter(
+        (t) => !(t.employeeId === emp.id && t.source === "manual" && t.startsAt.slice(0, 10) >= "2026-12-06"),
+      );
+    }
   });
 });
 

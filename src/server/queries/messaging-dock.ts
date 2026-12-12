@@ -70,15 +70,21 @@ export async function messagingDockFor(ctx: EmployerContext): Promise<{
   );
   for (const c of teamRooms) {
     const nameOf = (id: string) =>
-      snap.users.find((u) => u.id === id)?.name ?? snap.employees.find((e) => e.userId === id)?.fullName ?? "Teammate";
+      snap.users.find((u) => u.id === id)?.name ??
+      snap.employees.find((e) => e.userId === id || e.id === id)?.fullName ??
+      "Teammate";
     const title =
-      c.kind === "workplace" ? (c.title ?? "Workplace") : nameOf(c.memberUserIds.find((m) => m !== ctx.user.id) ?? ctx.user.id);
+      c.kind === "workplace"
+        ? (c.title ?? "Workplace")
+        : c.kind === "group"
+          ? (c.title ?? "Group")
+          : nameOf(c.memberUserIds.find((m) => m !== ctx.user.id) ?? ctx.user.id);
     const last = c.messages[c.messages.length - 1];
     workplace.push({
       id: c.id,
       side: "workplace",
       title,
-      subtitle: c.kind === "workplace" ? "Team room" : "Direct message",
+      subtitle: c.kind === "workplace" ? "Team room" : c.kind === "group" ? "Group" : "Direct message",
       unread: unreadTeamCount(c, ctx.user.id) > 0,
       starred: false,
       href: `/employer/messages/team?conversationId=${encodeURIComponent(c.id)}`,

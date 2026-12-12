@@ -22,6 +22,7 @@ import {
 } from "@/server/queries/workplace";
 import { employeeTodayTasks } from "@/server/services/today";
 import { AssignmentRespondButtons, ExtraHoursButtons, LeaveEmployeeActions, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import { workplaceIndustryForOrg } from "@/lib/workforce/award-breaks";
 import {
   ScheduleRequestSwapButton,
   ScheduleSwapRespondButtons,
@@ -56,6 +57,7 @@ import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
 import { questionRecordHref } from "@/lib/workforce/workplace-hrefs";
 import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
 import { cn } from "@/lib/utils";
+import { leaveBalanceView } from "@/lib/workforce/leave-balance";
 import type { Candidate } from "@/lib/domain/types";
 import type {
   AttendanceCorrection,
@@ -1081,7 +1083,12 @@ export default async function CandidateEmployeePage({
                 <p className="text-sm text-muted-foreground">Only if you worked hours that were not on the roster. You cannot re-enter hours already sent from a confirmed shift.</p>
               </CardHeader>
               <CardContent>
-                <TimesheetForm employeeId={employee.id} />
+                <TimesheetForm
+                  employeeId={employee.id}
+                  confirmation={employee.instrumentConfirmation ?? null}
+                  workplaceIndustry={workplaceIndustryForOrg(demoState?.organisations?.find((org) => org.id === employee.orgId)).industry}
+                  unpaidMealMinutes={workplaceIndustryForOrg(demoState?.organisations?.find((org) => org.id === employee.orgId)).unpaidMealMinutes}
+                />
               </CardContent>
             </Card>
           ) : null}
@@ -1309,7 +1316,13 @@ export default async function CandidateEmployeePage({
                 <CardTitle>Leave & absences</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <LeaveForm employmentId={employee.id} />
+                <LeaveForm
+                  employmentId={employee.id}
+                  annualRemaining={leaveBalanceView(employee).annualRemaining}
+                  personalRemaining={leaveBalanceView(employee).personalRemaining}
+                  annualAssigned={leaveBalanceView(employee).annualAssigned}
+                  personalAssigned={leaveBalanceView(employee).personalAssigned}
+                />
               </CardContent>
             </Card>
             <Card className="mb-4">

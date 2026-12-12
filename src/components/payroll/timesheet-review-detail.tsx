@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { TimesheetEmployerActions } from "@/components/workforce/actions";
 import { XeroStatusPill } from "@/components/payroll/payroll-chrome";
 import { formatHours } from "@/lib/payroll/display";
 import {
@@ -103,9 +102,6 @@ export function TimesheetReviewEntryCard({
           {approval.returnReason ? (
             <p className="mt-1 text-[12px] text-[#bf2600]">Return reason: {approval.returnReason}</p>
           ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <TimesheetEmployerActions timesheetId={timesheet.id} status={timesheet.status} />
         </div>
       </div>
 

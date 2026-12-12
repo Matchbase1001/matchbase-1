@@ -3,21 +3,28 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { sanitizeAvailability } from "@/lib/domain/time";
-import type { ConsentType, CoverPresetId, QualificationDocument, Weekday } from "@/lib/domain/types";
+import type { Candidate, ConsentType, CoverPresetId, QualificationDocument, Weekday } from "@/lib/domain/types";
 import { addRoleSkillsToProfile, mergeExperience } from "@/lib/profile/experience";
 import { isCoverPreset } from "@/lib/profile/covers";
 import { AUSTRALIAN_REGIONS } from "@/lib/jobs/details";
 import { requireCandidate } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
+import { getHiringRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
+import { persistCandidate, recordCandidateConsent, requestLiveAccountDeletion, syncSavedName, candidateHasPendingDeletion } from "@/server/profile/save-candidate";
 import { audit, notify } from "@/server/services/audit";
-import { deleteStoredDocument, qualificationDocId, readDocument, storeDocument, storeProfilePhoto, storeQualificationEvidence, UploadError } from "@/server/services/storage";
+import { recordAuditEvent } from "@/server/services/notifications";
+import { qualificationDocId, readStoredFile, removeStoredFile, storeDocument, storeProfilePhoto, storeQualificationEvidence, UploadError } from "@/server/services/storage";
 import { answerClarification, declineClarification, moveStage } from "@/server/services/clarifications";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 function refresh() {
   revalidatePath("/candidate", "layout");
+  revalidatePath("/login");
+  revalidatePath("/employers/login");
 }
+
 
 // ---------------------------------------------------------------------------
 // Clarifications
@@ -94,6 +101,7 @@ export async function updateProfile(input: ProfileInput): Promise<ActionResult> 
     const preset = AUSTRALIAN_REGIONS[v.locationPreset];
     candidate.fullName = v.fullName;
     candidate.preferredName = v.preferredName;
+    if (candidate.userId) await syncSavedName(candidate.userId, v.fullName);
     candidate.phone = v.phone || undefined;
     candidate.headline = v.headline;
     candidate.summary = v.summary;
@@ -122,7 +130,7 @@ export async function updateProfile(input: ProfileInput): Promise<ActionResult> 
       return { ...next, startDate: unchanged ? prior.startDate : next.startDate, id: prior?.id ?? newId("exp"), source: unchanged ? prior.source : "self_reported" };
     });
     candidate.profileUpdatedAt = new Date().toISOString();
-    commit();
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -141,8 +149,9 @@ export async function updateProfileField(field: "fullName" | "headline" | "summa
     const parsed = profileFieldSchema.safeParse({ field, value });
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check that field.");
     candidate[parsed.data.field] = parsed.data.value;
+    if (parsed.data.field === "fullName" && candidate.userId) await syncSavedName(candidate.userId, parsed.data.value);
     candidate.profileUpdatedAt = new Date().toISOString();
-    commit();
+    await persistCandidate(candidate);
     refresh();
     revalidatePath("/employer/candidates", "layout");
     return undefined;
@@ -188,9 +197,9 @@ function uniqueTags(values: string[]) {
   });
 }
 
-function touchProfile(candidate: { profileUpdatedAt: string }) {
+async function touchProfile(candidate: Candidate) {
   candidate.profileUpdatedAt = new Date().toISOString();
-  commit();
+  await persistCandidate(candidate);
   refresh();
   revalidatePath("/employer/candidates", "layout");
 }
@@ -201,7 +210,7 @@ export async function updateProfileSkills(skills: string[]): Promise<ActionResul
     const parsed = tagList.safeParse(skills);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your skills.");
     candidate.skills = uniqueTags(parsed.data);
-    touchProfile(candidate);
+    await touchProfile(candidate);
     return undefined;
   });
 }
@@ -212,7 +221,7 @@ export async function updateProfileInterests(interests: string[]): Promise<Actio
     const parsed = tagList.safeParse(interests);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your interests.");
     candidate.interests = uniqueTags(parsed.data);
-    touchProfile(candidate);
+    await touchProfile(candidate);
     return undefined;
   });
 }
@@ -225,7 +234,7 @@ export async function updateProfileExperience(experience: unknown): Promise<Acti
     for (const e of parsed.data) if (e.endDate && e.endDate < e.startDate) throw new UserFacingError(`“${e.title}”: the end date is before the start date.`);
     candidate.experience = mergeExperience(candidate.experience, parsed.data, newId);
     candidate.skills = addRoleSkillsToProfile(candidate.skills, candidate.experience);
-    touchProfile(candidate);
+    await touchProfile(candidate);
     return undefined;
   });
 }
@@ -244,7 +253,7 @@ export async function updateProfileEducation(education: unknown): Promise<Action
       endDate: e.endDate,
       details: e.details,
     }));
-    touchProfile(candidate);
+    await touchProfile(candidate);
     return undefined;
   });
 }
@@ -271,7 +280,7 @@ export async function updateProfileContact(input: z.input<typeof contactSchema>)
     const preset = AUSTRALIAN_REGIONS[parsed.data.locationPreset];
     candidate.phone = parsed.data.phone || undefined;
     candidate.location = { lat: preset.lat, lng: preset.lng, label: `${preset.city} ${parsed.data.postcode}`, city: preset.city, country: "Australia" };
-    touchProfile(candidate);
+    await touchProfile(candidate);
     return undefined;
   });
 }
@@ -327,9 +336,10 @@ export async function updateProfileQualifications(qualifications: unknown): Prom
     const priorQualifications = candidate.qualifications;
     const previousDocs = priorQualifications.flatMap((q) => (q.document ? [q.document.storageKey] : []));
     const keptKeys = new Set<string>();
-    candidate.qualifications = parsed.data.map((q) => {
+    candidate.qualifications = await Promise.all(parsed.data.map(async (q) => {
       const prior = priorQualifications.find((p) => p.name.toLowerCase() === q.name.toLowerCase());
-      const document = q.document && q.document.storageKey.startsWith(`${candidate.id}/`) && qualificationDocId(q.document.storageKey) && readDocument(q.document.storageKey) ? q.document : undefined;
+      const stored = q.document && q.document.storageKey.startsWith(`${candidate.id}/`) && qualificationDocId(q.document.storageKey) ? await readStoredFile(q.document.storageKey) : null;
+      const document = stored ? q.document : undefined;
       if (document) keptKeys.add(document.storageKey);
       const previousDocuments = [...(prior?.previousDocuments ?? [])];
       if (prior?.document && document && prior.document.storageKey !== document.storageKey) previousDocuments.push(prior.document);
@@ -346,11 +356,11 @@ export async function updateProfileQualifications(qualifications: unknown): Prom
         credentialKind: q.credentialKind ?? prior?.credentialKind,
         source,
       };
-    });
+    }));
     for (const key of previousDocs) {
-      if (!keptKeys.has(key)) deleteStoredDocument(key);
+      if (!keptKeys.has(key)) await removeStoredFile(key);
     }
-    touchProfile(candidate);
+    await touchProfile(candidate);
     return undefined;
   });
 }
@@ -371,8 +381,8 @@ export async function uploadProfileResume(form: FormData): Promise<ActionResult>
     const previous = candidate.resume?.storageKey;
     candidate.resume = { id: newId("doc"), kind: "resume", ...stored, uploadedAt: new Date().toISOString() };
     candidate.profileUpdatedAt = new Date().toISOString();
-    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
-    commit();
+    if (previous?.startsWith(`${candidate.id}/`)) await removeStoredFile(previous);
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -384,8 +394,8 @@ export async function removeProfileResume(): Promise<ActionResult> {
     const previous = candidate.resume?.storageKey;
     candidate.resume = undefined;
     candidate.profileUpdatedAt = new Date().toISOString();
-    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
-    commit();
+    if (previous?.startsWith(`${candidate.id}/`)) await removeStoredFile(previous);
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -407,8 +417,8 @@ export async function uploadProfilePhoto(form: FormData): Promise<ActionResult> 
     const previous = candidate.photo?.storageKey;
     candidate.photo = { ...stored, uploadedAt: new Date().toISOString() };
     candidate.profileUpdatedAt = new Date().toISOString();
-    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
-    commit();
+    if (previous?.startsWith(`${candidate.id}/`)) await removeStoredFile(previous);
+    await persistCandidate(candidate);
     refresh();
     revalidatePath("/employer/candidates", "layout");
     return undefined;
@@ -418,12 +428,12 @@ export async function uploadProfilePhoto(form: FormData): Promise<ActionResult> 
 export async function setProfileCover(id: CoverPresetId): Promise<ActionResult> {
   return run(async () => {
     const { candidate } = await requireCandidate();
-    if (!isCoverPreset(id)) throw new UserFacingError("Choose one of the covers.");
+    if (!isCoverPreset(id)) throw new UserFacingError("Choose one of the banners.");
     const previous = candidate.cover?.kind === "upload" ? candidate.cover.storageKey : undefined;
     candidate.cover = { kind: "preset", id };
     candidate.profileUpdatedAt = new Date().toISOString();
-    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
-    commit();
+    if (previous?.startsWith(`${candidate.id}/`)) await removeStoredFile(previous);
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -444,8 +454,8 @@ export async function uploadProfileCover(form: FormData): Promise<ActionResult> 
     const previous = candidate.cover?.kind === "upload" ? candidate.cover.storageKey : undefined;
     candidate.cover = { kind: "upload", ...stored, uploadedAt: new Date().toISOString() };
     candidate.profileUpdatedAt = new Date().toISOString();
-    if (previous?.startsWith(`${candidate.id}/`) && previous !== stored.storageKey) deleteStoredDocument(previous);
-    commit();
+    if (previous?.startsWith(`${candidate.id}/`) && previous !== stored.storageKey) await removeStoredFile(previous);
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -457,8 +467,8 @@ export async function removeProfileCover(): Promise<ActionResult> {
     const previous = candidate.cover?.kind === "upload" ? candidate.cover.storageKey : undefined;
     candidate.cover = undefined;
     candidate.profileUpdatedAt = new Date().toISOString();
-    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
-    commit();
+    if (previous?.startsWith(`${candidate.id}/`)) await removeStoredFile(previous);
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -470,8 +480,8 @@ export async function removeProfilePhoto(): Promise<ActionResult> {
     const previous = candidate.photo?.storageKey;
     candidate.photo = undefined;
     candidate.profileUpdatedAt = new Date().toISOString();
-    if (previous?.startsWith(`${candidate.id}/`)) deleteStoredDocument(previous);
-    commit();
+    if (previous?.startsWith(`${candidate.id}/`)) await removeStoredFile(previous);
+    await persistCandidate(candidate);
     refresh();
     revalidatePath("/employer/candidates", "layout");
     return undefined;
@@ -491,13 +501,18 @@ export async function updateAvailability(input: unknown, shareWithApplicationIds
     if (!next) throw new UserFacingError("Please check your availability times.");
     // Earlier answers about specific shifts stay valid only for days that didn't change.
     const unchanged = (d: Weekday) => JSON.stringify(prior.days[d]) === JSON.stringify(next.days[d]);
-    next.confirmations = prior.confirmations.filter((c) => unchanged(c.day));
-    next.exceptions = prior.exceptions;
+    next.confirmations = (prior.confirmations ?? []).filter((c) => unchanged(c.day));
+    next.exceptions = prior.exceptions ?? [];
     next.timezone = prior.timezone || next.timezone;
     candidate.availability = next;
     const now = new Date().toISOString();
     candidate.availabilityUpdatedAt = now;
     // Hiring availability stays on the candidate profile. Workplace schedules are saved separately.
+    if (dataMode() === "supabase") {
+      await persistCandidate(candidate);
+      refresh();
+      return { updatedApplications: 0 };
+    }
 
     const ids = new Set(Array.isArray(shareWithApplicationIds) ? shareWithApplicationIds.map(String).slice(0, 50) : []);
     const apps = activeApplications(candidate.id).filter((a) => ids.has(a.id));
@@ -542,7 +557,7 @@ export async function updatePreferences(input: PreferencesInput): Promise<Action
     const now = new Date().toISOString();
     if (salaryChanged) candidate.salaryUpdatedAt = now;
     candidate.profileUpdatedAt = now;
-    commit();
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -558,17 +573,27 @@ export async function setMarketplaceSettings(input: { discoverable: boolean; pau
     const discoverable = input.discoverable === true;
     const paused = input.paused === true;
     if (discoverable !== candidate.marketplace.discoverable) {
+      const context = discoverable ? "Opted in from privacy settings" : "Opted out from privacy settings";
       candidate.consents.push({
         id: newId("con"),
         type: "marketplace_discovery",
         granted: discoverable,
         at: new Date().toISOString(),
-        context: discoverable ? "Opted in from privacy settings" : "Opted out from privacy settings",
+        context,
       });
-      audit({ actorId: user.id, action: discoverable ? "candidate.marketplace_opt_in" : "candidate.marketplace_opt_out", targetType: "candidate", targetId: candidate.id });
+      if (dataMode() === "supabase") {
+        await recordCandidateConsent(candidate.id, "marketplace_discovery", discoverable, context);
+        try {
+          await recordAuditEvent({ actorId: user.id, action: discoverable ? "candidate.marketplace_opt_in" : "candidate.marketplace_opt_out", targetType: "candidate", targetId: candidate.id });
+        } catch (err) {
+          console.error("[candidate] marketplace audit", err instanceof Error ? err.message : err);
+        }
+      } else {
+        audit({ actorId: user.id, action: discoverable ? "candidate.marketplace_opt_in" : "candidate.marketplace_opt_out", targetType: "candidate", targetId: candidate.id });
+      }
     }
     candidate.marketplace = { ...candidate.marketplace, discoverable, paused };
-    commit();
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -577,12 +602,12 @@ export async function setMarketplaceSettings(input: { discoverable: boolean; pau
 export async function setOrganisationHidden(orgId: string, hidden: boolean): Promise<ActionResult> {
   return run(async () => {
     const { candidate } = await requireCandidate();
-    if (!db().organisations.some((o) => o.id === orgId)) throw new UserFacingError("That employer could not be found.");
+    if (dataMode() !== "supabase" && !db().organisations.some((o) => o.id === orgId)) throw new UserFacingError("That employer could not be found.");
     const set = new Set(candidate.marketplace.hiddenOrgIds);
     if (hidden) set.add(orgId);
     else set.delete(orgId);
     candidate.marketplace.hiddenOrgIds = Array.from(set);
-    commit();
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -596,7 +621,8 @@ export async function setConsent(type: ConsentType, granted: boolean): Promise<A
     if (!CANDIDATE_CONSENTS.includes(type)) throw new UserFacingError("This consent can't be changed here.");
     candidate.consents.push({ id: newId("con"), type, granted: granted === true, at: new Date().toISOString(), context: "Changed in privacy settings" });
     if (type === "clarification_messages") candidate.notificationPrefs.clarificationRequests = granted === true;
-    commit();
+    if (dataMode() === "supabase") await recordCandidateConsent(candidate.id, type, granted === true, "Changed in privacy settings");
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -626,7 +652,10 @@ export async function updateNotificationPrefs(input: z.input<typeof notification
         at: new Date().toISOString(),
         context: "Changed in notification settings",
       });
-    commit();
+    if (dataMode() === "supabase" && changedClar) {
+      await recordCandidateConsent(candidate.id, "clarification_messages", parsed.data.clarificationRequests, "Changed in notification settings");
+    }
+    await persistCandidate(candidate);
     refresh();
     return undefined;
   });
@@ -635,6 +664,15 @@ export async function updateNotificationPrefs(input: z.input<typeof notification
 export async function requestAccountDeletion(): Promise<ActionResult> {
   return run(async () => {
     const { candidate, user } = await requireCandidate();
+    if (dataMode() === "supabase") {
+      if (await candidateHasPendingDeletion(user.id)) throw new UserFacingError("You already have a pending deletion request.");
+      await requestLiveAccountDeletion(user.id, candidate.id);
+      candidate.marketplace = { ...candidate.marketplace, discoverable: false, paused: true };
+      await recordCandidateConsent(candidate.id, "marketplace_discovery", false, "Account deletion requested");
+      await persistCandidate(candidate);
+      refresh();
+      return undefined;
+    }
     const state = db();
     if (state.deletionRequests.some((r) => r.userId === user.id && r.status === "pending")) throw new UserFacingError("You already have a pending deletion request.");
     state.deletionRequests.push({ id: newId("del"), userId: user.id, candidateId: candidate.id, requestedAt: new Date().toISOString(), status: "pending" });
@@ -655,6 +693,16 @@ export async function requestAccountDeletion(): Promise<ActionResult> {
 export async function withdrawApplication(applicationId: string): Promise<ActionResult> {
   return run(async () => {
     const { candidate, user } = await requireCandidate();
+    if (dataMode() === "supabase") {
+      const repo = getHiringRepo();
+      const app = await repo.getApplicationById(applicationId);
+      if (!app || app.candidateId !== candidate.id) throw new UserFacingError("This application could not be found.");
+      if (app.stage === "closed" || app.stage === "hired") throw new UserFacingError("This application is already closed.");
+      moveStage(app, "closed", user.id, "Withdrawn by the candidate");
+      await repo.upsertApplication(app);
+      refresh();
+      return undefined;
+    }
     const state = db();
     const app = state.applications.find((a) => a.id === applicationId && a.candidateId === candidate.id);
     if (!app) throw new UserFacingError("This application could not be found.");
@@ -684,6 +732,21 @@ export async function withdrawApplication(applicationId: string): Promise<Action
 export async function respondToInvitation(invitationId: string, response: "declined" | "info_requested", message?: string): Promise<ActionResult> {
   return run(async () => {
     const { candidate } = await requireCandidate();
+    if (dataMode() === "supabase") {
+      const repo = getHiringRepo();
+      const inv = await repo.getInvitation(invitationId);
+      if (!inv || inv.candidateId !== candidate.id) throw new UserFacingError("This invitation could not be found.");
+      if (inv.status !== "pending" && inv.status !== "info_requested") throw new UserFacingError("You've already responded to this invitation.");
+      if (response !== "declined" && response !== "info_requested") throw new UserFacingError("Unknown response.");
+      const note = (message ?? "").trim().slice(0, 1000);
+      if (response === "info_requested" && note.length < 5) throw new UserFacingError("Tell the employer what you'd like to know.");
+      inv.status = response;
+      inv.respondedAt = new Date().toISOString();
+      inv.candidateMessage = note || undefined;
+      await repo.upsertInvitation(inv);
+      refresh();
+      return undefined;
+    }
     const state = db();
     const inv = state.candidateInvitations.find((i) => i.id === invitationId && i.candidateId === candidate.id);
     if (!inv) throw new UserFacingError("This invitation could not be found.");

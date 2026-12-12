@@ -7,14 +7,16 @@ import {
   canAccessRoom as canAccessRoomSnap,
   canUseTeamChat as canUseTeamChatSnap,
   directRoomKey,
+  groupRoster,
   isOrgMember as isOrgMemberSnap,
+  messageableTeam as messageableTeamSnap,
   teamPeople as teamPeopleSnap,
   visibleTeamConversations as visibleTeamConversationsSnap,
   type TeamAuthSnapshot,
 } from "@/lib/chat/team-auth";
 import { wf } from "./workforce";
 
-export { TEAM_MESSAGE_PAGE, directRoomKey };
+export { TEAM_MESSAGE_PAGE, directRoomKey, groupRoster };
 export type { TeamAuthSnapshot };
 
 /**
@@ -26,6 +28,7 @@ export function authSnapshotFromDemo(state: DemoState): TeamAuthSnapshot {
   return {
     members: (state.members ?? []).map((m) => ({ orgId: m.orgId, userId: m.userId })),
     employees: (state.employees ?? []).map((e) => ({
+      id: e.id,
       orgId: e.orgId,
       userId: e.userId,
       status: e.status,
@@ -95,6 +98,7 @@ export function sliceTeamMessages(
 export {
   canAccessRoomSnap as canAccessRoomOnSnapshot,
   canUseTeamChatSnap as canUseTeamChatOnSnapshot,
+  messageableTeamSnap as messageableTeamOnSnapshot,
   teamPeopleSnap as teamPeopleOnSnapshot,
   visibleTeamConversationsSnap as visibleTeamConversationsOnSnapshot,
 };

@@ -12,11 +12,12 @@ import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { emptyAvailability } from "@/lib/domain/time";
 import type { Candidate, Organisation, OrganisationClaim, User } from "@/lib/domain/types";
 import { PRODUCT_HOME, PRODUCT_INTENT_KEY, parseProductIntent } from "@/lib/products/routing";
+import { workplaceIndustryById } from "@/lib/workforce/industry-awards";
 import { lookupAbn } from "@/server/abr/client";
 import { bootstrapSupabaseAccount, supabaseEmailTaken, supabaseEmailTakenByOther } from "@/server/auth/account-bootstrap";
 import { linkIdentity } from "@/server/auth/oauth-accounts";
 import { clearPendingSignup, readPendingSignup } from "@/server/auth/oauth-signup";
-import type { OAuthProvider } from "@/server/auth/oidc";
+import { previewHostsGoogle, type OAuthProvider } from "@/server/auth/oidc";
 import {
   normalizeVerificationCode,
   readAbnVerifyFields,
@@ -29,10 +30,12 @@ import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { ensureSupabasePortalAdmin, isReservedPortalEmail, portalHome } from "@/server/auth/portal-admin";
 import { consumeSignupCode, issueSignupCode, signupCodeDeliveryAvailable, signupCodeError } from "@/server/auth/signup-code";
 import { endSession, getEmployerContext, getSessionUser, homeFor, homeForAsync, startSession } from "@/server/auth/session";
-import { loadSupabaseSessionUser } from "@/server/auth/supabase-context";
+import { PREVIEW_DEMO_COOKIE } from "@/server/auth/cookie-name";
+import { loadSupabaseSessionUser, signOutSupabaseAuth } from "@/server/auth/supabase-context";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { commit, db } from "@/server/demo/store";
 import { dataMode, getHiringRepo, isStorageError } from "@/server/db";
+import { runWithDataMode } from "@/server/db/mode";
 import { audit } from "@/server/services/audit";
 import { userClient } from "@/server/supabase/clients";
 import { newId } from "@/server/util/ids";
@@ -82,8 +85,11 @@ export async function login(_prev: FormState, form: FormData): Promise<FormState
   const limit = rateLimit(`login:${parsed.data.email}`, 8, 10 * 60_000);
   if (!limit.ok) return { error: "Too many sign-in attempts. Please wait a few minutes and try again." };
 
+  const previewDemoPassword = process.env.VERCEL_ENV === "preview" && parsed.data.email.endsWith(".demo");
+  if (previewDemoPassword && previewHostsGoogle()) await signOutSupabaseAuth();
+
   // Production auth: Supabase Auth only — never touch the demo store.
-  if (dataMode() === "supabase") {
+  if (dataMode() === "supabase" && !previewDemoPassword) {
     await ensureSupabasePortalAdmin(parsed.data.email);
     const sb = await userClient();
     const { data, error } = await sb.auth.signInWithPassword({
@@ -101,14 +107,26 @@ export async function login(_prev: FormState, form: FormData): Promise<FormState
     redirect(portalHome(session.user) ?? safeNext(form.get("next")) ?? (await homeForAsync(session.user)));
   }
 
-  const state = db();
-  const user = state.users.find((u) => u.email.toLowerCase() === parsed.data.email);
-  const cred = user && state.credentials.find((c) => c.userId === user.id);
-  if (!user || !cred || !verifyPassword(parsed.data.password, cred.passwordHash)) {
-    return { error: "That email and password combination didn't match an account." };
-  }
-  await startSession(user.id);
-  redirect(portalHome(user) ?? safeNext(form.get("next")) ?? homeFor(user));
+  return runWithDataMode(previewDemoPassword ? "demo" : dataMode(), async () => {
+    const state = db();
+    const user = state.users.find((u) => u.email.toLowerCase() === parsed.data.email);
+    const cred = user && state.credentials.find((c) => c.userId === user.id);
+    if (!user || !cred || !verifyPassword(parsed.data.password, cred.passwordHash)) {
+      return { error: "That email and password combination didn't match an account." };
+    }
+    if (previewDemoPassword) {
+      const jar = await cookies();
+      jar.set(PREVIEW_DEMO_COOKIE, "1", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+    }
+    await startSession(user.id);
+    redirect(portalHome(user) ?? safeNext(form.get("next")) ?? homeFor(user));
+  });
 }
 
 const PERSONAS: Record<string, { userId: string; orgId?: string }> = {
@@ -121,17 +139,30 @@ const PERSONAS: Record<string, { userId: string; orgId?: string }> = {
   portal_admin: { userId: DEMO_IDS.portalAdmin },
 };
 
-/** One-click persona sign-in. Only available while running on the demo data adapter. */
+/** One-click persona sign-in. Demo mode, and the development preview, only. */
 export async function demoLogin(form: FormData | { persona: string; next?: string }) {
-  if (env.APP_DATA_MODE !== "demo") throw new Error("Demo sign-in is disabled outside demo mode.");
-  const personaKey = form instanceof FormData ? String(form.get("persona") ?? "") : form.persona;
-  const nextRaw = form instanceof FormData ? form.get("next") : form.next;
-  const persona = PERSONAS[personaKey];
-  if (!persona) throw new Error("Unknown demo persona.");
-  const user = db().users.find((u) => u.id === persona.userId);
-  if (!user) throw new Error("Demo persona is missing from the demo data. Reset the demo data and try again.");
-  await startSession(user.id, persona.orgId);
-  redirect(user.platformRole === "portal_admin" ? homeFor(user) : (safeNext(nextRaw) ?? homeFor(user)));
+  if (env.APP_DATA_MODE !== "demo" && process.env.VERCEL_ENV !== "preview") throw new Error("Demo sign-in is disabled outside demo mode.");
+  if (previewHostsGoogle()) await signOutSupabaseAuth();
+  return runWithDataMode("demo", async () => {
+    const personaKey = form instanceof FormData ? String(form.get("persona") ?? "") : form.persona;
+    const nextRaw = form instanceof FormData ? form.get("next") : form.next;
+    const persona = PERSONAS[personaKey];
+    if (!persona) throw new Error("Unknown demo persona.");
+    const user = db().users.find((u) => u.id === persona.userId);
+    if (!user) throw new Error("Demo persona is missing from the demo data. Reset the demo data and try again.");
+    if (process.env.VERCEL_ENV === "preview") {
+      const jar = await cookies();
+      jar.set(PREVIEW_DEMO_COOKIE, "1", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+    }
+    await startSession(user.id, persona.orgId);
+    redirect(user.platformRole === "portal_admin" ? homeFor(user) : (safeNext(nextRaw) ?? homeFor(user)));
+  });
 }
 
 export async function logout() {
@@ -281,6 +312,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
         organisation: v.organisation,
         tradingName: v.tradingName,
         workplace: v.workplace,
+        industry: v.industry,
         business,
       });
       await startSession(user.id, orgId);
@@ -487,6 +519,7 @@ async function completeSupabaseOAuthSignup(
       organisation: v.organisation,
       tradingName: v.tradingName,
       workplace: v.workplace,
+      industry: v.industry,
       business,
       existingAuthUserId: authUser.id,
       identity: { provider: pending.provider, subject: pending.subject },
@@ -552,8 +585,24 @@ interface NewAccount {
   organisation?: string;
   tradingName?: string;
   workplace?: string;
+  industry?: string;
   business?: Extract<DecideOutcome, { ok: true }>;
   identity?: { provider: OAuthProvider; subject: string };
+}
+
+function workplaceFromSignup(industryId: string | undefined): {
+  industry: string;
+  settings: { workplaceIndustryId?: "retail" | "hospitality" | "restaurants" | "other"; unpaidMealMinutes?: number };
+} {
+  const industry = workplaceIndustryById(industryId);
+  if (!industry) return { industry: "Not specified", settings: {} };
+  return {
+    industry: industry.label,
+    settings: {
+      workplaceIndustryId: industry.id,
+      ...(industry.mealMax != null && industry.mealMin != null ? { unpaidMealMinutes: industry.mealMin } : {}),
+    },
+  };
 }
 
 /** Creates the user plus their organisation (employers) or candidate profile, and commits. */
@@ -577,12 +626,20 @@ function createAccount(v: NewAccount): { user: User; orgId?: string } {
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/(^-|-$)/g, "")
           .slice(0, 40) || "org",
-      industry: "Not specified",
+      industry: workplaceFromSignup(v.industry).industry,
       headquarters: "",
       planId: "free",
       createdAt: now,
       isDemo: false,
-      settings: { defaultCurrency: "AUD", timezone: "Australia/Sydney", clarificationAutopilot: true, clarificationResponseDays: 4, clarificationMaxReminders: 2, pipelineStages: DEFAULT_PIPELINE },
+      settings: {
+        defaultCurrency: "AUD",
+        timezone: "Australia/Sydney",
+        clarificationAutopilot: true,
+        clarificationResponseDays: 4,
+        clarificationMaxReminders: 2,
+        pipelineStages: DEFAULT_PIPELINE,
+        ...workplaceFromSignup(v.industry).settings,
+      },
       // Exclusive ABN is never assigned at signup — only after authority verification.
       abn: undefined,
       legalName: business?.legalName,

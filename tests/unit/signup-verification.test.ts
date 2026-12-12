@@ -33,6 +33,7 @@ function signupForm(overrides: Record<string, string> = {}) {
     abnDecision: "confirm",
     abnName: "TEST ORG PTY LTD",
     terms: "on",
+    industry: "retail",
     ...overrides,
   };
   for (const [key, value] of Object.entries(fields)) form.set(key, value);

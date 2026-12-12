@@ -1,10 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { payableFromWorkedMinutes } from "@/lib/workforce/award-breaks";
+import type { WorkplaceIndustry } from "@/lib/workforce/industry-awards";
+import type { InstrumentConfirmation } from "@/lib/domain/workforce";
 import { Button } from "@/components/ui/button";
 import { Input, Field } from "@/components/ui/form-controls";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 import {
   acceptPayrollHandoff,
   activateEmployee,
@@ -17,7 +21,6 @@ import {
   convertRequestToJob,
   createRecruitmentRequest,
   createShift,
-  createSyntheticPayRun,
   createTimesheet,
   decideExtraHours,
   decideRecruitmentRequest,
@@ -42,7 +45,6 @@ import {
 } from "@/server/actions/workforce";
 import { submitSandboxPayment } from "@/server/actions/payroll-sandbox";
 import { zonedParts } from "@/lib/workforce/intervals";
-import { SYNTHETIC_RULE_PACK } from "@/lib/payroll/calc";
 
 type Res = { ok: boolean; error?: string };
 
@@ -500,108 +502,88 @@ export function TimesheetEmployerActions({ timesheetId, status }: { timesheetId:
   return (
     <span className="flex gap-1.5">
       <ActButton label="Approve" action={() => decideTimesheet(timesheetId, true)} />
-      <ActButton label="Return" variant="ghost" action={() => decideTimesheet(timesheetId, false, "Please correct and resubmit")} />
+      <ReturnTimesheetButton timesheetId={timesheetId} />
     </span>
+  );
+}
+
+function ReturnTimesheetButton({ timesheetId }: { timesheetId: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [pending, start] = useTransition();
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="ghost" size="sm">
+          Return
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        title="Return timesheet"
+        description="The employee can edit the hours and submit again. Returned hours are left out of the pay run."
+      >
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const note = reason.trim();
+            if (!note) {
+              toast.error("Add a reason so the employee knows what to fix.");
+              return;
+            }
+            start(async () => {
+              const res = await decideTimesheet(timesheetId, false, note);
+              if (res.ok) {
+                toast.success("Timesheet returned");
+                setOpen(false);
+                setReason("");
+                router.refresh();
+              } else toast.error(res.error);
+            });
+          }}
+        >
+          <Field label="Reason" htmlFor={`return-${timesheetId}`} required>
+            <Input
+              id={`return-${timesheetId}`}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="What should they correct?"
+              required
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Returning…" : "Return timesheet"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 export function PayrollActions({
   payRunId,
   status,
-  schedules,
-  rulePacks,
   paymentStatus,
 }: {
-  payRunId?: string;
+  payRunId: string;
   status?: string;
-  schedules?: { id: string; label: string }[];
-  rulePacks?: { id: string; label: string }[];
   /** Separate from pay-run finalise status. */
   paymentStatus?: string;
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
-  const defaultScheduleId = schedules?.[0]?.id ?? "";
-  const defaultRulePackId = rulePacks?.[0]?.id ?? SYNTHETIC_RULE_PACK.id;
-  if (!payRunId) {
-    return (
-      <form
-        className="grid gap-3 sm:grid-cols-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const fd = new FormData(e.currentTarget);
-          const periodStart = String(fd.get("periodStart") || "").trim() || undefined;
-          const periodEnd = String(fd.get("periodEnd") || "").trim() || undefined;
-          const payDate = String(fd.get("payDate") || "").trim() || undefined;
-          const nextScheduleId = String(fd.get("payScheduleId") || "").trim() || undefined;
-          const nextRulePackId = String(fd.get("rulePackId") || "").trim() || undefined;
-          start(async () => {
-            const res = await createSyntheticPayRun({
-              payScheduleId: nextScheduleId,
-              periodStart,
-              periodEnd,
-              payDate,
-              rulePackId: nextRulePackId,
-            });
-            if (res.ok) {
-              toast.success("Draft prepared — timesheets reserved, not consumed (synthetic until pack is reviewed)");
-              router.refresh();
-            } else toast.error(res.error);
-          });
-        }}
-      >
-        <Field label="Pay schedule" htmlFor="pr-schedule">
-          <select
-            id="pr-schedule"
-            name="payScheduleId"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
-            defaultValue={defaultScheduleId}
-          >
-            {(schedules ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Rule pack" htmlFor="pr-pack">
-          <select
-            id="pr-pack"
-            name="rulePackId"
-            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
-            defaultValue={defaultRulePackId}
-          >
-            {(rulePacks ?? [{ id: SYNTHETIC_RULE_PACK.id, label: SYNTHETIC_RULE_PACK.label }]).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Period start" htmlFor="pr-from" required>
-          <Input id="pr-from" name="periodStart" type="date" required defaultValue="" />
-        </Field>
-        <Field label="Period end" htmlFor="pr-to" required>
-          <Input id="pr-to" name="periodEnd" type="date" required defaultValue="" />
-        </Field>
-        <Field label="Payday" htmlFor="pr-payday" required>
-          <Input id="pr-payday" name="payDate" type="date" required defaultValue="" />
-        </Field>
-        <div className="flex items-end">
-          <Button type="submit" disabled={pending}>
-            {pending ? "Preparing…" : "Prepare pay"}
-          </Button>
-        </div>
-      </form>
-    );
-  }
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       {status === "calculated" ? (
         <ActButton
-          label="Approve & finalise (different approver)"
+          label="Finalise pay run"
           variant="secondary"
-          successMessage="Pay run finalised — payslips issued (not paid; bank payment blocked in demo)"
+          successMessage="Pay run finalised — payslips issued. Wages are not paid."
           action={() => approvePayRun(payRunId)}
         />
       ) : null}
@@ -612,7 +594,9 @@ export function PayrollActions({
           successMessage="Recalculated from current approved inputs"
           action={async () => {
             const r = await recalculatePayRun(payRunId);
-            return r.ok ? { ok: true } : r;
+            if (!r.ok || !r.data?.payRunId) return r.ok ? { ok: false, error: "Recalculation failed." } : r;
+            router.push(`/employer/payroll/pay-runs/${r.data.payRunId}`);
+            return { ok: true };
           }}
         />
       ) : null}
@@ -630,10 +614,7 @@ export function PayrollActions({
           }}
         />
       ) : null}
-      {paymentStatus ? <span className="bg-muted/40 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">Payment: {paymentStatus} (≠ finalise)</span> : null}
-      <span className="rounded-md border border-warning-fg/30 bg-warning-bg px-2 py-1 text-xs text-warning-fg">
-        Bank file (ABA) download is blocked until bank acceptance and payroll verification exist. Preparing or downloading never pays wages.
-      </span>
+      {paymentStatus ? <span className="bg-muted/40 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">Payment: {paymentStatus} (separate from finalise)</span> : null}
     </span>
   );
 }
@@ -851,11 +832,29 @@ export function SignContractForm({ contractId }: { contractId: string }) {
   );
 }
 
-export function LeaveForm({ employmentId }: { employmentId?: string }) {
+export function LeaveForm({
+  employmentId,
+  annualRemaining = 0,
+  personalRemaining = 0,
+  annualAssigned = 0,
+  personalAssigned = 0,
+}: {
+  employmentId?: string;
+  annualRemaining?: number;
+  personalRemaining?: number;
+  annualAssigned?: number;
+  personalAssigned?: number;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [kind, setKind] = useState<"annual" | "sick" | "carers" | "unpaid" | "other">("annual");
+  const [hours, setHours] = useState("");
   const absence = kind === "sick" || kind === "carers";
+  const paid = kind === "annual" || kind === "sick" || kind === "carers";
+  const remaining = kind === "annual" ? annualRemaining : personalRemaining;
+  const assigned = kind === "annual" ? annualAssigned : personalAssigned;
+  const requested = Number(hours);
+  const overBalance = paid && Number.isFinite(requested) && requested > remaining + 0.00001;
   return (
     <form
       className="grid gap-3 sm:grid-cols-4"
@@ -868,6 +867,11 @@ export function LeaveForm({ employmentId }: { employmentId?: string }) {
         const note = String(fd.get("note") || "").trim();
         const nextAbsence = nextKind === "sick" || nextKind === "carers";
         start(async () => {
+          const taken = Number(String(fd.get("hours") || ""));
+          if ((nextKind === "annual" || nextKind === "sick" || nextKind === "carers") && !(taken > 0)) {
+            toast.error("Enter how many hours to take from the remaining balance.");
+            return;
+          }
           const res = await requestLeave({
             employmentId,
             kind: nextKind,
@@ -875,6 +879,7 @@ export function LeaveForm({ employmentId }: { employmentId?: string }) {
             endsAt: new Date(to).toISOString(),
             note: note || undefined,
             reportedAbsence: nextAbsence,
+            hours: nextKind === "annual" || nextKind === "sick" || nextKind === "carers" ? taken : undefined,
           });
           if (res.ok) {
             toast.success(nextAbsence ? "Absence reported to your manager" : "Leave requested");
@@ -907,14 +912,22 @@ export function LeaveForm({ employmentId }: { employmentId?: string }) {
       <Field label="Note (optional, private to your manager)" htmlFor="lv-note">
         <Input id="lv-note" name="note" defaultValue="" />
       </Field>
+      {paid ? (
+        <Field label="Hours" htmlFor="lv-hours">
+          <Input id="lv-hours" name="hours" inputMode="decimal" value={hours} onChange={(e) => setHours(e.target.value)} />
+        </Field>
+      ) : null}
       <div className="flex items-end">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || overBalance}>
           {absence ? "Report absence" : "Request leave"}
         </Button>
       </div>
       <p className="text-xs text-muted-foreground sm:col-span-4">
-        Partial days: use the actual start/end times. Leave balances are not shown because entitlements depend on your employment type and applicable rules and are not yet verified here — your manager
-        confirms what applies. Medical details never appear on the roster or in team chat.
+        {paid
+          ? `${kind === "annual" ? "Annual" : "Personal"} leave remaining: ${remaining} hours.${assigned === 0 ? " Your employer has not assigned hours yet." : ""} A request can only take hours that are still remaining.`
+          : "Unpaid and other leave are not taken from a paid balance."}{" "}
+        Partial days use the actual start and end times. Medical details never appear on the roster or in team chat.
+        {overBalance ? ` This is more than the ${remaining} hours remaining.` : ""}
       </p>
     </form>
   );
@@ -941,7 +954,23 @@ export function TaskSubmitButton({ taskId }: { taskId: string }) {
   return <ActButton label="Mark submitted" variant="secondary" action={() => setOnboardingTask(taskId, "submitted")} />;
 }
 
-export function TimesheetForm({ employeeId }: { employeeId?: string }) {
+function clockMinutes(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+export function TimesheetForm({
+  employeeId,
+  confirmation = null,
+  workplaceIndustry = null,
+  unpaidMealMinutes = null,
+}: {
+  employeeId?: string;
+  confirmation?: InstrumentConfirmation | null;
+  workplaceIndustry?: WorkplaceIndustry | null;
+  unpaidMealMinutes?: number | null;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [date, setDate] = useState("");
@@ -950,6 +979,21 @@ export function TimesheetForm({ employeeId }: { employeeId?: string }) {
   const [breakFrom, setBreakFrom] = useState("");
   const [breakTo, setBreakTo] = useState("");
   const [brk, setBrk] = useState(0);
+  const breakPreview = useMemo(() => {
+    const startMin = clockMinutes(from);
+    const endMin = clockMinutes(to);
+    if (startMin == null || endMin == null || endMin <= startMin) return null;
+    const workedMinutes = endMin - startMin;
+    const manual = Boolean(breakFrom && breakTo) || brk > 0;
+    const plan = payableFromWorkedMinutes({
+      workedMinutes,
+      confirmation,
+      onDate: date || undefined,
+      workplaceIndustry,
+      unpaidMealMinutes,
+    });
+    return { workedMinutes, manual, plan };
+  }, [from, to, breakFrom, breakTo, brk, confirmation, date, workplaceIndustry, unpaidMealMinutes]);
   return (
     <form
       className="grid gap-3 sm:grid-cols-4"
@@ -994,8 +1038,18 @@ export function TimesheetForm({ employeeId }: { employeeId?: string }) {
           Submit timesheet
         </Button>
       </div>
+      {breakPreview ? (
+        <p className="text-sm text-foreground sm:col-span-4">
+          {(breakPreview.workedMinutes / 60).toFixed(2)} h at work
+          {breakPreview.manual
+            ? ". The break you entered is kept, and the award table is not applied over it."
+            : breakPreview.plan.applied
+              ? `. ${breakPreview.plan.summary}. Payable ${(breakPreview.plan.payableMinutes / 60).toFixed(2)} h.`
+              : `. ${breakPreview.plan.summary} Payable hours stay equal to the hours at work.`}
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground sm:col-span-4">
-        Enter the actual break start/end when you know them. A minutes-only total is recorded as a total — no break position is invented. Time with no matching rostered shift is flagged for review.
+        Leave the break blank to use this workplace's Fair Work award. Retail meals can be 30 to 60 minutes. Hospitality and restaurant meals stay at the 30 minute minimum because those awards do not set a 60 minute cap. Paid rest is not deducted. A break you type is kept as entered, with no invented clock position. Time with no matching rostered shift is flagged for review.
       </p>
     </form>
   );

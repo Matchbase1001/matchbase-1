@@ -80,9 +80,10 @@ export function employerTimesheetsHref(p: WorkplaceHrefParams = {}): string {
   return `/employer/payroll/timesheets${qs({ week: p.week, q: p.q })}`;
 }
 
-/** Employer pay runs. */
+/** Employer pay runs. A specific run opens its review page. */
 export function employerPayRunHref(p: WorkplaceHrefParams = {}): string {
-  return `/employer/payroll/pay-runs${qs({ payRunId: p.payRunId })}`;
+  if (p.payRunId) return `/employer/payroll/pay-runs/${p.payRunId}`;
+  return `/employer/payroll/pay-runs`;
 }
 
 /** Employer leave list. */

@@ -28,16 +28,21 @@ test.describe("workforce: roster gaps, cover planner, payroll workspace", () => 
     await page.context().close();
   });
 
-  test("payroll workspace prepares by schedule/period and shows the blocked bank-file state instead of an erroring download", async ({ browser }) => {
+  test("payroll workspace opens the Xero-style approve then pay-run flow", async ({ browser }) => {
     const page = await signInAs(browser, "Maya Chen");
     await page.goto("/employer/payroll");
-    await expect(page.getByRole("heading", { name: /Payroll/ })).toBeVisible();
-    await expect(page.getByLabel("Pay schedule")).toBeVisible();
-    await expect(page.getByLabel("Period start")).toBeVisible();
-    await expect(page.getByLabel("Payday")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Prepare pay" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Payroll overview" })).toBeVisible();
+    await expect(page.getByText("1. Approve timesheets")).toBeVisible();
+    await expect(page.getByText("2. Add pay run")).toBeVisible();
+    await page.goto("/employer/payroll/pay-runs");
+    await expect(page.getByRole("heading", { name: "Pay employees" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add pay run" })).toHaveCount(0);
+    await page.getByRole("button", { name: "New pay run" }).click();
+    await page.getByRole("menuitem", { name: /Regular pay run/ }).click();
+    await expect(page.getByRole("combobox", { name: "Select a pay period" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: /Download ABA/ })).toHaveCount(0);
-    await expect(page.getByText(/Live payroll is blocked/)).toBeVisible();
+    await expect(page.getByText(/does not pay wages/i).first()).toBeVisible();
     await page.context().close();
   });
 

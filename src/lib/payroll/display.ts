@@ -12,7 +12,9 @@ export function splitName(fullName: string): { firstName: string; lastName: stri
 export function payFrequencyLabel(schedule: PaySchedule | undefined): string {
   if (!schedule) return "—";
   const freq = schedule.frequency === "fortnightly" ? "Fortnightly" : schedule.frequency === "monthly" ? "Monthly" : "Weekly";
-  return schedule.label.includes(" - ") || schedule.label.includes("(") ? schedule.label : `${freq} — ${schedule.label}`;
+  return schedule.label.toLowerCase().startsWith(freq.toLowerCase()) || schedule.label.includes(" - ") || schedule.label.includes("(")
+    ? schedule.label
+    : `${freq} — ${schedule.label}`;
 }
 
 /** Safe calendar label for ISO/date strings; never throws on Invalid Date. */
@@ -27,7 +29,7 @@ export function safeDateLabel(value: string | undefined | null, fallback = "—"
 export function nextPaymentDate(schedule: PaySchedule | undefined, runs: PayRun[]): string {
   if (!schedule) return "—";
   const last = runs
-    .filter((r) => r.payScheduleId === schedule.id && (r.status === "finalised" || r.status === "approved"))
+    .filter((r) => r.payScheduleId === schedule.id && !r.unscheduled && (r.status === "finalised" || r.status === "approved"))
     .sort((a, b) => b.payDate.localeCompare(a.payDate))[0];
   if (last) {
     const d = new Date(last.payDate.length <= 10 ? `${last.payDate}T12:00:00` : last.payDate);
@@ -104,10 +106,9 @@ export function payRunStatusLabel(status: PayRun["status"]): string {
 
 /** High-level native payroll workflow steps (payment / STP / super stay separate). */
 export const PAYROLL_WORKFLOW_STEPS = [
-  "Choose period",
-  "Exceptions",
-  "Calculate",
-  "Review",
+  "Approve timesheets",
+  "Add pay run",
+  "Review payslips",
   "Finalise",
-  "Payment / reporting",
+  "Payment and reporting",
 ] as const;

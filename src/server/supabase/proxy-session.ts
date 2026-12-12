@@ -23,7 +23,7 @@ interface PendingCookie {
  * cookie is not treated as proof of identity.
  */
 export async function refreshSupabaseSession(request: NextRequest): Promise<PendingCookie[]> {
-  if (process.env.APP_DATA_MODE !== "supabase") return [];
+  if (process.env.APP_DATA_MODE !== "supabase" && process.env.VERCEL_ENV !== "preview") return [];
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ? supabaseProjectUrl(process.env.NEXT_PUBLIC_SUPABASE_URL) : undefined;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anonKey) return [];

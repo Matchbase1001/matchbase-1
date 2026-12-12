@@ -61,6 +61,7 @@ describe("employer trust — fake claim cannot lock a company (Scenarios A–C)"
       password: "correct-horse",
       confirmPassword: "correct-horse",
       terms: "on",
+      industry: "retail",
       organisation: "Apple",
       abn: ABN,
       ...fields,

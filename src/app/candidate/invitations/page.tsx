@@ -9,7 +9,9 @@ import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { EmploymentInvitationCard } from "@/components/candidate/employment-invitation-card";
 import { candidateInvitationProps } from "@/server/services/employment-invitations";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadOrganisationBrief } from "@/server/queries/workplace";
 
 export const metadata: Metadata = { title: "Invitations" };
 
@@ -23,9 +25,26 @@ const STATUS = {
 
 export default async function InvitationsPage() {
   const { candidate } = await requireCandidate();
-  const state = db();
-  const invitations = state.candidateInvitations.filter((i) => i.candidateId === candidate.id).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
-  const companyInvitations = candidateInvitationProps(state, candidate.id);
+  const live = dataMode() === "supabase";
+  const state = live ? null : db();
+  const invitations = live
+    ? (await getHiringRepo().listInvitations({ candidateId: candidate.id })).sort((a, b) => b.sentAt.localeCompare(a.sentAt))
+    : state!.candidateInvitations.filter((i) => i.candidateId === candidate.id).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+  const companyInvitations = state ? candidateInvitationProps(state, candidate.id) : [];
+  const invitationCards = (
+    await Promise.all(
+      invitations.map(async (inv) => {
+        if (state) {
+          const job = state.jobs.find((j) => j.id === inv.jobId);
+          const org = state.organisations.find((o) => o.id === inv.orgId);
+          return job && org ? { inv, job, orgName: org.name } : null;
+        }
+        const job = await getHiringRepo().getJobById(inv.jobId);
+        const org = job ? await loadOrganisationBrief(job.orgId) : null;
+        return job && org ? { inv, job, orgName: org.name } : null;
+      }),
+    )
+  ).filter((row) => row !== null);
 
   return (
     <>
@@ -50,14 +69,11 @@ export default async function InvitationsPage() {
           </Link>
         </p>
       ) : null}
-      {invitations.length === 0 ? (
+      {invitationCards.length === 0 ? (
         <EmptyState title="No invitations yet" description="When an employer invites you to apply, it appears here." />
       ) : (
         <ul className="space-y-3">
-          {invitations.map((inv) => {
-            const job = state.jobs.find((j) => j.id === inv.jobId);
-            const org = state.organisations.find((o) => o.id === inv.orgId);
-            if (!job || !org) return null;
+          {invitationCards.map(({ inv, job, orgName }) => {
             const s = STATUS[inv.status];
             return (
               <li key={inv.id} className="rounded-xl border border-border bg-surface p-5">
@@ -65,7 +81,7 @@ export default async function InvitationsPage() {
                   <div>
                     <p className="text-[15px] font-semibold">{job.title}</p>
                     <p className="text-[13px] text-muted-foreground">
-                      {org.name} · {job.location.label}
+                      {orgName} · {job.location.label}
                       {job.salary ? ` · ${formatSalaryRange(job.salary)}` : null}
                     </p>
                   </div>
@@ -76,7 +92,7 @@ export default async function InvitationsPage() {
                 {inv.candidateMessage ? <p className="mt-2 text-[13px] text-muted-foreground">You asked: “{inv.candidateMessage}”</p> : null}
                 {inv.status === "pending" || inv.status === "info_requested" ? (
                   <div className="mt-4">
-                    <InvitationActions invitationId={inv.id} jobId={job.id} orgName={org.name} />
+                    <InvitationActions invitationId={inv.id} jobId={job.id} orgName={orgName} />
                   </div>
                 ) : null}
               </li>

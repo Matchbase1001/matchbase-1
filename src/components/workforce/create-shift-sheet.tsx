@@ -81,15 +81,6 @@ function weekDates(isoDate: string) {
   return Array.from({ length: 7 }, (_, index) => addDaysToDate(monday, index));
 }
 
-function formatDateField(isoDate: string) {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  if (!y || !m || !d) return "";
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  const date = new Intl.DateTimeFormat("en-AU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(dt);
-  const weekday = new Intl.DateTimeFormat("en-AU", { weekday: "long", timeZone: "UTC" }).format(dt);
-  return `${date} (${weekday})`;
-}
-
 function formatDayButton(isoDate: string) {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (!y || !m || !d) return isoDate;
@@ -504,19 +495,7 @@ export function CreateShiftSheet({
                 <div className="flex flex-wrap items-end gap-4">
                   <label className="min-w-[16rem] flex-1 space-y-1.5 text-sm">
                     <span className="font-medium text-foreground">Date</span>
-                    <span className="relative block">
-                      <Input
-                        type="date"
-                        value={date}
-                        onChange={(e) => changeDate(e.target.value)}
-                        className="[&::-webkit-datetime-edit]:text-transparent"
-                      />
-                      {date ? (
-                        <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 right-10 flex items-center truncate text-sm text-foreground">
-                          {formatDateField(date)}
-                        </span>
-                      ) : null}
-                    </span>
+                    <Input type="date" value={date} onChange={(e) => changeDate(e.target.value)} />
                   </label>
                   <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
                     <Switch checked={allDay} onCheckedChange={setAllDay} aria-label="All day" />

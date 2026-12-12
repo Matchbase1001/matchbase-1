@@ -194,9 +194,22 @@ export function XeroPrimaryButton({ href, children }: { href: string; children: 
   );
 }
 
-export function XeroStatusPill({ children }: { children: React.ReactNode }) {
+const STATUS_TONE = {
+  neutral: "bg-[#f4f5f7] text-[#5e6c84] dark:bg-neutral-bg dark:text-neutral-fg",
+  approved: "bg-[#e3fcef] text-[#006644] dark:bg-emerald-950 dark:text-emerald-200",
+  pending: "bg-[#fffae6] text-[#974f0c] dark:bg-amber-950 dark:text-amber-200",
+  declined: "bg-[#ffebe6] text-[#bf2600] dark:bg-red-950 dark:text-red-200",
+} as const;
+
+export function XeroStatusPill({
+  children,
+  tone = "neutral",
+}: {
+  children: React.ReactNode;
+  tone?: keyof typeof STATUS_TONE;
+}) {
   return (
-    <span className="inline-flex rounded-md bg-neutral-bg px-2.5 py-0.5 text-xs font-medium text-neutral-fg">
+    <span className={cn("inline-flex rounded-md px-2.5 py-0.5 text-xs font-medium", STATUS_TONE[tone])}>
       {children}
     </span>
   );

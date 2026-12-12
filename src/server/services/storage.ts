@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync, existsSync } from "
 import path from "node:path";
 import { env } from "@/config/env";
 import { MAX_PHOTO_BYTES } from "@/lib/profile-photo";
+import { dataMode } from "@/server/db/mode";
 import { newId } from "@/server/util/ids";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -32,10 +33,8 @@ export async function storeDocument(file: File, scope: { orgId: string }): Promi
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!spec.magic.every((b, i) => bytes[i] === b)) throw new UploadError("The file content doesn't match its type.");
   const storageKey = `${scope.orgId}/${newId("doc")}.${spec.ext}`;
-  const full = path.join(root(), storageKey);
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, bytes);
   const fileName = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || `document.${spec.ext}`;
+  await keepFile(storageKey, file.type, bytes);
   return { storageKey, mimeType: file.type, sizeBytes: file.size, fileName };
 }
 
@@ -45,6 +44,8 @@ type PhotoExt = "jpg" | "png" | "webp";
 const HEIF_MAJOR = new Set(["heic", "heix", "hevc", "hevx", "mif1", "msf1"]);
 const NOT_AN_IMAGE = "That file isn't an image. Choose a photo from your computer.";
 const UNREADABLE = "That photo couldn't be read. Try a different image.";
+/** `candidate_photos.size_bytes` accepts at most 2 MB. Larger uploads are stored as a smaller JPEG. */
+const PHOTO_ROW_MAX_BYTES = 2_097_152;
 
 function isJpeg(b: Uint8Array): boolean {
   return b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
@@ -118,9 +119,7 @@ function looksLikeImage(file: File): boolean {
 function savePhoto(ownerId: string, ext: PhotoExt, bytes: Uint8Array): { storageKey: string; mimeType: PhotoMime; sizeBytes: number } {
   const mimeType: PhotoMime = ext === "jpg" ? "image/jpeg" : ext === "png" ? "image/png" : "image/webp";
   const storageKey = `${ownerId}/${newId("photo")}.${ext}`;
-  const full = path.join(root(), storageKey);
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, bytes);
+  if (dataMode() !== "supabase") writeLocalFile(storageKey, bytes);
   return { storageKey, mimeType, sizeBytes: bytes.byteLength };
 }
 
@@ -189,26 +188,70 @@ async function transcodeToJpeg(file: File, bytes: Uint8Array): Promise<Buffer> {
 /**
  * Stores a profile photo. JPEG, PNG, and WEBP are kept as-is after a magic-byte
  * check (the browser MIME type is not trusted). HEIC/HEIF and other common
- * image formats are converted to JPEG. Anything that isn't an image is rejected.
+ * image formats are converted to JPEG. A photo over 2 MB is saved as a smaller
+ * JPEG, because that is the largest size the profile photo record accepts.
+ * Anything that isn't an image is rejected.
  */
 export async function storeProfilePhoto(file: File, scope: { ownerId: string }): Promise<{ storageKey: string; mimeType: PhotoMime; sizeBytes: number }> {
   if (file.size === 0) throw new UploadError("The uploaded file is empty.");
   if (file.size > MAX_PHOTO_BYTES) throw new UploadError("Photos must be 8 MB or smaller.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (bytes.byteLength === 0) throw new UploadError("The uploaded file is empty.");
-  if (isJpeg(bytes)) return savePhoto(scope.ownerId, "jpg", bytes);
-  if (isPng(bytes)) return savePhoto(scope.ownerId, "png", bytes);
-  if (isWebp(bytes)) return savePhoto(scope.ownerId, "webp", bytes);
+  let ext: PhotoExt;
+  let image: Uint8Array | Buffer;
+  if (isJpeg(bytes)) {
+    ext = "jpg";
+    image = bytes;
+  } else if (isPng(bytes)) {
+    ext = "png";
+    image = bytes;
+  } else if (isWebp(bytes)) {
+    ext = "webp";
+    image = bytes;
+  } else {
+    try {
+      image = await transcodeToJpeg(file, bytes);
+    } catch (err) {
+      if (err instanceof UploadError) throw err;
+      throw new UploadError(UNREADABLE);
+    }
+    ext = "jpg";
+  }
+  if (!image.byteLength) throw new UploadError(UNREADABLE);
+  if (image.byteLength > PHOTO_ROW_MAX_BYTES) {
+    image = await shrinkToPhotoRow(image);
+    ext = "jpg";
+  }
+  return finishPhoto(savePhoto(scope.ownerId, ext, image), image);
+}
 
-  let jpeg: Buffer;
+/** Saves a profile photo inside the 2 MB database limit without asking the person to resize it. */
+async function shrinkToPhotoRow(bytes: Uint8Array | Buffer): Promise<Buffer> {
+  let width = 2000;
+  let quality = 80;
+  let output: Buffer;
   try {
-    jpeg = await transcodeToJpeg(file, bytes);
+    output = await renderPhotoJpeg(bytes, width, quality);
+    while (output.byteLength > PHOTO_ROW_MAX_BYTES && width > 480) {
+      width = Math.round(width * 0.75);
+      quality = Math.max(50, quality - 8);
+      output = await renderPhotoJpeg(bytes, width, quality);
+    }
   } catch (err) {
     if (err instanceof UploadError) throw err;
     throw new UploadError(UNREADABLE);
   }
-  if (!isJpeg(jpeg) || jpeg.byteLength === 0) throw new UploadError(UNREADABLE);
-  return savePhoto(scope.ownerId, "jpg", jpeg);
+  if (output.byteLength > PHOTO_ROW_MAX_BYTES || output.byteLength === 0 || !isJpeg(output)) throw new UploadError(UNREADABLE);
+  return output;
+}
+
+async function renderPhotoJpeg(bytes: Uint8Array | Buffer, width: number, quality: number): Promise<Buffer> {
+  const sharp = (await import("sharp")).default;
+  return sharp(bytes, { failOn: "error", animated: false, limitInputPixels: 100_000_000 })
+    .rotate()
+    .resize({ width, height: width, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality })
+    .toBuffer();
 }
 
 const QUAL_DOC_KEY = /^[\w-]+\/(qual_[\w]+)\.(pdf|jpg|png|webp)$/;
@@ -239,10 +282,8 @@ export async function storeQualificationEvidence(file: File, ownerId: string): P
     throw new UploadError("Upload a PDF or a screenshot (PNG, JPEG, or WEBP).");
   }
   const storageKey = `${ownerId}/${newId("qual")}.${ext}`;
-  const full = path.join(root(), storageKey);
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, bytes);
   const fileName = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || `qualification.${ext}`;
+  await keepFile(storageKey, mimeType, bytes);
   return { storageKey, mimeType, sizeBytes: bytes.byteLength, fileName };
 }
 
@@ -261,21 +302,36 @@ export function readDocument(storageKey: string): Buffer | null {
   return existsSync(full) ? readFileSync(full) : null;
 }
 
-/** Copies a privately stored file into another scope (for example, onto an application). */
-export function copyStoredDocument(fromKey: string, scope: { orgId: string }): { storageKey: string; mimeType: string; sizeBytes: number } | null {
+/** Local file first, then the private store used for Google accounts. */
+export async function readStoredFile(storageKey: string): Promise<Buffer | null> {
+  const local = readDocument(storageKey);
+  if (local) return local;
+  if (dataMode() !== "supabase" || !FILE_KEY.test(storageKey)) return null;
+  return readRemoteFile(storageKey);
+}
+
+/** Removes a private upload from this server and, for a Google account, from the shared store. */
+export async function removeStoredFile(storageKey: string): Promise<void> {
+  deleteStoredDocument(storageKey);
+  if (dataMode() !== "supabase" || !FILE_KEY.test(storageKey)) return;
+  await removeRemoteFile(storageKey);
+}
+
+/** Copies a privately stored file into another scope (for example, onto an application). Reads the local disk, then the shared store used for Google accounts. */
+export async function copyStoredDocument(fromKey: string, scope: { orgId: string }): Promise<{ storageKey: string; mimeType: string; sizeBytes: number } | null> {
   if (!DOC_KEY.test(fromKey)) return null;
-  const bytes = readDocument(fromKey);
+  const bytes = await readStoredFile(fromKey);
   if (!bytes) return null;
   const ext = fromKey.endsWith(".docx") ? "docx" : "pdf";
+  const mimeType = ext === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf";
   const storageKey = `${scope.orgId}/${newId("doc")}.${ext}`;
-  const full = path.join(root(), storageKey);
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, bytes);
-  return {
-    storageKey,
-    mimeType: ext === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf",
-    sizeBytes: bytes.length,
-  };
+  try {
+    await keepFile(storageKey, mimeType, bytes);
+  } catch {
+    deleteStoredDocument(storageKey);
+    return null;
+  }
+  return { storageKey, mimeType, sizeBytes: bytes.length };
 }
 
 function safeUploadName(name: string, fallback: string): string {
@@ -348,4 +404,94 @@ export function deleteStoredDocument(storageKey: string): void {
   if (!FILE_KEY.test(storageKey)) return;
   const full = path.join(root(), storageKey);
   if (existsSync(full)) unlinkSync(full);
+}
+
+async function finishPhoto(
+  saved: { storageKey: string; mimeType: PhotoMime; sizeBytes: number },
+  bytes: Uint8Array | Buffer,
+): Promise<{ storageKey: string; mimeType: PhotoMime; sizeBytes: number }> {
+  try {
+    await rememberRemoteFile(saved.storageKey, saved.mimeType, bytes);
+  } catch (err) {
+    deleteStoredDocument(saved.storageKey);
+    throw err;
+  }
+  return saved;
+}
+
+const DOCUMENT_BUCKET = "application-documents";
+const IMAGE_BUCKET = "chat-attachments";
+
+function writeLocalFile(storageKey: string, bytes: Uint8Array | Buffer): void {
+  const full = path.join(root(), storageKey);
+  mkdirSync(path.dirname(full), { recursive: true });
+  writeFileSync(full, bytes);
+}
+
+/** Practice accounts keep the file on disk. Google accounts keep it in the shared store, because the live server disk cannot be written. */
+async function keepFile(storageKey: string, mimeType: string, bytes: Uint8Array | Buffer): Promise<void> {
+  if (dataMode() === "supabase") {
+    await rememberRemoteFile(storageKey, mimeType, bytes);
+    return;
+  }
+  writeLocalFile(storageKey, bytes);
+}
+
+/** Copies a profile or qualification file off the temporary server disk. */
+async function rememberRemoteFile(storageKey: string, mimeType: string, bytes: Uint8Array | Buffer): Promise<void> {
+  if (dataMode() !== "supabase") return;
+  const payload = Buffer.from(bytes);
+  const uploaded = await uploadRemoteFile(storageKey, mimeType, payload);
+  if (!uploaded) throw new UploadError("That file could not be stored. Try again.");
+}
+
+async function uploadRemoteFile(storageKey: string, mimeType: string, bytes: Buffer): Promise<boolean> {
+  try {
+    const { serviceClient } = await import("@/server/supabase/clients");
+    const sb = serviceClient();
+    const bucket = mimeType.startsWith("image/") ? IMAGE_BUCKET : DOCUMENT_BUCKET;
+    const { error } = await sb.storage.from(bucket).upload(storageKey, bytes, { contentType: mimeType, upsert: true });
+    if (!error) return true;
+    if (!/bucket|not found|404|mime|invalid/i.test(error.message)) return false;
+    const { error: fallback } = await sb.from("chat_attachment_objects").upsert(
+      {
+        storage_key: storageKey,
+        mime_type: mimeType,
+        size_bytes: bytes.byteLength,
+        content_base64: bytes.toString("base64"),
+      },
+      { onConflict: "storage_key" },
+    );
+    return !fallback;
+  } catch {
+    return false;
+  }
+}
+
+async function readRemoteFile(storageKey: string): Promise<Buffer | null> {
+  try {
+    const { serviceClient } = await import("@/server/supabase/clients");
+    const sb = serviceClient();
+    for (const bucket of [IMAGE_BUCKET, DOCUMENT_BUCKET]) {
+      const { data, error } = await sb.storage.from(bucket).download(storageKey);
+      if (!error && data) return Buffer.from(await data.arrayBuffer());
+    }
+    const { data, error } = await sb.from("chat_attachment_objects").select("content_base64").eq("storage_key", storageKey).maybeSingle();
+    if (error || !data?.content_base64) return null;
+    return Buffer.from(String(data.content_base64), "base64");
+  } catch {
+    return null;
+  }
+}
+
+async function removeRemoteFile(storageKey: string): Promise<void> {
+  try {
+    const { serviceClient } = await import("@/server/supabase/clients");
+    const sb = serviceClient();
+    await sb.storage.from(IMAGE_BUCKET).remove([storageKey]);
+    await sb.storage.from(DOCUMENT_BUCKET).remove([storageKey]);
+    await sb.from("chat_attachment_objects").delete().eq("storage_key", storageKey);
+  } catch {
+    /* The profile row is already updated. A leftover file is not shown. */
+  }
 }

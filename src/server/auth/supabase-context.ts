@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
-import type { Candidate, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
+import type { Candidate, ConsentEvent, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
+import { mapCandidateRow } from "@/lib/hiring/hiring-map";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { acceptedPlatformRole } from "@/server/auth/supabase-oauth";
 import { userClient } from "@/server/supabase/clients";
@@ -250,7 +251,45 @@ export async function loadSupabaseCandidate(userId: string, candidateId?: string
   const { data, error } = await query.maybeSingle();
   if (error) throw new StorageError(`Failed to load candidate: ${error.message}`, "unavailable", { cause: error });
   if (!data) return null;
-  return rowToCamel<Candidate>(data as Record<string, unknown>);
+  const candidate = mapCandidateRow(data as Record<string, unknown>);
+  const [resume, photo, consents] = await Promise.all([
+    sb.from("candidate_resumes").select("*").eq("candidate_id", candidate.id).maybeSingle(),
+    sb.from("candidate_photos").select("*").eq("candidate_id", candidate.id).maybeSingle(),
+    sb.from("consent_events").select("id, type, granted, context, at").eq("candidate_id", candidate.id).order("at", { ascending: true }),
+  ]);
+  if (resume.error) throw new StorageError(`Failed to load resume: ${resume.error.message}`, "unavailable", { cause: resume.error });
+  if (photo.error) throw new StorageError(`Failed to load photo: ${photo.error.message}`, "unavailable", { cause: photo.error });
+  if (consents.error) throw new StorageError(`Failed to load consents: ${consents.error.message}`, "unavailable", { cause: consents.error });
+  if (resume.data) {
+    const row = resume.data as Record<string, unknown>;
+    candidate.resume = {
+      id: String(row.id),
+      kind: "resume",
+      fileName: String(row.file_name),
+      mimeType: String(row.mime_type),
+      sizeBytes: Number(row.size_bytes),
+      storageKey: String(row.storage_key),
+      uploadedAt: String(row.uploaded_at),
+    };
+  }
+  if (photo.data) {
+    const row = photo.data as Record<string, unknown>;
+    const mime = row.mime_type === "image/png" || row.mime_type === "image/webp" ? row.mime_type : "image/jpeg";
+    candidate.photo = {
+      storageKey: String(row.storage_key),
+      mimeType: mime,
+      sizeBytes: Number(row.size_bytes),
+      uploadedAt: String(row.uploaded_at),
+    };
+  }
+  candidate.consents = (consents.data ?? []).map((row) => ({
+    id: String(row.id),
+    type: row.type as ConsentEvent["type"],
+    granted: Boolean(row.granted),
+    context: String(row.context ?? ""),
+    at: String(row.at),
+  }));
+  return candidate;
 }
 
 export async function supabaseUserHasOrgMembership(userId: string): Promise<boolean> {

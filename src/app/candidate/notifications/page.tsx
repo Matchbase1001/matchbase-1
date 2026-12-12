@@ -7,7 +7,9 @@ import { userHasActiveTeam } from "@/server/auth/candidate-teams";
 import { getSessionUser } from "@/server/auth/session";
 import { TEAMS_LOCKED_HREF } from "@/lib/products/routing";
 import { betaNotificationVisible, isBetaMode, verifyHrefBlocked } from "@/server/beta/mode";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
+import { listNotificationsForUser } from "@/server/queries/workplace";
 
 export const metadata: Metadata = { title: "Notifications" };
 
@@ -24,8 +26,9 @@ export default async function CandidateNotificationsPage({
   if (requested === "my_job" && !teamsUnlocked) redirect(TEAMS_LOCKED_HREF);
 
   const beta = await isBetaMode();
-  const items = db()
-    .notifications.filter((n) => n.userId === session.user.id && betaNotificationVisible(n.sourceKey, beta))
+  const notifications = dataMode() === "supabase" ? await listNotificationsForUser(session.user.id) : db().notifications.filter((n) => n.userId === session.user.id);
+  const items = notifications
+    .filter((n) => betaNotificationVisible(n.sourceKey, beta))
     .map((n) => {
       const section = candidateNotificationSection(n);
       return {

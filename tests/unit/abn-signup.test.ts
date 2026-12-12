@@ -289,7 +289,7 @@ describe("employer signup with an ABN", () => {
 
   function form(fields: Record<string, string>) {
     const f = new FormData();
-    const all = { accountType: "employer", name: "Test Owner", password: "correct-horse", confirmPassword: "correct-horse", terms: "on", ...fields };
+    const all = { accountType: "employer", name: "Test Owner", password: "correct-horse", confirmPassword: "correct-horse", terms: "on", industry: "retail", ...fields };
     for (const [k, v] of Object.entries(all)) f.set(k, v);
     return f;
   }

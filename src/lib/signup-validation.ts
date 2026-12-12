@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { abnFormatError, normaliseAbn } from "@/lib/abn/format";
+import { workplaceIndustryById } from "@/lib/workforce/industry-awards";
 
 /** Shared by the signup form and the server action so both reject the same input. */
 export function confirmPasswordError(password: string, confirmPassword: string): string | undefined {
@@ -24,16 +25,18 @@ const accountFields = {
   abn: z.string().trim().max(20).optional(),
   tradingName: z.string().trim().max(80, "Keep the trading name under 80 characters").optional(),
   workplace: z.string().trim().max(120, "Keep the workplace under 120 characters").optional(),
+  industry: z.string().trim().max(40).optional(),
   terms: z.literal("on", { error: "Please accept the terms to continue" }),
 };
 
-type EmployerFields = { accountType: "employer" | "candidate"; organisation?: string; abn?: string; tradingName?: string; workplace?: string };
+type EmployerFields = { accountType: "employer" | "candidate"; organisation?: string; abn?: string; tradingName?: string; workplace?: string; industry?: string };
 
 function checkEmployerFields(v: EmployerFields, ctx: z.RefinementCtx) {
   if (v.accountType !== "employer") return;
   if (!v.organisation || v.organisation.length < 2) ctx.addIssue({ code: "custom", path: ["organisation"], message: "Enter your organisation name" });
   const message = abnFormatError(typeof v.abn === "string" ? v.abn : "");
   if (message) ctx.addIssue({ code: "custom", path: ["abn"], message });
+  if (!workplaceIndustryById(v.industry)) ctx.addIssue({ code: "custom", path: ["industry"], message: "Choose the industry this workplace operates in" });
 }
 
 function normaliseEmployerFields<T extends EmployerFields>(v: T) {
@@ -70,6 +73,7 @@ export function readOAuthSignupFields(form: FormData) {
     abn: form.get("abn") ?? undefined,
     tradingName: form.get("tradingName") || undefined,
     workplace: form.get("workplace") || undefined,
+    industry: form.get("industry") || undefined,
     terms: form.get("terms"),
   });
 }
@@ -97,6 +101,7 @@ export function readSignupFields(form: FormData) {
     abn: form.get("abn") ?? undefined,
     tradingName: form.get("tradingName") || undefined,
     workplace: form.get("workplace") || undefined,
+    industry: form.get("industry") || undefined,
     terms: form.get("terms"),
   });
 }

@@ -7,6 +7,7 @@ import type { TeamConversation } from "@/lib/domain/workforce";
  */
 export type TeamAuthMember = { orgId: string; userId: string };
 export type TeamAuthEmployee = {
+  id?: string;
   orgId: string;
   userId?: string;
   status: string;
@@ -37,9 +38,25 @@ export function canUseTeamChat(snap: TeamAuthSnapshot, orgId: string, userId: st
 /**
  * Room-level access, rechecked against CURRENT records on every list, open,
  * send and notification. Historical membership alone never suffices.
+ * A member id may be a user id, or an employee id for someone who has no login yet.
  */
+export function isConversationMember(snap: TeamAuthSnapshot, c: TeamConversation, userId: string): boolean {
+  if (c.memberUserIds.includes(userId)) return true;
+  return snap.employees.some(
+    (e) => e.orgId === c.orgId && e.userId === userId && !!e.id && c.memberUserIds.includes(e.id),
+  );
+}
+
+export function teamPersonName(snap: TeamAuthSnapshot, id: string): string {
+  return (
+    snap.users.find((u) => u.id === id)?.name ??
+    snap.employees.find((e) => e.userId === id || e.id === id)?.fullName ??
+    "Teammate"
+  );
+}
+
 export function canAccessRoom(snap: TeamAuthSnapshot, c: TeamConversation, userId: string): boolean {
-  if (!c.memberUserIds.includes(userId)) return false;
+  if (!isConversationMember(snap, c, userId)) return false;
   if (!canUseTeamChat(snap, c.orgId, userId)) return false;
   if (c.kind === "workplace") {
     if (isOrgMember(snap, c.orgId, userId)) return true;
@@ -71,6 +88,34 @@ export function teamPeople(
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * Teammates the actor may message. People without a login are included by
+ * employee id so a manager can open a chat; they see it after they sign in.
+ */
+export function messageableTeam(
+  snap: TeamAuthSnapshot,
+  orgId: string,
+  userId: string,
+): { id: string; name: string; role: string; hasLogin: boolean }[] {
+  const out = new Map<string, { id: string; name: string; role: string; hasLogin: boolean }>();
+  const actorIsMember = isOrgMember(snap, orgId, userId);
+  const actorEmp = activeEmployeeAt(snap, orgId, userId);
+  for (const e of snap.employees) {
+    if (e.orgId !== orgId || e.status !== "active" || e.userId === userId) continue;
+    const sharesWorkplace = !!actorEmp && e.workplaceIds.some((w) => actorEmp.workplaceIds.includes(w));
+    if (!actorIsMember && !sharesWorkplace) continue;
+    const id = e.userId || e.id;
+    if (!id) continue;
+    out.set(id, { id, name: e.fullName, role: e.roleTitle, hasLogin: !!e.userId });
+  }
+  for (const m of snap.members) {
+    if (m.orgId !== orgId || m.userId === userId || out.has(m.userId)) continue;
+    const u = snap.users.find((x) => x.id === m.userId);
+    if (u) out.set(m.userId, { id: m.userId, name: u.name, role: "Manager/team", hasLogin: true });
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function visibleTeamConversations(
   snap: TeamAuthSnapshot,
   conversations: TeamConversation[],
@@ -79,6 +124,27 @@ export function visibleTeamConversations(
   return conversations
     .filter((c) => canAccessRoom(snap, c, userId))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/**
+ * Members for a new group: the actor plus teammates they are allowed to message.
+ * Anyone outside that roster is rejected. A group needs at least two other people.
+ */
+export function groupRoster(
+  actorId: string,
+  allowedUserIds: string[],
+  requestedUserIds: string[],
+): { ok: true; memberUserIds: string[] } | { ok: false; error: string } {
+  const allowed = new Set(allowedUserIds);
+  const others: string[] = [];
+  for (const id of requestedUserIds) {
+    if (!id || id === actorId || others.includes(id)) continue;
+    if (!allowed.has(id)) return { ok: false, error: "You can only add people on your team." };
+    others.push(id);
+  }
+  if (others.length < 2) return { ok: false, error: "Choose at least two teammates for a group." };
+  if (others.length > 49) return { ok: false, error: "A group can include up to 50 people." };
+  return { ok: true, memberUserIds: [actorId, ...others] };
 }
 
 /** Direct rooms are deduplicated by organisation + the sorted member pair. */

@@ -53,7 +53,7 @@ export function ProfileHero({
         )}
         {editable ? (
           <Button type="button" variant="secondary" size="sm" className="absolute top-3 right-3 z-10 bg-surface/95" onClick={() => setPicking((open) => !open)}>
-            <ImagePlus /> {picking ? "Close covers" : "Cover"}
+            <ImagePlus /> {picking ? "Close banners" : "Banner"}
           </Button>
         ) : null}
       </div>
@@ -126,7 +126,7 @@ function CoverPicker({ selected, uploaded, onClose }: { selected?: CoverPresetId
         toast.error(res.error);
         return;
       }
-      toast.success("Cover saved");
+      toast.success("Banner saved");
       router.refresh();
     });
 
@@ -137,7 +137,7 @@ function CoverPicker({ selected, uploaded, onClose }: { selected?: CoverPresetId
         toast.error(res.error);
         return;
       }
-      toast.success("Cover removed");
+      toast.success("Banner removed");
       onClose();
       router.refresh();
     });
@@ -158,7 +158,7 @@ function CoverPicker({ selected, uploaded, onClose }: { selected?: CoverPresetId
           toast.error(res.error);
           return;
         }
-        toast.success("Cover saved");
+        toast.success("Banner saved");
         router.refresh();
       } catch (err) {
         toast.error(profilePhotoUploadError(err));
@@ -169,9 +169,9 @@ function CoverPicker({ selected, uploaded, onClose }: { selected?: CoverPresetId
   return (
     <div className="mt-6 border-t border-border pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium">Choose a cover</p>
+        <p className="text-sm font-medium">Choose a profile banner</p>
         <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={clear}>
-          <X /> Remove cover
+          <X /> Remove banner
         </Button>
       </div>
       <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">

@@ -302,6 +302,13 @@ export interface OrganisationSettings {
    */
   requireClocking?: boolean | "casual_part_time_only";
   /**
+   * Industry chosen when the business was registered. Breaks follow this Fair Work award.
+   * See WORKPLACE_INDUSTRIES. A job title is not a substitute.
+   */
+  workplaceIndustryId?: "retail" | "hospitality" | "restaurants" | "other";
+  /** Unpaid meal length in minutes, used only when that award states a minimum and a maximum. */
+  unpaidMealMinutes?: number;
+  /**
    * Which Matchbase products this organisation may use.
    * Unset fields default to enabled so existing subscriptions are not silently narrowed.
    * Commercial Hiring-only / Teams-only SKUs are unresolved — see docs/PRODUCT_ROUTE_MAP.md.

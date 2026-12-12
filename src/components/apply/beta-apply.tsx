@@ -17,6 +17,7 @@ export function BetaApply({
   source,
   signedIn,
   alreadyApplied,
+  savedResume = null,
 }: {
   slug: string;
   jobId: string;
@@ -27,6 +28,8 @@ export function BetaApply({
   source?: string;
   signedIn: boolean;
   alreadyApplied: boolean;
+  /** Resume stored on the signed-in candidate's profile. */
+  savedResume?: { fileName: string } | null;
 }) {
   const [step, setStep] = useState<"start" | "account" | "form">(alreadyApplied ? "form" : "start");
   const [submitted, setSubmitted] = useState(false);
@@ -102,7 +105,7 @@ export function BetaApply({
         <>
           <h2 className="mb-1 text-lg font-semibold">Apply for this role</h2>
           <p className="mb-6 text-sm text-muted-foreground">Your saved profile is sent with this application. You do not need to finish every profile section first.</p>
-          <HostedApplyForm slug={slug} jobId={jobId} questions={questions} source={source} orgName={orgName} siteUrl={siteUrl} mode="profile" journey={{ jobTitle }} onSuccess={() => setSubmitted(true)} />
+          <HostedApplyForm slug={slug} jobId={jobId} questions={questions} source={source} orgName={orgName} siteUrl={siteUrl} mode="profile" savedResume={savedResume} journey={{ jobTitle }} onSuccess={() => setSubmitted(true)} />
         </>
       )}
     </div>

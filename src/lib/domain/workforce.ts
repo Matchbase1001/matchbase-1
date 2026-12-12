@@ -78,6 +78,15 @@ export interface Employee {
   /** Set when the employee submits this workplace schedule. Absent plus a schedule means a legacy record that already counts as submitted. */
   availabilitySubmittedAt?: ISODate;
   leave: LeaveRecord[];
+  /**
+   * Employer-assigned leave hours. Remaining is this figure minus pending and
+   * approved requests. Absent means no hours are assigned. This is not an accrual.
+   */
+  leaveBalances?: {
+    annualHours?: number;
+    /** Sick leave and carer's leave share this balance. */
+    personalHours?: number;
+  };
   maxWeeklyHours?: number;
   /** Effective-dated employment conditions used by the roster builder. Hard constraints are enforced; targets are preferences. */
   conditions?: EmploymentConditions;
@@ -188,8 +197,10 @@ export interface LeaveRecord {
   note?: string;
   /** Manager decision note when approved/declined (optional; do not invent on migration). */
   decisionReason?: string;
-  /** True when this reports an unexpected absence (sick/carer's) rather than requesting future leave. Handling differs; neither invents a paid balance. */
+  /** True when this reports an unexpected absence (sick/carer's) rather than requesting future leave. */
   reportedAbsence?: boolean;
+  /** Hours held against the assigned balance. Pending and approved rows count. Older rows may omit this. */
+  hours?: number;
   decidedBy?: ID;
   /** When the request was submitted. Optional on legacy rows — do not invent during migration. */
   createdAt?: ISODate;
@@ -628,7 +639,7 @@ export interface OnboardingTask {
 
 export type PayrollDataStatus = "missing" | "provided_synthetic" | "verified";
 
-/** Masked/status-only payroll profile. Never store TFN, bank account or super member numbers here (demo store is plaintext). */
+/** Payroll profile. Full bank account numbers stay out of this demo store. The TFN and super membership are kept so pay can name the tax scale and the fund. */
 export interface PayrollProfile {
   id: ID;
   orgId: ID;
@@ -642,11 +653,34 @@ export interface PayrollProfile {
   bankMasked?: string;
   /** Display-only payroll setup fields (no TFN / full account numbers). */
   incomeType?: string;
+  /** Employee or contractor. Changes which income types apply. */
+  engagementType?: "employee" | "contractor";
   employmentBasis?: string;
   ordinaryEarningsRate?: string;
-  residencyStatus?: "australian" | "foreign";
+  /** Optional tracking group shared across employees. */
+  employeeGroup?: string;
+  /** State holiday list from payroll settings. */
+  holidayGroup?: string;
+  /** Public holidays in the pay period are listed on the payslip. */
+  includeHolidaysInPayslips?: boolean;
+  canApproveLeave?: boolean;
+  canApproveTimesheets?: boolean;
+  /** Employee who is pre-selected when this person submits a timesheet. */
+  defaultTimesheetApproverId?: string;
+  residencyStatus?: "australian" | "foreign" | "working_holiday";
+  /** Digits only. Shown masked outside the tax form. */
+  tfn?: string;
+  tfnExemptionReason?: "applied" | "under_18" | "pension" | "not_quoted";
+  claimsTaxFreeThreshold?: boolean;
+  studyLoans?: ("help" | "vsl" | "fs" | "ssl" | "aasl")[];
+  medicareLevy?: "standard" | "half" | "full";
+  whmVisa?: "417" | "462";
+  whmCountry?: string;
+  /** Derived label from the declaration. Dollar withholding stays synthetic. */
   taxScaleType?: string;
   superFundLabel?: string;
+  /** Membership number for the selected fund. Shown on the payslip with the wage super. */
+  superMembershipNumber?: string;
   bankStatementText?: string;
   bankAccountName?: string;
   /**
@@ -667,7 +701,12 @@ export interface PaySchedule {
   orgId: ID;
   label: string;
   frequency: "weekly" | "fortnightly" | "monthly";
+  /** Weekday name, kept for calendars that were saved before a first period was chosen. */
   payDay: string;
+  /** First day of the first pay period. Later periods repeat from this date. */
+  periodAnchor?: string;
+  /** Payment date for the period that starts on periodAnchor. */
+  paymentAnchor?: string;
 }
 
 /**
@@ -844,6 +883,8 @@ export interface PayRun {
   id: ID;
   orgId: ID;
   payScheduleId?: ID;
+  /** Extra run for a calendar period. It does not move the next regular payday. */
+  unscheduled?: boolean;
   periodStartsAt: ISODate;
   periodEndsAt: ISODate;
   payDate: ISODate;
@@ -964,11 +1005,12 @@ export interface PayrollHandoff {
  * Workplace team conversation. Authorisation comes from active employment /
  * org membership — never from candidate/application access. Direct rooms are
  * private to their two members; managers do not read coworker DMs by default.
+ * Group rooms are private to the teammates who were added.
  */
 export interface TeamConversation {
   id: ID;
   orgId: ID;
-  kind: "direct" | "workplace";
+  kind: "direct" | "workplace" | "group";
   /** Workplace rooms: the workplace this room belongs to. */
   workplaceId?: ID;
   title?: string;

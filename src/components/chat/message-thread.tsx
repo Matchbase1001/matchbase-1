@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Forward, Image as ImageIcon, MoreHorizontal, Paperclip, Pencil, Pin, Reply, RotateCcw, Smile, SmilePlus, X } from "lucide-react";
 import { toast } from "sonner";
-import { COMPOSER_EMOJIS, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, REACTION_EMOJIS, chatFileSelectionError, deliveryPhrase, type ReactionEmoji, type ThreadMessage } from "@/lib/chat/message";
+import { COMPOSER_EMOJIS, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, REACTION_EMOJIS, chatFileSelectionError, type ReactionEmoji, type ThreadMessage } from "@/lib/chat/message";
 import {
   clearDraft,
   clearStoredComposerText,
@@ -45,7 +45,11 @@ function localId(clientId: string) {
   return `local-${clientId}`;
 }
 
-function buildPending(payload: PendingSendPayload): ThreadMessage {
+function sentClock(iso: string) {
+  return new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
+}
+
+function buildPending(payload: PendingSendPayload, memberCount?: number): ThreadMessage {
   return {
     id: localId(payload.clientId),
     body: payload.body,
@@ -53,6 +57,7 @@ function buildPending(payload: PendingSendPayload): ThreadMessage {
     side: "right",
     own: true,
     senderName: "You",
+    unreadBy: memberCount && memberCount > 1 ? memberCount - 1 : undefined,
     reactions: [],
     attachments: payload.files.map((file, index) => ({
       id: `${payload.clientId}-${index}`,
@@ -85,6 +90,7 @@ export function MessageThread({
   onReact,
   onForward,
   draftUserId,
+  memberCount,
 }: {
   conversationId: string;
   messages: ThreadMessage[];
@@ -105,6 +111,8 @@ export function MessageThread({
    * Text-only drafts survive ordinary navigation within the tab; files are never stored.
    */
   draftUserId?: string;
+  /** People in this room, including the viewer. Used for the unread count on a message that is still sending. */
+  memberCount?: number;
 }) {
   const uid = useId();
   const [drafts, setDrafts] = useState<Record<string, ComposerDraft | undefined>>({});
@@ -115,7 +123,6 @@ export function MessageThread({
   const [loadingEarlierById, setLoadingEarlierById] = useState<Record<string, boolean>>({});
   const [unsendId, setUnsendId] = useState<string | null>(null);
   const [forwardingId, setForwardingId] = useState<string | null>(null);
-  const [now, setNow] = useState<number | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
   const [newBelow, setNewBelow] = useState(false);
 
@@ -134,12 +141,6 @@ export function MessageThread({
   const busy = (busyById[conversationId] ?? 0) > 0;
   const loadingEarlier = !!loadingEarlierById[conversationId];
   const shown = [...messages, ...outgoing];
-
-  useEffect(() => {
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 30000);
-    return () => window.clearInterval(id);
-  }, []);
 
   useEffect(() => {
     const switched = prevConversationId.current !== conversationId;
@@ -259,7 +260,7 @@ export function MessageThread({
     };
     // Capture reply preview before clear
     const replyPreview = draft.reply;
-    const pending = buildPending(payload);
+    const pending = buildPending(payload, memberCount);
     if (replyPreview) pending.replyTo = { senderName: replyPreview.senderName, body: replyPreview.body };
     const boundId = conversationId;
     const id = pending.id;
@@ -366,7 +367,7 @@ export function MessageThread({
     <div className={cn("relative flex flex-col gap-3", fill && "min-h-0 flex-1")}>
       <ol
         ref={listRef}
-        className={cn("flex flex-col gap-1 px-1", fill ? "min-h-0 flex-1 overflow-y-auto" : "min-h-72")}
+        className={cn("flex flex-col gap-1", fill ? "min-h-0 flex-1 overflow-y-auto px-4 py-4" : "min-h-72 px-1")}
         aria-label="Messages"
         onScroll={() => {
           const list = listRef.current;
@@ -406,24 +407,30 @@ export function MessageThread({
             ))}
           </li>
         ) : null}
-        {shown.length === 0 ? <li className="rounded-lg bg-surface-subtle px-4 py-8 text-center text-sm text-muted-foreground">No messages yet. Say hello.</li> : null}
+        {shown.length === 0 ? (
+          <li className={cn("text-center text-sm text-muted-foreground", fill ? "flex flex-1 flex-col items-center justify-center px-6" : "rounded-lg bg-surface-subtle px-4 py-8")}>
+            <span className="font-medium text-foreground">No messages yet</span>
+            <span className="mt-1 block">Say hello to start the conversation.</span>
+          </li>
+        ) : null}
         {shown.map((m, index) => {
           const prev = shown[index - 1];
           const showDay = !m.id.startsWith("local-") && (!prev || dayLabel(prev.at) !== dayLabel(m.at));
           const right = m.side === "right";
           const groupedWithPrev = !!prev && !showDay && prev.senderName === m.senderName && prev.side === m.side;
-          const lastOwn = m.own && !shown.slice(index + 1).some((item) => item.own && item.delivery);
           return (
             <li key={m.id} className={cn(groupedWithPrev ? "mt-0.5" : "mt-3 first:mt-0")}>
               {showDay ? (
                 <p className="mb-3 text-center text-[11px] font-medium text-muted-foreground">{dayLabel(m.at)}</p>
               ) : null}
-              <div className="group flex w-full">
+              <div className={cn("group flex w-full items-start gap-2", right && "flex-row-reverse")}>
+                <div className="w-10 shrink-0">
+                  {groupedWithPrev ? null : <Avatar name={m.senderName} src={m.avatarUrl} className="size-10 text-xs" />}
+                </div>
                 <div className={cn("flex min-w-0 flex-1 flex-col", right && "items-end")}>
-                  {!right && !groupedWithPrev ? (
-                    <p className="mb-1 flex items-center gap-2 px-1 text-xs">
-                      <Avatar name={m.senderName} src={m.avatarUrl} className="size-6" />
-                      <span className="font-medium text-foreground">{m.senderName}</span>
+                  {!groupedWithPrev ? (
+                    <p className={cn("mb-1 flex items-center gap-2 text-sm font-medium text-foreground", right && "flex-row-reverse")}>
+                      <span className="truncate">{m.senderName}</span>
                       {m.badge ? <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">{m.badge}</span> : null}
                     </p>
                   ) : null}
@@ -469,7 +476,8 @@ export function MessageThread({
                       </div>
                     </form>
                   ) : (
-                    <div className={cn("relative flex w-fit max-w-[min(28rem,85%)]", right && "ml-auto", !right && groupedWithPrev && "ml-8")}>
+                    <div className={cn("flex w-fit max-w-[min(28rem,85%)] items-end gap-1.5", right && "ml-auto flex-row-reverse")}>
+                    <div className="relative">
                       <div
                         className={cn(
                           "w-fit min-w-0 px-3.5 py-2 text-sm leading-relaxed",
@@ -499,7 +507,7 @@ export function MessageThread({
                           <RotateCcw className="size-3.5" aria-hidden /> Retry
                         </Button>
                       ) : (
-                        <div className={cn("pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100", right ? "right-full mr-1" : "left-full ml-1", revealed === m.id && "pointer-events-auto opacity-100")}>
+                        <div className={cn("pointer-events-none absolute bottom-full z-10 mb-1 flex items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100", right ? "right-0" : "left-0", revealed === m.id && "pointer-events-auto opacity-100")}>
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button type="button" variant="ghost" size="icon-sm" aria-label="Message options"><MoreHorizontal /></Button>
@@ -559,6 +567,20 @@ export function MessageThread({
                         </div>
                       )}
                     </div>
+                    {m.unsent || m.delivery === "failed" ? null : (
+                      <div className={cn("flex shrink-0 flex-col pb-0.5", right ? "items-end" : "items-start")}>
+                        {m.unreadBy ? (
+                          <span className="text-[13px] font-semibold leading-none text-warning-fg" aria-label={`${m.unreadBy} haven't read this`}>
+                            {m.unreadBy}
+                          </span>
+                        ) : null}
+                        <time dateTime={m.at} className="text-[11px] leading-tight text-muted-foreground">
+                          {m.delivery === "sending" ? "Sending…" : sentClock(m.at)}
+                        </time>
+                        {m.editedAt && m.delivery !== "sending" ? <span className="text-[10px] text-muted-foreground">Edited</span> : null}
+                      </div>
+                    )}
+                    </div>
                   )}
                   {m.reactions.length ? (
                     <div className={cn("mt-1 flex gap-1", right && "justify-end")}>
@@ -569,11 +591,8 @@ export function MessageThread({
                       ))}
                     </div>
                   ) : null}
-                  {lastOwn && m.delivery ? (
-                    <p className="mt-1 px-1 text-[11px] text-muted-foreground">
-                      {now ? deliveryPhrase(m.delivery, m.at, now) : m.delivery === "sending" ? "Sending…" : m.delivery === "failed" ? "Not sent" : m.delivery === "read" ? "Read" : "Sent"}
-                      {m.editedAt && m.delivery !== "sending" && m.delivery !== "failed" ? " · Edited" : ""}
-                    </p>
+                  {m.delivery === "failed" ? (
+                    <p className="mt-1 px-1 text-[11px] text-muted-foreground">Not sent</p>
                   ) : null}
                 </div>
               </div>
@@ -632,7 +651,7 @@ export function MessageThread({
       ) : null}
 
       <form
-        className="mt-2 rounded-3xl bg-surface-subtle"
+        className={cn(fill ? "shrink-0 border-t border-border bg-surface px-3 pt-2" : "mt-2 rounded-3xl bg-surface-subtle")}
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -674,12 +693,20 @@ export function MessageThread({
           maxLength={MAX_MESSAGE_CHARS}
           value={draft.text}
           placeholder="Message"
-          className="max-h-32 min-h-10 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-2.5 text-sm outline-none placeholder:text-muted-foreground"
+          className={cn(
+            "max-h-32 min-h-10 w-full resize-none overflow-y-auto px-3.5 pt-2.5 text-sm outline-none placeholder:text-muted-foreground",
+            fill ? "rounded-2xl bg-surface-subtle" : "bg-transparent",
+          )}
           onChange={(e) => {
-            setDrafts((d) => patchDraft(d, conversationId, { text: e.target.value, cursor: e.target.selectionStart ?? e.target.value.length }));
+            const text = e.target.value;
+            const cursor = e.target.selectionStart ?? text.length;
+            setDrafts((d) => patchDraft(d, conversationId, { text, cursor }));
             growTextarea(e.target);
           }}
-          onSelect={(e) => setDrafts((d) => patchDraft(d, conversationId, { cursor: e.currentTarget.selectionStart ?? 0 }))}
+          onSelect={(e) => {
+            const cursor = e.currentTarget.selectionStart ?? 0;
+            setDrafts((d) => patchDraft(d, conversationId, { cursor }));
+          }}
           onKeyDown={(e) => {
             if (shouldSendOnEnter(e)) {
               e.preventDefault();

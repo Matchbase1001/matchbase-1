@@ -6,6 +6,9 @@ import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 import { XeroPageHeader, XeroPanel } from "@/components/payroll/payroll-chrome";
 import { PayrollOrganisationSettingsForm } from "@/components/payroll/payroll-organisation-settings-form";
+import { WorkplaceAwardForm } from "@/components/payroll/workplace-award-form";
+import { PayFrequenciesPanel } from "@/components/payroll/pay-frequency-form";
+import { resolveWorkplaceIndustry } from "@/lib/workforce/industry-awards";
 import {
   PayrollSettingsHelpBanner,
   PayrollSettingsTabs,
@@ -14,7 +17,6 @@ import {
   SettingsOutlineButton,
 } from "@/components/payroll/payroll-settings-shell";
 import { formatHolidayDate, holidaysForGroup, HOLIDAY_GROUPS, type HolidayGroup } from "@/lib/payroll/au-holidays";
-import type { PayRun, PaySchedule } from "@/lib/domain/workforce";
 import {
   DEMO_PAYROLL_BANK,
   defaultEarningsPayItems,
@@ -24,6 +26,7 @@ import {
   superFundsFromProfiles,
 } from "@/lib/payroll/settings-defaults";
 import { getActivePayrollProvider, payrollConnectionSummary } from "@/lib/payroll/provider";
+import { zonedParts } from "@/lib/workforce/intervals";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Payroll settings · Payroll" };
@@ -78,10 +81,34 @@ export default async function PayrollSettingsPage({
       <PayrollSettingsTabs active={tab} />
 
       {tab === "organisation" ? (
-        <PayrollOrganisationSettingsForm initial={payrollSettings} canManage={canManage} />
+        <div className="space-y-4">
+          <WorkplaceAwardForm
+            industryId={resolveWorkplaceIndustry(ctx.org)?.id ?? null}
+            unpaidMealMinutes={ctx.org.settings.unpaidMealMinutes ?? null}
+            canManage={canManage}
+          />
+          <PayrollOrganisationSettingsForm initial={payrollSettings} canManage={canManage} />
+        </div>
       ) : null}
       {tab === "pay-frequencies" ? (
-        <PayFrequenciesTab schedules={schedules} runs={runs} history={payrollSettings.history} />
+        <>
+          <PayFrequenciesPanel
+            canManage={canManage}
+            today={zonedParts(new Date().toISOString(), ctx.org.settings.timezone || "Australia/Sydney").date}
+            rows={schedules.map((schedule) => {
+              const preview = schedulePeriodPreview(schedule, runs);
+              return {
+                id: schedule.id,
+                label: schedule.label,
+                payPeriod: preview.payPeriod,
+                nextPayPeriod: preview.nextPayPeriod,
+                nextPaymentDate: preview.nextPaymentDate,
+                inUse: runs.some((run) => run.payScheduleId === schedule.id),
+              };
+            })}
+          />
+          <SettingsHistory history={payrollSettings.history} />
+        </>
       ) : null}
       {tab === "holidays" ? <HolidaysTab group={holidayGroup} holidays={holidays} /> : null}
       {tab === "pay-items" ? <PayItemsTab section={payItemsSection} earnings={earnings} /> : null}
@@ -95,63 +122,6 @@ export default async function PayrollSettingsPage({
           initials={initials}
         />
       ) : null}
-    </>
-  );
-}
-
-function PayFrequenciesTab({
-  schedules,
-  runs,
-  history,
-}: {
-  schedules: PaySchedule[];
-  runs: PayRun[];
-  history: ReturnType<typeof resolvePayrollOrgSettings>["history"];
-}) {
-  return (
-    <>
-      <XeroPanel>
-        <div className="flex items-center justify-between gap-3 border-b border-[#dfe1e6] px-4 py-3 dark:border-border">
-          <h2 className="text-[16px] font-semibold text-[#172b4d] dark:text-foreground">Pay Frequencies</h2>
-          <SettingsOutlineButton>Add</SettingsOutlineButton>
-        </div>
-        {!schedules.length ? (
-          <p className="px-4 py-10 text-center text-[14px] text-[#6b7785]">No pay frequencies yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-[14px]">
-              <thead>
-                <tr className="border-b border-[#dfe1e6] text-[#6b7785] dark:border-border">
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-3 py-3 font-medium">Pay Period</th>
-                  <th className="px-3 py-3 font-medium">Next Pay Period</th>
-                  <th className="px-3 py-3 font-medium">Next Payment Date</th>
-                  <th className="w-10 px-2 py-3" />
-                </tr>
-              </thead>
-              <tbody>
-                {schedules.map((s) => {
-                  const preview = schedulePeriodPreview(s, runs);
-                  return (
-                    <tr key={s.id} className="border-b border-[#ebecf0] last:border-0 dark:border-border">
-                      <td className="px-4 py-3">
-                        <span className="font-medium text-[#0052cc] dark:text-primary">{s.label}</span>
-                      </td>
-                      <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{preview.payPeriod}</td>
-                      <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{preview.nextPayPeriod}</td>
-                      <td className="px-3 py-3 text-[#172b4d] dark:text-foreground">{preview.nextPaymentDate}</td>
-                      <td className="px-2 py-3 text-right">
-                        <RowMenu />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </XeroPanel>
-      <SettingsHistory history={history} />
     </>
   );
 }

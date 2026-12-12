@@ -10,7 +10,9 @@ import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import type { ConsentType } from "@/lib/domain/types";
 import { requireCandidate } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
+import { candidateHasPendingDeletion } from "@/server/profile/save-candidate";
 
 export const metadata: Metadata = { title: "Privacy" };
 
@@ -25,16 +27,23 @@ const PURPOSE_LABELS = { marketplace_profile_view: "Viewed your marketplace prev
 
 export default async function PrivacyPage() {
   const { candidate: c, user } = await requireCandidate();
-  const state = db();
   const latest = (t: ConsentType) => [...c.consents].reverse().find((x) => x.type === t);
-  const orgName = (id: string) => state.organisations.find((o) => o.id === id)?.name ?? "An employer";
-  const access = state.dataAccessLogs
-    .filter((l) => l.candidateId === c.id)
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 25);
-  const appliedOrgs = new Set(state.applications.filter((a) => a.candidateId === c.id).map((a) => a.orgId));
-  const listedOrgs = state.organisations.filter((o) => state.jobs.some((j) => j.orgId === o.id && j.marketplaceVisible) || c.marketplace.hiddenOrgIds.includes(o.id));
-  const pendingDeletion = state.deletionRequests.some((r) => r.userId === user.id && r.status === "pending");
+  const live = dataMode() === "supabase";
+  const state = live ? null : db();
+  const orgName = (id: string) => state?.organisations.find((o) => o.id === id)?.name ?? "An employer";
+  const access = state
+    ? state.dataAccessLogs
+        .filter((l) => l.candidateId === c.id)
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .slice(0, 25)
+    : [];
+  const appliedOrgs = new Set(state ? state.applications.filter((a) => a.candidateId === c.id).map((a) => a.orgId) : []);
+  const listedOrgs = state
+    ? state.organisations.filter((o) => state.jobs.some((j) => j.orgId === o.id && j.marketplaceVisible) || c.marketplace.hiddenOrgIds.includes(o.id))
+    : c.marketplace.hiddenOrgIds.map((id) => ({ id, name: "An employer" }));
+  const pendingDeletion = state
+    ? state.deletionRequests.some((r) => r.userId === user.id && r.status === "pending")
+    : await candidateHasPendingDeletion(user.id);
 
   return (
     <>

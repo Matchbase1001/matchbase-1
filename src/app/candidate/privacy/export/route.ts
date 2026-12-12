@@ -1,5 +1,7 @@
 import { brand } from "@/config/brand";
 import { getSessionUser } from "@/server/auth/session";
+import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 
@@ -11,6 +13,27 @@ import { audit } from "@/server/services/audit";
 export async function GET() {
   const session = await getSessionUser();
   if (!session) return new Response("Unauthorised", { status: 401 });
+  if (dataMode() === "supabase") {
+    const candidate = await loadSupabaseCandidate(session.user.id, session.user.candidateId);
+    if (!candidate) return new Response("Forbidden", { status: 403 });
+    const data = {
+      exportedAt: new Date().toISOString(),
+      account: { email: session.user.email, name: session.user.name, createdAt: session.user.createdAt },
+      profile: candidate,
+      applications: [],
+      clarifications: [],
+      invitations: [],
+      accessLog: [],
+      notifications: [],
+    };
+    return new Response(JSON.stringify(data, null, 2), {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${brand.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-data-${new Date().toISOString().slice(0, 10)}.json"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
   const state = db();
   const candidate = state.candidates.find((c) => c.id === session.user.candidateId);
   if (!candidate) return new Response("Forbidden", { status: 403 });
