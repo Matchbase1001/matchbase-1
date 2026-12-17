@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { ApplicationQuestion } from "@/lib/domain/types";
+import { ApplyAccountPrompt } from "@/components/apply/apply-account-prompt";
 import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
 import { Button } from "@/components/ui/button";
 
@@ -31,34 +32,11 @@ export function BetaApply({
   /** Resume stored on the signed-in candidate's profile. */
   savedResume?: { fileName: string } | null;
 }) {
-  const [step, setStep] = useState<"start" | "account" | "form">(alreadyApplied ? "form" : "start");
+  const [step, setStep] = useState<"start" | "form">(alreadyApplied ? "form" : "start");
   const [submitted, setSubmitted] = useState(false);
-  const returnPath = `/apply/${slug}`;
-  const signup = `/signup?next=${encodeURIComponent(returnPath)}`;
-  const login = `/login?next=${encodeURIComponent(returnPath)}`;
 
   if (!signedIn) {
-    return (
-      <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
-        {step === "start" ? (
-          <Button type="button" className="w-full sm:w-auto" onClick={() => setStep("account")}>
-            Apply now
-          </Button>
-        ) : (
-          <div className="space-y-4">
-            <p className="text-sm font-medium">Create a Matchbase account to apply for this position.</p>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Button asChild className="w-full sm:w-auto">
-                <Link href={signup}>Create account</Link>
-              </Button>
-              <Button asChild variant="secondary" className="w-full sm:w-auto">
-                <Link href={login}>Already have an account? Log in</Link>
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-    );
+    return <ApplyAccountPrompt jobTitle={jobTitle} slug={slug} />;
   }
 
   if (submitted) {

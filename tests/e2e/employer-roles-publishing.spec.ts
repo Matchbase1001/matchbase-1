@@ -44,7 +44,8 @@ for (const { persona, title, responsibility } of CASES) {
     await visitor.goto(href!);
     await expect(visitor.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expect(visitor.getByText(responsibility)).toBeVisible();
-    await expect(visitor.getByRole("heading", { name: "Apply for this role" })).toBeVisible();
+    await expect(visitor.getByRole("button", { name: "Apply now" })).toBeVisible();
+    await expect(visitor.getByRole("heading", { name: "Apply for this role" })).toHaveCount(0);
   });
 }
 

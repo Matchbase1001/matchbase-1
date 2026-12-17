@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { UserRound } from "lucide-react";
 import { brand } from "@/config/brand";
+import { ApplyAccountPrompt } from "@/components/apply/apply-account-prompt";
 import { BetaApply } from "@/components/apply/beta-apply";
 import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
 import { JobPublicSummary } from "@/components/jobs/job-public-summary";
@@ -34,7 +35,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   const session = await getSessionUser();
   const isCandidate = !!session?.user.candidateId;
   const beta = await isBetaMode();
-  const returnPath = beta ? `/apply/${job.slug}` : `/candidate/jobs/${job.id}`;
+  const returnPath = `/apply/${job.slug}`;
   const alreadyApplied = Boolean(isCandidate && state.applications.some((application) => application.jobId === job.id && application.candidateId === session?.user.candidateId));
   const profileResume = isCandidate ? state.candidates.find((candidate) => candidate.id === session?.user.candidateId)?.resume : undefined;
 
@@ -51,31 +52,11 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   return (
     <div className="space-y-8">
       <JobPublicSummary job={job} orgName={org.name} />
-      {beta ? null : (
-      <div className="flex flex-wrap gap-2">
-        <Button asChild variant="secondary">
-          <Link href="/">Explore Matchbase</Link>
-        </Button>
-        {isCandidate ? (
-          <Button asChild>
-            <Link href={returnPath}>Apply with my profile</Link>
-          </Button>
-        ) : (
-          <>
-            <Button asChild>
-              <Link href={`/signup?next=${encodeURIComponent(returnPath)}`}>Create an account</Link>
-            </Button>
-            <Button asChild variant="secondary">
-              <Link href={`/login?next=${encodeURIComponent(returnPath)}`}>Sign in</Link>
-            </Button>
-          </>
-        )}
-      </div>
-      )}
-      {beta ? (
-        !open.open ? (
-          <p className="text-sm text-muted-foreground">{open.reason}</p>
-        ) : (
+      {!open.open ? (
+        <p className="text-sm text-muted-foreground">{open.reason}</p>
+      ) : !isCandidate ? (
+        <ApplyAccountPrompt jobTitle={job.title} slug={job.slug} />
+      ) : beta ? (
         <BetaApply
           slug={job.slug}
           jobId={job.id}
@@ -84,35 +65,33 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
           questions={job.questions}
           siteUrl={brand.siteUrl}
           source={typeof sp.source === "string" ? sp.source : undefined}
-          signedIn={isCandidate}
+          signedIn
           alreadyApplied={alreadyApplied}
           savedResume={profileResume ? { fileName: profileResume.fileName } : null}
         />
-        )
       ) : (
-      <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
-        {!open.open ? (
-          <p className="text-sm text-muted-foreground">{open.reason}</p>
-        ) : (
-          <>
-            {isCandidate ? (
-              <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary-soft p-3 text-sm">
-                <span className="flex items-center gap-2">
-                  <UserRound className="size-4 text-primary" aria-hidden /> You&apos;re signed in. Apply with your saved profile instead of retyping it.
-                </span>
-                <Button asChild size="sm">
-                  <Link href={returnPath}>Apply with my profile</Link>
-                </Button>
-              </div>
-            ) : null}
-            <h2 className="mb-1 text-lg font-semibold">Apply for this role</h2>
-            <p className="mb-6 text-sm text-muted-foreground">
-              Apply on this page, or create a free profile. Signing in brings you back to this vacancy so the application stays with {org.name}.
-            </p>
-            <HostedApplyForm slug={job.slug} jobId={job.id} questions={job.questions} source={typeof sp.source === "string" ? sp.source : undefined} orgName={org.name} siteUrl={brand.siteUrl} />
-          </>
-        )}
-      </div>
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary-soft p-3 text-sm">
+            <span className="flex items-center gap-2">
+              <UserRound className="size-4 text-primary" aria-hidden /> You&apos;re signed in. Apply with your saved profile instead of retyping it.
+            </span>
+            <Button asChild size="sm">
+              <Link href={returnPath}>Apply with my profile</Link>
+            </Button>
+          </div>
+          <h2 className="mb-1 text-lg font-semibold">Apply for this role</h2>
+          <p className="mb-6 text-sm text-muted-foreground">Your saved profile is sent with this application. You do not need to finish every profile section first.</p>
+          <HostedApplyForm
+            slug={job.slug}
+            jobId={job.id}
+            questions={job.questions}
+            source={typeof sp.source === "string" ? sp.source : undefined}
+            orgName={org.name}
+            siteUrl={brand.siteUrl}
+            mode="profile"
+            savedResume={profileResume ? { fileName: profileResume.fileName } : null}
+          />
+        </div>
       )}
     </div>
   );
