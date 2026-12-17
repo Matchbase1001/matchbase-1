@@ -55,7 +55,8 @@ test("a published job advertisement is public and listed for candidates", async 
   await expect(visitor.getByRole("heading", { level: 1, name: title })).toBeVisible();
   await expect(visitor.getByText(description)).toBeVisible();
   await expect(visitor.getByText(responsibility)).toBeVisible();
-  await expect(visitor.getByRole("heading", { name: "Apply for this role" })).toBeVisible();
+  await expect(visitor.getByRole("button", { name: "Apply now" })).toBeVisible();
+  await expect(visitor.getByRole("heading", { name: "Apply for this role" })).toHaveCount(0);
 
   const sam = await signInAs(browser, "Jonah Kim");
   await sam.goto("/candidate/jobs");

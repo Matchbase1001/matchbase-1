@@ -10,28 +10,18 @@ const PAGES: { persona: Persona; path: string; heading: RegExp }[] = [
   { persona: "Jonah Kim", path: "/candidate/messages", heading: /.+/ },
 ];
 
-test("an anonymous applicant can open their private status link", async ({ page }) => {
+test("a signed-out visitor must create an account before applying", async ({ page }) => {
   await page.goto("/apply/retail-team-member-pitt-street-flagship-ship");
-  await page.getByLabel("Full name").fill("Smoke Test Applicant");
-  await page.getByLabel("Email").fill(`smoke+${Date.now()}@example.com`);
-  await page
-    .getByRole("group", { name: /right to work/ })
-    .getByText("Yes")
-    .click();
-  await page
-    .getByRole("group", { name: /available on Saturdays/ })
-    .getByText("No")
-    .click();
-  await page.getByRole("radiogroup", { name: "Monday" }).getByRole("radio", { name: "Available", exact: true }).click();
-  await page.getByLabel(/Years of relevant experience/).fill("2");
-  await page.getByRole("checkbox", { name: /may process my application/ }).click();
-  await page.getByRole("button", { name: "Submit application" }).click();
-
-  await page.getByRole("link", { name: /Answer now|View status/ }).click();
-  await page.waitForURL(/\/status\//);
-  await expect(page.getByText(/Retail Team Member/).first()).toBeVisible();
-  await expect(page.getByText("This link is invalid or has expired")).toHaveCount(0);
-  await expect(page.getByText("Something went wrong")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /Retail Team Member/ })).toBeVisible();
+  await expect(page.getByLabel("Full name")).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply now" }).click();
+  await expect(page.getByText("Please create an account to apply to Retail Team Member — Pitt Street Flagship.")).toBeVisible();
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByText("Please create an account to apply to Retail Team Member — Pitt Street Flagship.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply now" }).click();
+  await page.getByRole("link", { name: "Create account" }).click();
+  await page.waitForURL(/\/signup\?next=/);
+  expect(new URL(page.url()).searchParams.get("next")).toBe("/apply/retail-team-member-pitt-street-flagship-ship");
 });
 
 for (const { persona, path, heading } of PAGES) {
