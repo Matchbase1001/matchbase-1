@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { env } from "@/config/env";
 import { decideVerification, toCheckView, type AbnDecision, type DecideOutcome } from "@/lib/abn/decide";
+import { EMPLOYER_SIGNUP_CLOSED } from "@/lib/auth/employer-signup";
 import { abnHeldByVerifiedOrganisation } from "@/lib/abn/legitimacy";
 import type { AbnCheckView, AbnLookup } from "@/lib/abn/types";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
@@ -299,6 +300,7 @@ export async function candidateSignup(prev: FormState, form: FormData): Promise<
 
 async function signup(accountType: "employer" | "candidate", _prev: FormState, form: FormData): Promise<FormState> {
   form.set("accountType", accountType);
+  if (accountType === "employer" && dataMode() === "supabase") return { error: EMPLOYER_SIGNUP_CLOSED };
   const rawIntent = form.get("intent");
   const intent = rawIntent === "create" ? "create" : rawIntent === "abn" ? "abn" : rawIntent === "confirm" ? "confirm" : "code";
   const emailHint = String(form.get("email") ?? "")
@@ -560,9 +562,12 @@ async function completeSupabaseOAuthSignup(
   pending: { provider: OAuthProvider; subject: string; email?: string },
   intent: "abn" | "code" | "link" | "create",
 ): Promise<FormState> {
+  if (accountType === "employer") return { error: EMPLOYER_SIGNUP_CLOSED };
+
   const sb = await userClient();
   const { data: authData } = await sb.auth.getUser();
   const authUser = authData.user;
+
   if (!authUser) {
     return {
       error:

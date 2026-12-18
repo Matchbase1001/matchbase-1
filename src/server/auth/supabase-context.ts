@@ -1,5 +1,6 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
+import { organisationVerificationFromColumns } from "@/lib/abn/columns";
 import type { Candidate, ConsentEvent, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
 import { mapCandidateRow } from "@/lib/hiring/hiring-map";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
@@ -27,7 +28,16 @@ const DEFAULT_ORG_SETTINGS = {
 };
 
 function mapOrganisation(row: Record<string, unknown>, planId: Organisation["planId"] = "free"): Organisation {
-  const camel = rowToCamel<Organisation & { createdAt?: string; isDemo?: boolean }>(row);
+  const camel = rowToCamel<
+    Organisation & {
+      createdAt?: string;
+      isDemo?: boolean;
+      verificationStatus?: unknown;
+      verificationSource?: unknown;
+      verificationCheckedAt?: unknown;
+      verificationSummary?: unknown;
+    }
+  >(row);
   const settings =
     camel.settings && typeof camel.settings === "object"
       ? { ...DEFAULT_ORG_SETTINGS, ...(camel.settings as object) }
@@ -46,7 +56,7 @@ function mapOrganisation(row: Record<string, unknown>, planId: Organisation["pla
     legalName: camel.legalName,
     tradingName: camel.tradingName,
     workplaces: camel.workplaces,
-    verification: camel.verification,
+    verification: organisationVerificationFromColumns(camel) ?? camel.verification,
     suspendedAt: camel.suspendedAt,
     suspendedReason: camel.suspendedReason,
   };
