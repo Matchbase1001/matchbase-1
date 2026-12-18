@@ -4,6 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Section, FeatureGrid, CORE_FEATURES } from "@/components/marketing/sections";
 import { AudienceCta, CoveragePreview, WorkforceFaq, WorkforceFeatures } from "@/components/marketing/workforce-story";
+import { dataMode } from "@/server/db/mode";
 
 export const metadata: Metadata = {
   title: "Matchbase for employers | Hire for the hours you need",
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default function EmployerHomePage() {
+  const employerSignupClosed = dataMode() === "supabase";
   return (
     <>
       <section className="border-b border-border">
@@ -27,9 +29,11 @@ export default function EmployerHomePage() {
                   Employer sign in <ArrowRight aria-hidden />
                 </Link>
               </Button>
-              <Button asChild size="lg" variant="secondary">
-                <Link href="/employers/signup">Create an employer account</Link>
-              </Button>
+              {employerSignupClosed ? null : (
+                <Button asChild size="lg" variant="secondary">
+                  <Link href="/employers/signup">Create an employer account</Link>
+                </Button>
+              )}
             </div>
             <p className="mt-5 text-sm text-muted-foreground">Hiring demo available. Complete automatic rostering and live payroll are in development.</p>
           </div>

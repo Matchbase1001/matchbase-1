@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Briefcase, CircleAlert, CircleCheck, ClipboardCheck, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import { env } from "@/config/env";
+import { EMPLOYER_SIGNUP_CLOSED } from "@/lib/auth/employer-signup";
 import { LoginForm } from "@/components/auth/login-form";
 import { OAuthButtons, OrDivider } from "@/components/auth/oauth-buttons";
 import { OAuthSignupForm } from "@/components/auth/oauth-signup-form";
@@ -46,6 +47,17 @@ function ErrorBanner({ message, testId }: { message: string; testId?: string }) 
 }
 
 function SwitchSite({ site }: { site: Site }) {
+  const employerSignupClosed = dataMode() === "supabase";
+  if (site !== "employer" && employerSignupClosed) {
+    return (
+      <p className="text-center text-xs text-muted-foreground">
+        Hiring for this beta is by invitation.{" "}
+        <Link href="/employers/login" className="font-medium text-primary hover:underline">
+          Employer sign in
+        </Link>
+      </p>
+    );
+  }
   return site === "employer" ? (
     <p className="text-center text-xs text-muted-foreground">
       Looking for work?{" "}
@@ -147,12 +159,16 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
           <OAuthButtons options={displayedSignInOptions()} next={next} site={authAudience(site)} />
           <OrDivider label="or sign in with email" />
           <LoginForm next={next} site={authAudience(site)} />
-          <p className="text-center text-sm text-muted-foreground">
-            New here?{" "}
-            <Link href={next ? `${SITES[site].signup}?next=${encodeURIComponent(next)}` : SITES[site].signup} className="font-medium text-primary hover:underline">
-              {employer ? "Create an employer account" : "Create a free profile"}
-            </Link>
-          </p>
+          {employer && dataMode() === "supabase" ? (
+            <p className="text-center text-sm text-muted-foreground">Employer signup is closed for the beta. Job seekers can still create a profile.</p>
+          ) : (
+            <p className="text-center text-sm text-muted-foreground">
+              New here?{" "}
+              <Link href={next ? `${SITES[site].signup}?next=${encodeURIComponent(next)}` : SITES[site].signup} className="font-medium text-primary hover:underline">
+                {employer ? "Create an employer account" : "Create a free profile"}
+              </Link>
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -216,6 +232,24 @@ export function SignupScreen({
   next?: string;
 }) {
   const employer = site === "employer";
+  if (employer && dataMode() === "supabase") {
+    return (
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle className="text-xl">Employer signup is closed</CardTitle>
+          <CardDescription>{EMPLOYER_SIGNUP_CLOSED}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-center text-sm text-muted-foreground">
+            <Link href="/employers/login" className="font-medium text-primary hover:underline">
+              Employer sign in
+            </Link>
+          </p>
+          <SwitchSite site={site} />
+        </CardContent>
+      </Card>
+    );
+  }
   const intentLabel =
     productIntent === "teams"
       ? "Matchbase Teams"
@@ -254,6 +288,23 @@ export function SignupScreen({
 
 /** After Google/Apple: asks for whatever they didn't share. The account type comes from the site, never the form. */
 export async function CompleteSignupScreen({ site, next }: { site: Site; next?: string }) {
+  if (site === "employer" && dataMode() === "supabase") {
+    return (
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle className="text-xl">Employer signup is closed</CardTitle>
+          <CardDescription>{EMPLOYER_SIGNUP_CLOSED}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <p className="text-center text-sm text-muted-foreground">
+            <Link href="/employers/login" className="font-medium text-primary hover:underline">
+              Employer sign in
+            </Link>
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
   const pending = await readPendingSignup();
   if (!pending) {
     const session = await getSessionUser();
