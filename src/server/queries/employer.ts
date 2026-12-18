@@ -1,9 +1,12 @@
 import "server-only";
-import type { Application, EssentialOutcome, Job, MatchResult, PipelineStage } from "@/lib/domain/types";
+import type { Candidate, EssentialOutcome, Job, MatchResult, PipelineStage } from "@/lib/domain/types";
 import type { EmployerContext } from "@/server/auth/session";
-import { visibleJobs } from "@/server/auth/session";
+import { canSeeJob, visibleJobs } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import { getJobMatches, outcomeCounts } from "@/server/services/matching";
+import type { DemoState } from "@/server/demo/state";
+import { getJobMatches, matchApplication, outcomeCounts } from "@/server/services/matching";
+import type { HiringBoard } from "@/server/queries/live-board";
 
 export interface JobSummary {
   job: Job;
@@ -14,34 +17,44 @@ export interface JobSummary {
   pendingClarifications: number;
 }
 
-export function summariseJob(job: Job): JobSummary {
-  const state = db();
-  const matches = getJobMatches(job);
-  const apps = state.applications.filter((a) => a.jobId === job.id);
+function matchesFor(job: Job, board?: HiringBoard): Map<string, MatchResult> {
+  if (!board) return getJobMatches(job);
+  const results = new Map<string, MatchResult>();
+  for (const application of board.applications) {
+    if (application.jobId === job.id) results.set(application.id, matchApplication(job, application));
+  }
+  return results;
+}
+
+export function summariseJob(job: Job, board?: HiringBoard): JobSummary {
+  const apps = (board ? board.applications : db().applications).filter((a) => a.jobId === job.id);
+  const clarifications = board ? board.clarifications : db().clarifications;
   const weekAgo = Date.now() - 7 * 86_400_000;
   return {
     job,
     applications: apps.length,
-    counts: outcomeCounts(matches.values()),
+    counts: outcomeCounts(matchesFor(job, board).values()),
     newLast7d: apps.filter((a) => Date.parse(a.appliedAt) >= weekAgo).length,
     shortlisted: apps.filter((a) => a.stage === "shortlisted").length,
-    pendingClarifications: state.clarifications.filter((c) => c.jobId === job.id && c.status === "pending").length,
+    pendingClarifications: clarifications.filter((c) => c.jobId === job.id && c.status === "pending").length,
   };
 }
 
 const FUNNEL: PipelineStage[] = ["applied", "screening", "clarification", "ready_for_review", "shortlisted", "interview", "offer", "hired"];
 const ORDER: Record<PipelineStage, number> = { applied: 0, screening: 1, clarification: 2, ready_for_review: 3, shortlisted: 4, interview: 5, offer: 6, hired: 7, closed: -1 };
 
-export function dashboardData(ctx: EmployerContext, opts: { jobId?: string; days: number }) {
-  const state = db();
-  const jobs = visibleJobs(ctx);
+export function dashboardData(ctx: EmployerContext, opts: { jobId?: string; days: number }, board?: HiringBoard) {
+  const state = board
+    ? { applications: board.applications, clarifications: board.clarifications, interviews: board.interviews, auditLogs: [] as DemoState["auditLogs"] }
+    : db();
+  const jobs = (board ? board.jobs : visibleJobs(ctx)).filter((job) => canSeeJob(ctx, job));
   const scoped = opts.jobId ? jobs.filter((j) => j.id === opts.jobId) : jobs;
   const jobIds = new Set(scoped.map((j) => j.id));
   const since = Date.now() - opts.days * 86_400_000;
   const apps = state.applications.filter((a) => jobIds.has(a.jobId) && Date.parse(a.appliedAt) >= since);
 
   const matches = new Map<string, MatchResult>();
-  for (const j of scoped) for (const [id, r] of getJobMatches(j)) matches.set(id, r);
+  for (const j of scoped) for (const [id, r] of matchesFor(j, board)) matches.set(id, r);
   const periodMatches = apps.map((a) => matches.get(a.id)).filter((m): m is MatchResult => !!m);
   const counts = outcomeCounts(periodMatches);
 
@@ -94,12 +107,15 @@ export function dashboardData(ctx: EmployerContext, opts: { jobId?: string; days
   };
 }
 
-export function candidateName(candidateId: string): string {
+export function candidateName(candidateId: string, candidates?: Pick<Candidate, "id" | "fullName">[]): string {
+  if (candidates) return candidates.find((c) => c.id === candidateId)?.fullName ?? "Unknown candidate";
+  if (dataMode() === "supabase") return "Unknown candidate";
   return db().candidates.find((c) => c.id === candidateId)?.fullName ?? "Unknown candidate";
 }
 
 export function userName(userId: string): string {
   if (userId === "system" || userId === "autopilot") return "Autopilot";
+  if (dataMode() === "supabase") return "Unknown user";
   return db().users.find((u) => u.id === userId)?.name ?? "Unknown user";
 }
 

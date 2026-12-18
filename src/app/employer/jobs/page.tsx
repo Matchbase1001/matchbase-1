@@ -11,8 +11,10 @@ import { formatEmploymentTypes } from "@/lib/domain/labels";
 import type { JobStatus } from "@/lib/domain/types";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
-import { requireEmployer, visibleJobs } from "@/server/auth/session";
+import { canSeeJob, requireEmployer, visibleJobs } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { summariseJob } from "@/server/queries/employer";
+import { loadHiringBoard } from "@/server/queries/live-board";
 
 export const metadata: Metadata = { title: "Jobs" };
 
@@ -29,7 +31,8 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
   const sp = await searchParams;
   const status = (TABS.find((t) => t.value === sp.status)?.value ?? "all") as JobStatus | "all";
   const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
-  const all = visibleJobs(ctx);
+  const board = dataMode() === "supabase" ? await loadHiringBoard(ctx.org.id) : undefined;
+  const all = (board ? board.jobs : visibleJobs(ctx)).filter((job) => canSeeJob(ctx, job));
   const openCount = all.filter((j) => j.status === "open").length;
   const draftCount = all.filter((j) => j.status === "draft").length;
   const closedCount = all.filter((j) => j.status === "closed").length;
@@ -38,7 +41,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
     .filter((j) => status === "all" || j.status === status)
     .filter((j) => !q || `${j.title} ${j.department} ${j.location.label} ${j.reference ?? ""}`.toLowerCase().includes(q))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map(summariseJob);
+    .map((job) => summariseJob(job, board));
 
   return (
     <>

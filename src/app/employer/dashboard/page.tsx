@@ -13,7 +13,9 @@ import { SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { ApplicationSource } from "@/lib/domain/types";
 import { formatDateTime, formatNumber, pct, relativeTime } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { candidateName, dashboardData, summariseJob, userName } from "@/server/queries/employer";
+import { loadHiringBoard } from "@/server/queries/live-board";
 import { employerTodayTasks } from "@/server/services/today";
 import { db } from "@/server/demo/store";
 
@@ -31,14 +33,16 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
   const sp = await searchParams;
   const days = Number(PERIODS.find((p) => p.value === sp.days)?.value ?? 90);
   const jobId = typeof sp.job === "string" ? sp.job : undefined;
-  const d = dashboardData(ctx, { jobId, days });
+  const board = dataMode() === "supabase" ? await loadHiringBoard(ctx.org.id) : undefined;
+  const d = dashboardData(ctx, { jobId, days }, board);
   const t = d.totals;
   const openJobs = d.scoped
     .filter((j) => j.status === "open")
-    .map(summariseJob)
+    .map((job) => summariseJob(job, board))
     .sort((a, b) => b.applications - a.applications);
-  const jobTitle = (id: string) => db().jobs.find((j) => j.id === id)?.title ?? "Job";
-  const todayTasks = employerTodayTasks(db(), ctx.org.id);
+  const jobTitle = (id: string) => (board ? board.jobs : db().jobs).find((j) => j.id === id)?.title ?? "Job";
+  const todayTasks = board ? [] : employerTodayTasks(db(), ctx.org.id);
+  const nameOf = (id: string) => candidateName(id, board?.candidates);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const vStatus = verificationStatus(ctx.org);
@@ -321,7 +325,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
                 {d.pendingClar.map((c) => (
                   <li key={c.id} className="text-sm">
                     <Link href={`/employer/candidates/${c.applicationId}`} className="font-medium hover:text-primary hover:underline">
-                      {candidateName(c.candidateId)}
+                      {nameOf(c.candidateId)}
                     </Link>
                     <p className="line-clamp-1 text-[13px] text-muted-foreground">“{c.question}”</p>
                     <p className="text-xs text-muted-foreground">
@@ -347,7 +351,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
                   <li key={i.id} className="flex items-start gap-3 text-sm">
                     <Timer className="mt-0.5 size-4 text-muted-foreground" aria-hidden />
                     <div>
-                      <p className="font-medium">{candidateName(i.candidateId)}</p>
+                      <p className="font-medium">{nameOf(i.candidateId)}</p>
                       <p className="text-[13px] text-muted-foreground">
                         {formatDateTime(i.scheduledAt, i.timezone)} · {jobTitle(i.jobId)}
                       </p>

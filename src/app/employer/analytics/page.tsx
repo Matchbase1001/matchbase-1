@@ -8,9 +8,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { NoAccess, PageHeader, UpgradePrompt } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { UrlSelect } from "@/components/ui/url-filters";
-import { hasFeature } from "@/lib/billing/plans";
+import { DEFAULT_PLANS, hasFeature } from "@/lib/billing/plans";
 import { formatNumber } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { analyticsData } from "@/server/queries/analytics";
 
@@ -29,7 +30,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/employ
   const sp = await searchParams;
   const ctx = await requireEmployer();
   if (!ctx.can("analytics:view")) return <NoAccess description="Your role can't view analytics." />;
-  const basic = hasFeature(ctx.plan, "basic_analytics", db().plans);
+  const basic = hasFeature(ctx.plan, "basic_analytics", dataMode() === "supabase" ? DEFAULT_PLANS : db().plans);
   if (!basic.allowed) return <UpgradePrompt feature="Analytics" reason={basic.reason} canManageBilling={ctx.can("billing:manage")} />;
   const advanced = ctx.hasFeature("advanced_analytics");
 
