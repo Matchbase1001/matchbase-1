@@ -1,13 +1,14 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import type { Application, AuditLog, Candidate, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
-import { mapJobRow } from "@/lib/hiring/hiring-map";
+import { mapApplicationRow, mapClarificationRow, mapInterviewRow, mapJobRow } from "@/lib/hiring/hiring-map";
 import { assertJobAccess, canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getHiringRepo, StorageError } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
 import { recordAuditEvent } from "@/server/services/notifications";
 import { newId } from "@/server/util/ids";
-import { userClient } from "@/server/supabase/clients";
+import { serviceClient, userClient } from "@/server/supabase/clients";
+import { candidateApplications, type CandidateApplicationRow } from "@/server/queries/candidate";
 import { getJobMatches, getMatch, matchApplication, outcomeCounts } from "@/server/services/matching";
 import { summariseJob, userName as demoUserName, type DashboardSource, type JobSummary } from "@/server/queries/employer";
 import type { ApplicationsSource } from "@/server/queries/applications";
@@ -363,4 +364,66 @@ export async function logApplicantFileAccess(ctx: EmployerContext, candidateId: 
     return;
   }
   await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "candidate.file_viewed", targetType: "candidate", targetId: candidateId, detail: what });
+}
+
+/**
+ * A candidate's own applications with job, employer, open questions and the next
+ * interview. Live mode reads the candidate's rows under their own access; job
+ * titles and employer names come from a service read limited to those jobs,
+ * because candidates cannot read the jobs table (closed jobs leave the public view).
+ */
+export async function loadCandidateApplicationRows(candidate: Candidate): Promise<CandidateApplicationRow[]> {
+  if (dataMode() === "demo") return candidateApplications(candidate);
+  const sb = await userClient();
+  const [apps, clar, ivs] = await Promise.all([
+    sb.from("applications").select("*").eq("candidate_id", candidate.id),
+    sb.from("clarification_requests").select("*").eq("candidate_id", candidate.id).eq("status", "pending"),
+    sb.from("interviews").select("*").eq("candidate_id", candidate.id),
+  ]);
+  for (const r of [apps, clar, ivs]) if (r.error) throw new StorageError(`Could not load your applications: ${r.error.message}`, "unavailable");
+  const applications = (apps.data ?? []).map((r) => mapApplicationRow(r as Record<string, unknown>));
+  if (!applications.length) return [];
+  const clarifications = (clar.data ?? []).map((r) => mapClarificationRow(r as Record<string, unknown>));
+  const interviews = (ivs.data ?? []).map((r) => mapInterviewRow(r as Record<string, unknown>));
+  const jobIds = [...new Set(applications.map((a) => a.jobId))];
+  const { data: jobRows, error: jobErr } = await serviceClient().from("jobs").select("id, title, location, org_id, organisations(name)").in("id", jobIds);
+  if (jobErr) throw new StorageError(`Could not load job details: ${jobErr.message}`, "unavailable");
+  const jobs = new Map(
+    (jobRows ?? []).map((r) => {
+      const row = r as { id: string; title: string; location: { label?: string } | null; organisations: { name?: string } | { name?: string }[] | null };
+      const org = Array.isArray(row.organisations) ? row.organisations[0] : row.organisations;
+      return [row.id, { title: row.title, location: row.location?.label ?? "", orgName: org?.name ?? "Employer" }];
+    }),
+  );
+  const now = Date.now();
+  return applications
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .map((a) => {
+      const job = jobs.get(a.jobId);
+      const interview = interviews
+        .filter((i) => i.applicationId === a.id && (i.status === "proposed" || i.status === "confirmed" || i.status === "reschedule_requested") && Date.parse(i.scheduledAt) > now)
+        .sort((x, y) => x.scheduledAt.localeCompare(y.scheduledAt))[0];
+      return {
+        id: a.id,
+        jobId: a.jobId,
+        jobTitle: job?.title ?? "Job",
+        orgName: job?.orgName ?? "Employer",
+        location: job?.location ?? "",
+        stage: a.stage,
+        appliedAt: a.appliedAt,
+        updatedAt: a.updatedAt,
+        pendingQuestions: clarifications.filter((c) => c.applicationId === a.id).length,
+        nextInterview: interview
+          ? {
+              id: interview.id,
+              at: interview.scheduledAt,
+              timezone: interview.timezone,
+              format: interview.format,
+              status: interview.status,
+              location: interview.locationOrLink,
+              durationMinutes: interview.durationMinutes,
+            }
+          : undefined,
+      };
+    });
 }
