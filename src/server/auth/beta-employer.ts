@@ -50,6 +50,47 @@ export async function createBetaEmployer(password: string): Promise<{ status: "c
     if (error) throw new Error(`Couldn't update the organisation: ${error.message}`);
   }
 
+  async function ensureFreePlan() {
+    const { error } = await sb.from("subscription_plans").upsert(
+      {
+        id: "free",
+        name: "Free",
+        price_monthly: 0,
+        currency: "USD",
+        limits: { activeJobs: 1, applicationsPerMonth: 50, seats: 2 },
+        features: ["csv_import"],
+        highlights: [
+          "1 active job",
+          "50 applications / month",
+          "Basic application forms",
+          "Basic candidate dashboard",
+          "Basic filtering",
+        ],
+      },
+      { onConflict: "id" },
+    );
+    if (error) throw new Error(`Couldn't save the free plan: ${error.message}`);
+  }
+
+  async function ensureSubscription(orgId: string) {
+    await ensureFreePlan();
+    const { data, error: readError } = await sb.from("subscriptions").select("id").eq("org_id", orgId).maybeSingle();
+    if (readError) throw new Error(`Couldn't read the plan: ${readError.message}`);
+    if (data) return;
+    const periodEnd = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    const { error } = await sb.from("subscriptions").insert({
+      id: newId("sub"),
+      org_id: orgId,
+      plan_id: "free",
+      status: "active",
+      provider: "mock",
+      current_period_start: now,
+      current_period_end: periodEnd,
+      cancel_at_period_end: false,
+    });
+    if (error) throw new Error(`Couldn't start the free plan: ${error.message}`);
+  }
+
   let userId: string | undefined;
   for (let page = 1; page <= 20 && !userId; page += 1) {
     const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 200 });
@@ -80,6 +121,7 @@ export async function createBetaEmployer(password: string): Promise<{ status: "c
   const existingOrgId = memberships?.[0]?.org_id;
   if (existingOrgId) {
     await markVerified(String(existingOrgId));
+    await ensureSubscription(String(existingOrgId));
     return { status: "already_ready", orgId: String(existingOrgId) };
   }
 
@@ -133,18 +175,7 @@ export async function createBetaEmployer(password: string): Promise<{ status: "c
   });
   if (ownerError) throw new Error(`Couldn't add the owner: ${ownerError.message}`);
 
-  const periodEnd = new Date(Date.now() + 30 * 86_400_000).toISOString();
-  const { error: subError } = await sb.from("subscriptions").insert({
-    id: newId("sub"),
-    org_id: orgId,
-    plan_id: "free",
-    status: "active",
-    provider: "mock",
-    current_period_start: now,
-    current_period_end: periodEnd,
-    cancel_at_period_end: false,
-  });
-  if (subError) throw new Error(`Couldn't start the free plan: ${subError.message}`);
+  await ensureSubscription(orgId);
 
   return { status: "created", orgId };
 }
