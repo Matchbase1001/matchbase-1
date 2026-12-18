@@ -549,3 +549,32 @@ describe("job writes from the employer app (authenticated role)", () => {
     expect(rows).toHaveLength(0);
   });
 });
+
+describe("team management from the employer app (authenticated role)", () => {
+  it("lets an owner invite, and refuses a recruiter without team:manage", async () => {
+    const rows = await as(
+      U.maya,
+      `insert into public.org_invitations (org_id, email, role, title, assigned_job_ids, invited_by, locations, authorised_representative) values ('org_a', 'new@a.test', 'recruiter', 'Recruiter', '{}', '${U.maya}', null, false) returning id`,
+    );
+    expect(rows).toHaveLength(1);
+    await expect(as(U.daniel, `insert into public.org_invitations (org_id, email, role, invited_by) values ('org_a', 'nope@a.test', 'recruiter', '${U.daniel}')`)).rejects.toThrow();
+    const revoked = await as(U.maya, `update public.org_invitations set status = 'revoked' where email = 'new@a.test' returning id`);
+    expect(revoked).toHaveLength(1);
+  });
+
+  it("lets an owner change a member's access and remove them, but never across organisations", async () => {
+    const updated = await as(
+      U.maya,
+      `update public.org_members set title = 'Lead recruiter', locations = '{Sydney}', authorised_representative = false where user_id = '${U.daniel}' and org_id = 'org_a' returning id`,
+    );
+    expect(updated).toHaveLength(1);
+    const crossOrg = await as(U.grace, `update public.org_members set title = 'x' where user_id = '${U.daniel}' returning id`).catch(() => []);
+    expect(crossOrg).toHaveLength(0);
+    const removed = await as(U.maya, `delete from public.org_members where user_id = '${U.priya}' and org_id = 'org_a' returning id`);
+    expect(removed).toHaveLength(1);
+  });
+
+  it("keeps passcode hashes out of reach of signed-in users", async () => {
+    await expect(as(U.maya, `select * from public.member_passcodes`)).rejects.toThrow();
+  });
+});

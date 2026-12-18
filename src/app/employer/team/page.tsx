@@ -11,8 +11,9 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { describeLocations, resolveAccess } from "@/lib/access/member-access";
 import { formatDate, relativeTime } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { userName } from "@/server/queries/employer";
+import { dataMode } from "@/server/db/mode";
+import { loadTeam } from "@/server/db/team-store";
+import { listOrgJobs } from "@/server/queries/hiring-data";
 import { locationOptions, orgPermissionSets, toSetOption } from "@/server/queries/team";
 
 export const metadata: Metadata = { title: "Team" };
@@ -21,17 +22,19 @@ export default async function TeamPage() {
   const ctx = await requireEmployer();
   const blocked = await sensitiveAreaBlock(ctx, "team", "Only people whose permission set includes managing the team can view and change team access.");
   if (blocked) return blocked;
-  const state = db();
-  const sets = orgPermissionSets(ctx.org.id);
-  const members = state.members.filter((m) => m.orgId === ctx.org.id);
-  const invitations = state.orgInvitations.filter((i) => i.orgId === ctx.org.id && i.status === "pending");
-  const jobTitle = new Map(state.jobs.map((j) => [j.id, j.title]));
+  const team = await loadTeam(ctx.org.id);
+  const orgJobs = await listOrgJobs(ctx);
+  const sets = dataMode() === "demo" ? orgPermissionSets(ctx.org.id) : team.permissionSets;
+  const members = team.members;
+  const invitations = team.invitations;
+  const jobTitle = new Map(orgJobs.map((j) => [j.id, j.title]));
+  const userName = (id: string) => team.people.get(id)?.name ?? "Team member";
   const seatLimit = ctx.plan.limits.seats;
   const options = {
     sets: sets.map(toSetOption),
     canAssignOwner: ctx.access.isOwner,
-    jobs: state.jobs.filter((j) => j.orgId === ctx.org.id && j.status !== "closed").map((j) => ({ id: j.id, title: j.title })),
-    locations: locationOptions(ctx.org.id),
+    jobs: orgJobs.filter((j) => j.status !== "closed").map((j) => ({ id: j.id, title: j.title })),
+    locations: locationOptions(ctx.org.id, dataMode() === "demo" ? undefined : { jobs: orgJobs, members }),
     canAssignLocations: ctx.can("locations:assign"),
     myLocations: ctx.access.locations,
   };
@@ -67,9 +70,9 @@ export default async function TeamPage() {
             </THead>
             <TBody>
               {members.map((m) => {
-                const user = state.users.find((u) => u.id === m.userId);
+                const user = team.people.get(m.userId);
                 const name = user?.name ?? "Unknown";
-                const access = resolveAccess(m, state.permissionSets);
+                const access = resolveAccess(m, team.permissionSets);
                 const isSelf = m.userId === ctx.user.id;
                 const manageable = (m.role !== "owner" || ctx.access.isOwner) && (ctx.access.isOwner || !access.permissions.includes("billing:manage"));
                 return (

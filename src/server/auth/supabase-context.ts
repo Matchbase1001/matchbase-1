@@ -1,4 +1,5 @@
 import "server-only";
+import { attachPasscodes } from "@/server/db/team-store";
 import { unstable_rethrow } from "next/navigation";
 import type { Candidate, ConsentEvent, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
 import { mapCandidateRow } from "@/lib/hiring/hiring-map";
@@ -26,12 +27,9 @@ const DEFAULT_ORG_SETTINGS = {
   pipelineStages: DEFAULT_PIPELINE,
 };
 
-function mapOrganisation(row: Record<string, unknown>, planId: Organisation["planId"] = "free"): Organisation {
+export function mapOrganisation(row: Record<string, unknown>, planId: Organisation["planId"] = "free"): Organisation {
   const camel = rowToCamel<Organisation & { createdAt?: string; isDemo?: boolean }>(row);
-  const settings =
-    camel.settings && typeof camel.settings === "object"
-      ? { ...DEFAULT_ORG_SETTINGS, ...(camel.settings as object) }
-      : DEFAULT_ORG_SETTINGS;
+  const settings = camel.settings && typeof camel.settings === "object" ? { ...DEFAULT_ORG_SETTINGS, ...(camel.settings as object) } : DEFAULT_ORG_SETTINGS;
   return {
     id: String(camel.id),
     name: String(camel.name ?? ""),
@@ -52,7 +50,7 @@ function mapOrganisation(row: Record<string, unknown>, planId: Organisation["pla
   };
 }
 
-function mapMember(row: Record<string, unknown>): OrgMember {
+export function mapMember(row: Record<string, unknown>): OrgMember {
   const camel = rowToCamel<OrgMember & { assignedJobIds?: string[]; joinedAt?: string }>(row);
   return {
     id: String(camel.id),
@@ -70,7 +68,7 @@ function mapMember(row: Record<string, unknown>): OrgMember {
   };
 }
 
-function mapPermissionSet(row: Record<string, unknown>): PermissionSet {
+export function mapPermissionSet(row: Record<string, unknown>): PermissionSet {
   const camel = rowToCamel<PermissionSet>(row);
   return {
     id: String(camel.id),
@@ -131,11 +129,7 @@ export async function loadSupabaseSessionUser(): Promise<{
     // cookies() throws a framework bailout while a route is prerendered. Wrapping it
     // hides that signal and fails the build instead of rendering the route per request.
     unstable_rethrow(err);
-    throw new StorageError(
-      err instanceof Error ? err.message : "Supabase client is unavailable",
-      "unavailable",
-      { cause: err },
-    );
+    throw new StorageError(err instanceof Error ? err.message : "Supabase client is unavailable", "unavailable", { cause: err });
   }
 
   const { data: authData, error: authError } = await sb.auth.getUser();
@@ -168,11 +162,7 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
     sb = await userClient();
   } catch (err) {
     unstable_rethrow(err);
-    throw new StorageError(
-      err instanceof Error ? err.message : "Supabase client is unavailable",
-      "unavailable",
-      { cause: err },
-    );
+    throw new StorageError(err instanceof Error ? err.message : "Supabase client is unavailable", "unavailable", { cause: err });
   }
 
   const { data: memberRows, error: memberError } = await sb.from("org_members").select("*").eq("user_id", userId);
@@ -180,18 +170,19 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
     throw new StorageError(`Failed to load memberships: ${memberError.message}`, "unavailable", { cause: memberError });
   }
   const members = (memberRows ?? []).map((r) => mapMember(r as Record<string, unknown>));
+  // The signed-in person's own passcode state, for unlocking team and billing areas.
+  await attachPasscodes(members);
   if (members.length === 0) {
     return { memberships: [], permissionSets: [], subscriptionsByOrg: new Map() };
   }
 
   const orgIds = [...new Set(members.map((m) => m.orgId))];
-  const [{ data: orgs, error: orgError }, { data: sets, error: setError }, { data: subs, error: subError }, { data: workplaces, error: wpError }] =
-    await Promise.all([
-      sb.from("organisations").select("*").in("id", orgIds),
-      sb.from("permission_sets").select("*").in("org_id", orgIds),
-      sb.from("subscriptions").select("*").in("org_id", orgIds),
-      sb.from("org_workplaces").select("id, org_id, label").in("org_id", orgIds),
-    ]);
+  const [{ data: orgs, error: orgError }, { data: sets, error: setError }, { data: subs, error: subError }, { data: workplaces, error: wpError }] = await Promise.all([
+    sb.from("organisations").select("*").in("id", orgIds),
+    sb.from("permission_sets").select("*").in("org_id", orgIds),
+    sb.from("subscriptions").select("*").in("org_id", orgIds),
+    sb.from("org_workplaces").select("id, org_id, label").in("org_id", orgIds),
+  ]);
 
   if (orgError) throw new StorageError(`Failed to load organisations: ${orgError.message}`, "unavailable", { cause: orgError });
   if (setError) throw new StorageError(`Failed to load permission sets: ${setError.message}`, "unavailable", { cause: setError });
@@ -239,11 +230,7 @@ export async function loadSupabaseCandidate(userId: string, candidateId?: string
     sb = await userClient();
   } catch (err) {
     unstable_rethrow(err);
-    throw new StorageError(
-      err instanceof Error ? err.message : "Supabase client is unavailable",
-      "unavailable",
-      { cause: err },
-    );
+    throw new StorageError(err instanceof Error ? err.message : "Supabase client is unavailable", "unavailable", { cause: err });
   }
 
   let query = sb.from("candidates").select("*");
