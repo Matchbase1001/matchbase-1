@@ -1,6 +1,6 @@
 import "server-only";
 import { notFound } from "next/navigation";
-import type { Application, AuditLog, Candidate, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
+import type { Application, AuditLog, Candidate, Invoice, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
 import { mapApplicationRow, mapClarificationRow, mapInterviewRow, mapJobRow } from "@/lib/hiring/hiring-map";
 import { assertJobAccess, canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getHiringRepo, StorageError } from "@/server/db";
@@ -426,4 +426,59 @@ export async function loadCandidateApplicationRows(candidate: Candidate): Promis
           : undefined,
       };
     });
+}
+
+/** The organisation's latest invoices (visible to members with billing access under row level security). */
+export async function loadLiveInvoices(orgId: string): Promise<Invoice[]> {
+  const sb = await userClient();
+  const { data, error } = await sb.from("invoices").select("*").eq("org_id", orgId).order("issued_at", { ascending: false }).limit(12);
+  if (error) throw new StorageError(`Could not load invoices: ${error.message}`, "unavailable");
+  return (data ?? []).map((r) => {
+    const row = r as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      orgId: String(row.org_id),
+      amount: Number(row.amount),
+      currency: String(row.currency),
+      status: row.status as Invoice["status"],
+      periodLabel: String(row.period_label),
+      issuedAt: String(row.issued_at),
+      provider: row.provider as Invoice["provider"],
+    };
+  });
+}
+
+/**
+ * What a private applicant status link shows. The signed token is the
+ * authorisation, so live mode reads with the service client, scoped to that
+ * one application.
+ */
+export async function loadStatusLink(applicationId: string): Promise<{ application: Application; jobTitle: string; orgName: string; clarifications: ClarificationRequest[] } | null> {
+  if (dataMode() === "demo") {
+    const state = db();
+    const application = state.applications.find((a) => a.id === applicationId);
+    if (!application) return null;
+    return {
+      application,
+      jobTitle: state.jobs.find((j) => j.id === application.jobId)?.title ?? "Job",
+      orgName: state.organisations.find((o) => o.id === application.orgId)?.name ?? "Employer",
+      clarifications: state.clarifications.filter((c) => c.applicationId === application.id),
+    };
+  }
+  const sb = serviceClient();
+  const { data: appRow, error } = await sb.from("applications").select("*").eq("id", applicationId).maybeSingle();
+  if (error) throw new StorageError(`Could not load the application: ${error.message}`, "unavailable");
+  if (!appRow) return null;
+  const application = mapApplicationRow(appRow as Record<string, unknown>);
+  const [{ data: job }, { data: org }, { data: clars }] = await Promise.all([
+    sb.from("jobs").select("title").eq("id", application.jobId).maybeSingle(),
+    sb.from("organisations").select("name").eq("id", application.orgId).maybeSingle(),
+    sb.from("clarification_requests").select("*").eq("application_id", application.id),
+  ]);
+  return {
+    application,
+    jobTitle: job ? String((job as { title: string }).title) : "Job",
+    orgName: org ? String((org as { name: string }).name) : "Employer",
+    clarifications: (clars ?? []).map((r) => mapClarificationRow(r as Record<string, unknown>)),
+  };
 }

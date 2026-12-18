@@ -8,9 +8,8 @@ import { PERMISSION_GROUPS, PERMISSION_LABELS } from "@/lib/access/permissions";
 import { formatDate } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
 import { passwordlessPropsFor } from "@/components/access/sensitive-area-gate";
-import { identitiesFor } from "@/server/auth/oauth-accounts";
+import { signInMethods } from "@/server/auth/oauth-accounts";
 import { PROVIDER_LABELS } from "@/server/auth/oidc";
-import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "My account" };
 
@@ -24,17 +23,12 @@ export default async function AccountPage({ searchParams }: PageProps<"/employer
   const ctx = await requireEmployer();
   const { access, member } = ctx;
   const passwordless = await passwordlessPropsFor(ctx, "/employer/account");
-  const methods = identitiesFor(db(), ctx.user.id);
-  const reauthError =
-    typeof sp.reauth === "string" ? (Object.hasOwn(REAUTH_ERRORS, sp.reauth) ? REAUTH_ERRORS[sp.reauth] : "We couldn't confirm it's you. Please try again.") : undefined;
+  const { identities: methods } = await signInMethods(ctx.user.id);
+  const reauthError = typeof sp.reauth === "string" ? (Object.hasOwn(REAUTH_ERRORS, sp.reauth) ? REAUTH_ERRORS[sp.reauth] : "We couldn't confirm it's you. Please try again.") : undefined;
 
   return (
     <>
-      <PageHeader
-        eyebrow="Account"
-        title="Your access"
-        description={`Passcode, permissions, and sign-in for ${ctx.org.name}.`}
-      />
+      <PageHeader eyebrow="Account" title="Your access" description={`Passcode, permissions, and sign-in for ${ctx.org.name}.`} />
       <div className="grid max-w-5xl gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
@@ -78,9 +72,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/employer
                 </li>
               ))}
             </ul>
-            {methods.length === 0 ? (
-              <p className="mt-3 text-xs text-muted-foreground">Sign in with Google or Apple using {ctx.user.email} and it links to this account automatically.</p>
-            ) : null}
+            {methods.length === 0 ? <p className="mt-3 text-xs text-muted-foreground">Sign in with Google or Apple using {ctx.user.email} and it links to this account automatically.</p> : null}
           </CardContent>
         </Card>
 

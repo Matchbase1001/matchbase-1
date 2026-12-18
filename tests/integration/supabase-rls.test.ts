@@ -578,3 +578,14 @@ describe("team management from the employer app (authenticated role)", () => {
     await expect(as(U.maya, `select * from public.member_passcodes`)).rejects.toThrow();
   });
 });
+
+describe("organisation settings from the employer app (authenticated role)", () => {
+  it("lets an owner rename the organisation and add a location, and refuses a recruiter", async () => {
+    const renamed = await as(U.maya, `update public.organisations set name = 'Org A Pty Ltd', settings = settings where id = 'org_a' returning id`);
+    expect(renamed).toHaveLength(1);
+    const wp = await as(U.maya, `insert into public.org_workplaces (org_id, label) values ('org_a', 'George St') returning id`);
+    expect(wp).toHaveLength(1);
+    const denied = await as(U.daniel, `update public.organisations set name = 'Hijacked' where id = 'org_a' returning id`).catch(() => []);
+    expect(denied).toHaveLength(0);
+  });
+});

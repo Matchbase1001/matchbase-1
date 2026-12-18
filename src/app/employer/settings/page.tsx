@@ -8,7 +8,7 @@ import { Avatar, NoAccess, PageHeader } from "@/components/ui/misc";
 import { resolveAccess } from "@/lib/access/member-access";
 import type { OrgSettingsInput } from "@/server/actions/settings";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
+import { loadTeam } from "@/server/db/team-store";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -27,19 +27,12 @@ export default async function SettingsPage() {
   const timezones = Intl.supportedValuesOf("timeZone");
   if (!timezones.includes(s.timezone)) timezones.unshift(s.timezone);
 
-  const state = db();
-  const representatives = state.members
-    .filter((m) => m.orgId === ctx.org.id)
-    .map((m) => ({ m, access: resolveAccess(m, state.permissionSets), user: state.users.find((u) => u.id === m.userId) }))
-    .filter((r) => r.access.authorisedRepresentative);
+  const team = await loadTeam(ctx.org.id);
+  const representatives = team.members.map((m) => ({ m, access: resolveAccess(m, team.permissionSets), user: team.people.get(m.userId) })).filter((r) => r.access.authorisedRepresentative);
 
   return (
     <>
-      <PageHeader
-        eyebrow="Organisation"
-        title="Company settings"
-        description="Defaults that shape hiring across your organisation. Every change is recorded in the audit log."
-      />
+      <PageHeader eyebrow="Organisation" title="Company settings" description="Defaults that shape hiring across your organisation. Every change is recorded in the audit log." />
       <div className="max-w-4xl space-y-6">
         <SettingsForm initial={initial} stages={s.pipelineStages} timezones={timezones} autopilotAvailable={ctx.hasFeature("clarification_autopilot")} />
 
@@ -81,7 +74,6 @@ export default async function SettingsPage() {
             </ul>
           </CardContent>
         </Card>
-
       </div>
     </>
   );

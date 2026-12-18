@@ -1,3 +1,5 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
+import { brand } from "@/config/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppealForm } from "@/components/verification/appeal-form";
@@ -21,10 +23,20 @@ export default async function EmployerVerificationPage() {
   const status = verificationStatus(ctx.org);
   const verified = status === "business_verified" && !ctx.org.suspendedAt;
   const application = ctx.org.verification?.application;
-  const state = db();
+  if (isLiveData() && !verified) {
+    // The self-serve verification wizard still saves to demo data. Live businesses are verified by the Matchbase team.
+    return (
+      <div className="mx-auto max-w-3xl">
+        <LiveUnavailable feature="Online business verification" backHref="/employer/dashboard" backLabel="Back to dashboard" />
+        <p className="mt-4 text-center text-sm text-muted-foreground">
+          To verify {ctx.org.legalName || ctx.org.name}, email {brand.supportEmail} with your ABN and your role in the business. Drafts can be saved while you wait.
+        </p>
+      </div>
+    );
+  }
   const requests =
-    ctx.member.role === "owner" || ctx.member.role === "admin"
-      ? (state.organisationAccessRequests ?? []).filter((request) => request.targetOrgId === ctx.org.id && request.status === "pending")
+    !isLiveData() && (ctx.member.role === "owner" || ctx.member.role === "admin")
+      ? (db().organisationAccessRequests ?? []).filter((request) => request.targetOrgId === ctx.org.id && request.status === "pending")
       : [];
 
   return (
@@ -42,7 +54,8 @@ export default async function EmployerVerificationPage() {
         <header>
           <h1 className="text-3xl font-semibold tracking-tight text-navy">Build trust. Verify your business.</h1>
           <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-            Verify your business to establish your organisation&apos;s legitimacy and unlock the full Matchbase employer experience. Verification helps protect candidates, businesses and the Matchbase employment network from impersonation and fraudulent job listings.
+            Verify your business to establish your organisation&apos;s legitimacy and unlock the full Matchbase employer experience. Verification helps protect candidates, businesses and the Matchbase
+            employment network from impersonation and fraudulent job listings.
           </p>
           <p className="mt-4 max-w-2xl rounded-xl border border-border bg-surface-subtle px-4 py-3 text-sm leading-relaxed text-navy">
             Business verification is required before you can post an active job. You can still create and save drafts before you are verified.
@@ -69,8 +82,17 @@ export default async function EmployerVerificationPage() {
             </p>
           </div>
           <p className="mt-6 text-sm text-muted-foreground">
-            Status: {ctx.org.suspendedAt ? "Suspended" : status === "pending_review" ? "Pending review" : status === "restricted" ? "Rejected" : status === "abn_validated" ? "ABN checked — authority still required" : "Unverified"}.
-            {application?.submittedAt ? " Your application is saved and can be tracked here." : application?.person ? " You can resume the application you started." : ""}
+            Status:{" "}
+            {ctx.org.suspendedAt
+              ? "Suspended"
+              : status === "pending_review"
+                ? "Pending review"
+                : status === "restricted"
+                  ? "Rejected"
+                  : status === "abn_validated"
+                    ? "ABN checked — authority still required"
+                    : "Unverified"}
+            .{application?.submittedAt ? " Your application is saved and can be tracked here." : application?.person ? " You can resume the application you started." : ""}
           </p>
           {ctx.org.verification?.reason ? <p className="mt-2 text-sm text-muted-foreground">{ctx.org.verification.reason}</p> : null}
           {ctx.org.suspendedAt || status === "restricted" ? <AppealForm /> : null}

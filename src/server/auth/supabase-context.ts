@@ -27,6 +27,24 @@ const DEFAULT_ORG_SETTINGS = {
   pipelineStages: DEFAULT_PIPELINE,
 };
 
+/**
+ * Builds the app's verification record from the organisation's columns. The
+ * table stores status, source and time as columns and the rest (reason, ABR
+ * result, checked ABN, verification application) in verification_summary.
+ */
+function mapOrgVerification(row: Record<string, unknown>): Organisation["verification"] {
+  if (row.verification && typeof row.verification === "object") return row.verification as Organisation["verification"];
+  if (!row.verification_status) return undefined;
+  const summary = row.verification_summary && typeof row.verification_summary === "object" ? (row.verification_summary as Record<string, unknown>) : {};
+  const clean = Object.fromEntries(Object.entries(summary).filter(([, v]) => v !== null && v !== undefined));
+  return {
+    ...clean,
+    status: row.verification_status as NonNullable<Organisation["verification"]>["status"],
+    source: (row.verification_source as NonNullable<Organisation["verification"]>["source"]) ?? "manual",
+    checkedAt: row.verification_checked_at ? String(row.verification_checked_at) : String(row.created_at ?? new Date(0).toISOString()),
+  } as Organisation["verification"];
+}
+
 export function mapOrganisation(row: Record<string, unknown>, planId: Organisation["planId"] = "free"): Organisation {
   const camel = rowToCamel<Organisation & { createdAt?: string; isDemo?: boolean }>(row);
   const settings = camel.settings && typeof camel.settings === "object" ? { ...DEFAULT_ORG_SETTINGS, ...(camel.settings as object) } : DEFAULT_ORG_SETTINGS;
@@ -44,7 +62,7 @@ export function mapOrganisation(row: Record<string, unknown>, planId: Organisati
     legalName: camel.legalName,
     tradingName: camel.tradingName,
     workplaces: camel.workplaces,
-    verification: camel.verification,
+    verification: mapOrgVerification(row),
     suspendedAt: camel.suspendedAt,
     suspendedReason: camel.suspendedReason,
   };
