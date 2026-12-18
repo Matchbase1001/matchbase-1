@@ -4,11 +4,13 @@ import { lockedUntil, SENSITIVE_AREAS, type SensitiveArea } from "@/lib/access/p
 import { passwordlessConfirmation } from "@/server/auth/oauth-accounts";
 import { isUnlocked } from "@/server/auth/passcode";
 import { getSessionUser, RECENT_SIGN_IN_SECONDS, signedInRecently, type EmployerContext } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { PasscodePrompt, type PasswordlessProps } from "./passcode-prompt";
 
 /** Passcode-form props for a member with no password (Google/Apple only), or null. */
 export async function passwordlessPropsFor(ctx: EmployerContext, returnTo: string): Promise<PasswordlessProps | null> {
+  if (dataMode() === "supabase") return null;
   const session = await getSessionUser();
   const confirm = passwordlessConfirmation(db(), ctx.user.id, signedInRecently(session?.authTime, RECENT_SIGN_IN_SECONDS));
   return confirm ? { ...confirm, returnTo } : null;
