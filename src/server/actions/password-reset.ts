@@ -9,6 +9,9 @@ import { consumePasswordReset, issuePasswordReset, resetPath, type ResetSite } f
 import { endSession } from "@/server/auth/session";
 import { signupCodeDeliveryAvailable } from "@/server/auth/signup-code";
 import { commit, db } from "@/server/demo/store";
+import { brand } from "@/config/brand";
+import { dataMode } from "@/server/db/mode";
+import { userClient } from "@/server/supabase/clients";
 import { audit } from "@/server/services/audit";
 import { rateLimit } from "@/server/util/rate-limit";
 
@@ -41,14 +44,23 @@ export async function requestPasswordReset(_prev: ResetRequestState, form: FormD
   const parsed = z.email("Enter a valid email address").safeParse(email);
   if (!parsed.success) return { fieldErrors: { email: parsed.error.issues[0]?.message ?? "Enter a valid email address" } };
 
-  const delivery = signupCodeDeliveryAvailable();
-  if (!delivery.ok) return { error: delivery.error };
+  const live = dataMode() !== "demo";
+  if (!live) {
+    const delivery = signupCodeDeliveryAvailable();
+    if (!delivery.ok) return { error: delivery.error };
+  }
 
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (!rateLimit(`password-reset:${email}`, REQUESTS_PER_EMAIL, REQUEST_WINDOW_MS).ok || !rateLimit(`password-reset-ip:${ip}`, REQUESTS_PER_IP, REQUEST_WINDOW_MS).ok) {
     return { error: "Too many reset links requested. Please wait a few minutes and try again." };
   }
 
+  if (live) {
+    // Supabase Auth emails the reset link. The answer is the same whether or not the account exists.
+    const { error } = await (await userClient()).auth.resetPasswordForEmail(email, { redirectTo: `${brand.siteUrl}/auth/recovery?site=${site}` });
+    if (error && error.status !== 404) console.error("[password-reset] Supabase reset email failed", error.message);
+    return { sent: { email } };
+  }
   const user = db().users.find((u) => u.email.toLowerCase() === email);
   const demoPath = user ? resetPath(site, issuePasswordReset(user.id, site)) : undefined;
   return { sent: { email, demoPath } };
@@ -69,6 +81,19 @@ export async function completePasswordReset(_prev: ResetCompleteState, form: For
   const confirmPassword = String(form.get("confirmPassword") ?? "");
   const fieldErrors = passwordFieldErrors(password, confirmPassword);
   if (Object.keys(fieldErrors).length > 0) return { fieldErrors };
+
+  if (token === "live" && dataMode() !== "demo") {
+    const sb = await userClient();
+    const { data } = await sb.auth.getUser();
+    if (!data.user) return { error: "This reset link is invalid or has expired. Request a new one." };
+    const { error } = await sb.auth.updateUser({ password });
+    if (error) return { error: error.message.includes("different") ? "Choose a password you haven't used for this account." : "Your password couldn't be changed. Request a new reset link." };
+    audit({ actorId: data.user.id, action: "auth.password_reset", targetType: "user", targetId: data.user.id });
+    await sb.auth.signOut({ scope: "others" });
+    await sb.auth.signOut({ scope: "local" });
+    await endSession();
+    redirect(String(form.get("site")) === "employer" ? "/employers/login?reset=1" : "/login?reset=1");
+  }
 
   const pending = consumePasswordReset(token);
   if (!pending) return { error: "This reset link is invalid or has expired. Request a new one." };
