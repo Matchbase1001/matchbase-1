@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmploymentReviewActions } from "@/components/admin/employment-review-actions";
@@ -7,10 +8,9 @@ import { db } from "@/server/demo/store";
 export const metadata: Metadata = { title: "Employment evidence" };
 
 export default function EmploymentReviewsPage() {
+  if (isLiveData()) return <LiveUnavailable feature="Employment reviews" backHref="/admin" backLabel="Go back" />;
   const pending = db().candidates.flatMap((candidate) =>
-    candidate.experience
-      .filter((entry) => entry.verification?.method === "evidence" && entry.verification.status === "pending" && entry.verification.evidence)
-      .map((entry) => ({ candidate, entry })),
+    candidate.experience.filter((entry) => entry.verification?.method === "evidence" && entry.verification.status === "pending" && entry.verification.evidence).map((entry) => ({ candidate, entry })),
   );
 
   return (
@@ -18,7 +18,8 @@ export default function EmploymentReviewsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Employment evidence</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Review a file the candidate uploaded because an employer did not respond. Accepting it marks the role documents reviewed. It does not mark the role employer verified, and hiring employers cannot open the file.
+          Review a file the candidate uploaded because an employer did not respond. Accepting it marks the role documents reviewed. It does not mark the role employer verified, and hiring employers
+          cannot open the file.
         </p>
       </div>
       {pending.length === 0 ? (

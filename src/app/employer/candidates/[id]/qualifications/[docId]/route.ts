@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import type { QualificationDocument } from "@/lib/domain/types";
-import { canSeeJob, getEmployerContext } from "@/server/auth/session";
-import { commit, db } from "@/server/demo/store";
-import { qualificationDocId, readDocument } from "@/server/services/storage";
-import { newId } from "@/server/util/ids";
+import { getEmployerContext } from "@/server/auth/session";
+import { findViewableApplication, logApplicantFileAccess } from "@/server/queries/hiring-data";
+import { qualificationDocId, readStoredFile } from "@/server/services/storage";
 
 const notFound = () => new NextResponse("Not found", { status: 404 });
 
@@ -12,33 +11,17 @@ export async function GET(_req: Request, { params }: RouteContext<"/employer/can
   const { id, docId } = await params;
   const ctx = await getEmployerContext();
   if (!ctx || !ctx.can("applications:view")) return notFound();
-  const state = db();
-  const app = state.applications.find((a) => a.id === id && a.orgId === ctx.org.id);
-  if (
-    !app ||
-    !canSeeJob(
-      ctx,
-      state.jobs.find((j) => j.id === app.jobId),
-    )
-  )
-    return notFound();
-  const candidate = state.candidates.find((c) => c.id === app.candidateId);
+  const found = await findViewableApplication(ctx, id);
+  if (!found) return notFound();
+  const { application: app, candidate } = found;
   const fromFacts = app.facts.qualifications?.value.kind === "qualifications" ? app.facts.qualifications.value.value : [];
   const documents: QualificationDocument[] = [...fromFacts, ...(candidate?.qualifications ?? [])].flatMap((q) => (q.document ? [q.document] : []));
   const document = documents.find((d) => qualificationDocId(d.storageKey) === docId && d.storageKey.startsWith(`${app.candidateId}/`));
   if (!document) return notFound();
-  const bytes = readDocument(document.storageKey);
-  if (!bytes) return new NextResponse("This document isn't available in demo storage.", { status: 404 });
+  const bytes = await readStoredFile(document.storageKey);
+  if (!bytes) return new NextResponse("This document isn't available.", { status: 404 });
 
-  state.dataAccessLogs.unshift({
-    id: newId("dal"),
-    orgId: ctx.org.id,
-    actorId: ctx.user.id,
-    candidateId: app.candidateId,
-    purpose: "application_review",
-    at: new Date().toISOString(),
-  });
-  commit();
+  await logApplicantFileAccess(ctx, app.candidateId, document.fileName);
   return new NextResponse(new Uint8Array(bytes), {
     headers: {
       "content-type": document.mimeType,

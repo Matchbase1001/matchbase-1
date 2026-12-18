@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -54,6 +55,7 @@ function RequirementRows({ title, reqs, cols }: { title: string; reqs: Requireme
 }
 
 export default async function ComparePage({ searchParams }: PageProps<"/employer/candidates/compare">) {
+  if (isLiveData()) return <LiveUnavailable feature="Candidate comparison" backHref="/employer/candidates" backLabel="Go back" />;
   const ctx = await requireEmployer("applications:view");
   const sp = await searchParams;
   const raw = typeof sp.ids === "string" ? sp.ids : "";
@@ -63,11 +65,7 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
   if (ids.length < 2) {
     return (
       <>
-        <PageHeader
-          eyebrow="Hiring"
-          title="Side-by-side match"
-          description="Line applicants up against one job's requirements before you decide."
-        />
+        <PageHeader eyebrow="Hiring" title="Side-by-side match" description="Line applicants up against one job's requirements before you decide." />
         <EmptyState
           title="Select two to four applicants"
           description="Tick applicants in a job's application list, then choose Compare."
@@ -94,11 +92,7 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
   if (jobIds.size > 1) {
     return (
       <>
-        <PageHeader
-          eyebrow="Hiring"
-          title="Side-by-side match"
-          description="Comparisons need applicants from the same job."
-        />
+        <PageHeader eyebrow="Hiring" title="Side-by-side match" description="Comparisons need applicants from the same job." />
         <EmptyState title="These applications are for different jobs" description="Comparisons are made against one job's requirements. Select applicants from the same job." />
       </>
     );

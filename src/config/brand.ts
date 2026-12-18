@@ -13,7 +13,7 @@ export const brand = {
   wordmark: { lead: wordmarkLead, accent: wordmarkAccent },
   tagline: "Your Needs. Their Needs. The Right Match",
   description: "Understand both sides. Match with precision. Make smarter hiring decisions through intelligent screening and two-way matching.",
-  supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "support@example.com",
+  supportEmail: process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "admin@matchbase.com.au",
   siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
 } as const;
 

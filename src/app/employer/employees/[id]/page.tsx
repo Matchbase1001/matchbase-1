@@ -1,17 +1,10 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ConfirmEmployment } from "@/components/employer/confirm-employment";
 import { InstrumentConfirmationForm } from "@/components/workforce/instrument-confirmation-form";
 import { TeamMemberShell } from "@/components/workforce/team-member-shell";
-import {
-  AvailabilityPanel,
-  EmploymentPanel,
-  FormsPanel,
-  HistoryPanel,
-  NotesPanel,
-  PayslipsPanel,
-  TimeOffPanel,
-} from "@/components/workforce/team-member-panels";
+import { AvailabilityPanel, EmploymentPanel, FormsPanel, HistoryPanel, NotesPanel, PayslipsPanel, TimeOffPanel } from "@/components/workforce/team-member-panels";
 import { employerNameMatches } from "@/lib/profile/passport";
 import { employeePhotoSrcs } from "@/lib/workforce/employee-photo";
 import { resolveTeamDetailTab, visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
@@ -22,13 +15,8 @@ import { wf } from "@/server/services/workforce";
 
 export const metadata: Metadata = { title: "Team member · My Team" };
 
-export default async function TeamMemberPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
-}) {
+export default async function TeamMemberPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+  if (isLiveData()) return <LiveUnavailable feature="Employee records" backHref="/app/teams" backLabel="Go back" />;
   const ctx = await requireEmployer("employees:view");
   const canViewPayroll = ctx.can("payroll:view") || ctx.can("payroll:manage_data");
   const canOffboard = ctx.can("employees:offboard");
@@ -83,9 +71,7 @@ export default async function TeamMemberPage({
   const timeline = [
     { id: "added", label: "Added to My Team", at: employee.createdAt, detail: employee.addedByName ? `Added by ${employee.addedByName}` : undefined },
     { id: "start", label: "Employment started", at: employee.startDate, detail: employee.roleTitle },
-    ...(employee.endDate
-      ? [{ id: "end", label: "Employment ended", at: employee.endDate, detail: employee.terminationReason?.replaceAll("_", " ") }]
-      : []),
+    ...(employee.endDate ? [{ id: "end", label: "Employment ended", at: employee.endDate, detail: employee.terminationReason?.replaceAll("_", " ") }] : []),
     ...(employee.lastLoginAt ? [{ id: "login", label: "Last login", at: employee.lastLoginAt }] : []),
   ].sort((a, b) => b.at.localeCompare(a.at));
 
@@ -104,9 +90,7 @@ export default async function TeamMemberPage({
 
   const inv =
     (state.employmentInvitations ?? []).find((i) => i.employmentId === employee.id) ??
-    (employee.sourceInvitationId
-      ? (state.employmentInvitations ?? []).find((i) => i.id === employee.sourceInvitationId)
-      : undefined);
+    (employee.sourceInvitationId ? (state.employmentInvitations ?? []).find((i) => i.id === employee.sourceInvitationId) : undefined);
 
   return (
     <TeamMemberShell

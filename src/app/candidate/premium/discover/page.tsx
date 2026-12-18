@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DiscoverTools, SignalButtons } from "@/components/premium/premium-actions";
@@ -14,8 +15,10 @@ import { listSearches, listSignals } from "@/server/premium/store";
 export const metadata: Metadata = { title: "Advanced discovery" };
 
 export default async function DiscoverPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  if (isLiveData()) return <LiveUnavailable feature="Advanced discovery" backHref="/candidate/jobs" backLabel="Go back" />;
   const { user, candidate } = await requireCandidate();
-  if (!(await hasPremium(user.id))) return <PremiumGate title="Advanced job discovery" body="Filter by pay, industry, arrangement, and how recently a job was posted, then save that search. Ordinary job search stays free." />;
+  if (!(await hasPremium(user.id)))
+    return <PremiumGate title="Advanced job discovery" body="Filter by pay, industry, arrangement, and how recently a job was posted, then save that search. Ordinary job search stays free." />;
   const sp = await searchParams;
   const prefs: PremiumSearchPrefs = {
     query: sp.q,
@@ -46,7 +49,9 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         <input name="location" defaultValue={prefs.location} placeholder="Location" className="h-9 rounded-md border border-border px-3 text-sm" />
         <input name="min" defaultValue={prefs.minSalary?.toString()} placeholder="Minimum annual pay" className="h-9 rounded-md border border-border px-3 text-sm" />
         <input name="skill" defaultValue={prefs.skill} placeholder="Skill" className="h-9 rounded-md border border-border px-3 text-sm" />
-        <button className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground" type="submit">Filter</button>
+        <button className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground" type="submit">
+          Filter
+        </button>
       </form>
       <DiscoverTools prefs={prefs} />
       {searches.length ? <p className="text-sm text-muted-foreground">Saved: {searches.map((item) => item.name).join(", ")}</p> : null}
@@ -55,13 +60,19 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
           <li key={job.id} className="rounded-lg border border-border p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <Link href={`/candidate/premium/match/${job.id}`} className="font-medium text-primary">{job.title}</Link>
-                <p className="text-sm text-muted-foreground">{org} · {job.location.label}</p>
+                <Link href={`/candidate/premium/match/${job.id}`} className="font-medium text-primary">
+                  {job.title}
+                </Link>
+                <p className="text-sm text-muted-foreground">
+                  {org} · {job.location.label}
+                </p>
                 <p className="mt-1 text-sm">{explainRecommendation(candidate, job, signals)}</p>
               </div>
               <p className="text-sm font-semibold">{score.percent === null ? "Not enough to score" : `${score.percent}% match`}</p>
             </div>
-            <div className="mt-2"><SignalButtons jobId={job.id} /></div>
+            <div className="mt-2">
+              <SignalButtons jobId={job.id} />
+            </div>
           </li>
         ))}
       </ul>

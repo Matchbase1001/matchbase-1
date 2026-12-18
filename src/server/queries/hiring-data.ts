@@ -1,12 +1,15 @@
 import "server-only";
+import { notFound } from "next/navigation";
 import type { Application, AuditLog, Candidate, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
 import { mapJobRow } from "@/lib/hiring/hiring-map";
 import { assertJobAccess, canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getHiringRepo, StorageError } from "@/server/db";
-import { db } from "@/server/demo/store";
+import { commit, db } from "@/server/demo/store";
+import { recordAuditEvent } from "@/server/services/notifications";
+import { newId } from "@/server/util/ids";
 import { userClient } from "@/server/supabase/clients";
-import { getJobMatches, matchApplication, outcomeCounts } from "@/server/services/matching";
-import { summariseJob, type DashboardSource, type JobSummary } from "@/server/queries/employer";
+import { getJobMatches, getMatch, matchApplication, outcomeCounts } from "@/server/services/matching";
+import { summariseJob, userName as demoUserName, type DashboardSource, type JobSummary } from "@/server/queries/employer";
 import type { ApplicationsSource } from "@/server/queries/applications";
 
 /**
@@ -250,4 +253,114 @@ export async function loadDashboardSource(ctx: EmployerContext): Promise<LiveDas
     candidateNames: new Map(candidates.map((c) => [c.id, c.fullName])),
     userNames: new Map((profiles ?? []).map((p) => [String((p as { id: string }).id), String((p as { name: string }).name)])),
   };
+}
+
+export interface ApplicationReview {
+  application: Application;
+  job: Job;
+  candidate: Candidate;
+  match: MatchResult;
+  clarifications: ClarificationRequest[];
+  interviews: Interview[];
+  /** This candidate's other applications to the same organisation, with job titles. */
+  otherApplications: { application: Application; jobTitle: string }[];
+  /** Team members who can be named as interviewers. */
+  members: { id: string; name: string }[];
+}
+
+/** One application with everything the employer review page shows. 404s when the member cannot see it. */
+export async function loadApplicationReview(ctx: EmployerContext, applicationId: string): Promise<ApplicationReview> {
+  if (dataMode() === "demo") {
+    const state = db();
+    const application = state.applications.find((a) => a.id === applicationId);
+    if (!application) notFound();
+    const job = assertJobAccess(
+      ctx,
+      state.jobs.find((j) => j.id === application.jobId),
+    );
+    const candidate = state.candidates.find((c) => c.id === application.candidateId);
+    if (!candidate) notFound();
+    return {
+      application,
+      job,
+      candidate,
+      match: getMatch(job, application.id)!,
+      clarifications: state.clarifications.filter((c) => c.applicationId === application.id),
+      interviews: state.interviews.filter((i) => i.applicationId === application.id),
+      otherApplications: state.applications
+        .filter((a) => a.candidateId === candidate.id && a.orgId === ctx.org.id && a.id !== application.id)
+        .map((a) => ({ application: a, jobTitle: state.jobs.find((j) => j.id === a.jobId)?.title ?? "Job" })),
+      members: state.members.filter((m) => m.orgId === ctx.org.id).map((m) => ({ id: m.userId, name: demoUserName(m.userId) })),
+    };
+  }
+  const repo = getHiringRepo();
+  const application = await repo.getApplication(ctx.org.id, applicationId);
+  if (!application) notFound();
+  const job = assertJobAccess(ctx, (await repo.getJob(ctx.org.id, application.jobId)) ?? undefined);
+  const candidate = await repo.getCandidate(application.candidateId);
+  if (!candidate) notFound();
+  const [clarifications, interviews, candidateApps, jobs, members] = await Promise.all([
+    repo.listClarifications(ctx.org.id, { applicationId: application.id }),
+    repo.listInterviews(ctx.org.id, { applicationId: application.id }),
+    repo.listApplications(ctx.org.id, { candidateId: candidate.id }),
+    listOrgJobs(ctx),
+    listOrgMembers(ctx.org.id),
+  ]);
+  const titles = new Map(jobs.map((j) => [j.id, j.title]));
+  return {
+    application,
+    job,
+    candidate,
+    match: matchApplication(job, application),
+    clarifications,
+    interviews,
+    otherApplications: candidateApps.filter((a) => a.id !== application.id && titles.has(a.jobId)).map((a) => ({ application: a, jobTitle: titles.get(a.jobId) ?? "Job" })),
+    members,
+  };
+}
+
+/** Members of an organisation with display names, read with the signed-in member's access. */
+export async function listOrgMembers(orgId: string): Promise<{ id: string; name: string }[]> {
+  const sb = await userClient();
+  const { data: rows, error } = await sb.from("org_members").select("user_id").eq("org_id", orgId);
+  if (error) throw new StorageError(`Could not load team members: ${error.message}`, "unavailable");
+  const ids = (rows ?? []).map((r) => String((r as { user_id: string }).user_id));
+  if (!ids.length) return [];
+  const { data: profiles } = await sb.from("profiles").select("id, name").in("id", ids);
+  const names = new Map((profiles ?? []).map((p) => [String((p as { id: string }).id), String((p as { name: string }).name)]));
+  return ids.map((id) => ({ id, name: names.get(id) ?? "Team member" }));
+}
+
+/** The application and applicant behind a file download, or null when this member may not see them. */
+export async function findViewableApplication(ctx: EmployerContext, applicationId: string): Promise<{ application: Application; candidate: Candidate | null } | null> {
+  if (dataMode() === "demo") {
+    const state = db();
+    const application = state.applications.find((a) => a.id === applicationId && a.orgId === ctx.org.id);
+    if (
+      !application ||
+      !canSeeJob(
+        ctx,
+        state.jobs.find((j) => j.id === application.jobId),
+      )
+    )
+      return null;
+    return { application, candidate: state.candidates.find((c) => c.id === application.candidateId) ?? null };
+  }
+  const repo = getHiringRepo();
+  const application = await repo.getApplication(ctx.org.id, applicationId);
+  if (!application) return null;
+  const job = await repo.getJob(ctx.org.id, application.jobId);
+  if (!canSeeJob(ctx, job ?? undefined)) return null;
+  return { application, candidate: await repo.getCandidate(application.candidateId) };
+}
+
+/** Records that a member opened an applicant's private file. */
+export async function logApplicantFileAccess(ctx: EmployerContext, candidateId: string, what: string) {
+  if (dataMode() === "demo") {
+    const state = db();
+    state.dataAccessLogs.unshift({ id: newId("dal"), orgId: ctx.org.id, actorId: ctx.user.id, candidateId, purpose: "application_review", at: new Date().toISOString() });
+    commit();
+    return;
+  }
+  await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "candidate.file_viewed", targetType: "candidate", targetId: candidateId, detail: what });
 }
