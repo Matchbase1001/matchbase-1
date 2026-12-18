@@ -23,8 +23,9 @@ export function orgPermissionSets(orgId: string): PermissionSet[] {
 }
 
 /** Cities team members can be limited to: the preset locations plus wherever the organisation has jobs. */
-export function locationOptions(orgId: string): string[] {
-  const state = db();
+/** Pass the organisation's jobs and members on the live site; without them the demo store is read. */
+export function locationOptions(orgId: string, source?: { jobs: { orgId: string; location: { city: string } }[]; members: { orgId: string; locations?: "all" | string[] }[] }): string[] {
+  const state = source ?? db();
   const cities = new Set<string>(LOCATION_PRESETS.map((l) => l.city));
   for (const j of state.jobs) if (j.orgId === orgId) cities.add(j.location.city);
   for (const m of state.members) if (m.orgId === orgId && Array.isArray(m.locations)) m.locations.forEach((l) => cities.add(l));

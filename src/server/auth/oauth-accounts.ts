@@ -78,3 +78,41 @@ export function resolveOAuthUser(state: DemoState, profile: VerifiedProfile, now
   }
   return { kind: "signup", pending: { ...base, email: profile.email } };
 }
+
+/**
+ * How this person signs in, in either data mode. Live accounts read the
+ * identities Supabase Auth holds for the signed-in user.
+ */
+export async function signInMethods(userId: string): Promise<{ hasPassword: boolean; identities: AuthIdentity[] }> {
+  const { dataMode } = await import("@/server/db/mode");
+  if (dataMode() === "demo") {
+    const { db } = await import("@/server/demo/store");
+    const state = db();
+    return { hasPassword: state.credentials.some((c) => c.userId === userId), identities: identitiesFor(state, userId) };
+  }
+  const { userClient } = await import("@/server/supabase/clients");
+  const { data } = await (await userClient()).auth.getUser();
+  const list = data.user?.id === userId ? (data.user.identities ?? []) : [];
+  return {
+    hasPassword: list.some((i) => i.provider === "email"),
+    identities: list
+      .filter((i) => i.provider === "google" || i.provider === "apple")
+      .map((i) => ({
+        id: i.identity_id ?? i.id,
+        userId,
+        provider: i.provider as OAuthProvider,
+        subject: i.id,
+        email: typeof i.identity_data?.email === "string" ? i.identity_data.email : undefined,
+        createdAt: i.created_at ?? new Date(0).toISOString(),
+        lastUsedAt: i.last_sign_in_at ?? i.updated_at ?? i.created_at ?? new Date(0).toISOString(),
+      })),
+  };
+}
+
+/** Async form of passwordlessConfirmation that works on the live site too. */
+export async function passwordlessConfirmationFor(userId: string, signedInRecently: boolean): Promise<PasswordlessConfirm | null> {
+  const { hasPassword, identities } = await signInMethods(userId);
+  if (hasPassword) return null;
+  const providers = [...new Set(identities.map((i) => i.provider))];
+  return { recent: signedInRecently, providers: providers.map((provider) => ({ provider, label: PROVIDER_LABELS[provider] })) };
+}

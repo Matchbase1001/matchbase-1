@@ -50,6 +50,8 @@ export interface HiringRepo {
   getJobBySlug(slug: string): Promise<Job | null>;
   listJobs(orgId: string, opts?: ListJobsOpts): Promise<Job[]>;
   upsertJob(job: Job): Promise<Job>;
+  /** Deletes the job; applications, clarifications and interviews cascade. Returns false when not found. */
+  deleteJob(orgId: string, jobId: string): Promise<boolean>;
 
   // ---- Candidates ----
   getCandidate(candidateId: string): Promise<Candidate | null>;

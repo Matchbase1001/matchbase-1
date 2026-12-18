@@ -1,13 +1,12 @@
 import "server-only";
-import type { ApplicationSource, EssentialOutcome, PipelineStage } from "@/lib/domain/types";
+import type { Application, ApplicationSource, Candidate, ClarificationRequest, EssentialOutcome, ImportJob, Job, PipelineStage, Shortlist } from "@/lib/domain/types";
 import { freshness } from "@/lib/domain/freshness";
 import { shareableVerification } from "@/lib/profile/passport";
 import type { EmployerContext } from "@/server/auth/session";
-import { canSeeJob, visibleJobs } from "@/server/auth/session";
+import { visibleJobs } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { screenApplicants } from "@/lib/matching/screen";
 import { getJobMatches, matchApplication } from "@/server/services/matching";
-import type { HiringBoard } from "@/server/queries/live-board";
 
 export interface ApplicationFilters {
   jobId?: string;
@@ -78,17 +77,20 @@ export function parseApplicationFilters(sp: Record<string, string | string[] | u
 }
 
 /** Server-side filtering, sorting and pagination so large jobs (thousands of applicants) stay fast in the browser. */
-export function queryApplications(ctx: EmployerContext, f: ApplicationFilters, board?: HiringBoard) {
-  const state = board
-    ? {
-        applications: board.applications,
-        candidates: board.candidates,
-        clarifications: board.clarifications,
-        shortlists: [] as { id: string; orgId: string; jobId?: string; applicationIds: string[] }[],
-        importJobs: [] as { jobId: string; duplicateRows: number }[],
-      }
-    : db();
-  const jobs = (board ? board.jobs : visibleJobs(ctx)).filter((job) => canSeeJob(ctx, job));
+export interface ApplicationsSource {
+  /** Jobs this member can see. */
+  jobs: Job[];
+  candidates: Candidate[];
+  applications: Application[];
+  clarifications: ClarificationRequest[];
+  shortlists: Shortlist[];
+  importJobs: ImportJob[];
+}
+
+/** Pass `source` (loaded with the signed-in user's access) on the live site; without it the demo store is read. */
+export function queryApplications(ctx: EmployerContext, f: ApplicationFilters, source?: ApplicationsSource) {
+  const state = source ?? db();
+  const jobs = source ? source.jobs : visibleJobs(ctx);
   const scoped = f.jobId ? jobs.filter((j) => j.id === f.jobId) : jobs;
   const jobIds = new Set(scoped.map((j) => j.id));
   const jobById = new Map(scoped.map((j) => [j.id, j]));
@@ -97,16 +99,7 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters, b
   const inShortlist = shortlist ? new Set(shortlist.applicationIds) : null;
   const pendingByApp = new Map<string, number>();
   for (const c of state.clarifications) if (c.status === "pending" && jobIds.has(c.jobId)) pendingByApp.set(c.applicationId, (pendingByApp.get(c.applicationId) ?? 0) + 1);
-  const matchesByJob = new Map(
-    scoped.map((job) => {
-      if (!board) return [job.id, getJobMatches(job)] as const;
-      const results = new Map<string, ReturnType<typeof matchApplication>>();
-      for (const application of state.applications) {
-        if (application.jobId === job.id) results.set(application.id, matchApplication(job, application));
-      }
-      return [job.id, results] as const;
-    }),
-  );
+  const matchesByJob = new Map(scoped.map((j) => [j.id, source ? new Map(source.applications.filter((a) => a.jobId === j.id).map((a) => [a.id, matchApplication(j, a)])) : getJobMatches(j)]));
   const readyRank = new Map<string, number>();
   if (f.pool === "ready") {
     for (const job of scoped) {

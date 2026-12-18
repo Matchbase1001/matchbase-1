@@ -36,6 +36,18 @@ export function createDemoHiringRepo(): HiringRepo {
       commit([job.id]);
       return job;
     },
+    async deleteJob(orgId, jobId) {
+      const state = db();
+      const before = state.jobs.length;
+      state.jobs = state.jobs.filter((j) => !(j.id === jobId && j.orgId === orgId));
+      if (state.jobs.length === before) return false;
+      state.applications = state.applications.filter((a) => a.jobId !== jobId);
+      state.clarifications = state.clarifications.filter((c) => c.jobId !== jobId);
+      state.interviews = state.interviews.filter((i) => i.jobId !== jobId);
+      state.candidateInvitations = state.candidateInvitations.filter((i) => i.jobId !== jobId);
+      commit();
+      return true;
+    },
 
     async getCandidate(candidateId) {
       return db().candidates.find((c) => c.id === candidateId) ?? null;
@@ -56,13 +68,9 @@ export function createDemoHiringRepo(): HiringRepo {
       return candidate;
     },
     async listDiscoverableCandidates(opts) {
-      return db().candidates.filter(
-        (c) =>
-          c.marketplace.discoverable &&
-          !c.marketplace.paused &&
-          !c.applicantOnly &&
-          !c.marketplace.hiddenOrgIds.includes(opts.viewerOrgId),
-      ).slice(0, opts.limit ?? 500);
+      return db()
+        .candidates.filter((c) => c.marketplace.discoverable && !c.marketplace.paused && !c.applicantOnly && !c.marketplace.hiddenOrgIds.includes(opts.viewerOrgId))
+        .slice(0, opts.limit ?? 500);
     },
 
     async getApplication(orgId, applicationId) {
@@ -82,9 +90,7 @@ export function createDemoHiringRepo(): HiringRepo {
     },
     async insertApplication(application) {
       const state = db();
-      const existing = state.applications.find(
-        (a) => a.jobId === application.jobId && a.candidateId === application.candidateId,
-      );
+      const existing = state.applications.find((a) => a.jobId === application.jobId && a.candidateId === application.candidateId);
       if (existing) return { application: existing, created: false };
       state.applications.unshift(application);
       commit([application.jobId]);
@@ -117,11 +123,7 @@ export function createDemoHiringRepo(): HiringRepo {
     async insertClarification(request) {
       const state = db();
       const existing = state.clarifications.find(
-        (c) =>
-          c.applicationId === request.applicationId &&
-          c.requirementId === request.requirementId &&
-          c.attribute === request.attribute &&
-          c.status === "pending",
+        (c) => c.applicationId === request.applicationId && c.requirementId === request.requirementId && c.attribute === request.attribute && c.status === "pending",
       );
       if (existing) return { request: existing, created: false };
       state.clarifications.unshift(request);
@@ -203,9 +205,7 @@ export function createDemoHiringRepo(): HiringRepo {
     },
     async insertInvitation(invitation) {
       const state = db();
-      const existing = state.candidateInvitations.find(
-        (i) => i.jobId === invitation.jobId && i.candidateId === invitation.candidateId,
-      );
+      const existing = state.candidateInvitations.find((i) => i.jobId === invitation.jobId && i.candidateId === invitation.candidateId);
       if (existing) return { invitation: existing, created: false };
       state.candidateInvitations.unshift(invitation);
       commit();

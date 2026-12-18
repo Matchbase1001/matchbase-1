@@ -1,4 +1,5 @@
 import "server-only";
+import { currentBearer, isRevokedDemoToken } from "@/server/auth/bearer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -14,14 +15,7 @@ import type { Permission } from "./permissions";
 import { previewHostsGoogle } from "@/server/auth/oidc";
 import { portalHome } from "@/server/auth/portal-admin";
 import { isSolePortalEmail } from "@/server/auth/supabase-oauth";
-import {
-  loadSupabaseCandidate,
-  loadSupabaseEmployerMemberships,
-  loadSupabaseSessionUser,
-  signOutSupabaseAuth,
-  supabaseUserHasEmployment,
-  supabaseUserHasOrgMembership,
-} from "./supabase-context";
+import { loadSupabaseCandidate, loadSupabaseEmployerMemberships, loadSupabaseSessionUser, signOutSupabaseAuth, supabaseUserHasEmployment, supabaseUserHasOrgMembership } from "./supabase-context";
 
 /**
  * Session handling:
@@ -66,6 +60,12 @@ export function decodeSession(token: string | undefined): SessionPayload | null 
   }
 }
 
+/** A signed demo-mode session token for the mobile API (7 days). Live mode uses Supabase access tokens instead. */
+export function issueDemoSessionToken(userId: string, orgId?: string): { token: string; expiresAt: string } {
+  const exp = Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS;
+  return { token: encodeSession({ uid: userId, org: orgId, exp, at: Math.floor(Date.now() / 1000) }), expiresAt: new Date(exp * 1000).toISOString() };
+}
+
 /** Starts a session after sign-in. `keepAuthTime` is for switching organisation, which isn't a fresh sign-in. */
 export async function startSession(userId: string, orgId?: string, opts: { keepAuthTime?: boolean } = {}) {
   const jar = await cookies();
@@ -94,6 +94,17 @@ export async function endSession() {
 }
 
 export async function getSessionUser(): Promise<{ user: User; activeOrgId?: string; authTime?: number } | null> {
+  const bearer = currentBearer();
+  if (bearer) {
+    if (!bearer.token) return null;
+    if (dataMode() === "supabase") {
+      const session = await loadSupabaseSessionUser();
+      return session ? { user: session.user, activeOrgId: bearer.orgId, authTime: session.authTime } : null;
+    }
+    const payload = isRevokedDemoToken(bearer.token) ? null : decodeSession(bearer.token);
+    const user = payload ? db().users.find((u) => u.id === payload.uid) : undefined;
+    return user ? { user, activeOrgId: bearer.orgId ?? payload!.org, authTime: payload!.at } : null;
+  }
   if (dataMode() === "supabase") {
     const session = await loadSupabaseSessionUser();
     if (!session) return null;

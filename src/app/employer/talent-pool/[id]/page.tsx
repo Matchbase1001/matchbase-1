@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,6 +23,7 @@ import { evaluateOptions } from "@/server/services/matching";
 export const metadata: Metadata = { title: "Candidate preview" };
 
 export default async function TalentPreviewPage({ params, searchParams }: PageProps<"/employer/talent-pool/[id]">) {
+  if (isLiveData()) return <LiveUnavailable feature="Talent pools" backHref="/employer/dashboard" backLabel="Go back" />;
   const { id } = await params;
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);

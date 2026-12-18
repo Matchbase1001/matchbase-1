@@ -18,6 +18,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     ".data/**",
+    // The Expo app has its own lint config.
+    "mobile/**",
     "playwright-report/**",
     "test-results/**",
   ]),

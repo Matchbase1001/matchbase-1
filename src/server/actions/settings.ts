@@ -6,6 +6,22 @@ import { env } from "@/config/env";
 import type { PipelineStage, Workplace } from "@/lib/domain/types";
 import { requireEmployer } from "@/server/auth/session";
 import { commit, db, resetDemoState } from "@/server/demo/store";
+import { dataMode } from "@/server/db/mode";
+import { StorageError } from "@/server/db/errors";
+import { userClient } from "@/server/supabase/clients";
+import type { EmployerContext } from "@/server/auth/session";
+
+const isLive = () => dataMode() !== "demo";
+
+/** The organisation to edit: the stored demo record, or a copy of the signed-in member's live organisation. */
+function editableOrg(ctx: EmployerContext) {
+  return isLive() ? structuredClone(ctx.org) : db().organisations.find((o) => o.id === ctx.org.id)!;
+}
+
+async function liveWrite(what: string, op: PromiseLike<{ error: { message: string } | null }>) {
+  const { error } = await op;
+  if (error) throw new StorageError(`Could not ${what}: ${error.message}`, "unavailable");
+}
 import { audit } from "@/server/services/audit";
 import { SUPPORTED_CURRENCIES } from "@/lib/domain/currencies";
 import { newId } from "@/server/util/ids";
@@ -26,7 +42,7 @@ export async function updateOrgSettings(input: OrgSettingsInput): Promise<Action
   return run(async () => {
     const ctx = await requireEmployer("settings:manage");
     const data = SettingsInput.parse(input);
-    const org = db().organisations.find((o) => o.id === ctx.org.id)!;
+    const org = editableOrg(ctx);
     const known = new Set(org.settings.pipelineStages.map((s) => s.id));
     const sensitive = new Set(data.sensitiveStages.filter((s) => known.has(s as PipelineStage)));
     // Offer and hired always need recruiter-level permission.
@@ -47,8 +63,9 @@ export async function updateOrgSettings(input: OrgSettingsInput): Promise<Action
     org.settings.clarificationResponseDays = data.clarificationResponseDays;
     org.settings.pipelineStages = org.settings.pipelineStages.map((s) => ({ ...s, sensitive: sensitive.has(s.id) }));
 
+    if (isLive()) await liveWrite("save settings", (await userClient()).from("organisations").update({ name: org.name, settings: org.settings }).eq("id", org.id));
+    else commit();
     audit({ orgId: org.id, actorId: ctx.user.id, action: "org.settings_updated", targetType: "organisation", targetId: org.id, detail: changes.join(", ") || "pipeline permissions" });
-    commit();
     revalidatePath("/employer", "layout");
     return undefined;
   });
@@ -73,15 +90,21 @@ export async function createOrgWorkplace(input: { label: string }): Promise<Acti
   return run(async () => {
     const ctx = await requireEmployer("settings:manage");
     const label = WorkplaceLabel.parse(input.label);
-    const org = db().organisations.find((o) => o.id === ctx.org.id)!;
+    const org = editableOrg(ctx);
     org.workplaces ??= [];
     if (org.workplaces.some((w) => w.label.toLowerCase() === label.toLowerCase())) {
       throw new UserFacingError("A location with that name already exists.");
     }
-    const workplace: Workplace = { id: newId("wp"), label };
-    org.workplaces.push(workplace);
+    let workplace: Workplace = { id: newId("wp"), label };
+    if (isLive()) {
+      const { data, error } = await (await userClient()).from("org_workplaces").insert({ org_id: org.id, label }).select("id, label").single();
+      if (error) throw new StorageError(`Could not add the location: ${error.message}`, "unavailable");
+      workplace = { id: String(data.id), label: String(data.label) };
+    } else {
+      org.workplaces.push(workplace);
+      commit();
+    }
     audit({ orgId: org.id, actorId: ctx.user.id, action: "org.workplace_created", targetType: "organisation", targetId: org.id, detail: label });
-    commit();
     revalidatePath("/employer", "layout");
     revalidatePath("/employer/details");
     revalidatePath("/employer/employees");
@@ -95,15 +118,16 @@ export async function updateOrgWorkplace(input: { id: string; label: string }): 
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("settings:manage");
     const label = WorkplaceLabel.parse(input.label);
-    const org = db().organisations.find((o) => o.id === ctx.org.id)!;
+    const org = editableOrg(ctx);
     const wp = (org.workplaces ?? []).find((w) => w.id === input.id);
     if (!wp) throw new UserFacingError("Location not found.");
     if ((org.workplaces ?? []).some((w) => w.id !== input.id && w.label.toLowerCase() === label.toLowerCase())) {
       throw new UserFacingError("A location with that name already exists.");
     }
     wp.label = label;
+    if (isLive()) await liveWrite("rename the location", (await userClient()).from("org_workplaces").update({ label }).eq("id", wp.id).eq("org_id", org.id));
+    else commit();
     audit({ orgId: org.id, actorId: ctx.user.id, action: "org.workplace_updated", targetType: "organisation", targetId: org.id, detail: `${input.id} → ${label}` });
-    commit();
     revalidatePath("/employer", "layout");
     revalidatePath("/employer/details");
     revalidatePath("/employer/employees");

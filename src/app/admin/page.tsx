@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
@@ -20,6 +21,7 @@ export const metadata: Metadata = { title: "Platform overview" };
  * time-limited support session, which isn't implemented in this build.
  */
 export default async function AdminPage() {
+  if (isLiveData()) return <LiveUnavailable feature="The platform overview" backHref="/admin-portal" backLabel="Open the admin portal" />;
   await requirePlatformAdmin();
   const state = db();
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
@@ -69,11 +71,27 @@ export default async function AdminPage() {
           <CardTitle>Matchbase Premium</CardTitle>
           <CardDescription>Counts only. Candidate names are not shown.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-4 text-sm">
-          <p><span className="text-muted-foreground">Active</span><br />{premium.active}</p>
-          <p><span className="text-muted-foreground">Cancelled or expired</span><br />{premium.canceled}</p>
-          <p><span className="text-muted-foreground">Past due</span><br />{premium.pastDue}</p>
-          <p><span className="text-muted-foreground">Open invoices</span><br />{premium.failedInvoices}</p>
+        <CardContent className="grid gap-3 text-sm sm:grid-cols-4">
+          <p>
+            <span className="text-muted-foreground">Active</span>
+            <br />
+            {premium.active}
+          </p>
+          <p>
+            <span className="text-muted-foreground">Cancelled or expired</span>
+            <br />
+            {premium.canceled}
+          </p>
+          <p>
+            <span className="text-muted-foreground">Past due</span>
+            <br />
+            {premium.pastDue}
+          </p>
+          <p>
+            <span className="text-muted-foreground">Open invoices</span>
+            <br />
+            {premium.failedInvoices}
+          </p>
         </CardContent>
       </Card>
 
@@ -112,7 +130,8 @@ export default async function AdminPage() {
                   <TD>
                     {sub ? (
                       <Badge tone={sub.status === "active" ? "positive" : sub.status === "past_due" ? "warning" : "neutral"}>
-                        {sub.status.replace("_", " ")}{sub.provider === "stripe" ? " · Stripe" : ""}
+                        {sub.status.replace("_", " ")}
+                        {sub.provider === "stripe" ? " · Stripe" : ""}
                       </Badge>
                     ) : (
                       <Badge>none</Badge>

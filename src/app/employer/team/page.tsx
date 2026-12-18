@@ -11,11 +11,10 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { describeLocations, resolveAccess } from "@/lib/access/member-access";
 import { formatDate, relativeTime } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
-import { dataMode, getHiringRepo } from "@/server/db";
-import { db } from "@/server/demo/store";
-import { userName } from "@/server/queries/employer";
+import { dataMode } from "@/server/db/mode";
+import { loadTeam } from "@/server/db/team-store";
+import { listOrgJobs } from "@/server/queries/hiring-data";
 import { locationOptions, orgPermissionSets, toSetOption } from "@/server/queries/team";
-import { LOCATION_PRESETS } from "@/lib/jobs/details";
 
 export const metadata: Metadata = { title: "Team" };
 
@@ -23,24 +22,19 @@ export default async function TeamPage() {
   const ctx = await requireEmployer();
   const blocked = await sensitiveAreaBlock(ctx, "team", "Only people whose permission set includes managing the team can view and change team access.");
   if (blocked) return blocked;
-  const live = dataMode() === "supabase";
-  const state = live ? null : db();
-  const sets = live ? [] : orgPermissionSets(ctx.org.id);
-  const members = live
-    ? ctx.memberships.filter((row) => row.org.id === ctx.org.id).map((row) => row.member)
-    : state!.members.filter((m) => m.orgId === ctx.org.id);
-  const invitations = live ? [] : state!.orgInvitations.filter((i) => i.orgId === ctx.org.id && i.status === "pending");
-  const jobRows = live ? await getHiringRepo().listJobs(ctx.org.id) : state!.jobs.filter((j) => j.orgId === ctx.org.id);
-  const jobTitle = new Map(jobRows.map((j) => [j.id, j.title]));
-  const people = live
-    ? new Map([[ctx.user.id, { name: ctx.user.name, email: ctx.user.email }]])
-    : new Map(state!.users.map((user) => [user.id, { name: user.name, email: user.email }]));
+  const team = await loadTeam(ctx.org.id);
+  const orgJobs = await listOrgJobs(ctx);
+  const sets = dataMode() === "demo" ? orgPermissionSets(ctx.org.id) : team.permissionSets;
+  const members = team.members;
+  const invitations = team.invitations;
+  const jobTitle = new Map(orgJobs.map((j) => [j.id, j.title]));
+  const userName = (id: string) => team.people.get(id)?.name ?? "Team member";
   const seatLimit = ctx.plan.limits.seats;
   const options = {
     sets: sets.map(toSetOption),
     canAssignOwner: ctx.access.isOwner,
-    jobs: jobRows.filter((j) => j.status !== "closed").map((j) => ({ id: j.id, title: j.title })),
-    locations: live ? LOCATION_PRESETS.map((place) => place.city) : locationOptions(ctx.org.id),
+    jobs: orgJobs.filter((j) => j.status !== "closed").map((j) => ({ id: j.id, title: j.title })),
+    locations: locationOptions(ctx.org.id, dataMode() === "demo" ? undefined : { jobs: orgJobs, members }),
     canAssignLocations: ctx.can("locations:assign"),
     myLocations: ctx.access.locations,
   };
@@ -76,9 +70,9 @@ export default async function TeamPage() {
             </THead>
             <TBody>
               {members.map((m) => {
-                const user = people.get(m.userId);
+                const user = team.people.get(m.userId);
                 const name = user?.name ?? "Unknown";
-                const access = resolveAccess(m, sets);
+                const access = resolveAccess(m, team.permissionSets);
                 const isSelf = m.userId === ctx.user.id;
                 const manageable = (m.role !== "owner" || ctx.access.isOwner) && (ctx.access.isOwner || !access.permissions.includes("billing:manage"));
                 return (

@@ -6,22 +6,22 @@ import { EmptyState } from "@/components/ui/misc";
 import { CANDIDATE_STAGE } from "@/lib/domain/labels";
 import { formatDate, isPast } from "@/lib/utils";
 import { APPLICANT_STATUS_PURPOSE, verifyToken } from "@/server/auth/tokens";
-import { db } from "@/server/demo/store";
+import { loadStatusLink } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "Application status", robots: { index: false }, referrer: "no-referrer" };
 
 export default async function StatusPage({ params }: PageProps<"/status/[token]">) {
   const { token } = await params;
   const appId = verifyToken(APPLICANT_STATUS_PURPOSE, token);
-  const state = db();
-  const app = appId ? state.applications.find((a) => a.id === appId) : undefined;
-  if (!app) {
+  const link = appId ? await loadStatusLink(appId) : null;
+  const app = link?.application;
+  if (!link || !app) {
     return <EmptyState title="This link is invalid or has expired" description="Status links are private and expire after 90 days. Contact the employer if you need help with your application." />;
   }
-  const job = state.jobs.find((j) => j.id === app.jobId)!;
-  const org = state.organisations.find((o) => o.id === app.orgId)!;
+  const job = { title: link.jobTitle };
+  const org = { name: link.orgName };
   const stage = CANDIDATE_STAGE[app.stage];
-  const clars = state.clarifications.filter((c) => c.applicationId === app.id);
+  const clars = link.clarifications;
   const pending = clars.filter((c) => c.status === "pending");
   const answered = clars.filter((c) => c.status === "answered");
 

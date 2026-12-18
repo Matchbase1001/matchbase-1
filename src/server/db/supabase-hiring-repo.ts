@@ -1,17 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type {
-  Application,
-  Candidate,
-  CandidateInvitation,
-  ClarificationRequest,
-  Interview,
-  InterviewFeedback,
-  Job,
-  RecruiterNote,
-  StageChange,
-  TalentPool,
-} from "@/lib/domain/types";
+import type { Application, Candidate, CandidateInvitation, ClarificationRequest, Interview, InterviewFeedback, Job, RecruiterNote, StageChange, TalentPool } from "@/lib/domain/types";
 import {
   applicationCoreToRow,
   candidateToRow,
@@ -58,16 +47,9 @@ async function client(): Promise<SupabaseClient> {
 async function hydrateApplication(sb: SupabaseClient, row: Record<string, unknown>): Promise<Application> {
   const id = String(row.id);
   const [{ data: stages }, { data: notes }, { data: docs }] = await Promise.all([
-    sb
-      .from("application_stage_changes")
-      .select("from_stage, to_stage, by, note, at")
-      .eq("application_id", id)
-      .order("at", { ascending: true }),
+    sb.from("application_stage_changes").select("from_stage, to_stage, by, note, at").eq("application_id", id).order("at", { ascending: true }),
     sb.from("application_notes").select("id, author_id, body, at").eq("application_id", id).order("at", { ascending: false }),
-    sb
-      .from("application_documents")
-      .select("id, kind, file_name, mime_type, size_bytes, storage_key, uploaded_at")
-      .eq("application_id", id),
+    sb.from("application_documents").select("id, kind, file_name, mime_type, size_bytes, storage_key, uploaded_at").eq("application_id", id),
   ]);
 
   const stageHistory: StageChange[] = (stages ?? []).map((s) => ({
@@ -97,14 +79,9 @@ async function hydrateApplication(sb: SupabaseClient, row: Record<string, unknow
 
 async function syncApplicationChildren(sb: SupabaseClient, app: Application): Promise<void> {
   // Stage history: append missing rows only (append-only table).
-  const { data: existingStages, error: stErr } = await sb
-    .from("application_stage_changes")
-    .select("from_stage, to_stage, at, note")
-    .eq("application_id", app.id);
+  const { data: existingStages, error: stErr } = await sb.from("application_stage_changes").select("from_stage, to_stage, at, note").eq("application_id", app.id);
   if (stErr) throwFromPostgrest(stErr, "list application_stage_changes");
-  const existingKeys = new Set(
-    (existingStages ?? []).map((s) => `${s.from_stage ?? "null"}|${s.to_stage}|${s.at}|${s.note ?? ""}`),
-  );
+  const existingKeys = new Set((existingStages ?? []).map((s) => `${s.from_stage ?? "null"}|${s.to_stage}|${s.at}|${s.note ?? ""}`));
   for (const h of app.stageHistory) {
     const key = `${h.from ?? "null"}|${h.to}|${h.at}|${h.note ?? ""}`;
     if (existingKeys.has(key)) continue;
@@ -155,11 +132,7 @@ async function syncApplicationChildren(sb: SupabaseClient, app: Application): Pr
 }
 
 async function hydrateInterview(sb: SupabaseClient, row: Record<string, unknown>): Promise<Interview> {
-  const { data, error } = await sb
-    .from("interview_feedback")
-    .select("id, author_id, recommendation, notes, at")
-    .eq("interview_id", String(row.id))
-    .order("at", { ascending: true });
+  const { data, error } = await sb.from("interview_feedback").select("id, author_id, recommendation, notes, at").eq("interview_id", String(row.id)).order("at", { ascending: true });
   if (error) throwFromPostgrest(error, "list interview_feedback");
   const feedback: InterviewFeedback[] = (data ?? []).map((f) => ({
     id: String(f.id),
@@ -214,9 +187,26 @@ export function createSupabaseHiringRepo(): HiringRepo {
     },
     async upsertJob(job) {
       const sb = await client();
-      const { data, error } = await sb.from("jobs").upsert(jobToRow(job), { onConflict: "id" }).select("*").single();
-      if (error) throwFromPostgrest(error, "upsert job");
+      const row = jobToRow(job);
+      const { data: existing, error: findErr } = await sb.from("jobs").select("id").eq("id", job.id).maybeSingle();
+      if (findErr) throwFromPostgrest(findErr, "find job");
+      if (!existing) {
+        const { data, error } = await sb.from("jobs").insert(row).select("*").single();
+        if (error) throwFromPostgrest(error, "insert job");
+        return mapJobRow(data as Record<string, unknown>);
+      }
+      // Identity and version columns are never updated by employers: org_id cannot move,
+      // and a database trigger bumps requirements_version when requirements change.
+      const { id: _id, org_id: _org, created_at: _created, requirements_version: _version, ...patch } = row;
+      const { data, error } = await sb.from("jobs").update(patch).eq("id", job.id).select("*").single();
+      if (error) throwFromPostgrest(error, "update job");
       return mapJobRow(data as Record<string, unknown>);
+    },
+    async deleteJob(orgId, jobId) {
+      const sb = await client();
+      const { data, error } = await sb.from("jobs").delete().eq("id", jobId).eq("org_id", orgId).select("id");
+      if (error) throwFromPostgrest(error, "delete job");
+      return (data ?? []).length > 0;
     },
 
     async getCandidate(candidateId) {
@@ -253,9 +243,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
         .eq("applicant_only", false)
         .limit(opts.limit ?? 500);
       if (error) throwFromPostgrest(error, "list discoverable candidates");
-      return (data ?? [])
-        .map((r) => mapCandidateRow(r as Record<string, unknown>))
-        .filter((c) => !c.marketplace.hiddenOrgIds.includes(opts.viewerOrgId));
+      return (data ?? []).map((r) => mapCandidateRow(r as Record<string, unknown>)).filter((c) => !c.marketplace.hiddenOrgIds.includes(opts.viewerOrgId));
     },
 
     async getApplication(orgId, applicationId) {
@@ -285,24 +273,14 @@ export function createSupabaseHiringRepo(): HiringRepo {
     },
     async insertApplication(application) {
       const sb = await client();
-      const { data: existing } = await sb
-        .from("applications")
-        .select("*")
-        .eq("job_id", application.jobId)
-        .eq("candidate_id", application.candidateId)
-        .maybeSingle();
+      const { data: existing } = await sb.from("applications").select("*").eq("job_id", application.jobId).eq("candidate_id", application.candidateId).maybeSingle();
       if (existing) {
         return { application: await hydrateApplication(sb, existing as Record<string, unknown>), created: false };
       }
       const { data, error } = await sb.from("applications").insert(applicationCoreToRow(application)).select("*").single();
       if (error) {
         if (error.code === "23505") {
-          const { data: again } = await sb
-            .from("applications")
-            .select("*")
-            .eq("job_id", application.jobId)
-            .eq("candidate_id", application.candidateId)
-            .maybeSingle();
+          const { data: again } = await sb.from("applications").select("*").eq("job_id", application.jobId).eq("candidate_id", application.candidateId).maybeSingle();
           if (again) return { application: await hydrateApplication(sb, again as Record<string, unknown>), created: false };
         }
         throwFromPostgrest(error, "insert application");
@@ -312,11 +290,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
     },
     async upsertApplication(application) {
       const sb = await client();
-      const { data, error } = await sb
-        .from("applications")
-        .upsert(applicationCoreToRow(application), { onConflict: "id" })
-        .select("*")
-        .single();
+      const { data, error } = await sb.from("applications").upsert(applicationCoreToRow(application), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert application");
       await syncApplicationChildren(sb, application);
       return hydrateApplication(sb, data as Record<string, unknown>);
@@ -377,11 +351,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
     },
     async upsertClarification(request) {
       const sb = await client();
-      const { data, error } = await sb
-        .from("clarification_requests")
-        .upsert(clarificationToRow(request), { onConflict: "id" })
-        .select("*")
-        .single();
+      const { data, error } = await sb.from("clarification_requests").upsert(clarificationToRow(request), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert clarification");
       return mapClarificationRow(data as Record<string, unknown>);
     },
@@ -527,22 +497,12 @@ export function createSupabaseHiringRepo(): HiringRepo {
     },
     async insertInvitation(invitation) {
       const sb = await client();
-      const { data: existing } = await sb
-        .from("candidate_invitations")
-        .select("*")
-        .eq("job_id", invitation.jobId)
-        .eq("candidate_id", invitation.candidateId)
-        .maybeSingle();
+      const { data: existing } = await sb.from("candidate_invitations").select("*").eq("job_id", invitation.jobId).eq("candidate_id", invitation.candidateId).maybeSingle();
       if (existing) return { invitation: mapInvitationRow(existing as Record<string, unknown>), created: false };
       const { data, error } = await sb.from("candidate_invitations").insert(invitationToRow(invitation)).select("*").single();
       if (error) {
         if (error.code === "23505") {
-          const { data: again } = await sb
-            .from("candidate_invitations")
-            .select("*")
-            .eq("job_id", invitation.jobId)
-            .eq("candidate_id", invitation.candidateId)
-            .maybeSingle();
+          const { data: again } = await sb.from("candidate_invitations").select("*").eq("job_id", invitation.jobId).eq("candidate_id", invitation.candidateId).maybeSingle();
           if (again) return { invitation: mapInvitationRow(again as Record<string, unknown>), created: false };
         }
         throwFromPostgrest(error, "insert invitation");
@@ -551,11 +511,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
     },
     async upsertInvitation(invitation) {
       const sb = await client();
-      const { data, error } = await sb
-        .from("candidate_invitations")
-        .upsert(invitationToRow(invitation), { onConflict: "id" })
-        .select("*")
-        .single();
+      const { data, error } = await sb.from("candidate_invitations").upsert(invitationToRow(invitation), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert invitation");
       return mapInvitationRow(data as Record<string, unknown>);
     },
@@ -564,12 +520,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
       // Signup runs signed out. The anon role cannot read organisations, so this
       // existence check uses the service role and returns only a boolean.
       const sb = serviceClient();
-      let q = sb
-        .from("organisations")
-        .select("id")
-        .eq("abn", abn)
-        .eq("verification_status", "business_verified")
-        .limit(2);
+      let q = sb.from("organisations").select("id").eq("abn", abn).eq("verification_status", "business_verified").limit(2);
       if (exceptOrgId) q = q.neq("id", exceptOrgId);
       const { data, error } = await q;
       if (error) throwFromPostgrest(error, "check ABN exclusivity");

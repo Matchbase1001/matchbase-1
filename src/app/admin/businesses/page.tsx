@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BusinessReviewActions } from "@/components/admin/business-review-dialog";
@@ -26,10 +27,11 @@ const QUEUE_ORDER: VerificationStatus[] = ["pending_review", "restricted", "unve
 const ABR_RESULT_LABEL = { active: "Active ABN", inactive: "ABN not active", not_found: "ABN not found", unavailable: "ABR unavailable" } as const;
 
 export default async function BusinessReviewsPage({ searchParams }: PageProps<"/admin/businesses">) {
+  if (isLiveData()) return <LiveUnavailable feature="Business review" backHref="/admin" backLabel="Go back" />;
   await requirePlatformAdmin();
   const sp = await searchParams;
   const filter: FilterKey = sp.status === "checked" || sp.status === "verified" ? sp.status : "review";
-  const query = (Array.isArray(sp.q) ? sp.q[0] : sp.q ?? "").trim().toLowerCase();
+  const query = (Array.isArray(sp.q) ? sp.q[0] : (sp.q ?? "")).trim().toLowerCase();
   const state = db();
 
   const counts = Object.fromEntries(
@@ -188,14 +190,14 @@ export default async function BusinessReviewsPage({ searchParams }: PageProps<"/
                       ) : null}
                       {v?.submissions?.length ? (
                         <div className="text-sm">
-                          <p className="font-medium">Evidence ({v.submissions.length} submission{v.submissions.length === 1 ? "" : "s"})</p>
+                          <p className="font-medium">
+                            Evidence ({v.submissions.length} submission{v.submissions.length === 1 ? "" : "s"})
+                          </p>
                           <ul className="mt-1 space-y-1 text-muted-foreground">
                             {v.submissions.slice(-3).map((s) => (
                               <li key={s.id}>
                                 {s.method.replaceAll("_", " ")} · {formatDate(s.submittedAt)}
-                                {s.evidence.length
-                                  ? ` · ${s.evidence.map((e) => e.fileName).join(", ")}`
-                                  : ""}
+                                {s.evidence.length ? ` · ${s.evidence.map((e) => e.fileName).join(", ")}` : ""}
                               </li>
                             ))}
                           </ul>

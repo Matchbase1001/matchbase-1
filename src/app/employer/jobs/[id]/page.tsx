@@ -19,18 +19,21 @@ import { Avatar } from "@/components/ui/misc";
 import { CRITERION_TYPE_LABELS, SOURCE_CHANNEL_LABELS } from "@/lib/domain/labels";
 import { requirementPressure } from "@/lib/simulator/simulate";
 import { formatDate, formatDateTime, formatNumber, pct } from "@/lib/utils";
-import { assertJobAccess, requireEmployer } from "@/server/auth/session";
+import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadJobWorkspace } from "@/server/queries/hiring-data";
 import { HiringPipelineCard } from "@/components/jobs/hiring-pipeline";
 import { matchHighlights } from "@/lib/matching/highlights";
 import { screenApplicants } from "@/lib/matching/screen";
-import { getJobMatches, outcomeCounts } from "@/server/services/matching";
+import { outcomeCounts } from "@/server/services/matching";
 import { PIPELINE_STAGES } from "@/server/queries/applications";
 import { hiringProgress } from "@/server/queries/hiring-progress";
 import { userName } from "@/server/queries/employer";
 
 export async function generateMetadata({ params }: PageProps<"/employer/jobs/[id]">): Promise<Metadata> {
   const { id } = await params;
+  if (dataMode() !== "demo") return { title: "Job" };
   return { title: db().jobs.find((j) => j.id === id)?.title ?? "Job" };
 }
 
@@ -39,12 +42,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   const sp = await searchParams;
   const tab = typeof sp.tab === "string" ? sp.tab : "overview";
   const ctx = await requireEmployer();
-  const state = db();
-  const job = assertJobAccess(
-    ctx,
-    state.jobs.find((j) => j.id === id),
-  );
-  const matches = getJobMatches(job);
+  const workspace = await loadJobWorkspace(ctx, id);
+  const { job, matches } = workspace;
   const counts = outcomeCounts(matches.values());
   const jobCtx = {
     ...jobPayBasis(job),
@@ -63,7 +62,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   }
 
   if (tab === "import") {
-    const imports = state.importJobs.filter((i) => i.jobId === job.id);
+    const imports = workspace.importJobs;
     return (
       <div className="space-y-6">
         <CsvImport jobId={job.id} canImport={ctx.can("import:run") && ctx.hasFeature("csv_import")} />
@@ -158,7 +157,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   }
 
   if (tab === "runs") {
-    const runs = state.matchingRuns.filter((r) => r.jobId === job.id).slice(0, 50);
+    const runs = workspace.matchingRuns.slice(0, 50);
     return (
       <Card>
         <CardHeader>
@@ -214,11 +213,11 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
   }
 
   // Overview
-  const apps = state.applications.filter((a) => a.jobId === job.id);
-  const byCand = new Map(state.candidates.map((c) => [c.id, c]));
+  const apps = workspace.applications;
+  const byCand = new Map(workspace.candidates.map((c) => [c.id, c]));
   const funnel = screenApplicants({
     requirements: job.requirements,
-    skippedDuplicates: state.importJobs.filter((i) => i.jobId === job.id).reduce((n, i) => n + i.duplicateRows, 0),
+    skippedDuplicates: workspace.importJobs.reduce((n, i) => n + i.duplicateRows, 0),
     applicants: apps.flatMap((a) => {
       const c = byCand.get(a.candidateId);
       if (!c) return [];
@@ -232,10 +231,10 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
     .map((row) => ({ app: byApp.get(row.applicationId)!, m: matches.get(row.applicationId)!, rank: row.rank }))
     .filter((x) => x.app && x.m);
   const pressure = requirementPressure(job.requirements, matches.values());
-  const pending = state.clarifications.filter((c) => c.jobId === job.id && c.status === "pending").length;
+  const pending = workspace.clarifications.filter((c) => c.status === "pending").length;
   const sources = new Map<string, number>();
   for (const a of apps) sources.set(a.source, (sources.get(a.source) ?? 0) + 1);
-  const progress = hiringProgress(job);
+  const progress = hiringProgress(job, undefined, workspace);
   return (
     <div className="space-y-6">
       {sp.published === "1" && job.status !== "draft" && job.slug ? (
@@ -302,9 +301,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
               </CardTitle>
               <CardDescription>
                 Role-fit applicants still before interview or offer, ranked by preference alignment. People already at interview/offer are counted separately — not labelled ready.
-                {funnel.readyPool > top.length
-                  ? ` Showing ${formatNumber(top.length)} of ${formatNumber(funnel.readyPool)}.`
-                  : null}
+                {funnel.readyPool > top.length ? ` Showing ${formatNumber(top.length)} of ${formatNumber(funnel.readyPool)}.` : null}
               </CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm">
@@ -317,8 +314,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
             {top.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No applicants ready for interview consideration yet
-                {funnel.alreadyAdvanced > 0 ? ` (${formatNumber(funnel.alreadyAdvanced)} already at interview, offer, or later).` : "."} Unknown work rights or
-                availability stay in the funnel until confirmed — missing information is not a rejection.
+                {funnel.alreadyAdvanced > 0 ? ` (${formatNumber(funnel.alreadyAdvanced)} already at interview, offer, or later).` : "."} Unknown work rights or availability stay in the funnel until
+                confirmed — missing information is not a rejection.
               </p>
             ) : (
               <ul className="divide-y divide-border">

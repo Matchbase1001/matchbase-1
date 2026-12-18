@@ -2,18 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "@/config/env";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { db, resetDemoState } from "@/server/demo/store";
-import {
-  __resetWorkforceRepoCacheForTests,
-  dataMode,
-  getNotificationsRepo,
-} from "@/server/db";
-import {
-  emitNotification,
-  emitOrgMemberNotifications,
-  processDueNotificationOutbox,
-  recordAuditEvent,
-  resolveNotificationSource,
-} from "@/server/services/notifications";
+import { __resetWorkforceRepoCacheForTests, dataMode, getNotificationsRepo } from "@/server/db";
+import { emitNotification, emitOrgMemberNotifications, processDueNotificationOutbox, recordAuditEvent, resolveNotificationSource } from "@/server/services/notifications";
 import { processDueNotificationOutboxJobs } from "@/server/jobs/notification-outbox-runner";
 import { redactSecretsFromText } from "@/lib/vault/redact";
 import { swapSourceKey } from "@/lib/notifications/idempotency";
@@ -77,9 +67,7 @@ describe("durable notifications outbox", () => {
       body: "Update bank 062-000 12345678 please",
       idempotencyKey: "test.redact:1",
     });
-    const n = (await getNotificationsRepo().listNotificationsForUser(DEMO_IDS.maya)).find(
-      (x) => x.idempotencyKey === "test.redact:1",
-    );
+    const n = (await getNotificationsRepo().listNotificationsForUser(DEMO_IDS.maya)).find((x) => x.idempotencyKey === "test.redact:1");
     expect(n?.body).toContain("[redacted-sensitive]");
     expect(n?.body).not.toMatch(/12345678/);
   });
@@ -154,9 +142,7 @@ describe("durable notifications outbox", () => {
       },
     });
     expect(count).toBeGreaterThan(0);
-    const priya = (await getNotificationsRepo().listNotificationsForUser(DEMO_IDS.priya)).find((n) =>
-      n.idempotencyKey?.includes("payrun.finalised:test1"),
-    );
+    const priya = (await getNotificationsRepo().listNotificationsForUser(DEMO_IDS.priya)).find((n) => n.idempotencyKey?.includes("payrun.finalised:test1"));
     // If Priya lacks payroll:view she gets redacted; if she has it she gets full — either way no TFN digits.
     if (priya) {
       expect(priya.body === "Pay run ready (amounts hidden)" || priya.body.includes("12,345")).toBe(true);
@@ -225,24 +211,23 @@ describe("durable notifications outbox", () => {
     expect(result.claimed).toBeGreaterThanOrEqual(0);
   });
 
-  it("sync notify/audit throw under supabase (no silent demo fallback)", async () => {
+  it("sync notify throws and audit goes to the durable log under supabase (no silent demo fallback)", async () => {
+    const demoAuditCount = db().auditLogs.length;
     const previous = env.APP_DATA_MODE;
     (env as { APP_DATA_MODE: "demo" | "supabase" }).APP_DATA_MODE = "supabase";
     __resetWorkforceRepoCacheForTests();
     try {
       const { notify, audit } = await import("@/server/services/audit");
-      expect(() =>
-        notify({ userId: "usr_x", kind: "system", title: "t", body: "b" }),
-      ).toThrow(/emitNotification|forbidden/i);
-      expect(() =>
-        audit({ actorId: "usr_x", action: "x", targetType: "t", targetId: "1" }),
-      ).toThrow(/recordAuditEvent|forbidden/i);
+      expect(() => notify({ userId: "usr_x", kind: "system", title: "t", body: "b" })).toThrow(/emitNotification|forbidden/i);
+      // audit() hands the event to recordAuditEvent (audit_logs) instead of failing the caller.
+      expect(() => audit({ actorId: "usr_x", action: "x", targetType: "t", targetId: "1" })).not.toThrow();
       // Demo store itself is also forbidden.
       expect(() => db()).toThrow(/forbidden when APP_DATA_MODE=supabase/);
     } finally {
       (env as { APP_DATA_MODE: "demo" | "supabase" }).APP_DATA_MODE = previous;
       __resetWorkforceRepoCacheForTests();
     }
+    expect(db().auditLogs.length).toBe(demoAuditCount);
   });
 
   it("dataMode stays demo for these synthetic users", () => {

@@ -11,10 +11,8 @@ import { formatEmploymentTypes } from "@/lib/domain/labels";
 import type { JobStatus } from "@/lib/domain/types";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
-import { canSeeJob, requireEmployer, visibleJobs } from "@/server/auth/session";
-import { dataMode } from "@/server/db/mode";
-import { summariseJob } from "@/server/queries/employer";
-import { loadHiringBoard } from "@/server/queries/live-board";
+import { requireEmployer } from "@/server/auth/session";
+import { listOrgJobs, summariseJobs } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "Jobs" };
 
@@ -31,17 +29,18 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
   const sp = await searchParams;
   const status = (TABS.find((t) => t.value === sp.status)?.value ?? "all") as JobStatus | "all";
   const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
-  const board = dataMode() === "supabase" ? await loadHiringBoard(ctx.org.id) : undefined;
-  const all = (board ? board.jobs : visibleJobs(ctx)).filter((job) => canSeeJob(ctx, job));
+  const all = await listOrgJobs(ctx);
   const openCount = all.filter((j) => j.status === "open").length;
   const draftCount = all.filter((j) => j.status === "draft").length;
   const closedCount = all.filter((j) => j.status === "closed").length;
   const pausedCount = all.filter((j) => j.status === "paused").length;
-  const jobs = all
-    .filter((j) => status === "all" || j.status === status)
-    .filter((j) => !q || `${j.title} ${j.department} ${j.location.label} ${j.reference ?? ""}`.toLowerCase().includes(q))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((job) => summariseJob(job, board));
+  const jobs = await summariseJobs(
+    ctx,
+    all
+      .filter((j) => status === "all" || j.status === status)
+      .filter((j) => !q || `${j.title} ${j.department} ${j.location.label} ${j.reference ?? ""}`.toLowerCase().includes(q))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+  );
 
   return (
     <>
@@ -160,7 +159,10 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
                 {jobs.map(({ job, applications, counts, newLast7d }) => (
                   <tr key={job.id} className="border-b border-border last:border-0 hover:bg-surface-subtle">
                     <td className="px-4 py-3">
-                      <Link href={job.status === "draft" && ctx.can("jobs:edit") ? `/employer/jobs/new?draft=${job.id}` : `/employer/jobs/${job.id}`} className="font-medium hover:text-primary hover:underline">
+                      <Link
+                        href={job.status === "draft" && ctx.can("jobs:edit") ? `/employer/jobs/new?draft=${job.id}` : `/employer/jobs/${job.id}`}
+                        className="font-medium hover:text-primary hover:underline"
+                      >
                         {job.title}
                       </Link>
                       {job.status === "draft" && ctx.can("jobs:edit") ? (
@@ -200,7 +202,14 @@ export default async function JobsPage({ searchParams }: PageProps<"/employer/jo
                     <td className="px-3 py-3 text-right">
                       <div className="flex items-center justify-end gap-1">
                         {job.status !== "draft" && job.slug ? <ShareJobButton jobId={job.id} slug={job.slug} /> : null}
-                        <JobActions jobId={job.id} jobTitle={job.title} status={job.status} canEdit={ctx.can("jobs:edit")} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} />
+                        <JobActions
+                          jobId={job.id}
+                          jobTitle={job.title}
+                          status={job.status}
+                          canEdit={ctx.can("jobs:edit")}
+                          canPublish={ctx.can("jobs:publish")}
+                          publishBlocked={!canPublishPublicly(ctx.org)}
+                        />
                       </div>
                     </td>
                   </tr>

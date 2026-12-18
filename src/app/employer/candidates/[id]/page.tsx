@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { CalendarDays, FileText, MapPin, ShieldCheck } from "lucide-react";
 import { ApplicantContactInfo } from "@/components/applications/applicant-contact";
 import { CancelClarificationButton, ClarificationRequester, NoteComposer, OverrideDialog, StageControl } from "@/components/applications/review-actions";
@@ -23,16 +22,17 @@ import type { AvailabilitySlot, WeeklyAvailability } from "@/lib/domain/types";
 import { missingKey } from "@/lib/matching/evaluate";
 import { formatMoney } from "@/lib/matching/units";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/utils";
-import { assertJobAccess, requireEmployer } from "@/server/auth/session";
-import { getWorkforceRepo } from "@/server/db";
+import { requireEmployer } from "@/server/auth/session";
+import { dataMode, getWorkforceRepo } from "@/server/db";
+import { loadApplicationReview } from "@/server/queries/hiring-data";
+import { userName as demoUserName } from "@/server/queries/employer";
 import { db } from "@/server/demo/store";
 import { clarificationAllowance } from "@/server/services/clarifications";
-import { getMatch } from "@/server/services/matching";
-import { userName } from "@/server/queries/employer";
 import { resumeFor } from "@/server/queries/resume";
 
 export async function generateMetadata({ params }: PageProps<"/employer/candidates/[id]">): Promise<Metadata> {
   const { id } = await params;
+  if (dataMode() !== "demo") return { title: "Candidate" };
   const app = db().applications.find((a) => a.id === id);
   return { title: app ? (db().candidates.find((c) => c.id === app.candidateId)?.fullName ?? "Candidate") : "Candidate" };
 }
@@ -40,20 +40,14 @@ export async function generateMetadata({ params }: PageProps<"/employer/candidat
 export default async function CandidateReviewPage({ params }: PageProps<"/employer/candidates/[id]">) {
   const { id } = await params;
   const ctx = await requireEmployer("applications:view");
-  const state = db();
-  const app = state.applications.find((a) => a.id === id);
-  if (!app) notFound();
-  const job = assertJobAccess(
-    ctx,
-    state.jobs.find((j) => j.id === app.jobId),
-  );
-  const cand = state.candidates.find((c) => c.id === app.candidateId);
-  if (!cand) notFound();
-  const match = getMatch(job, app.id)!;
-  const clarifications = state.clarifications.filter((c) => c.applicationId === app.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const review = await loadApplicationReview(ctx, id);
+  const { application: app, job, candidate: cand, match } = review;
+  const clarifications = review.clarifications.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const asked = new Set(clarifications.filter((c) => c.status === "pending" || c.status === "answered").map((c) => missingKey(c)));
-  const otherApps = state.applications.filter((a) => a.candidateId === cand.id && a.orgId === ctx.org.id && a.id !== app.id);
-  const interviews = state.interviews.filter((i) => i.applicationId === app.id);
+  const memberNames = new Map(review.members.map((m) => [m.id, m.name]));
+  const userName = (userId: string) => (userId === "system" || userId === "autopilot" ? "Autopilot" : (memberNames.get(userId) ?? (dataMode() === "demo" ? demoUserName(userId) : "Team member")));
+  const otherApps = review.otherApplications;
+  const interviews = review.interviews;
   const av = app.facts.availability?.value.kind === "availability" ? (app.facts.availability.value.value as WeeklyAvailability) : undefined;
   const avFresh = app.facts.availability ? freshness(app.facts.availability.updatedAt, "availability") : null;
   const salary = app.facts.salary_expectation?.value.kind === "money" ? app.facts.salary_expectation.value.value : undefined;
@@ -64,7 +58,8 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
   const questionLabels = new Map(job.questions.map((q) => [q.id, q.label]));
   const resume = resumeFor(app, cand);
-  const existingInv = existingInvitationFor(state, ctx.org.id, cand.id);
+  // Employment invitations are still recorded by the demo store only.
+  const existingInv = dataMode() === "demo" ? existingInvitationFor(db(), ctx.org.id, cand.id) : undefined;
   const existingProp = existingInv ? { id: existingInv.id, status: effectiveInvitationStatus(existingInv), roleTitle: existingInv.roleTitle } : null;
   const canIssueOffers = ctx.can("offers:issue");
   const offers = canIssueOffers ? (await getWorkforceRepo().listOffers(ctx.org.id, { applicationId: app.id })).sort((a, b) => b.revision - a.revision) : [];
@@ -404,13 +399,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
                 </p>
               ))}
               {ctx.can("interviews:manage") && app.stage !== "closed" && app.stage !== "hired" ? (
-                <ScheduleInterviewDialog
-                  applicationId={app.id}
-                  candidateName={cand.fullName}
-                  timezone={ctx.org.settings.timezone}
-                  defaultInterviewer={ctx.user.id}
-                  members={state.members.filter((m) => m.orgId === ctx.org.id).map((m) => ({ id: m.userId, name: userName(m.userId) }))}
-                />
+                <ScheduleInterviewDialog applicationId={app.id} candidateName={cand.fullName} timezone={ctx.org.settings.timezone} defaultInterviewer={ctx.user.id} members={review.members} />
               ) : null}
             </CardContent>
           </Card>
@@ -463,12 +452,11 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
               </CardHeader>
               <CardContent>
                 <ul className="space-y-2 text-sm">
-                  {otherApps.map((o) => {
-                    const j = state.jobs.find((x) => x.id === o.jobId);
+                  {otherApps.map(({ application: o, jobTitle }) => {
                     return (
                       <li key={o.id} className="flex items-center justify-between gap-2">
                         <Link href={`/employer/candidates/${o.id}`} className="hover:text-primary hover:underline">
-                          {j?.title}
+                          {jobTitle}
                         </Link>
                         <StageBadge stage={o.stage} />
                       </li>

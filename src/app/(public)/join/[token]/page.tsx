@@ -8,17 +8,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ORG_ROLE_LABELS } from "@/lib/domain/labels";
 import { getSessionUser } from "@/server/auth/session";
 import { verifyToken } from "@/server/auth/tokens";
-import { db } from "@/server/demo/store";
-import { userName } from "@/server/queries/employer";
+import { dataMode } from "@/server/db/mode";
+import { findUserIdByEmail, getPendingInvitation } from "@/server/db/team-store";
 
 export const metadata: Metadata = { title: "Join your team", referrer: "no-referrer", robots: { index: false } };
 
 export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
   const { token } = await params;
   const id = verifyToken("org-invite", token);
-  const state = db();
-  const inv = id ? state.orgInvitations.find((i) => i.id === id && i.status === "pending") : undefined;
-  const org = inv ? state.organisations.find((o) => o.id === inv.orgId) : undefined;
+  const inv = id ? await getPendingInvitation(id) : null;
+  const org = inv ? { name: inv.orgName } : undefined;
 
   if (!inv || !org) {
     return (
@@ -33,10 +32,12 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
     );
   }
 
-  const accessName = inv.role === "owner" ? "account owner" : (state.permissionSets.find((s) => s.id === inv.permissionSetId)?.name ?? ORG_ROLE_LABELS[inv.role]);
+  const accessName = inv.role === "owner" ? "account owner" : (inv.accessName ?? ORG_ROLE_LABELS[inv.role]);
   const session = await getSessionUser();
-  const existing = state.users.some((u) => u.email.toLowerCase() === inv.email);
-  const mode = session ? (session.user.email.toLowerCase() === inv.email ? "accept" : "wrong_account") : existing ? "sign_in" : "create";
+  const existing = !!(await findUserIdByEmail(inv.email));
+  const live = dataMode() !== "demo";
+  // Live accounts are created through the normal signup (with email verification), then join here.
+  const mode = session ? (session.user.email.toLowerCase() === inv.email.toLowerCase() ? "accept" : "wrong_account") : existing || live ? "sign_in" : "create";
   const pending = mode === "create" ? await readPendingSignup() : null;
   const providerJoin = pending?.email === inv.email ? { label: PROVIDER_LABELS[pending.provider], name: pending.name ?? "" } : undefined;
   const joinPath = `/join/${token}`;
@@ -47,7 +48,7 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
         <CardHeader>
           <CardTitle>Join {org.name}</CardTitle>
           <CardDescription>
-            {userName(inv.invitedBy)} invited <span className="font-medium text-foreground">{inv.email}</span> to join with {accessName} access.
+            {inv.invitedByName} invited <span className="font-medium text-foreground">{inv.email}</span> to join with {accessName} access.
             {inv.passcodeHash ? " They'll give you your 4-digit personal passcode separately." : " You'll create a personal passcode the first time you open a protected area."}
           </CardDescription>
         </CardHeader>
@@ -55,10 +56,18 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
           {mode === "sign_in" ? (
             <div className="space-y-4">
               <p className="text-sm">
-                An account already exists for this email.{" "}
+                {existing ? "An account already exists for this email." : `Create a Matchbase account with ${inv.email}, then open this link again.`}{" "}
                 <Link href={`/employers/login?next=${encodeURIComponent(joinPath)}`} className="font-medium text-primary hover:underline">
                   Sign in to accept
                 </Link>
+                {existing ? null : (
+                  <>
+                    {" or "}
+                    <Link href={`/signup?next=${encodeURIComponent(joinPath)}`} className="font-medium text-primary hover:underline">
+                      create your account
+                    </Link>
+                  </>
+                )}
                 .
               </p>
               <OAuthButtons options={displayedSignInOptions()} next={joinPath} site="employer" />

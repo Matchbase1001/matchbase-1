@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { verificationStatus } from "@/lib/abn/legitimacy";
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const user = await requirePlatformAdmin();
   const beta = await isBetaMode();
-  const reviewCount = db().organisations.filter((o) => verificationStatus(o) === "pending_review").length;
+  const reviewCount = isLiveData() ? 0 : db().organisations.filter((o) => verificationStatus(o) === "pending_review").length;
   return (
     <div className="min-h-dvh bg-background">
       <header className="border-b border-border bg-surface">

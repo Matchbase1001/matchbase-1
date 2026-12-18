@@ -5,7 +5,7 @@ import { FreshnessBadge } from "@/components/matching/status";
 import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
 import { freshness } from "@/lib/domain/freshness";
 import { requireCandidate } from "@/server/auth/session";
-import { candidateApplications } from "@/server/queries/candidate";
+import { loadCandidateApplicationRows } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "Availability" };
 
@@ -13,16 +13,10 @@ export const metadata: Metadata = { title: "Availability" };
 export default async function AvailabilityPage() {
   const { candidate } = await requireCandidate();
   const avFresh = freshness(candidate.availabilityUpdatedAt, "availability");
-  const shareApps = candidateApplications(candidate)
-    .filter((a) => a.stage !== "closed" && a.stage !== "hired")
-    .map((a) => ({ id: a.id, label: `${a.jobTitle} · ${a.orgName}` }));
+  const shareApps = (await loadCandidateApplicationRows(candidate)).filter((a) => a.stage !== "closed" && a.stage !== "hired").map((a) => ({ id: a.id, label: `${a.jobTitle} · ${a.orgName}` }));
   return (
     <>
-      <PageHeader
-        eyebrow="Me"
-        title="When you can work"
-        description="Your general hours for job search and matching. Workplace rosters use a separate schedule."
-      />
+      <PageHeader eyebrow="Me" title="When you can work" description="Your general hours for job search and matching. Workplace rosters use a separate schedule." />
       <MeSectionSubnav className="lg:hidden" />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <FreshnessBadge status={avFresh.status} label={avFresh.label} />

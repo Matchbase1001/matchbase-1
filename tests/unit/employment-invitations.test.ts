@@ -11,14 +11,22 @@ vi.mock("next/headers", () => ({
   headers: async () => ({ get: () => null }),
   cookies: async () => ({
     get: (name: string) => (jar.has(name) ? { value: jar.get(name) } : undefined),
-    set: (name: string, value: string) => { jar.set(name, value); },
-    delete: (name: string) => { jar.delete(name); },
+    set: (name: string, value: string) => {
+      jar.set(name, value);
+    },
+    delete: (name: string) => {
+      jar.delete(name);
+    },
   }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
-  redirect: (url: string) => { throw new Error(`redirect:${url}`); },
-  notFound: () => { throw new Error("notFound"); },
+  redirect: (url: string) => {
+    throw new Error(`redirect:${url}`);
+  },
+  notFound: () => {
+    throw new Error("notFound");
+  },
 }));
 
 const state = () => db() as DemoState;
@@ -33,7 +41,8 @@ beforeEach(() => {
   const s = state();
   s.employmentInvitations = [];
   // Remove anything these tests created for Sam; seeded records stay.
-  s.employees = (s.employees ?? []).filter((e) => !(e.candidateId === "cand_sam" && e.sourceInvitationId));
+  // The seed now employs Sam at Northwind; these tests need him as an outside candidate.
+  s.employees = (s.employees ?? []).filter((e) => !(e.candidateId === "cand_sam" && (e.sourceInvitationId || e.orgId === "org_northwind")));
   s.onboardingTasks = (s.onboardingTasks ?? []).filter((t) => !String(t.employeeId).startsWith("emp_inv_"));
   s.payrollProfiles = (s.payrollProfiles ?? []).filter((p) => !String(p.employeeId).startsWith("emp_inv_"));
 });
@@ -193,9 +202,7 @@ describe("employment invitations", () => {
     asSam();
     const res = await respondEmploymentInvitation(id, true);
     expect(res.ok).toBe(true);
-    const jonahs = s.employees!.filter(
-      (e) => e.orgId === "org_northwind" && e.email.toLowerCase() === cand.email.toLowerCase() && e.status !== "ended",
-    );
+    const jonahs = s.employees!.filter((e) => e.orgId === "org_northwind" && e.email.toLowerCase() === cand.email.toLowerCase() && e.status !== "ended");
     expect(jonahs).toHaveLength(1);
     expect(jonahs[0]!.id).toBe("emp_manual_jonah");
     expect(jonahs[0]!.candidateId).toBe("cand_sam");

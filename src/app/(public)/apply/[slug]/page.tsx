@@ -10,34 +10,48 @@ import { JobPublicSummary } from "@/components/jobs/job-public-summary";
 import { Button } from "@/components/ui/button";
 import { isBetaMode } from "@/server/beta/mode";
 import { getSessionUser } from "@/server/auth/session";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { getPublicJobBySlug } from "@/server/queries/hiring-data";
 import { jobOpenForApplications } from "@/server/services/applications";
 
-function findJob(slug: string) {
-  const job = db().jobs.find((j) => j.slug === slug);
-  // Drafts are never public. The link only works after publication.
-  return job && job.status !== "draft" ? job : undefined;
+// Drafts are never public. The link only works after publication.
+async function findJob(slug: string) {
+  return getPublicJobBySlug(slug);
 }
 
 export async function generateMetadata({ params }: PageProps<"/apply/[slug]">): Promise<Metadata> {
-  const job = findJob((await params).slug);
+  const job = (await findJob((await params).slug))?.job;
   return { title: job ? `Apply: ${job.title}` : "Job not found", robots: { index: false } };
 }
 
 export default async function ApplyPage({ params, searchParams }: PageProps<"/apply/[slug]">) {
   const { slug } = await params;
   const sp = await searchParams;
-  const job = findJob(slug);
-  if (!job) notFound();
-  const state = db();
-  const org = state.organisations.find((o) => o.id === job.orgId)!;
+  const advert = await findJob(slug);
+  if (!advert) notFound();
+  const { job } = advert;
+  const org = { name: advert.orgName };
   const open = jobOpenForApplications(job);
   const session = await getSessionUser();
   const isCandidate = !!session?.user.candidateId;
   const beta = await isBetaMode();
   const returnPath = `/apply/${job.slug}`;
-  const alreadyApplied = Boolean(isCandidate && state.applications.some((application) => application.jobId === job.id && application.candidateId === session?.user.candidateId));
-  const profileResume = isCandidate ? state.candidates.find((candidate) => candidate.id === session?.user.candidateId)?.resume : undefined;
+  const candidateId = session?.user.candidateId;
+  let alreadyApplied = false;
+  let profileResume: { fileName: string } | undefined;
+  if (isCandidate && candidateId) {
+    if (dataMode() === "demo") {
+      const state = db();
+      alreadyApplied = state.applications.some((application) => application.jobId === job.id && application.candidateId === candidateId);
+      profileResume = state.candidates.find((candidate) => candidate.id === candidateId)?.resume;
+    } else {
+      const repo = getHiringRepo();
+      const [own, candidate] = await Promise.all([repo.listApplications(job.orgId, { candidateId }), repo.getCandidate(candidateId)]);
+      alreadyApplied = own.some((application) => application.jobId === job.id);
+      profileResume = candidate?.resume;
+    }
+  }
 
   if (job.status !== "open") {
     return (

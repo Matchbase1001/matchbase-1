@@ -30,8 +30,10 @@ const SUPABASE_STUBS = `
     raw_user_meta_data jsonb not null default '{}'::jsonb
   );
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create function auth.role() returns text language sql stable as $$ select nullif(current_setting('request.jwt.claim.role', true), '') $$;
   grant usage on schema auth to anon, authenticated, service_role;
   grant execute on function auth.uid() to anon, authenticated, service_role;
+  grant execute on function auth.role() to anon, authenticated, service_role;
   create schema storage;
   create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
   grant usage on schema public to anon, authenticated, service_role;
@@ -95,6 +97,7 @@ let db: PGlite;
 async function as<T = Record<string, unknown>>(uid: string | null, sql: string, params: unknown[] = []): Promise<T[]> {
   return db.transaction(async (tx: Transaction) => {
     await tx.exec(`set local role ${uid ? "authenticated" : "anon"}`);
+    await tx.query(`select set_config('request.jwt.claim.role', $1, true)`, [uid ? "authenticated" : "anon"]);
     if (uid) await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [uid]);
     const res = await tx.query<T>(sql, params);
     return res.rows;
@@ -251,7 +254,10 @@ describe("role permissions and integrity", () => {
 
 describe("permission sets, locations and passcodes", () => {
   it("permission sets decide access, and only account owners can grant billing", async () => {
-    await as(U.maya, "insert into public.permission_sets (id, org_id, name, level, permissions) values ('ps_billing', 'org_a', 'Recruiter + Billing', 'enhanced', array['applications:view','billing:manage'])");
+    await as(
+      U.maya,
+      "insert into public.permission_sets (id, org_id, name, level, permissions) values ('ps_billing', 'org_a', 'Recruiter + Billing', 'enhanced', array['applications:view','billing:manage'])",
+    );
     await as(U.maya, "update public.org_members set permission_set_id = 'ps_billing' where user_id = $1", [U.daniel]);
     expect(await as(U.daniel, "select app.has_permission('org_a', 'billing:manage') as ok")).toEqual([{ ok: true }]);
     expect(await as(U.daniel, "select app.has_permission('org_a', 'jobs:create') as ok")).toEqual([{ ok: false }]);
@@ -266,9 +272,7 @@ describe("permission sets, locations and passcodes", () => {
     await as(U.maya, "update public.org_members set permission_set_id = 'ps_full' where user_id = $1", [U.daniel]);
     const rep = await as<{ authorised_representative: boolean }>(U.maya, "select authorised_representative from public.org_members where user_id = $1", [U.daniel]);
     expect(rep).toEqual([{ authorised_representative: true }]);
-    await expect(
-      as(U.daniel, "insert into public.permission_sets (org_id, name, level, permissions) values ('org_a', 'Sneaky', 'full', array['billing:manage'])"),
-    ).rejects.toThrow(/account owner/);
+    await expect(as(U.daniel, "insert into public.permission_sets (org_id, name, level, permissions) values ('org_a', 'Sneaky', 'full', array['billing:manage'])")).rejects.toThrow(/account owner/);
 
     await as(U.maya, "update public.org_members set permission_set_id = null, authorised_representative = false where user_id = $1", [U.daniel]);
   });
@@ -279,7 +283,10 @@ describe("permission sets, locations and passcodes", () => {
     const jobs = await as<{ id: string }>(U.daniel, "select id from public.jobs order by id");
     expect(jobs.map((j) => j.id)).toEqual(["job_a2"]);
     await expect(
-      as(U.daniel, `insert into public.jobs (org_id, slug, title, employment_type, location, arrangement, salary, weekly_hours) values ('org_a', 'syd', 'Sydney role', 'casual', '{"city":"Sydney"}', 'onsite', '{}', '{}')`),
+      as(
+        U.daniel,
+        `insert into public.jobs (org_id, slug, title, employment_type, location, arrangement, salary, weekly_hours) values ('org_a', 'syd', 'Sydney role', 'casual', '{"city":"Sydney"}', 'onsite', '{}', '{}')`,
+      ),
     ).rejects.toThrow(/row-level security/);
     await as(U.maya, "update public.org_members set locations = null where user_id = $1", [U.daniel]);
   });
@@ -456,15 +463,11 @@ describe("shift swap atomic approve RPC (0008)", () => {
       ) on conflict (id) do nothing;
     `);
 
-    const staleRaw = await as<{ result: { ok: boolean; code?: string; error?: string } }>(
+    const staleRaw = await as<{ result: { ok: boolean; code?: string; error?: string } }>(U.maya, `select public.approve_shift_swap_atomic('swap_1', 'org_a', $1::uuid, 1, 2, null) as result`, [
       U.maya,
-      `select public.approve_shift_swap_atomic('swap_1', 'org_a', $1::uuid, 1, 2, null) as result`,
-      [U.maya],
-    );
+    ]);
     expect(staleRaw[0]?.result.ok).toBe(false);
-    expect(staleRaw[0]?.result.code === "conflict" || /conflict|changed/i.test(staleRaw[0]?.result.error ?? "")).toBe(
-      true,
-    );
+    expect(staleRaw[0]?.result.code === "conflict" || /conflict|changed/i.test(staleRaw[0]?.result.error ?? "")).toBe(true);
 
     const okRaw = await as<{ result: { ok: boolean; idempotent?: boolean } }>(
       U.maya,
@@ -482,25 +485,15 @@ describe("shift swap atomic approve RPC (0008)", () => {
     );
     expect(okRaw[0]?.result.ok).toBe(true);
 
-    const asn = await as<{ status: string }>(
-      U.maya,
-      `select status from public.shift_assignments where id = 'asn_swap_1'`,
-    );
+    const asn = await as<{ status: string }>(U.maya, `select status from public.shift_assignments where id = 'asn_swap_1'`);
     expect(asn[0]?.status).toBe("withdrawn");
 
-    const swap = await as<{ status: string; resulting_assignment_id: string | null }>(
-      U.maya,
-      `select status, resulting_assignment_id from public.shift_swap_requests where id = 'swap_1'`,
-    );
+    const swap = await as<{ status: string; resulting_assignment_id: string | null }>(U.maya, `select status, resulting_assignment_id from public.shift_swap_requests where id = 'swap_1'`);
     expect(swap[0]?.status).toBe("approved");
     expect(swap[0]?.resulting_assignment_id).toBe("asn_swap_cover");
 
     // Idempotent retry
-    const again = await as<{ result: { ok: boolean; idempotent?: boolean } }>(
-      U.maya,
-      `select public.approve_shift_swap_atomic('swap_1', 'org_a', $1::uuid, 1, 3, null) as result`,
-      [U.maya],
-    );
+    const again = await as<{ result: { ok: boolean; idempotent?: boolean } }>(U.maya, `select public.approve_shift_swap_atomic('swap_1', 'org_a', $1::uuid, 1, 3, null) as result`, [U.maya]);
     expect(again[0]?.result.ok).toBe(true);
     expect(again[0]?.result.idempotent).toBe(true);
   });
@@ -518,5 +511,81 @@ describe("sensitive vault schema (0011)", () => {
     expect(names).not.toContain("plaintext");
     expect(names).not.toContain("tfn");
     expect(names).not.toContain("account_number");
+  });
+});
+
+describe("job writes from the employer app (authenticated role)", () => {
+  const newJob = (id: string, org: string, extra = "") => `
+    insert into public.jobs (id, org_id, slug, title, employment_type, employment_types, workplace_ids, location, arrangement, salary, weekly_hours, status, requirements, questions, marketplace_visible${extra ? ", " + extra.split("=")[0] : ""})
+    values ('${id}', '${org}', '${id}-slug', 'Store Assistant', 'casual', '{casual}', '{}', '{}', 'onsite', '{}', '{}', 'draft', '[]', '[]', false${extra ? ", " + extra.split("=")[1] : ""})
+    returning id`;
+
+  it("lets an owner create a draft job with the app's own id and slug", async () => {
+    const rows = await as(U.maya, newJob("job_new_owner", "org_a"));
+    expect(rows).toHaveLength(1);
+  });
+
+  it("refuses to create a job in another organisation", async () => {
+    await expect(as(U.grace, newJob("job_cross", "org_a"))).rejects.toThrow();
+  });
+
+  it("lets a recruiter edit job details, slug and employment types", async () => {
+    const rows = await as(U.daniel, `update public.jobs set title = 'Senior Barista', slug = 'senior-barista-a2', employment_types = '{casual,part_time}' where id = 'job_a2' returning id`);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("never lets an employer move a job to another organisation", async () => {
+    await expect(as(U.maya, `update public.jobs set org_id = 'org_b' where id = 'job_a2'`)).rejects.toThrow();
+  });
+
+  it("lets an owner delete a job and cascades its applications", async () => {
+    await as(U.maya, newJob("job_to_delete", "org_a"));
+    const rows = await as(U.maya, `delete from public.jobs where id = 'job_to_delete' returning id`);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("refuses job deletion across organisations", async () => {
+    const rows = await as(U.grace, `delete from public.jobs where id = 'job_a1' returning id`).catch(() => []);
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe("team management from the employer app (authenticated role)", () => {
+  it("lets an owner invite, and refuses a recruiter without team:manage", async () => {
+    const rows = await as(
+      U.maya,
+      `insert into public.org_invitations (org_id, email, role, title, assigned_job_ids, invited_by, locations, authorised_representative) values ('org_a', 'new@a.test', 'recruiter', 'Recruiter', '{}', '${U.maya}', null, false) returning id`,
+    );
+    expect(rows).toHaveLength(1);
+    await expect(as(U.daniel, `insert into public.org_invitations (org_id, email, role, invited_by) values ('org_a', 'nope@a.test', 'recruiter', '${U.daniel}')`)).rejects.toThrow();
+    const revoked = await as(U.maya, `update public.org_invitations set status = 'revoked' where email = 'new@a.test' returning id`);
+    expect(revoked).toHaveLength(1);
+  });
+
+  it("lets an owner change a member's access and remove them, but never across organisations", async () => {
+    const updated = await as(
+      U.maya,
+      `update public.org_members set title = 'Lead recruiter', locations = '{Sydney}', authorised_representative = false where user_id = '${U.daniel}' and org_id = 'org_a' returning id`,
+    );
+    expect(updated).toHaveLength(1);
+    const crossOrg = await as(U.grace, `update public.org_members set title = 'x' where user_id = '${U.daniel}' returning id`).catch(() => []);
+    expect(crossOrg).toHaveLength(0);
+    const removed = await as(U.maya, `delete from public.org_members where user_id = '${U.priya}' and org_id = 'org_a' returning id`);
+    expect(removed).toHaveLength(1);
+  });
+
+  it("keeps passcode hashes out of reach of signed-in users", async () => {
+    await expect(as(U.maya, `select * from public.member_passcodes`)).rejects.toThrow();
+  });
+});
+
+describe("organisation settings from the employer app (authenticated role)", () => {
+  it("lets an owner rename the organisation and add a location, and refuses a recruiter", async () => {
+    const renamed = await as(U.maya, `update public.organisations set name = 'Org A Pty Ltd', settings = settings where id = 'org_a' returning id`);
+    expect(renamed).toHaveLength(1);
+    const wp = await as(U.maya, `insert into public.org_workplaces (org_id, label) values ('org_a', 'George St') returning id`);
+    expect(wp).toHaveLength(1);
+    const denied = await as(U.daniel, `update public.organisations set name = 'Hijacked' where id = 'org_a' returning id`).catch(() => []);
+    expect(denied).toHaveLength(0);
   });
 });

@@ -12,7 +12,7 @@ import { CANDIDATE_STAGE } from "@/lib/domain/labels";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { hasPremium } from "@/server/premium/access";
-import { candidateApplications } from "@/server/queries/candidate";
+import { loadCandidateApplicationRows } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "Applications" };
 
@@ -21,21 +21,25 @@ const INTERVIEW_FORMAT: Record<string, string> = { video: "Video call", phone: "
 export default async function CandidateApplicationsPage() {
   const { user, candidate } = await requireCandidate();
   const premium = await hasPremium(user.id);
-  const apps = candidateApplications(candidate);
+  const apps = await loadCandidateApplicationRows(candidate);
 
   return (
     <>
-      <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
+      <SectionSubnav
+        label="Find work"
+        items={[
+          { href: "/candidate/jobs", label: "Jobs" },
+          { href: "/candidate/applications", label: "Applications" },
+          { href: "/candidate/invitations", label: "Invitations" },
+          { href: "/candidate/auto-apply", label: "Application assistant" },
+        ]}
+      />
       {premium ? null : (
         <div className="mb-4">
           <PremiumGate title="Tailored applications" body="Premium can prepare a separate resume and cover letter for a job without changing the application you already sent." />
         </div>
       )}
-      <PageHeader
-        eyebrow="Job search"
-        title="Track every application"
-        description="Where each one sits. Employers make every decision — nothing is rejected automatically."
-      />
+      <PageHeader eyebrow="Job search" title="Track every application" description="Where each one sits. Employers make every decision — nothing is rejected automatically." />
       {apps.length === 0 ? (
         <EmptyState
           title="No applications yet"

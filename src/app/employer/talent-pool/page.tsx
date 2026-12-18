@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Search, ShieldCheck, UserRoundSearch } from "lucide-react";
@@ -44,6 +45,7 @@ function talentHref(patch: Record<string, string | undefined>, base: Record<stri
 }
 
 export default async function TalentPoolPage({ searchParams }: PageProps<"/employer/talent-pool">) {
+  if (isLiveData()) return <LiveUnavailable feature="Talent pools" backHref="/employer/dashboard" backLabel="Go back" />;
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const ctx = await requireEmployer();
@@ -56,9 +58,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
   const day = WEEKDAYS.includes(str("day") as Weekday) ? (str("day") as Weekday) : undefined;
   const minYears = Number(str("minYears")) || undefined;
   const essentialRaw = str("essential");
-  const essential = (["meets", "does_not_meet", "insufficient_info", "needs_review"] as const).includes(essentialRaw as EssentialOutcome)
-    ? (essentialRaw as EssentialOutcome)
-    : undefined;
+  const essential = (["meets", "does_not_meet", "insufficient_info", "needs_review"] as const).includes(essentialRaw as EssentialOutcome) ? (essentialRaw as EssentialOutcome) : undefined;
   const page = Math.max(1, Number(str("page")) || 1);
   const filters = {
     q: str("q"),
@@ -108,12 +108,14 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
 
   return (
     <>
-      <PageHeader
-        eyebrow="Hiring"
-        title="Discoverable talent"
-        description="People who opted into discovery. You get a privacy-preserving preview — names and contact details only when they apply."
+      <PageHeader eyebrow="Hiring" title="Discoverable talent" description="People who opted into discovery. You get a privacy-preserving preview — names and contact details only when they apply." />
+      <SectionSubnav
+        label="Talent views"
+        items={[
+          { href: "/employer/candidates", label: "Applicants" },
+          { href: "/employer/talent-pool", label: "Talent pool" },
+        ]}
       />
-      <SectionSubnav label="Talent views" items={[{ href: "/employer/candidates", label: "Applicants" }, { href: "/employer/talent-pool", label: "Talent pool" }]} />
       <nav aria-label="Talent pool sections" className="mb-5 flex gap-5 border-b border-border">
         {tabLink("search", "Discover", result.discoverable)}
         {tabLink("invitations", "Invitations", invitations.length)}
@@ -270,7 +272,8 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
 
             <p className="flex gap-2 rounded-lg bg-intelligence-soft/50 p-3 text-xs text-intelligence-text">
               <ShieldCheck className="size-4 shrink-0" aria-hidden />
-              Opening a full preview is recorded and visible to the candidate. Search by skills and availability, never by personal characteristics. Preference scores are alignment with the vacancy — not a hiring probability.
+              Opening a full preview is recorded and visible to the candidate. Search by skills and availability, never by personal characteristics. Preference scores are alignment with the vacancy —
+              not a hiring probability.
             </p>
           </aside>
 

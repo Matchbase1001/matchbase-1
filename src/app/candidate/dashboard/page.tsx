@@ -11,9 +11,10 @@ import { TEAMS_LOCKED_MESSAGE, TEAMS_MY_WORK_HOME } from "@/lib/products/routing
 import { cn } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
+import { loadCandidateApplicationRows, loadCandidateJobSearch } from "@/server/queries/hiring-data";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import { candidateApplications, homeRecommendations, type HomeRecommendationResult } from "@/server/queries/candidate";
+import { candidateApplications, homeRecommendations, jobFit, type HomeRecommendationResult } from "@/server/queries/candidate";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 import { wf } from "@/server/services/workforce";
 
@@ -80,10 +81,7 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
     const employments = await listEmploymentsForUser(user.id, { candidateId: demoCandidate.id });
     const employeeIds = new Set(employments.map((item) => item.id));
     upcomingShiftCount = (state.shiftAssignments ?? []).filter(
-      (shift) =>
-        employeeIds.has(shift.employeeId) &&
-        (shift.status === "accepted" || shift.status === "confirmed") &&
-        Date.parse(shift.startsAt) > Date.now(),
+      (shift) => employeeIds.has(shift.employeeId) && (shift.status === "accepted" || shift.status === "confirmed") && Date.parse(shift.startsAt) > Date.now(),
     ).length;
     workplaces = employments.filter((item) => item.status === "active" || item.status === "onboarding");
   } else {
@@ -99,6 +97,19 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
     };
     const employments = await listEmploymentsForUser(user.id, { candidateId: candidate.id || undefined });
     workplaces = employments.filter((item) => item.status === "active" || item.status === "onboarding");
+    if (loaded) {
+      apps = await loadCandidateApplicationRows(loaded);
+      pending = apps.flatMap((a) => Array.from({ length: a.pendingQuestions }, () => ({ question: `${a.jobTitle} · ${a.orgName}` })));
+      const search = await loadCandidateJobSearch(loaded);
+      const fits = search.jobs
+        .filter((p) => !search.appliedJobIds.has(p.job.id))
+        .map((p) => ({ ...p, fit: jobFit(loaded, p.job) }))
+        .filter((r) => r.fit.employerSide.essential !== "does_not_meet" && !r.fit.candidateSide.dimensions.some((d) => d.status === "misaligned" && (d.key === "location" || d.key === "arrangement")));
+      recommendations = {
+        appliedMatches: 0,
+        jobs: fits.slice(0, 3).map((r) => ({ job: r.job, orgName: r.orgName, percent: null, reason: "Fits the requirements saved on your profile." })),
+      };
+    }
   }
 
   const active = apps.filter((a) => a.stage !== "closed" && a.stage !== "hired");
@@ -183,14 +194,7 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
           sub={pending.length ? `${pending.length} awaiting your answer` : active.length ? "Still with employers" : "None in play"}
           subTone={pending.length || active.length ? "positive" : "muted"}
         />
-        <SummaryCard
-          href="/candidate/applications"
-          icon={Calendar}
-          label="Upcoming interviews"
-          value={interviewCount}
-          sub="On your calendar"
-          subTone="muted"
-        />
+        <SummaryCard href="/candidate/applications" icon={Calendar} label="Upcoming interviews" value={interviewCount} sub="On your calendar" subTone="muted" />
         <SummaryCard
           href="/candidate/invitations"
           icon={Mail}
@@ -283,9 +287,7 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
                   <li key={row.job.id}>
                     <Link href={`/candidate/jobs/${row.job.id}`} className="block rounded-xl border border-border p-4 transition-colors hover:border-primary/40 hover:bg-primary-soft/40">
                       <span className="flex items-start gap-3">
-                        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-neutral-bg text-xs font-semibold tracking-wide text-navy">
-                          {initials(row.orgName)}
-                        </span>
+                        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-neutral-bg text-xs font-semibold tracking-wide text-navy">{initials(row.orgName)}</span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-start justify-between gap-3">
                             <span>
@@ -344,12 +346,7 @@ export default async function CandidateToday({ searchParams }: { searchParams: P
                 meta={workplaces.length ? `${workplaces.length} active` : "None yet"}
                 metaTone={workplaces.length ? "positive" : "muted"}
               />
-              <ActivityRow
-                href="/candidate/availability"
-                icon={Calendar}
-                title="Availability"
-                body="Keep your working preferences up to date."
-              />
+              <ActivityRow href="/candidate/availability" icon={Calendar} title="Availability" body="Keep your working preferences up to date." />
               <ActivityRow
                 href={workplaces.length ? TEAMS_MY_WORK_HOME : "/candidate/employee"}
                 icon={Clock}
@@ -373,21 +370,7 @@ function initials(name: string) {
     .join("");
 }
 
-function SummaryCard({
-  href,
-  icon: Icon,
-  label,
-  value,
-  sub,
-  subTone,
-}: {
-  href: string;
-  icon: typeof Send;
-  label: string;
-  value: number;
-  sub: string;
-  subTone: "positive" | "warning" | "muted";
-}) {
+function SummaryCard({ href, icon: Icon, label, value, sub, subTone }: { href: string; icon: typeof Send; label: string; value: number; sub: string; subTone: "positive" | "warning" | "muted" }) {
   return (
     <Link href={href} className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-surface/90 p-4 transition-colors hover:border-primary/40">
       <span>

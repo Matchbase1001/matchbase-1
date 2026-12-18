@@ -11,9 +11,11 @@ import type { ApplicationQuestion, Job, JobStatus, Requirement } from "@/lib/dom
 import { describeLocations, locationAllowed } from "@/lib/access/member-access";
 import { canActAsVerifiedOrganisation, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
 import { jobRiskBlockedMessage, screenJobContent } from "@/lib/jobs/risk-screen";
-import { assertJobAccess, requireEmployer, type EmployerContext } from "@/server/auth/session";
+import { requireEmployer, type EmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
-import { audit } from "@/server/services/audit";
+import { dataMode, getHiringRepo } from "@/server/db";
+import { getOrgJob, listJobApplications, matchesFor } from "@/server/queries/hiring-data";
+import { recordAuditEvent } from "@/server/services/notifications";
 import { getJobMatches, invalidateJob, outcomeCounts } from "@/server/services/matching";
 import { publicApplicationUrl } from "@/lib/jobs/public-link";
 import { newId } from "@/server/util/ids";
@@ -64,13 +66,33 @@ function toJobFields(v: z.output<typeof jobDetailsSchema>) {
     location: { lat: v.lat, lng: v.lng, label: v.locationLabel, city: v.city, country: v.country },
     arrangement: v.arrangement,
     salary: salaryFromDetails(v),
-    weeklyHours:
-      v.includeHours && v.hoursMin !== undefined && v.hoursMax !== undefined ? { min: v.hoursMin, max: v.hoursMax } : undefined,
+    weeklyHours: v.includeHours && v.hoursMin !== undefined && v.hoursMax !== undefined ? { min: v.hoursMin, max: v.hoursMax } : undefined,
     contractDuration: v.contractDuration || undefined,
     startDate: v.startDate,
     deadline: v.deadline,
     reference: v.reference || undefined,
   } satisfies Partial<Job>;
+}
+
+const isLive = () => dataMode() === "supabase";
+
+/** Saves a job loaded with getOrgJob. Demo jobs are mutated in place, so only the store needs committing. */
+async function saveJob(job: Job): Promise<Job> {
+  if (!isLive()) {
+    commit([job.id]);
+    return job;
+  }
+  return getHiringRepo().upsertJob(job);
+}
+
+async function openJobCount(ctx: EmployerContext): Promise<number> {
+  if (!isLive()) return db().jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length;
+  return (await getHiringRepo().listJobs(ctx.org.id, { status: "open" })).length;
+}
+
+async function outcomeCountsFor(ctx: EmployerContext, job: Job, trigger?: "requirements_changed") {
+  if (!isLive()) return outcomeCounts(getJobMatches(job, trigger).values());
+  return outcomeCounts(matchesFor(job, await listJobApplications(ctx, job.id)).values());
 }
 
 export type RequirementsResult = ActionResult<{ version: number; counts: ReturnType<typeof outcomeCounts>; previous: ReturnType<typeof outcomeCounts> }> & { issues?: RequirementIssue[] };
@@ -84,11 +106,8 @@ export async function updateRequirements(jobId: string, requirements: Requiremen
   if (!validated.ok) return { ok: false, error: "Please fix the highlighted requirements.", issues: validated.issues };
   return run(async () => {
     const ctx = await requireEmployer("jobs:edit");
-    const job = assertJobAccess(
-      ctx,
-      db().jobs.find((j) => j.id === jobId),
-    );
-    const previous = outcomeCounts(getJobMatches(job).values());
+    const job = await getOrgJob(ctx, jobId);
+    const previous = await outcomeCountsFor(ctx, job);
     job.requirements = validated.value.map((r, i) => ({ ...r, order: i, weight: r.kind === "essential" ? 0 : r.weight }));
     job.requirementsVersion++;
     job.updatedAt = new Date().toISOString();
@@ -97,7 +116,7 @@ export async function updateRequirements(jobId: string, requirements: Requiremen
     const additions = buildDefaultQuestions(job).filter((q) => q.attribute && !existingAttrs.has(q.attribute));
     if (additions.length) job.questions = [...job.questions, ...additions].map((q, i) => ({ ...q, order: i }));
     invalidateJob(job.id);
-    audit({
+    await recordAuditEvent({
       orgId: ctx.org.id,
       actorId: ctx.user.id,
       action: "job.requirements_updated",
@@ -105,8 +124,9 @@ export async function updateRequirements(jobId: string, requirements: Requiremen
       targetId: job.id,
       detail: `Version ${job.requirementsVersion}: ${job.requirements.length} requirements`,
     });
-    commit([job.id]);
-    const counts = outcomeCounts(getJobMatches(job, "requirements_changed").values());
+    const saved = await saveJob(job);
+    job.requirementsVersion = saved.requirementsVersion;
+    const counts = await outcomeCountsFor(ctx, job, "requirements_changed");
     revalidatePath(`/employer/jobs/${job.id}`, "layout");
     return { version: job.requirementsVersion, counts, previous };
   });
@@ -130,23 +150,18 @@ export async function createJob(
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the job details.");
     for (const issue of [parsed.data.title, parsed.data.description].flatMap(checkCriterionText)) throw new UserFacingError(`Job details: ${issue.message}`);
     assertLocationAllowed(ctx, parsed.data.city);
-    const state = db();
     if (publish) {
       if (!ctx.can("jobs:publish")) throw new UserFacingError("You don't have permission to publish jobs.");
       assertCanPublishPublicly(ctx);
       assertJobPassesRiskScreen(parsed.data);
-      const active = state.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length;
-      const limit = checkLimit(ctx.plan, "activeJobs", active);
+      const limit = checkLimit(ctx.plan, "activeJobs", await openJobCount(ctx));
       if (!limit.allowed) throw new UserFacingError(`${limit.reason} Save as a draft or upgrade your plan.`);
     }
     const now = new Date().toISOString();
     const base = toJobFields(parsed.data);
 
     if (draftId) {
-      const job = assertJobAccess(
-        ctx,
-        state.jobs.find((j) => j.id === draftId),
-      );
+      const job = await getOrgJob(ctx, draftId);
       if (job.status !== "draft") throw new UserFacingError("This job has already been published. Edit it from its Details and Requirements tabs.");
       const existingAttrs = new Set(job.questions.map((q) => q.attribute).filter(Boolean));
       Object.assign(job, base, {
@@ -161,8 +176,8 @@ export async function createJob(
       const additions = buildDefaultQuestions(job).filter((q) => q.attribute && !existingAttrs.has(q.attribute));
       if (additions.length) job.questions = [...job.questions, ...additions].map((q, i) => ({ ...q, order: i }));
       invalidateJob(job.id);
-      audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.updated", targetType: "job", targetId: job.id, detail: job.title });
-      commit([job.id]);
+      await saveJob(job);
+      await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.updated", targetType: "job", targetId: job.id, detail: job.title });
       revalidatePath("/employer", "layout");
       if (publish) revalidatePath("/candidate/jobs");
       return { jobId: job.id, slug: job.slug };
@@ -186,13 +201,22 @@ export async function createJob(
       hiringManagerId: createdByHiringManager ? ctx.user.id : undefined,
     };
     job.questions = buildDefaultQuestions(job);
+    if (isLive()) {
+      // A database trigger assigns the job to a hiring manager who creates it.
+      await getHiringRepo().upsertJob(job);
+      await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.created", targetType: "job", targetId: id, detail: job.title });
+      revalidatePath("/employer", "layout");
+      if (publish) revalidatePath("/candidate/jobs");
+      return { jobId: id, slug: job.slug };
+    }
+    const state = db();
     state.jobs.push(job);
     // Assigned-jobs-only members would otherwise lose access to the job they just created.
     if (createdByHiringManager) {
       const member = state.members.find((m) => m.id === ctx.member.id);
       if (member && !member.assignedJobIds.includes(id)) member.assignedJobIds = [...member.assignedJobIds, id];
     }
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.created", targetType: "job", targetId: id, detail: job.title });
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.created", targetType: "job", targetId: id, detail: job.title });
     commit([id]);
     revalidatePath("/employer", "layout");
     if (publish) revalidatePath("/candidate/jobs");
@@ -203,18 +227,15 @@ export async function createJob(
 export async function updateJobDetails(jobId: string, details: JobDetailsInput): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("jobs:edit");
-    const job = assertJobAccess(
-      ctx,
-      db().jobs.find((j) => j.id === jobId),
-    );
+    const job = await getOrgJob(ctx, jobId);
     const parsed = (job.status === "draft" ? jobDraftSchema : jobDetailsSchema).safeParse(details);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the job details.");
     for (const issue of [parsed.data.title, parsed.data.description].flatMap(checkCriterionText)) throw new UserFacingError(`Job details: ${issue.message}`);
     assertLocationAllowed(ctx, parsed.data.city);
     Object.assign(job, toJobFields(parsed.data), { updatedAt: new Date().toISOString() });
     if (job.status === "draft") job.slug = `${slugify(job.title)}-${job.id.slice(-6)}`;
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.updated", targetType: "job", targetId: job.id });
-    commit([job.id]);
+    await saveJob(job);
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.updated", targetType: "job", targetId: job.id });
     revalidatePath(`/employer/jobs/${job.id}`, "layout");
     revalidatePath("/candidate/jobs");
     revalidatePath(`/apply/${job.slug}`);
@@ -226,18 +247,13 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
   return run(async () => {
     const s = z.enum(["draft", "open", "paused", "closed"]).parse(status);
     const ctx = await requireEmployer(s === "open" ? "jobs:publish" : "jobs:edit");
-    const state = db();
-    const job = assertJobAccess(
-      ctx,
-      state.jobs.find((j) => j.id === jobId),
-    );
+    const job = await getOrgJob(ctx, jobId);
     if (s === "open" && job.status !== "open") {
       const missing = publishProblems(job);
       if (missing.length) throw new UserFacingError(`Finish the job before publishing: ${missing.join(" ")}`);
       assertCanPublishPublicly(ctx);
       assertJobPassesRiskScreen(job);
-      const active = state.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length;
-      const limit = checkLimit(ctx.plan, "activeJobs", active);
+      const limit = checkLimit(ctx.plan, "activeJobs", await openJobCount(ctx));
       if (!limit.allowed) throw new UserFacingError(`${limit.reason} Close another job or upgrade your plan.`);
       job.publishedAt ??= new Date().toISOString();
       job.marketplaceVisible = true;
@@ -245,8 +261,8 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
     }
     job.status = s;
     job.updatedAt = new Date().toISOString();
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: `job.${s}`, targetType: "job", targetId: job.id });
-    commit();
+    await saveJob(job);
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: `job.${s}`, targetType: "job", targetId: job.id });
     revalidatePath("/employer", "layout");
     revalidatePath("/candidate/jobs");
     revalidatePath(`/apply/${job.slug}`);
@@ -258,10 +274,7 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
 export async function applicationLinkQr(jobId: string): Promise<ActionResult<{ dataUrl: string }>> {
   return run(async () => {
     const ctx = await requireEmployer();
-    const job = assertJobAccess(
-      ctx,
-      db().jobs.find((j) => j.id === jobId),
-    );
+    const job = await getOrgJob(ctx, jobId);
     if (job.status === "draft" || !job.slug) throw new UserFacingError("Publish the job before sharing its application link.");
     const dataUrl = await QRCode.toDataURL(publicApplicationUrl(job.slug), {
       margin: 1,
@@ -280,11 +293,19 @@ export async function applicationLinkQr(jobId: string): Promise<ActionResult<{ d
 export async function deleteJob(jobId: string): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("jobs:edit");
+    const job = await getOrgJob(ctx, jobId);
+    if (isLive()) {
+      // Applications, clarifications, interviews and invitations cascade in the database.
+      const deleted = await getHiringRepo().deleteJob(ctx.org.id, job.id);
+      if (!deleted) throw new UserFacingError("This job could not be deleted. It may already be gone.");
+      invalidateJob(job.id);
+      await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.deleted", targetType: "job", targetId: job.id, detail: job.title });
+      revalidatePath("/employer", "layout");
+      revalidatePath("/candidate/jobs");
+      revalidatePath(`/apply/${job.slug}`);
+      return undefined;
+    }
     const state = db();
-    const job = assertJobAccess(
-      ctx,
-      state.jobs.find((j) => j.id === jobId),
-    );
     const appIds = new Set(state.applications.filter((a) => a.jobId === job.id).map((a) => a.id));
 
     state.jobs = state.jobs.filter((j) => j.id !== job.id);
@@ -320,7 +341,7 @@ export async function deleteJob(jobId: string): Promise<ActionResult> {
     }
 
     invalidateJob(job.id);
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.deleted", targetType: "job", targetId: job.id, detail: job.title });
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.deleted", targetType: "job", targetId: job.id, detail: job.title });
     commit();
     revalidatePath("/employer", "layout");
     revalidatePath("/candidate/jobs");
@@ -332,16 +353,13 @@ export async function deleteJob(jobId: string): Promise<ActionResult> {
 export async function setMarketplaceVisibility(jobId: string, visible: boolean): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("jobs:publish");
-    const job = assertJobAccess(
-      ctx,
-      db().jobs.find((j) => j.id === jobId),
-    );
+    const job = await getOrgJob(ctx, jobId);
     if (visible) {
       assertCanPublishPublicly(ctx);
       if (job.status !== "open") throw new UserFacingError("Only a published job can be shown publicly. Publish it after the business is verified.");
     }
     job.marketplaceVisible = visible;
-    commit();
+    await saveJob(job);
     revalidatePath(`/employer/jobs/${job.id}`, "layout");
     return undefined;
   });
@@ -363,10 +381,7 @@ const questionSchema = z.object({
 export async function updateQuestions(jobId: string, questions: ApplicationQuestion[]): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("jobs:edit");
-    const job = assertJobAccess(
-      ctx,
-      db().jobs.find((j) => j.id === jobId),
-    );
+    const job = await getOrgJob(ctx, jobId);
     const parsed = z.array(questionSchema).max(40).safeParse(questions);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the questions.");
     for (const q of parsed.data) {
@@ -376,8 +391,8 @@ export async function updateQuestions(jobId: string, questions: ApplicationQuest
     }
     job.questions = parsed.data.map((q, i) => ({ ...q, order: i })) as ApplicationQuestion[];
     job.updatedAt = new Date().toISOString();
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.form_updated", targetType: "job", targetId: job.id });
-    commit();
+    await saveJob(job);
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.form_updated", targetType: "job", targetId: job.id });
     revalidatePath(`/employer/jobs/${job.id}`, "layout");
     return undefined;
   });

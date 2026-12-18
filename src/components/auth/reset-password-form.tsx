@@ -39,17 +39,18 @@ export function ResetPasswordPanel({ site, token, valid }: { site: Site; token: 
         <CardDescription>Choose a password for this account. You&apos;ll sign in with it on the next screen.</CardDescription>
       </CardHeader>
       <CardContent>
-        <ResetPasswordForm token={token} />
+        <ResetPasswordForm token={token} site={site} />
       </CardContent>
     </Card>
   );
 }
 
-function ResetPasswordForm({ token }: { token: string }) {
+function ResetPasswordForm({ token, site }: { token: string; site: Site }) {
   const [state, action, pending] = useActionState(completePasswordReset, undefined);
   return (
     <form action={action} className="space-y-4" noValidate>
       <input type="hidden" name="token" value={token} />
+      <input type="hidden" name="site" value={site} />
       {state?.error ? (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger-fg">
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {state.error}

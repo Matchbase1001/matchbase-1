@@ -32,10 +32,7 @@ vi.mock("next/navigation", () => ({
 
 const state = () => db() as DemoState;
 function signInAs(userId: string, orgId?: string) {
-  jar.set(
-    SESSION_COOKIE,
-    encodeSession({ uid: userId, org: orgId, exp: Math.floor(Date.now() / 1000) + 3600, at: Math.floor(Date.now() / 1000) }),
-  );
+  jar.set(SESSION_COOKIE, encodeSession({ uid: userId, org: orgId, exp: Math.floor(Date.now() / 1000) + 3600, at: Math.floor(Date.now() / 1000) }));
 }
 const asMaya = () => signInAs("usr_maya", "org_northwind");
 
@@ -43,7 +40,8 @@ beforeEach(() => {
   jar.clear();
   const s = state();
   s.employmentInvitations = [];
-  s.employees = (s.employees ?? []).filter((e) => !(e.candidateId === "cand_sam" && e.sourceInvitationId));
+  // The seed now employs Sam at Northwind; these tests need him as an outside candidate.
+  s.employees = (s.employees ?? []).filter((e) => !(e.candidateId === "cand_sam" && (e.sourceInvitationId || e.orgId === "org_northwind")));
 });
 
 describe("employment invitation delivery honesty", () => {

@@ -1,5 +1,6 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import type { Permission } from "@/lib/access/permissions";
 import { resolveAccess } from "@/lib/access/member-access";
 import type { AuditLog, Notification } from "@/lib/domain/types";
@@ -10,13 +11,27 @@ import { dataMode } from "@/server/db";
 import { StorageError } from "@/server/db/errors";
 import { db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
+import { recordAuditEvent } from "@/server/services/notifications";
 
+/**
+ * Records an audit event. In Supabase mode the row is written to `audit_logs`
+ * after the response is sent, so older call sites that do not await still
+ * leave a durable trail instead of failing the whole action. New code should
+ * `await recordAuditEvent()` directly.
+ */
 export function audit(entry: Omit<AuditLog, "id" | "at">) {
   if (dataMode() === "supabase") {
-    throw new StorageError(
-      "audit() is demo-store only under APP_DATA_MODE=supabase — use recordAuditEvent()",
-      "forbidden",
-    );
+    const write = () =>
+      recordAuditEvent(entry).catch((err) => {
+        console.error("[audit] Could not record audit event", entry.action, err);
+      });
+    try {
+      after(write);
+    } catch {
+      // Outside a request (scripts, tests): write immediately.
+      void write();
+    }
+    return;
   }
   const detail = entry.detail ? redactSecretsFromText(entry.detail) : entry.detail;
   db().auditLogs.unshift({ ...entry, detail, id: newId("aud"), at: new Date().toISOString() });
@@ -36,10 +51,7 @@ function resolveSection(entry: Omit<Notification, "id" | "createdAt">): Notifica
  */
 export function notify(entry: Omit<Notification, "id" | "createdAt" | "section"> & { section?: Notification["section"] }) {
   if (dataMode() === "supabase") {
-    throw new StorageError(
-      "notify() is demo-store only under APP_DATA_MODE=supabase — use emitNotification()",
-      "forbidden",
-    );
+    throw new StorageError("notify() is demo-store only under APP_DATA_MODE=supabase — use emitNotification()", "forbidden");
   }
   const section = resolveSection(entry);
   // Vault guard: never persist TFN/account-shaped digit runs in notification bodies.
@@ -75,16 +87,9 @@ export type NotifyOrgMembersOpts = {
 };
 
 /** Demo org fan-out. Under supabase use `emitOrgMemberNotifications`. */
-export function notifyOrgMembers(
-  orgId: string,
-  entry: Omit<Parameters<typeof notify>[0], "userId">,
-  opts?: NotifyOrgMembersOpts,
-) {
+export function notifyOrgMembers(orgId: string, entry: Omit<Parameters<typeof notify>[0], "userId">, opts?: NotifyOrgMembersOpts) {
   if (dataMode() === "supabase") {
-    throw new StorageError(
-      "notifyOrgMembers() is demo-store only under APP_DATA_MODE=supabase — use emitOrgMemberNotifications()",
-      "forbidden",
-    );
+    throw new StorageError("notifyOrgMembers() is demo-store only under APP_DATA_MODE=supabase — use emitOrgMemberNotifications()", "forbidden");
   }
   const state = db();
   for (const m of state.members.filter((x) => x.orgId === orgId)) {
@@ -102,10 +107,4 @@ export function notifyOrgMembers(
   }
 }
 
-export {
-  emitNotification,
-  emitOrgMemberNotifications,
-  recordAuditEvent,
-  resolveNotificationSource,
-  processDueNotificationOutbox,
-} from "./notifications";
+export { emitNotification, emitOrgMemberNotifications, recordAuditEvent, resolveNotificationSource, processDueNotificationOutbox } from "./notifications";

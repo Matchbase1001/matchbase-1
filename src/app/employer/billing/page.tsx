@@ -9,12 +9,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader } from "@/components/ui/misc";
 import { Progress } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { DEFAULT_PLANS, FEATURE_LABELS } from "@/lib/billing/plans";
+import { FEATURE_LABELS } from "@/lib/billing/plans";
 import type { FeatureKey, SubscriptionPlan } from "@/lib/domain/types";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
-import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { dataMode } from "@/server/db/mode";
+import { loadTeam } from "@/server/db/team-store";
+import { listOrgApplications, listOrgJobs, loadLiveInvoices } from "@/server/queries/hiring-data";
+import { DEFAULT_PLANS } from "@/lib/billing/plans";
 import { billingMode } from "@/server/services/billing";
 
 export const metadata: Metadata = { title: "Billing" };
@@ -46,28 +49,25 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
   const blocked = await sensitiveAreaBlock(ctx, "billing", "Only people whose permission set includes billing can view plans and invoices. Ask your account owner.");
   if (blocked) return blocked;
   const sp = await searchParams;
-  const live = dataMode() === "supabase";
-  const state = live ? null : db();
+  const live = dataMode() !== "demo";
+  const plans = live ? DEFAULT_PLANS : db().plans;
   const canManage = ctx.can("billing:manage");
   const mode = billingMode();
   const sub = ctx.subscription;
   const current = ctx.plan;
 
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
-  const hiring = live ? getHiringRepo() : null;
-  const liveJobs = hiring ? await hiring.listJobs(ctx.org.id) : [];
-  const liveApplications = hiring ? await hiring.listApplications(ctx.org.id) : [];
+  const [orgJobs, orgApps, team] = await Promise.all([listOrgJobs(ctx), listOrgApplications(ctx), loadTeam(ctx.org.id)]);
   const usage = {
-    activeJobs: live ? liveJobs.filter((j) => j.status === "open").length : state!.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length,
-    applicationsPerMonth: live
-      ? liveApplications.filter((a) => Date.parse(a.appliedAt) >= monthStart).length
-      : state!.applications.filter((a) => a.orgId === ctx.org.id && Date.parse(a.appliedAt) >= monthStart).length,
-    seats: live
-      ? ctx.memberships.filter((row) => row.org.id === ctx.org.id).length
-      : state!.members.filter((m) => m.orgId === ctx.org.id).length + state!.orgInvitations.filter((i) => i.orgId === ctx.org.id && i.status === "pending").length,
+    activeJobs: orgJobs.filter((j) => j.status === "open").length,
+    applicationsPerMonth: orgApps.filter((a) => Date.parse(a.appliedAt) >= monthStart).length,
+    seats: team.members.length + team.invitations.length,
   };
-  const invoices = live ? [] : state!.invoices.filter((i) => i.orgId === ctx.org.id).slice(0, 12);
-  const plans = live ? DEFAULT_PLANS : state!.plans;
+  const invoices = live
+    ? await loadLiveInvoices(ctx.org.id)
+    : db()
+        .invoices.filter((i) => i.orgId === ctx.org.id)
+        .slice(0, 12);
   const allFeatures = Object.keys(FEATURE_LABELS) as FeatureKey[];
 
   function overages(plan: SubscriptionPlan): string[] {
@@ -87,12 +87,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
 
   return (
     <>
-      <PageHeader
-        eyebrow="Organisation"
-        title="Plans & billing"
-        description="Employers pay for the plan. Candidates never pay to create a profile or apply."
-        actions={<LockNowButton />}
-      />
+      <PageHeader eyebrow="Organisation" title="Plans & billing" description="Employers pay for the plan. Candidates never pay to create a profile or apply." actions={<LockNowButton />} />
 
       {sp.checkout === "success" ? (
         <p className="mb-6 text-sm text-muted-foreground">Stripe checkout finished. Your plan updates once Stripe confirms the subscription. Refresh in a moment if it hasn&apos;t changed yet.</p>
@@ -259,9 +254,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
                           {inv.status === "paid" ? "Paid" : inv.status === "open" ? "Open" : "Void"}
                         </Badge>
                       </TD>
-                      <TD className="pr-5">
-                        {inv.provider === "stripe" ? <Badge tone="outline">Stripe</Badge> : null}
-                      </TD>
+                      <TD className="pr-5">{inv.provider === "stripe" ? <Badge tone="outline">Stripe</Badge> : null}</TD>
                     </TR>
                   ))}
                 </TBody>

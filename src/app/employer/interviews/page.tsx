@@ -1,3 +1,4 @@
+import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarDays, CalendarOff, Download, MapPin, Phone, Video } from "lucide-react";
@@ -44,6 +45,7 @@ function bucketInterviews(all: Interview[], now = Date.now()) {
 }
 
 export default async function InterviewsPage() {
+  if (isLiveData()) return <LiveUnavailable feature="The interviews list" backHref="/employer/dashboard" backLabel="Go back" />;
   const ctx = await requireEmployer("applications:view");
   const board = dataMode() === "supabase" ? await loadHiringBoard(ctx.org.id) : undefined;
   const jobs = new Map((board ? board.jobs : visibleJobs(ctx)).filter((job) => canSeeJob(ctx, job)).map((j) => [j.id, j]));
