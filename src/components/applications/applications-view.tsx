@@ -8,8 +8,10 @@ import { ESSENTIAL_LABELS, SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/dom
 import type { EssentialOutcome } from "@/lib/domain/types";
 import { cn, formatNumber } from "@/lib/utils";
 import type { EmployerContext } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { parseApplicationFilters, PIPELINE_STAGES, queryApplications } from "@/server/queries/applications";
+import { loadHiringBoard } from "@/server/queries/live-board";
 
 type SP = Record<string, string | string[] | undefined>;
 
@@ -24,13 +26,17 @@ function href(base: string, sp: SP, patch: Record<string, string | undefined>) {
   return s ? `${base}?${s}` : base;
 }
 
-export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerContext; sp: SP; basePath: string; jobId?: string }) {
+export async function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerContext; sp: SP; basePath: string; jobId?: string }) {
   const f = parseApplicationFilters(sp, jobId);
-  const res = queryApplications(ctx, f);
+  const live = dataMode() === "supabase";
+  const board = live ? await loadHiringBoard(ctx.org.id) : undefined;
+  const res = queryApplications(ctx, f, board);
   const view = sp.view === "cards" ? "cards" : "table";
-  const shortlists = db()
-    .shortlists.filter((s) => s.orgId === ctx.org.id && (!jobId || !s.jobId || s.jobId === jobId))
-    .map((s) => ({ id: s.id, name: s.name }));
+  const shortlists = live
+    ? []
+    : db()
+        .shortlists.filter((s) => s.orgId === ctx.org.id && (!jobId || !s.jobId || s.jobId === jobId))
+        .map((s) => ({ id: s.id, name: s.name }));
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
   const outcomeTabs: (EssentialOutcome | "all")[] = ["all", "meets", "insufficient_info", "needs_review", "does_not_meet"];
   const ready = f.pool === "ready";

@@ -8,9 +8,11 @@ import { EmptyState, PageHeader } from "@/components/ui/misc";
 import { MetricTile, MetricTileGrid } from "@/components/shell/app-page";
 import type { Interview, InterviewStatus } from "@/lib/domain/types";
 import { formatDateTime, isPast, relativeTime } from "@/lib/utils";
-import { requireEmployer, visibleJobs } from "@/server/auth/session";
+import { canSeeJob, requireEmployer, visibleJobs } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { candidateName, userName } from "@/server/queries/employer";
+import { loadHiringBoard } from "@/server/queries/live-board";
 
 export const metadata: Metadata = { title: "Interviews" };
 
@@ -43,9 +45,10 @@ function bucketInterviews(all: Interview[], now = Date.now()) {
 
 export default async function InterviewsPage() {
   const ctx = await requireEmployer("applications:view");
-  const state = db();
-  const jobs = new Map(visibleJobs(ctx).map((j) => [j.id, j]));
-  const all = state.interviews.filter((i) => i.orgId === ctx.org.id && jobs.has(i.jobId));
+  const board = dataMode() === "supabase" ? await loadHiringBoard(ctx.org.id) : undefined;
+  const jobs = new Map((board ? board.jobs : visibleJobs(ctx)).filter((job) => canSeeJob(ctx, job)).map((j) => [j.id, j]));
+  const all = (board ? board.interviews : db().interviews).filter((i) => i.orgId === ctx.org.id && jobs.has(i.jobId));
+  const nameOf = (id: string) => candidateName(id, board?.candidates);
   const { attention, upcoming, awaitingOutcome, past } = bucketInterviews(all);
   const canManage = ctx.can("interviews:manage");
   const canFeedback = ctx.can("feedback:write");
@@ -54,7 +57,7 @@ export default async function InterviewsPage() {
     const job = jobs.get(i.jobId)!;
     const s = STATUS[i.status];
     const Icon = FORMAT_ICON[i.format];
-    const name = candidateName(i.candidateId);
+    const name = nameOf(i.candidateId);
     return (
       <li key={i.id} className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start">
         <div className="w-44 shrink-0 text-sm">

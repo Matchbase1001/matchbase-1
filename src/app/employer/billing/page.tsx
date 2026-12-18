@@ -9,10 +9,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader } from "@/components/ui/misc";
 import { Progress } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { FEATURE_LABELS } from "@/lib/billing/plans";
+import { DEFAULT_PLANS, FEATURE_LABELS } from "@/lib/billing/plans";
 import type { FeatureKey, SubscriptionPlan } from "@/lib/domain/types";
 import { cn, formatDate, formatNumber } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { billingMode } from "@/server/services/billing";
 
@@ -45,19 +46,28 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
   const blocked = await sensitiveAreaBlock(ctx, "billing", "Only people whose permission set includes billing can view plans and invoices. Ask your account owner.");
   if (blocked) return blocked;
   const sp = await searchParams;
-  const state = db();
+  const live = dataMode() === "supabase";
+  const state = live ? null : db();
   const canManage = ctx.can("billing:manage");
   const mode = billingMode();
   const sub = ctx.subscription;
   const current = ctx.plan;
 
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+  const hiring = live ? getHiringRepo() : null;
+  const liveJobs = hiring ? await hiring.listJobs(ctx.org.id) : [];
+  const liveApplications = hiring ? await hiring.listApplications(ctx.org.id) : [];
   const usage = {
-    activeJobs: state.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length,
-    applicationsPerMonth: state.applications.filter((a) => a.orgId === ctx.org.id && Date.parse(a.appliedAt) >= monthStart).length,
-    seats: state.members.filter((m) => m.orgId === ctx.org.id).length + state.orgInvitations.filter((i) => i.orgId === ctx.org.id && i.status === "pending").length,
+    activeJobs: live ? liveJobs.filter((j) => j.status === "open").length : state!.jobs.filter((j) => j.orgId === ctx.org.id && j.status === "open").length,
+    applicationsPerMonth: live
+      ? liveApplications.filter((a) => Date.parse(a.appliedAt) >= monthStart).length
+      : state!.applications.filter((a) => a.orgId === ctx.org.id && Date.parse(a.appliedAt) >= monthStart).length,
+    seats: live
+      ? ctx.memberships.filter((row) => row.org.id === ctx.org.id).length
+      : state!.members.filter((m) => m.orgId === ctx.org.id).length + state!.orgInvitations.filter((i) => i.orgId === ctx.org.id && i.status === "pending").length,
   };
-  const invoices = state.invoices.filter((i) => i.orgId === ctx.org.id).slice(0, 12);
+  const invoices = live ? [] : state!.invoices.filter((i) => i.orgId === ctx.org.id).slice(0, 12);
+  const plans = live ? DEFAULT_PLANS : state!.plans;
   const allFeatures = Object.keys(FEATURE_LABELS) as FeatureKey[];
 
   function overages(plan: SubscriptionPlan): string[] {
@@ -141,7 +151,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
 
       <h2 className="mt-10 mb-4 text-lg font-semibold">Plans</h2>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {state.plans.map((plan) => {
+        {plans.map((plan) => {
           const isCurrent = plan.id === current.id;
           const direction = (plan.priceMonthly ?? Infinity) > (current.priceMonthly ?? Infinity) ? "upgrade" : "downgrade";
           return (
@@ -193,7 +203,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
             <THead>
               <TR>
                 <TH className="pl-5">Feature</TH>
-                {state.plans.map((p) => (
+                {plans.map((p) => (
                   <TH key={p.id} className="text-center last:pr-5">
                     {p.name}
                   </TH>
@@ -204,7 +214,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
               {allFeatures.map((f) => (
                 <TR key={f}>
                   <TD className="pl-5 text-[13px]">{FEATURE_LABELS[f]}</TD>
-                  {state.plans.map((p) => (
+                  {plans.map((p) => (
                     <TD key={p.id} className="text-center last:pr-5">
                       {p.features.includes(f) ? (
                         <Check className="mx-auto size-4 text-positive-fg" aria-label="Included" />

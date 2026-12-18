@@ -8,6 +8,7 @@ import { Avatar, NoAccess, PageHeader } from "@/components/ui/misc";
 import { resolveAccess } from "@/lib/access/member-access";
 import type { OrgSettingsInput } from "@/server/actions/settings";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -27,11 +28,20 @@ export default async function SettingsPage() {
   const timezones = Intl.supportedValuesOf("timeZone");
   if (!timezones.includes(s.timezone)) timezones.unshift(s.timezone);
 
-  const state = db();
-  const representatives = state.members
-    .filter((m) => m.orgId === ctx.org.id)
-    .map((m) => ({ m, access: resolveAccess(m, state.permissionSets), user: state.users.find((u) => u.id === m.userId) }))
-    .filter((r) => r.access.authorisedRepresentative);
+  const representatives =
+    dataMode() === "supabase"
+      ? ctx.memberships
+          .filter((row) => row.org.id === ctx.org.id)
+          .map((row) => ({
+            m: row.member,
+            access: resolveAccess(row.member, []),
+            user: row.member.userId === ctx.user.id ? ctx.user : undefined,
+          }))
+          .filter((row) => row.access.authorisedRepresentative)
+      : db()
+          .members.filter((m) => m.orgId === ctx.org.id)
+          .map((m) => ({ m, access: resolveAccess(m, db().permissionSets), user: db().users.find((u) => u.id === m.userId) }))
+          .filter((r) => r.access.authorisedRepresentative);
 
   return (
     <>
