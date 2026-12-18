@@ -13,9 +13,11 @@ import { SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { ApplicationSource } from "@/lib/domain/types";
 import { formatDateTime, formatNumber, pct, relativeTime } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
-import { candidateName, dashboardData, summariseJob, userName } from "@/server/queries/employer";
+import { candidateName as demoCandidateName, dashboardData, userName as demoUserName } from "@/server/queries/employer";
 import { employerTodayTasks } from "@/server/services/today";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadDashboardSource, summariseJobs } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -31,14 +33,21 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
   const sp = await searchParams;
   const days = Number(PERIODS.find((p) => p.value === sp.days)?.value ?? 90);
   const jobId = typeof sp.job === "string" ? sp.job : undefined;
-  const d = dashboardData(ctx, { jobId, days });
+  const live = dataMode() !== "demo" ? await loadDashboardSource(ctx) : null;
+  const d = dashboardData(ctx, { jobId, days }, live?.source);
   const t = d.totals;
-  const openJobs = d.scoped
-    .filter((j) => j.status === "open")
-    .map(summariseJob)
-    .sort((a, b) => b.applications - a.applications);
-  const jobTitle = (id: string) => db().jobs.find((j) => j.id === id)?.title ?? "Job";
-  const todayTasks = employerTodayTasks(db(), ctx.org.id);
+  const openJobs = (
+    await summariseJobs(
+      ctx,
+      d.scoped.filter((j) => j.status === "open"),
+    )
+  ).sort((a, b) => b.applications - a.applications);
+  const titles = new Map(d.jobs.map((j) => [j.id, j.title]));
+  const jobTitle = (id: string) => titles.get(id) ?? "Job";
+  const candidateName = (id: string) => (live ? (live.candidateNames.get(id) ?? "Candidate") : demoCandidateName(id));
+  const userName = (id: string) => (live ? (id === "system" || id === "autopilot" ? "Autopilot" : (live.userNames.get(id) ?? "Team member")) : demoUserName(id));
+  // Shift and roster tasks come from the Teams workforce store, which the live site does not read here yet.
+  const todayTasks = live ? [] : employerTodayTasks(db(), ctx.org.id);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const vStatus = verificationStatus(ctx.org);
@@ -110,9 +119,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
               {heroNeedsYou ? <Inbox className="size-5 text-sidebar-muted" aria-hidden /> : <BriefcaseBusiness className="size-5 text-sidebar-muted" aria-hidden />}
               <span className="text-sm font-medium text-sidebar-muted">{heroNeedsYou ? "Needs you now" : "Hiring pulse"}</span>
             </div>
-            <p className="mt-3 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
-              {heroNeedsYou ? todayTasks.length : t.activeJobs}
-            </p>
+            <p className="mt-3 text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">{heroNeedsYou ? todayTasks.length : t.activeJobs}</p>
             <p className="mt-2 text-sm text-sidebar-muted">
               {heroNeedsYou && topTask
                 ? topTask.title
@@ -140,11 +147,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
         </div>
       </SidebarHero>
 
-      <SurfaceSection
-        className="mb-6"
-        title="Today — what needs you"
-        description="Shifts at risk, starters to help, time to approve and what blocks the next pay run. One row, one next action."
-      >
+      <SurfaceSection className="mb-6" title="Today — what needs you" description="Shifts at risk, starters to help, time to approve and what blocks the next pay run. One row, one next action.">
         {todayTasks.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing needs attention right now. New gaps, proposals, timesheets and pay blockers will appear here as they happen.</p>
         ) : (
@@ -156,7 +159,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
                   <span className="block truncate text-sm font-medium">{task.title}</span>
                   <span className="block truncate text-[13px] text-muted-foreground">{task.detail}</span>
                 </span>
-                <Button asChild size="sm" variant="secondary"><Link href={task.href}>{task.actionLabel}</Link></Button>
+                <Button asChild size="sm" variant="secondary">
+                  <Link href={task.href}>{task.actionLabel}</Link>
+                </Button>
               </li>
             ))}
           </ul>

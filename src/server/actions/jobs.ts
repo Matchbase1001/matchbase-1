@@ -15,7 +15,7 @@ import { requireEmployer, type EmployerContext } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { getOrgJob, listJobApplications, matchesFor } from "@/server/queries/hiring-data";
-import { audit } from "@/server/services/audit";
+import { recordAuditEvent } from "@/server/services/notifications";
 import { getJobMatches, invalidateJob, outcomeCounts } from "@/server/services/matching";
 import { publicApplicationUrl } from "@/lib/jobs/public-link";
 import { newId } from "@/server/util/ids";
@@ -116,7 +116,7 @@ export async function updateRequirements(jobId: string, requirements: Requiremen
     const additions = buildDefaultQuestions(job).filter((q) => q.attribute && !existingAttrs.has(q.attribute));
     if (additions.length) job.questions = [...job.questions, ...additions].map((q, i) => ({ ...q, order: i }));
     invalidateJob(job.id);
-    audit({
+    await recordAuditEvent({
       orgId: ctx.org.id,
       actorId: ctx.user.id,
       action: "job.requirements_updated",
@@ -177,7 +177,7 @@ export async function createJob(
       if (additions.length) job.questions = [...job.questions, ...additions].map((q, i) => ({ ...q, order: i }));
       invalidateJob(job.id);
       await saveJob(job);
-      audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.updated", targetType: "job", targetId: job.id, detail: job.title });
+      await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.updated", targetType: "job", targetId: job.id, detail: job.title });
       revalidatePath("/employer", "layout");
       if (publish) revalidatePath("/candidate/jobs");
       return { jobId: job.id, slug: job.slug };
@@ -204,7 +204,7 @@ export async function createJob(
     if (isLive()) {
       // A database trigger assigns the job to a hiring manager who creates it.
       await getHiringRepo().upsertJob(job);
-      audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.created", targetType: "job", targetId: id, detail: job.title });
+      await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.created", targetType: "job", targetId: id, detail: job.title });
       revalidatePath("/employer", "layout");
       if (publish) revalidatePath("/candidate/jobs");
       return { jobId: id, slug: job.slug };
@@ -216,7 +216,7 @@ export async function createJob(
       const member = state.members.find((m) => m.id === ctx.member.id);
       if (member && !member.assignedJobIds.includes(id)) member.assignedJobIds = [...member.assignedJobIds, id];
     }
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.created", targetType: "job", targetId: id, detail: job.title });
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.created", targetType: "job", targetId: id, detail: job.title });
     commit([id]);
     revalidatePath("/employer", "layout");
     if (publish) revalidatePath("/candidate/jobs");
@@ -235,7 +235,7 @@ export async function updateJobDetails(jobId: string, details: JobDetailsInput):
     Object.assign(job, toJobFields(parsed.data), { updatedAt: new Date().toISOString() });
     if (job.status === "draft") job.slug = `${slugify(job.title)}-${job.id.slice(-6)}`;
     await saveJob(job);
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.updated", targetType: "job", targetId: job.id });
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.updated", targetType: "job", targetId: job.id });
     revalidatePath(`/employer/jobs/${job.id}`, "layout");
     revalidatePath("/candidate/jobs");
     revalidatePath(`/apply/${job.slug}`);
@@ -262,7 +262,7 @@ export async function setJobStatus(jobId: string, status: JobStatus): Promise<Ac
     job.status = s;
     job.updatedAt = new Date().toISOString();
     await saveJob(job);
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: `job.${s}`, targetType: "job", targetId: job.id });
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: `job.${s}`, targetType: "job", targetId: job.id });
     revalidatePath("/employer", "layout");
     revalidatePath("/candidate/jobs");
     revalidatePath(`/apply/${job.slug}`);
@@ -299,7 +299,7 @@ export async function deleteJob(jobId: string): Promise<ActionResult> {
       const deleted = await getHiringRepo().deleteJob(ctx.org.id, job.id);
       if (!deleted) throw new UserFacingError("This job could not be deleted. It may already be gone.");
       invalidateJob(job.id);
-      audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.deleted", targetType: "job", targetId: job.id, detail: job.title });
+      await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.deleted", targetType: "job", targetId: job.id, detail: job.title });
       revalidatePath("/employer", "layout");
       revalidatePath("/candidate/jobs");
       revalidatePath(`/apply/${job.slug}`);
@@ -341,7 +341,7 @@ export async function deleteJob(jobId: string): Promise<ActionResult> {
     }
 
     invalidateJob(job.id);
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.deleted", targetType: "job", targetId: job.id, detail: job.title });
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.deleted", targetType: "job", targetId: job.id, detail: job.title });
     commit();
     revalidatePath("/employer", "layout");
     revalidatePath("/candidate/jobs");
@@ -392,7 +392,7 @@ export async function updateQuestions(jobId: string, questions: ApplicationQuest
     job.questions = parsed.data.map((q, i) => ({ ...q, order: i })) as ApplicationQuestion[];
     job.updatedAt = new Date().toISOString();
     await saveJob(job);
-    audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.form_updated", targetType: "job", targetId: job.id });
+    await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.form_updated", targetType: "job", targetId: job.id });
     revalidatePath(`/employer/jobs/${job.id}`, "layout");
     return undefined;
   });

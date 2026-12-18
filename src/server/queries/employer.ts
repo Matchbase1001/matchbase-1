@@ -1,9 +1,9 @@
 import "server-only";
-import type { Application, EssentialOutcome, Job, MatchResult, PipelineStage } from "@/lib/domain/types";
+import type { Application, AuditLog, ClarificationRequest, EssentialOutcome, Interview, Job, MatchResult, PipelineStage } from "@/lib/domain/types";
 import type { EmployerContext } from "@/server/auth/session";
 import { visibleJobs } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
-import { getJobMatches, outcomeCounts } from "@/server/services/matching";
+import { getJobMatches, matchApplication, outcomeCounts } from "@/server/services/matching";
 
 export interface JobSummary {
   job: Job;
@@ -32,16 +32,29 @@ export function summariseJob(job: Job): JobSummary {
 const FUNNEL: PipelineStage[] = ["applied", "screening", "clarification", "ready_for_review", "shortlisted", "interview", "offer", "hired"];
 const ORDER: Record<PipelineStage, number> = { applied: 0, screening: 1, clarification: 2, ready_for_review: 3, shortlisted: 4, interview: 5, offer: 6, hired: 7, closed: -1 };
 
-export function dashboardData(ctx: EmployerContext, opts: { jobId?: string; days: number }) {
-  const state = db();
-  const jobs = visibleJobs(ctx);
+export interface DashboardSource {
+  /** Jobs this member can see. */
+  jobs: Job[];
+  applications: Application[];
+  clarifications: ClarificationRequest[];
+  interviews: Interview[];
+  auditLogs: AuditLog[];
+}
+
+/** Pass `source` on the live site; without it the demo store is read. */
+export function dashboardData(ctx: EmployerContext, opts: { jobId?: string; days: number }, source?: DashboardSource) {
+  const state = source ?? db();
+  const jobs = source ? source.jobs : visibleJobs(ctx);
   const scoped = opts.jobId ? jobs.filter((j) => j.id === opts.jobId) : jobs;
   const jobIds = new Set(scoped.map((j) => j.id));
   const since = Date.now() - opts.days * 86_400_000;
   const apps = state.applications.filter((a) => jobIds.has(a.jobId) && Date.parse(a.appliedAt) >= since);
 
   const matches = new Map<string, MatchResult>();
-  for (const j of scoped) for (const [id, r] of getJobMatches(j)) matches.set(id, r);
+  for (const j of scoped) {
+    const results = source ? new Map(source.applications.filter((a) => a.jobId === j.id).map((a) => [a.id, matchApplication(j, a)])) : getJobMatches(j);
+    for (const [id, r] of results) matches.set(id, r);
+  }
   const periodMatches = apps.map((a) => matches.get(a.id)).filter((m): m is MatchResult => !!m);
   const counts = outcomeCounts(periodMatches);
 

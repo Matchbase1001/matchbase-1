@@ -12,7 +12,7 @@ import { emptyJobDetails } from "@/lib/jobs/details";
 import type { EmployerContext } from "@/server/auth/session";
 
 const jar = vi.hoisted(() => new Map<string, string>());
-const live = vi.hoisted(() => ({ ctx: null as unknown as EmployerContext, jobs: new Map<string, Job>(), calls: [] as string[] }));
+const live = vi.hoisted(() => ({ ctx: null as unknown as EmployerContext, jobs: new Map<string, Job>(), calls: [] as string[], audits: [] as string[] }));
 
 vi.mock("next/headers", () => ({
   headers: async () => ({ get: () => null }),
@@ -32,7 +32,16 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
-vi.mock("@/server/services/audit", () => ({ audit: () => {}, notify: () => {} }));
+vi.mock("@/server/services/audit", () => ({
+  audit: () => {
+    throw new Error("demo audit() must not run in Supabase mode");
+  },
+  notify: () => {},
+}));
+vi.mock("@/server/services/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/notifications")>()),
+  recordAuditEvent: async (entry: { action: string }) => void live.audits.push(entry.action),
+}));
 
 vi.mock("@/server/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/db")>();
@@ -106,6 +115,7 @@ beforeAll(async () => {
 beforeEach(() => {
   live.jobs.clear();
   live.calls.length = 0;
+  live.audits.length = 0;
 });
 
 describe("employer job actions in Supabase mode", () => {
@@ -122,6 +132,7 @@ describe("employer job actions in Supabase mode", () => {
     expect(published.ok).toBe(true);
     expect(live.jobs.get(draft.data!.jobId)!.status).toBe("open");
     expect(live.calls).toEqual(["upsert:draft", "upsert:open"]);
+    expect(live.audits).toEqual(["job.created", "job.published"]);
   });
 
   it("edits details, requirements and the form, then closes and deletes the job", async () => {

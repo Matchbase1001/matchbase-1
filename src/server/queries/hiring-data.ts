@@ -1,12 +1,12 @@
 import "server-only";
-import type { Application, Candidate, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
+import type { Application, AuditLog, Candidate, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
 import { mapJobRow } from "@/lib/hiring/hiring-map";
 import { assertJobAccess, canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getHiringRepo, StorageError } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { userClient } from "@/server/supabase/clients";
 import { getJobMatches, matchApplication, outcomeCounts } from "@/server/services/matching";
-import { summariseJob, type JobSummary } from "@/server/queries/employer";
+import { summariseJob, type DashboardSource, type JobSummary } from "@/server/queries/employer";
 import type { ApplicationsSource } from "@/server/queries/applications";
 
 /**
@@ -203,5 +203,51 @@ export async function loadCandidateJobSearch(candidate: Candidate): Promise<Cand
   return {
     jobs: jobs.filter((p) => !hidden.has(p.job.orgId)),
     appliedJobIds: new Set((own.data ?? []).map((r) => String((r as { job_id: string }).job_id))),
+  };
+}
+
+export interface LiveDashboard {
+  source: DashboardSource;
+  candidateNames: Map<string, string>;
+  userNames: Map<string, string>;
+}
+
+/** Dashboard rows for the live site, read with the signed-in member's access. */
+export async function loadDashboardSource(ctx: EmployerContext): Promise<LiveDashboard> {
+  const repo = getHiringRepo();
+  const jobs = await listOrgJobs(ctx);
+  const visible = new Set(jobs.map((j) => j.id));
+  const [applications, clarifications, interviews] = await Promise.all([repo.listApplications(ctx.org.id), repo.listClarifications(ctx.org.id), repo.listInterviews(ctx.org.id)]);
+  const sb = await userClient();
+  // Audit history is visible to members who manage the team; others simply see no recent activity.
+  const { data: logRows } = await sb.from("audit_logs").select("*").eq("org_id", ctx.org.id).order("at", { ascending: false }).limit(8);
+  const auditLogs: AuditLog[] = (logRows ?? []).map((r) => {
+    const row = r as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      orgId: row.org_id ? String(row.org_id) : undefined,
+      actorId: row.actor_id ? String(row.actor_id) : "system",
+      action: String(row.action),
+      targetType: String(row.target_type),
+      targetId: String(row.target_id),
+      detail: row.detail ? String(row.detail) : undefined,
+      at: String(row.at),
+    } as AuditLog;
+  });
+  const own = applications.filter((a) => visible.has(a.jobId));
+  const candidateIds = [...new Set([...own.map((a) => a.candidateId), ...clarifications.map((c) => c.candidateId), ...interviews.map((i) => i.candidateId)])];
+  const candidates = (await Promise.all(candidateIds.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
+  const actorIds = [...new Set([...auditLogs.map((l) => l.actorId), ...clarifications.map((c) => c.createdBy)].filter((id) => id && id !== "system" && id !== "autopilot"))];
+  const { data: profiles } = actorIds.length ? await sb.from("profiles").select("id, name").in("id", actorIds) : { data: [] };
+  return {
+    source: {
+      jobs,
+      applications: own,
+      clarifications: clarifications.filter((c) => visible.has(c.jobId)),
+      interviews: interviews.filter((i) => visible.has(i.jobId)),
+      auditLogs,
+    },
+    candidateNames: new Map(candidates.map((c) => [c.id, c.fullName])),
+    userNames: new Map((profiles ?? []).map((p) => [String((p as { id: string }).id), String((p as { name: string }).name)])),
   };
 }
