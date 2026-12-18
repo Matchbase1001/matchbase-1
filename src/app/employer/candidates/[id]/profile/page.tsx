@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { CandidateProfileView } from "@/components/candidate/profile-view";
 import { WorkPassportSummary } from "@/components/candidate/work-passport-summary";
 import { ConfirmEmployment } from "@/components/employer/confirm-employment";
 import { ResumeButton } from "@/components/applications/resume-button";
 import { employerNameMatches } from "@/lib/profile/passport";
 import { formatDate } from "@/lib/utils";
-import { assertJobAccess, requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
+import { requireEmployer } from "@/server/auth/session";
+import { getWorkforceRepo } from "@/server/db";
+import { loadApplicationReview } from "@/server/queries/hiring-data";
 import { resumeFor } from "@/server/queries/resume";
 
 export const metadata: Metadata = { title: "Matchbase profile" };
@@ -16,14 +16,11 @@ export const metadata: Metadata = { title: "Matchbase profile" };
 export default async function ApplicantProfilePage({ params }: PageProps<"/employer/candidates/[id]/profile">) {
   const { id } = await params;
   const ctx = await requireEmployer("applications:view");
-  const state = db();
-  const app = state.applications.find((item) => item.id === id && item.orgId === ctx.org.id);
-  if (!app) notFound();
-  const job = assertJobAccess(ctx, state.jobs.find((item) => item.id === app.jobId));
-  const candidate = state.candidates.find((item) => item.id === app.candidateId);
-  if (!candidate) notFound();
+  const review = await loadApplicationReview(ctx, id);
+  const { application: app, job, candidate } = review;
   const resume = resumeFor(app, candidate);
-  const employed = (state.employees ?? []).some((employee) => employee.orgId === ctx.org.id && employee.candidateId === candidate.id && employee.status === "active");
+  const employees = await getWorkforceRepo().listEmployees(ctx.org.id);
+  const employed = employees.some((employee) => employee.candidateId === candidate.id && employee.status === "active");
   const roles = employed
     ? candidate.experience
         .filter((entry) => employerNameMatches(ctx.org.name, entry.employer))

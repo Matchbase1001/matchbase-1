@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ESSENTIAL_LABELS, SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import { AuthorizationError, getEmployerContext } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
+import { dataMode } from "@/server/db/mode";
+import { loadApplicationsSource } from "@/server/queries/hiring-data";
 import { parseApplicationFilters, queryApplications } from "@/server/queries/applications";
 import { audit } from "@/server/services/audit";
 import { commit } from "@/server/demo/store";
@@ -22,9 +24,10 @@ export async function GET(req: NextRequest) {
   const sp = Object.fromEntries(req.nextUrl.searchParams.entries());
   const ids = sp.ids ? new Set(sp.ids.split(",").slice(0, 5000)) : null;
   const f = parseApplicationFilters(sp);
-  const { allRows } = queryApplications(ctx, { ...f, page: 1, pageSize: 1_000_000 });
+  const source = dataMode() === "demo" ? undefined : await loadApplicationsSource(ctx, f.jobId);
+  const { allRows } = queryApplications(ctx, { ...f, page: 1, pageSize: 1_000_000 }, source);
   const rows = ids ? allRows.filter((r) => ids.has(r.id)) : allRows;
-  const cands = new Map(db().candidates.map((c) => [c.id, c]));
+  const cands = new Map((source ? source.candidates : db().candidates).map((c) => [c.id, c]));
 
   const header = ["Candidate", "Email", "Job", "Stage", "Essential outcome", "Preference score", "Missing information", "Source", "Applied"];
   const lines = [header.join(",")];

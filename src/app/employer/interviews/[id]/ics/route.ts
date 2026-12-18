@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { brand } from "@/config/brand";
 import { canSeeJob, getEmployerContext } from "@/server/auth/session";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 
 const stamp = (iso: string) => iso.replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -11,11 +12,13 @@ export async function GET(_req: Request, { params }: RouteContext<"/employer/int
   const { id } = await params;
   const ctx = await getEmployerContext();
   if (!ctx || !ctx.can("applications:view")) return new NextResponse("Not found", { status: 404 });
-  const state = db();
-  const i = state.interviews.find((x) => x.id === id && x.orgId === ctx.org.id);
-  const job = i && state.jobs.find((j) => j.id === i.jobId);
-  if (!i || !canSeeJob(ctx, job)) return new NextResponse("Not found", { status: 404 });
-  const cand = state.candidates.find((c) => c.id === i.candidateId);
+  const live = dataMode() !== "demo";
+  const repo = getHiringRepo();
+  const state = live ? null : db();
+  const i = live ? await repo.getInterview(ctx.org.id, id) : state!.interviews.find((x) => x.id === id && x.orgId === ctx.org.id);
+  const job = i ? (live ? ((await repo.getJob(ctx.org.id, i.jobId)) ?? undefined) : state!.jobs.find((j) => j.id === i.jobId)) : undefined;
+  if (!i || !job || !canSeeJob(ctx, job)) return new NextResponse("Not found", { status: 404 });
+  const cand = live ? await repo.getCandidate(i.candidateId) : state!.candidates.find((c) => c.id === i.candidateId);
   const end = new Date(Date.parse(i.scheduledAt) + i.durationMinutes * 60_000).toISOString();
   const body = [
     "BEGIN:VCALENDAR",

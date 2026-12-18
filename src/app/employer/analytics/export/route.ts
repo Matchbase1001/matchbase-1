@@ -1,3 +1,4 @@
+import { dataMode } from "@/server/db/mode";
 import { NextResponse } from "next/server";
 import { brand } from "@/config/brand";
 import { getEmployerContext } from "@/server/auth/session";
@@ -17,6 +18,8 @@ export async function GET(req: Request) {
   const ctx = await getEmployerContext();
   if (!ctx) return new NextResponse("Unauthorised", { status: 401 });
   if (!ctx.can("export:run") || !ctx.can("analytics:view") || !ctx.hasFeature("basic_analytics")) return new NextResponse("Forbidden", { status: 403 });
+  // Analytics still runs on demo data only.
+  if (dataMode() !== "demo") return new NextResponse("Analytics isn't available on live accounts yet.", { status: 404 });
   const url = new URL(req.url);
   const days = [30, 90, 365].includes(Number(url.searchParams.get("days"))) ? Number(url.searchParams.get("days")) : 90;
   const jobId = url.searchParams.get("job") || undefined;
