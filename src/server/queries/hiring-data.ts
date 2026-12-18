@@ -1,7 +1,7 @@
 import "server-only";
 import { notFound } from "next/navigation";
-import type { Application, AuditLog, Candidate, Invoice, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
-import { mapApplicationRow, mapClarificationRow, mapInterviewRow, mapJobRow } from "@/lib/hiring/hiring-map";
+import type { Application, AuditLog, Candidate, CandidateInvitation, DataAccessLog, Invoice, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
+import { mapApplicationRow, mapClarificationRow, mapInterviewRow, mapInvitationRow, mapJobRow } from "@/lib/hiring/hiring-map";
 import { assertJobAccess, canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getHiringRepo, StorageError } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
@@ -480,5 +480,61 @@ export async function loadStatusLink(applicationId: string): Promise<{ applicati
     jobTitle: job ? String((job as { title: string }).title) : "Job",
     orgName: org ? String((org as { name: string }).name) : "Employer",
     clarifications: (clars ?? []).map((r) => mapClarificationRow(r as Record<string, unknown>)),
+  };
+}
+
+/** The slice of hiring data the candidate side of the app reads, shaped like the demo store. */
+export interface CandidateSnapshot {
+  jobs: Job[];
+  organisations: { id: string; name: string }[];
+  applications: Application[];
+  clarifications: ClarificationRequest[];
+  interviews: Interview[];
+  candidateInvitations: CandidateInvitation[];
+  dataAccessLogs: DataAccessLog[];
+  deletionRequests: { userId: string; status: string }[];
+}
+
+/**
+ * Everything the mobile API's candidate endpoints read for one candidate. Demo
+ * mode returns the demo store; live mode reads the candidate's own rows, plus
+ * open adverts and the jobs they applied to or were invited to.
+ */
+export async function loadCandidateSnapshot(candidate: Candidate, userId: string): Promise<CandidateSnapshot> {
+  if (dataMode() === "demo") return db();
+  const sb = await userClient();
+  const [apps, clar, ivs, invs, dels, adverts] = await Promise.all([
+    sb.from("applications").select("*").eq("candidate_id", candidate.id),
+    sb.from("clarification_requests").select("*").eq("candidate_id", candidate.id),
+    sb.from("interviews").select("*").eq("candidate_id", candidate.id),
+    sb.from("candidate_invitations").select("*").eq("candidate_id", candidate.id),
+    sb.from("deletion_requests").select("user_id, status").eq("user_id", userId),
+    listPublicJobs(),
+  ]);
+  for (const r of [apps, clar, ivs, invs]) if (r.error) throw new StorageError(`Could not load your hiring data: ${r.error.message}`, "unavailable");
+  const applications = (apps.data ?? []).map((r) => mapApplicationRow(r as Record<string, unknown>));
+  const candidateInvitations = (invs.data ?? []).map((r) => mapInvitationRow(r as Record<string, unknown>));
+  const jobs = new Map(adverts.map((p) => [p.job.id, p.job]));
+  const orgs = new Map(adverts.map((p) => [p.job.orgId, p.orgName]));
+  const missing = [...new Set([...applications.map((a) => a.jobId), ...candidateInvitations.map((i) => i.jobId)])].filter((id) => !jobs.has(id));
+  if (missing.length) {
+    // Jobs this candidate applied or was invited to, even after they close. Read only those ids.
+    const { data } = await serviceClient().from("jobs").select("*, organisations(name)").in("id", missing);
+    for (const r of data ?? []) {
+      const row = r as Record<string, unknown> & { organisations?: { name?: string } | null };
+      const job = mapJobRow(row);
+      jobs.set(job.id, job);
+      orgs.set(job.orgId, row.organisations?.name ?? "Employer");
+    }
+  }
+  return {
+    jobs: [...jobs.values()],
+    organisations: [...orgs].map(([id, name]) => ({ id, name })),
+    applications,
+    clarifications: (clar.data ?? []).map((r) => mapClarificationRow(r as Record<string, unknown>)),
+    interviews: (ivs.data ?? []).map((r) => mapInterviewRow(r as Record<string, unknown>)),
+    candidateInvitations,
+    dataAccessLogs: [],
+    deletionRequests: (dels.data ?? []).map((r) => ({ userId: String((r as { user_id: string }).user_id), status: String((r as { status: string }).status) })),
   };
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import { attachPasscodes } from "@/server/db/team-store";
+import { currentBearer } from "@/server/auth/bearer";
 import { unstable_rethrow } from "next/navigation";
 import type { Candidate, ConsentEvent, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
 import { mapCandidateRow } from "@/lib/hiring/hiring-map";
@@ -150,7 +151,9 @@ export async function loadSupabaseSessionUser(): Promise<{
     throw new StorageError(err instanceof Error ? err.message : "Supabase client is unavailable", "unavailable", { cause: err });
   }
 
-  const { data: authData, error: authError } = await sb.auth.getUser();
+  const bearer = currentBearer();
+  if (bearer && !bearer.token) return null;
+  const { data: authData, error: authError } = bearer ? await sb.auth.getUser(bearer.token!) : await sb.auth.getUser();
   if (authError || !authData.user) return null;
 
   const { data: profile, error: profileError } = await sb.from("profiles").select("*").eq("id", authData.user.id).maybeSingle();

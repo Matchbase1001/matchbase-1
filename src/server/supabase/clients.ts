@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { env, integrations } from "@/config/env";
+import { currentBearer } from "@/server/auth/bearer";
 
 /**
  * Supabase client factories for the Supabase data adapter.
@@ -22,6 +23,14 @@ function requireSupabase() {
 
 export async function userClient(): Promise<SupabaseClient> {
   const { url, anonKey } = requireSupabase();
+  const bearer = currentBearer();
+  if (bearer) {
+    // Mobile API: act as the person whose access token was sent. No cookies are read or written.
+    return createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: bearer.token ? { Authorization: `Bearer ${bearer.token}` } : {} },
+    });
+  }
   const store = await cookies();
   return createServerClient(url, anonKey, {
     cookies: {
