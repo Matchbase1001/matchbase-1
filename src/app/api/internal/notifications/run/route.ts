@@ -44,6 +44,10 @@ export async function POST(req: Request) {
   }
 }
 
-export async function GET() {
-  return NextResponse.json({ error: "Method not allowed" }, { status: 405 });
+/**
+ * Vercel Cron calls scheduled paths with GET and `Authorization: Bearer $CRON_SECRET`.
+ * The same secret check applies, so an unauthenticated GET still gets 401.
+ */
+export async function GET(req: Request) {
+  return POST(req);
 }
