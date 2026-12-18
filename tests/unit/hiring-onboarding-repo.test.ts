@@ -4,11 +4,7 @@ import { encodeSession } from "@/server/auth/session";
 import { SESSION_COOKIE } from "@/server/auth/cookie-name";
 import { db } from "@/server/demo/store";
 import type { DemoState } from "@/server/demo/state";
-import {
-  __resetWorkforceRepoCacheForTests,
-  getHiringRepo,
-  getWorkforceRepo,
-} from "@/server/db";
+import { __resetWorkforceRepoCacheForTests, getHiringRepo, getWorkforceRepo } from "@/server/db";
 import { inviteCandidate } from "@/server/actions/marketplace";
 import { issueOffer, respondOffer, issueContract, signContract, startOnboarding, markEmployeeActive } from "@/server/actions/workforce";
 import { moveApplicationStage } from "@/server/actions/applications";
@@ -44,10 +40,7 @@ vi.mock("next/navigation", () => ({
 const state = () => db() as DemoState;
 
 function signInAs(userId: string, orgId?: string) {
-  jar.set(
-    SESSION_COOKIE,
-    encodeSession({ uid: userId, org: orgId, exp: Math.floor(Date.now() / 1000) + 3600, at: Math.floor(Date.now() / 1000) }),
-  );
+  jar.set(SESSION_COOKIE, encodeSession({ uid: userId, org: orgId, exp: Math.floor(Date.now() / 1000) + 3600, at: Math.floor(Date.now() / 1000) }));
 }
 
 beforeEach(() => {
@@ -169,6 +162,9 @@ describe("offer → contract → onboarding via workforce repo (demo)", () => {
     });
     expect(app).toBeTruthy();
     if (!app || !wp) return;
+    // The seed already employs this person; an existing employment correctly blocks a silent
+    // overwrite, so start from a candidate who is not on the team yet.
+    s.employees = (s.employees ?? []).filter((e) => !(e.orgId === orgId && e.candidateId === app.candidateId));
 
     const job = s.jobs.find((j) => j.id === app.jobId)!;
     (job as { workplaceIds?: string[] }).workplaceIds = [wp.id];
@@ -192,9 +188,7 @@ describe("offer → contract → onboarding via workforce repo (demo)", () => {
     expect(respond.ok).toBe(true);
 
     const joined = (await repo.listEmployees(orgId)).filter(
-      (e) =>
-        e.status !== "ended" &&
-        (e.candidateId === candidate.id || e.userId === candidate.userId || e.email.toLowerCase() === candidate.email.toLowerCase()),
+      (e) => e.status !== "ended" && (e.candidateId === candidate.id || e.userId === candidate.userId || e.email.toLowerCase() === candidate.email.toLowerCase()),
     );
     expect(joined.length).toBeGreaterThan(0);
     expect(s.applications.find((a) => a.id === app.id)?.stage).toBe("hired");
@@ -304,13 +298,13 @@ describe("hire and join land in People", () => {
     if (!candidate) return;
     const repo = getWorkforceRepo();
     const openForPerson = () =>
-      repo.listEmployees(orgId).then((rows) =>
-        rows.filter(
-          (e) =>
-            e.status !== "ended" &&
-            (e.candidateId === candidate.id || (!!candidate.userId && e.userId === candidate.userId) || e.email.toLowerCase() === candidate.email.toLowerCase()),
-        ),
-      );
+      repo
+        .listEmployees(orgId)
+        .then((rows) =>
+          rows.filter(
+            (e) => e.status !== "ended" && (e.candidateId === candidate.id || (!!candidate.userId && e.userId === candidate.userId) || e.email.toLowerCase() === candidate.email.toLowerCase()),
+          ),
+        );
     const before = await openForPerson();
     signInAs("usr_maya", orgId);
     const moved = await moveApplicationStage([app.id], "hired", "Hired");
@@ -391,9 +385,7 @@ describe("marketplace invite uses hiring repo", () => {
     const orgId = "org_northwind";
     // Ensure org can invite (verified + marketplace feature on business/demo seed).
     const job = s.jobs.find((j) => j.orgId === orgId && j.status === "open");
-    const cand = s.candidates.find(
-      (c) => c.marketplace.discoverable && !c.marketplace.paused && !c.applicantOnly && !c.marketplace.hiddenOrgIds.includes(orgId),
-    );
+    const cand = s.candidates.find((c) => c.marketplace.discoverable && !c.marketplace.paused && !c.applicantOnly && !c.marketplace.hiddenOrgIds.includes(orgId));
     if (!job || !cand) return;
     // Clear prior invites for this pair.
     s.candidateInvitations = s.candidateInvitations.filter((i) => !(i.jobId === job.id && i.candidateId === cand.id));
