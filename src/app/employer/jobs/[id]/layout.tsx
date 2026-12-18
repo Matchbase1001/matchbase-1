@@ -9,17 +9,14 @@ import { PageHeader } from "@/components/ui/misc";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { ARRANGEMENT_LABELS, formatEmploymentTypes } from "@/lib/domain/labels";
 import { formatSalaryRange } from "@/lib/matching/units";
-import { assertJobAccess, requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
+import { requireEmployer } from "@/server/auth/session";
+import { getOrgJob, listJobApplications } from "@/server/queries/hiring-data";
 
 export default async function JobLayout({ children, params }: LayoutProps<"/employer/jobs/[id]">) {
   const { id } = await params;
   const ctx = await requireEmployer();
-  const job = assertJobAccess(
-    ctx,
-    db().jobs.find((j) => j.id === id),
-  );
-  const count = db().applications.filter((a) => a.jobId === job.id).length;
+  const job = await getOrgJob(ctx, id);
+  const count = (await listJobApplications(ctx, job.id)).length;
   return (
     <>
       <PageHeader
@@ -53,9 +50,7 @@ export default async function JobLayout({ children, params }: LayoutProps<"/empl
             <span className="font-medium">This job is a draft.</span>{" "}
             <span className="text-muted-foreground">
               Only your team can see it.
-              {canPublishPublicly(ctx.org)
-                ? " Finish it and post it as an active job when it's ready."
-                : " Business verification is required before it can be posted as an active job."}
+              {canPublishPublicly(ctx.org) ? " Finish it and post it as an active job when it's ready." : " Business verification is required before it can be posted as an active job."}
             </span>
           </p>
           {ctx.can("jobs:edit") ? (

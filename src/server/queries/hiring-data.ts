@@ -1,11 +1,13 @@
 import "server-only";
-import type { Application, Job, MatchResult } from "@/lib/domain/types";
+import type { Application, Candidate, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
 import { mapJobRow } from "@/lib/hiring/hiring-map";
 import { assertJobAccess, canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getHiringRepo, StorageError } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { userClient } from "@/server/supabase/clients";
-import { getJobMatches, matchApplication } from "@/server/services/matching";
+import { getJobMatches, matchApplication, outcomeCounts } from "@/server/services/matching";
+import { summariseJob, type JobSummary } from "@/server/queries/employer";
+import type { ApplicationsSource } from "@/server/queries/applications";
 
 /**
  * Hiring reads that work in both data modes.
@@ -99,4 +101,107 @@ export async function listPublicJobs(limit = 500): Promise<PublicJob[]> {
   const { data, error } = await sb.from("public_job_postings").select("*").eq("marketplace_visible", true).order("published_at", { ascending: false }).limit(limit);
   if (error) throw new StorageError(`Could not load jobs: ${error.message}`, "unavailable");
   return (data ?? []).map((r) => publicRow(r as Record<string, unknown>));
+}
+
+/**
+ * Per-job pipeline numbers for job lists and the dashboard. Live mode loads the
+ * organisation's applications and pending clarifications once, not per job.
+ */
+export async function summariseJobs(ctx: EmployerContext, jobs: Job[]): Promise<JobSummary[]> {
+  if (dataMode() === "demo") return jobs.map(summariseJob);
+  const repo = getHiringRepo();
+  const [apps, pending] = await Promise.all([repo.listApplications(ctx.org.id), repo.listClarifications(ctx.org.id, { status: "pending" })]);
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  return jobs.map((job) => {
+    const jobApps = apps.filter((a) => a.jobId === job.id);
+    return {
+      job,
+      applications: jobApps.length,
+      counts: outcomeCounts(matchesFor(job, jobApps).values()),
+      newLast7d: jobApps.filter((a) => Date.parse(a.appliedAt) >= weekAgo).length,
+      shortlisted: jobApps.filter((a) => a.stage === "shortlisted").length,
+      pendingClarifications: pending.filter((c) => c.jobId === job.id).length,
+    };
+  });
+}
+
+export interface JobWorkspace {
+  job: Job;
+  applications: Application[];
+  candidates: Candidate[];
+  clarifications: ClarificationRequest[];
+  interviews: Interview[];
+  importJobs: ImportJob[];
+  matchingRuns: MatchingRun[];
+  matches: Map<string, MatchResult>;
+}
+
+/** Everything a job's Overview, Requirements and Import tabs read, in either data mode. */
+export async function loadJobWorkspace(ctx: EmployerContext, jobId: string): Promise<JobWorkspace> {
+  const job = await getOrgJob(ctx, jobId);
+  if (dataMode() === "demo") {
+    const state = db();
+    return {
+      job,
+      applications: state.applications.filter((a) => a.jobId === job.id),
+      candidates: state.candidates,
+      clarifications: state.clarifications.filter((c) => c.jobId === job.id),
+      interviews: state.interviews.filter((i) => i.jobId === job.id),
+      importJobs: state.importJobs.filter((i) => i.jobId === job.id),
+      matchingRuns: state.matchingRuns.filter((r) => r.jobId === job.id),
+      matches: getJobMatches(job),
+    };
+  }
+  const repo = getHiringRepo();
+  const [applications, clarifications, interviews] = await Promise.all([repo.listApplications(ctx.org.id, { jobId: job.id }), repo.listClarifications(ctx.org.id), repo.listInterviews(ctx.org.id)]);
+  const candidateIds = [...new Set(applications.map((a) => a.candidateId))];
+  const candidates = (await Promise.all(candidateIds.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
+  return {
+    job,
+    applications,
+    candidates,
+    clarifications: clarifications.filter((c) => c.jobId === job.id),
+    interviews: interviews.filter((i) => i.jobId === job.id),
+    // CSV import history and matching run logs are recorded by the demo store only.
+    importJobs: [],
+    matchingRuns: [],
+    matches: matchesFor(job, applications),
+  };
+}
+
+/** Rows for the applications table on the live site, limited to what this member can see. */
+export async function loadApplicationsSource(ctx: EmployerContext, jobId?: string): Promise<ApplicationsSource> {
+  const repo = getHiringRepo();
+  const jobs = await listOrgJobs(ctx);
+  const visible = new Set(jobs.map((j) => j.id));
+  const [applications, clarifications] = await Promise.all([repo.listApplications(ctx.org.id, jobId ? { jobId } : undefined), repo.listClarifications(ctx.org.id, { status: "pending" })]);
+  const own = applications.filter((a) => visible.has(a.jobId));
+  const candidateIds = [...new Set(own.map((a) => a.candidateId))];
+  const candidates = (await Promise.all(candidateIds.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
+  // Shortlists and CSV import history are still recorded by the demo store only.
+  return { jobs, candidates, applications: own, clarifications, shortlists: [], importJobs: [] };
+}
+
+export interface CandidateJobSearch {
+  jobs: PublicJob[];
+  appliedJobIds: Set<string>;
+}
+
+/** Open, searchable jobs for a candidate (minus organisations they hid) and the jobs they already applied to. */
+export async function loadCandidateJobSearch(candidate: Candidate): Promise<CandidateJobSearch> {
+  const hidden = new Set(candidate.marketplace.hiddenOrgIds);
+  if (dataMode() === "demo") {
+    const state = db();
+    return {
+      jobs: (await listPublicJobs()).filter((p) => !hidden.has(p.job.orgId)),
+      appliedJobIds: new Set(state.applications.filter((a) => a.candidateId === candidate.id).map((a) => a.jobId)),
+    };
+  }
+  const sb = await userClient();
+  const [jobs, own] = await Promise.all([listPublicJobs(), sb.from("applications").select("job_id").eq("candidate_id", candidate.id)]);
+  if (own.error) throw new StorageError(`Could not load your applications: ${own.error.message}`, "unavailable");
+  return {
+    jobs: jobs.filter((p) => !hidden.has(p.job.orgId)),
+    appliedJobIds: new Set((own.data ?? []).map((r) => String((r as { job_id: string }).job_id))),
+  };
 }

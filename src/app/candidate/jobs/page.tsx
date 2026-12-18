@@ -16,9 +16,8 @@ import { formatSalaryRange } from "@/lib/matching/units";
 import { requireCandidate } from "@/server/auth/session";
 import { hasPremium } from "@/server/premium/access";
 import { brand } from "@/config/brand";
-import { dataMode } from "@/server/db/mode";
-import { db } from "@/server/demo/store";
-import { browsableJobs, jobFit, recommendedJobs } from "@/server/queries/candidate";
+import { jobFit } from "@/server/queries/candidate";
+import { loadCandidateJobSearch } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "Jobs" };
 
@@ -30,35 +29,48 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
   const location = typeof sp.location === "string" ? sp.location.trim() : "";
   const locationQ = location.toLowerCase();
   const fit = typeof sp.fit === "string" ? sp.fit : "";
-  const live = dataMode() === "supabase";
-  const state = live ? null : db();
-  const applied = new Set(live ? [] : state!.applications.filter((a) => a.candidateId === candidate.id).map((a) => a.jobId));
-  const all = live ? [] : browsableJobs(candidate);
+  const search = await loadCandidateJobSearch(candidate);
+  const applied = search.appliedJobIds;
+  const all = search.jobs.map((p) => p.job);
+  const orgName = new Map(search.jobs.map((p) => [p.job.orgId, p.orgName]));
   const order = { meets: 0, insufficient_info: 1, needs_review: 2, does_not_meet: 3 };
   const matchesLocation = (j: (typeof all)[number]) => {
     if (!locationQ) return true;
     const haystack = `${j.location.city} ${j.location.label} ${j.location.country}`.toLowerCase();
     return haystack.includes(locationQ);
   };
-  const recs = live || !candidate.notificationPrefs.jobRecommendations ? [] : recommendedJobs(candidate);
-  const rows = live ? [] : all
+  const recs = !candidate.notificationPrefs.jobRecommendations
+    ? []
+    : all
+        .filter((j) => !applied.has(j.id))
+        .map((job) => ({ job, orgName: orgName.get(job.orgId) ?? "", fit: jobFit(candidate, job) }))
+        .filter((r) => r.fit.employerSide.essential !== "does_not_meet" && !r.fit.candidateSide.dimensions.some((d) => d.status === "misaligned" && (d.key === "location" || d.key === "arrangement")))
+        .sort((a, b) => order[a.fit.employerSide.essential] - order[b.fit.employerSide.essential] || b.fit.candidateSide.alignedCount - a.fit.candidateSide.alignedCount)
+        .slice(0, 4);
+  const rows = all
     .filter((j) => !q || jobSearchText(j).includes(q))
     .filter(matchesLocation)
-    .map((job) => ({ job, org: state!.organisations.find((o) => o.id === job.orgId)!, fit: jobFit(candidate, job) }))
+    .map((job) => ({ job, org: { name: orgName.get(job.orgId) ?? "Employer" }, fit: jobFit(candidate, job) }))
     .filter((r) => !fit || (fit === "good" ? r.fit.employerSide.essential !== "does_not_meet" : true))
     .sort((a, b) => order[a.fit.employerSide.essential] - order[b.fit.employerSide.essential] || b.fit.candidateSide.alignedCount - a.fit.candidateSide.alignedCount);
 
   return (
     <>
-      <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
-      <PageHeader
-        eyebrow="Job search"
-        title="Roles that fit both ways"
-        description={`Open roles on ${brand.name}, ranked by their requirements and your preferences.`}
+      <SectionSubnav
+        label="Find work"
+        items={[
+          { href: "/candidate/jobs", label: "Jobs" },
+          { href: "/candidate/applications", label: "Applications" },
+          { href: "/candidate/invitations", label: "Invitations" },
+          { href: "/candidate/auto-apply", label: "Application assistant" },
+        ]}
       />
+      <PageHeader eyebrow="Job search" title="Roles that fit both ways" description={`Open roles on ${brand.name}, ranked by their requirements and your preferences.`} />
       <div className="mb-6">
         {premium ? (
-          <Link href="/candidate/premium/discover" className="text-sm font-medium text-primary hover:underline">Advanced discovery</Link>
+          <Link href="/candidate/premium/discover" className="text-sm font-medium text-primary hover:underline">
+            Advanced discovery
+          </Link>
         ) : (
           <PremiumGate title="Advanced job filters" body="Premium adds pay, industry, skill, and saved-search filters. This list stays available without them." />
         )}

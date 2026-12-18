@@ -1,5 +1,5 @@
 import "server-only";
-import type { Job, PipelineStage } from "@/lib/domain/types";
+import type { Application, ClarificationRequest, Interview, Job, PipelineStage } from "@/lib/domain/types";
 import type { AttentionItem } from "@/components/jobs/hiring-pipeline";
 import { db } from "@/server/demo/store";
 import { PIPELINE_STAGES } from "./applications";
@@ -7,8 +7,15 @@ import { PIPELINE_STAGES } from "./applications";
 const DAY = 86_400_000;
 
 /** Stage counts and the things waiting on the hiring team, for a job's Overview. */
-export function hiringProgress(job: Job, now = new Date()) {
-  const state = db();
+export interface HiringProgressSource {
+  applications: Application[];
+  clarifications: ClarificationRequest[];
+  interviews: Interview[];
+}
+
+/** Pass `source` with the job's rows on the live site; without it the demo store is read. */
+export function hiringProgress(job: Job, now = new Date(), source?: HiringProgressSource) {
+  const state = source ?? db();
   const apps = state.applications.filter((a) => a.jobId === job.id);
   const clarifications = state.clarifications.filter((c) => c.jobId === job.id);
   const nowIso = now.toISOString();

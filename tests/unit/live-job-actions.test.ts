@@ -113,14 +113,14 @@ describe("employer job actions in Supabase mode", () => {
     const draft = await asLive(() => createJob(details("Weekend Store Assistant"), [], false));
     expect(draft.ok).toBe(true);
     if (!draft.ok) return;
-    const saved = live.jobs.get(draft.data.jobId)!;
+    const saved = live.jobs.get(draft.data!.jobId)!;
     expect(saved.status).toBe("draft");
     expect(saved.orgId).toBe(live.ctx.org.id);
     expect(saved.questions.length).toBeGreaterThan(0);
 
-    const published = await asLive(() => createJob(details("Weekend Store Assistant"), [], true, draft.data.jobId));
+    const published = await asLive(() => createJob(details("Weekend Store Assistant"), [], true, draft.data!.jobId));
     expect(published.ok).toBe(true);
-    expect(live.jobs.get(draft.data.jobId)!.status).toBe("open");
+    expect(live.jobs.get(draft.data!.jobId)!.status).toBe("open");
     expect(live.calls).toEqual(["upsert:draft", "upsert:open"]);
   });
 
@@ -128,7 +128,7 @@ describe("employer job actions in Supabase mode", () => {
     const created = await asLive(() => createJob(details("Barista"), [], true));
     expect(created.ok).toBe(true);
     if (!created.ok) return;
-    const id = created.data.jobId;
+    const id = created.data!.jobId;
 
     expect((await asLive(() => updateJobDetails(id, details("Head Barista")))).ok).toBe(true);
     expect(live.jobs.get(id)!.title).toBe("Head Barista");

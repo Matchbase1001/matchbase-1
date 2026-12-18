@@ -8,7 +8,9 @@ import { ESSENTIAL_LABELS, SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/dom
 import type { EssentialOutcome } from "@/lib/domain/types";
 import { cn, formatNumber } from "@/lib/utils";
 import type { EmployerContext } from "@/server/auth/session";
+import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadApplicationsSource } from "@/server/queries/hiring-data";
 import { parseApplicationFilters, PIPELINE_STAGES, queryApplications } from "@/server/queries/applications";
 
 type SP = Record<string, string | string[] | undefined>;
@@ -24,13 +26,12 @@ function href(base: string, sp: SP, patch: Record<string, string | undefined>) {
   return s ? `${base}?${s}` : base;
 }
 
-export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerContext; sp: SP; basePath: string; jobId?: string }) {
+export async function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerContext; sp: SP; basePath: string; jobId?: string }) {
   const f = parseApplicationFilters(sp, jobId);
-  const res = queryApplications(ctx, f);
+  const live = dataMode() !== "demo";
+  const res = live ? queryApplications(ctx, f, await loadApplicationsSource(ctx, jobId)) : queryApplications(ctx, f);
   const view = sp.view === "cards" ? "cards" : "table";
-  const shortlists = db()
-    .shortlists.filter((s) => s.orgId === ctx.org.id && (!jobId || !s.jobId || s.jobId === jobId))
-    .map((s) => ({ id: s.id, name: s.name }));
+  const shortlists = (live ? [] : db().shortlists).filter((s) => s.orgId === ctx.org.id && (!jobId || !s.jobId || s.jobId === jobId)).map((s) => ({ id: s.id, name: s.name }));
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
   const outcomeTabs: (EssentialOutcome | "all")[] = ["all", "meets", "insufficient_info", "needs_review", "does_not_meet"];
   const ready = f.pool === "ready";
@@ -40,7 +41,8 @@ export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerCo
     <div className="space-y-4">
       {ready ? (
         <p className="rounded-lg border border-intelligence/25 bg-intelligence-soft/60 px-3 py-2 text-sm text-foreground">
-          Full eligible pool: role-fit applicants still before interview or offer, ranked after duplicates, work rights, availability, and remaining essentials. Preference scores are alignment — not hiring probability. Applicants already at interview/offer/hired/closed are excluded from this label. The hiring team makes every decision.
+          Full eligible pool: role-fit applicants still before interview or offer, ranked after duplicates, work rights, availability, and remaining essentials. Preference scores are alignment — not
+          hiring probability. Applicants already at interview/offer/hired/closed are excluded from this label. The hiring team makes every decision.
         </p>
       ) : null}
       <nav aria-label="Filter by essential outcome" className="flex gap-1 overflow-x-auto">
@@ -90,7 +92,8 @@ export function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: EmployerCo
                 active ? "bg-primary text-primary-foreground" : n ? "text-foreground hover:bg-surface-subtle" : "text-muted-foreground hover:bg-surface-subtle",
               )}
             >
-              {s === "all" ? "All stages" : STAGE_LABELS[s]} <span className={cn("ml-0.5 text-xs tabular-nums", active ? "text-primary-foreground/80" : "text-muted-foreground")}>{formatNumber(n)}</span>
+              {s === "all" ? "All stages" : STAGE_LABELS[s]}{" "}
+              <span className={cn("ml-0.5 text-xs tabular-nums", active ? "text-primary-foreground/80" : "text-muted-foreground")}>{formatNumber(n)}</span>
             </Link>
           );
         })}

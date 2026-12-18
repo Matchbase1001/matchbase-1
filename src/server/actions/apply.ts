@@ -10,6 +10,7 @@ import { APPLICANT_STATUS_PURPOSE, createToken, verifyToken } from "@/server/aut
 import { requireCandidate } from "@/server/auth/session";
 import { syncBetaReminders } from "@/server/beta/mode";
 import { dataMode, getHiringRepo } from "@/server/db";
+import { getPublicJobById, getPublicJobBySlug } from "@/server/queries/hiring-data";
 import { commit, db } from "@/server/demo/store";
 import { ApplicationError, jobOpenForApplications, submitApplication } from "@/server/services/applications";
 import { answerClarification, declineClarification } from "@/server/services/clarifications";
@@ -99,7 +100,9 @@ function wrapErrors<T>(fn: () => Promise<T>) {
  */
 export async function submitHostedApplication(form: FormData): Promise<ApplyResult> {
   const slug = String(form.get("slug") ?? "");
-  const job = (await getHiringRepo().getJobBySlug(slug)) ?? (dataMode() === "demo" ? db().jobs.find((j) => j.slug === slug) : undefined);
+  // Candidates cannot read the jobs table directly; the public advert view exposes open jobs.
+  const advert = await getPublicJobBySlug(slug);
+  const job = advert?.job;
   if (!job) return { ok: false, error: "This job could not be found." };
 
   const contact = contactSchema.safeParse({
@@ -130,7 +133,7 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
 
   return wrapErrors(async () => {
     const repo = getHiringRepo();
-    const orgName = dataMode() === "demo" ? (db().organisations.find((o) => o.id === job.orgId)?.name ?? "employer") : "employer";
+    const orgName = advert?.orgName ?? "employer";
     const documents = await collectDocuments(job, form, validated.value);
     const now = new Date();
     const facts = answersToFacts(job, job.questions, validated.value, now);
@@ -189,7 +192,8 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
 export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
   const { candidate } = await requireCandidate();
   const repo = getHiringRepo();
-  const job = await repo.getJobById(String(form.get("jobId") ?? ""));
+  const advert = await getPublicJobById(String(form.get("jobId") ?? ""));
+  const job = advert?.job;
   if (!job) return { ok: false, error: "This job could not be found." };
   let answers: Record<string, unknown>;
   try {
@@ -213,7 +217,7 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
       source: invitation ? "marketplace_invite" : "hosted_form",
       documents,
     });
-    const orgName = dataMode() === "demo" ? db().organisations.find((o) => o.id === job.orgId)?.name : undefined;
+    const orgName = advert?.orgName;
     candidate.consents.push({
       id: newId("con"),
       type: "application_processing",

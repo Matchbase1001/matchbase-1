@@ -7,14 +7,15 @@ import { NoAccess, PageHeader } from "@/components/ui/misc";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { emptyJobDetails, jobPayBasis, jobToDetails } from "@/lib/jobs/details";
 import { UNTITLED_DRAFT } from "@/lib/jobs/schema";
-import { requireEmployer, visibleJobs } from "@/server/auth/session";
+import { requireEmployer } from "@/server/auth/session";
+import { listOrgJobs } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "New job" };
 
 export default async function NewJobPage({ searchParams }: PageProps<"/employer/jobs/new">) {
   const ctx = await requireEmployer();
   const sp = await searchParams;
-  const jobs = visibleJobs(ctx);
+  const jobs = await listOrgJobs(ctx);
 
   const draft = typeof sp.draft === "string" ? jobs.find((j) => j.id === sp.draft) : undefined;
   if (typeof sp.draft === "string") {
@@ -93,7 +94,15 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
           ))}
         </p>
       ) : null}
-      <NewJobWizard key={source?.id ?? "blank"} initialDetails={details} initialRequirements={requirements} canPublish={ctx.can("jobs:publish")} publishBlocked={!canPublishPublicly(ctx.org)} copiedFrom={source?.title} orgName={ctx.org.name} />
+      <NewJobWizard
+        key={source?.id ?? "blank"}
+        initialDetails={details}
+        initialRequirements={requirements}
+        canPublish={ctx.can("jobs:publish")}
+        publishBlocked={!canPublishPublicly(ctx.org)}
+        copiedFrom={source?.title}
+        orgName={ctx.org.name}
+      />
     </>
   );
 }
