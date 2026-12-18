@@ -1,5 +1,5 @@
 import "server-only";
-import type { Candidate, EssentialOutcome, Job, MatchResult, PipelineStage } from "@/lib/domain/types";
+import type { Application, Candidate, EssentialOutcome, Job, MatchResult, PipelineStage } from "@/lib/domain/types";
 import type { EmployerContext } from "@/server/auth/session";
 import { canSeeJob, visibleJobs } from "@/server/auth/session";
 import { dataMode } from "@/server/db/mode";
