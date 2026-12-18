@@ -42,8 +42,10 @@ const SUPABASE_STUBS = `
   create function auth.uid() returns uuid language sql stable as $$
     select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
   $$;
+  create function auth.role() returns text language sql stable as $$ select nullif(current_setting('request.jwt.claim.role', true), '') $$;
   grant usage on schema auth to anon, authenticated, service_role;
   grant execute on function auth.uid() to anon, authenticated, service_role;
+  grant execute on function auth.role() to anon, authenticated, service_role;
   create schema storage;
   create table storage.buckets (
     id text primary key, name text, public boolean,
@@ -82,25 +84,17 @@ async function createDb(): Promise<PGlite> {
   return db;
 }
 
-async function asUser<T = Record<string, unknown>>(
-  db: PGlite,
-  uid: string,
-  sql: string,
-  params: unknown[] = [],
-): Promise<T[]> {
+async function asUser<T = Record<string, unknown>>(db: PGlite, uid: string, sql: string, params: unknown[] = []): Promise<T[]> {
   return db.transaction(async (tx: Transaction) => {
     await tx.exec(`set local role authenticated`);
+    await tx.query(`select set_config('request.jwt.claim.role', 'authenticated', true)`);
     await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [uid]);
     const res = await tx.query<T>(sql, params);
     return res.rows;
   });
 }
 
-async function asServiceRole<T = Record<string, unknown>>(
-  db: PGlite,
-  sql: string,
-  params: unknown[] = [],
-): Promise<T[]> {
+async function asServiceRole<T = Record<string, unknown>>(db: PGlite, sql: string, params: unknown[] = []): Promise<T[]> {
   return db.transaction(async (tx: Transaction) => {
     await tx.exec(`set local role service_role`);
     const res = await tx.query<T>(sql, params);
@@ -264,10 +258,12 @@ describe("fresh DB: apply all migrations", () => {
         and grantee in ('authenticated', 'anon', 'PUBLIC')
       order by 1, 2
     `);
-    expect(grants.rows.filter((g) => g.grantee === "authenticated").map((g) => g.routine_name).sort()).toEqual([
-      "approve_shift_swap_atomic",
-      "decide_extra_hours_atomic",
-    ]);
+    expect(
+      grants.rows
+        .filter((g) => g.grantee === "authenticated")
+        .map((g) => g.routine_name)
+        .sort(),
+    ).toEqual(["approve_shift_swap_atomic", "decide_extra_hours_atomic"]);
     expect(grants.rows.filter((g) => g.grantee === "anon" || g.grantee === "PUBLIC")).toEqual([]);
   });
 
@@ -295,12 +291,7 @@ describe("fresh DB: apply all migrations", () => {
       where table_schema = 'public' and table_name like 'sensitive_vault%'
       order by 1
     `);
-    expect(tables.rows.map((t) => t.table_name)).toEqual([
-      "sensitive_vault_audit",
-      "sensitive_vault_change_requests",
-      "sensitive_vault_evidence",
-      "sensitive_vault_items",
-    ]);
+    expect(tables.rows.map((t) => t.table_name)).toEqual(["sensitive_vault_audit", "sensitive_vault_change_requests", "sensitive_vault_evidence", "sensitive_vault_items"]);
 
     const suspicious = await db.query<{ table_name: string; column_name: string }>(`
       select table_name, column_name from information_schema.columns
@@ -315,9 +306,7 @@ describe("fresh DB: apply all migrations", () => {
       where table_schema = 'public' and table_name = 'sensitive_vault_items'
       order by ordinal_position
     `);
-    expect(itemCols.rows.map((c) => c.column_name)).toEqual(
-      expect.arrayContaining(["masked", "wrapped_dek", "iv", "ciphertext", "aad", "alg", "key_version"]),
-    );
+    expect(itemCols.rows.map((c) => c.column_name)).toEqual(expect.arrayContaining(["masked", "wrapped_dek", "iv", "ciphertext", "aad", "alg", "key_version"]));
     expect(itemCols.rows.map((c) => c.column_name)).not.toEqual(expect.arrayContaining(["tfn", "bsb"]));
   });
 
@@ -344,22 +333,14 @@ describe("fresh DB: apply all migrations", () => {
     const bucket = await db.query<{ id: string; public: boolean; file_size_limit: string }>(`
       select id, public, file_size_limit::text from storage.buckets where id = 'chat-attachments'
     `);
-    expect(bucket.rows).toEqual([
-      { id: "chat-attachments", public: false, file_size_limit: "8388608" },
-    ]);
+    expect(bucket.rows).toEqual([{ id: "chat-attachments", public: false, file_size_limit: "8388608" }]);
 
     const cols = await db.query<{ column_name: string; data_type: string }>(`
       select column_name, data_type from information_schema.columns
       where table_schema = 'public' and table_name = 'chat_attachment_objects'
       order by ordinal_position
     `);
-    expect(cols.rows.map((c) => c.column_name)).toEqual([
-      "storage_key",
-      "mime_type",
-      "size_bytes",
-      "content_base64",
-      "created_at",
-    ]);
+    expect(cols.rows.map((c) => c.column_name)).toEqual(["storage_key", "mime_type", "size_bytes", "content_base64", "created_at"]);
 
     const rls = await db.query<{ relrowsecurity: boolean }>(`
       select c.relrowsecurity
@@ -396,13 +377,7 @@ describe("fresh DB: apply all migrations", () => {
         and column_name in ('section', 'action_required', 'source_key', 'idempotency_key', 'org_id')
       order by 1
     `);
-    expect(notifCols.rows.map((c) => c.column_name)).toEqual([
-      "action_required",
-      "idempotency_key",
-      "org_id",
-      "section",
-      "source_key",
-    ]);
+    expect(notifCols.rows.map((c) => c.column_name)).toEqual(["action_required", "idempotency_key", "org_id", "section", "source_key"]);
     expect(notifCols.rows.find((c) => c.column_name === "org_id")).toMatchObject({
       data_type: "text",
       udt_name: "text",
@@ -517,13 +492,9 @@ describe("fresh DB: apply all migrations", () => {
     `);
     expect(colGrants.rows.map((r) => r.column_name)).toEqual(["action_required", "read_at"]);
 
-    await expect(
-      asUser(db, OWNER, `select * from public.notification_outbox`),
-    ).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, OWNER, `select * from public.notification_outbox`)).rejects.toThrow(/permission denied/);
 
-    await expect(
-      asUser(db, OWNER, `select * from public.claim_notification_outbox(10, now())`),
-    ).rejects.toThrow(/permission denied/);
+    await expect(asUser(db, OWNER, `select * from public.claim_notification_outbox(10, now())`)).rejects.toThrow(/permission denied/);
   });
 });
 
@@ -668,12 +639,9 @@ describe("upgrade path: through 0007 → seed → 0008–0013", () => {
       where id = 'swap_legacy';
     `);
 
-    const conflict = await asUser<{ r: { ok: boolean; code?: string; error?: string } }>(
-      db,
+    const conflict = await asUser<{ r: { ok: boolean; code?: string; error?: string } }>(db, OWNER, `select public.approve_shift_swap_atomic('swap_legacy', 'org_mig', $1::uuid, 1, 99, null) as r`, [
       OWNER,
-      `select public.approve_shift_swap_atomic('swap_legacy', 'org_mig', $1::uuid, 1, 99, null) as r`,
-      [OWNER],
-    );
+    ]);
     expect(conflict[0].r.ok).toBe(false);
     expect(conflict[0].r.code).toBe("conflict");
 
@@ -745,12 +713,7 @@ describe("upgrade path: through 0007 → seed → 0008–0013", () => {
     expect(decided[0].r.request.status).toBe("approved");
     expect(decided[0].r.new_assignment?.id).toBe("asn_eh");
 
-    const again = await asUser<{ r: { ok: boolean; error?: string } }>(
-      db,
-      OWNER,
-      `select public.decide_extra_hours_atomic('ehr_mig', 'org_mig', $1::uuid, false, null) as r`,
-      [OWNER],
-    );
+    const again = await asUser<{ r: { ok: boolean; error?: string } }>(db, OWNER, `select public.decide_extra_hours_atomic('ehr_mig', 'org_mig', $1::uuid, false, null) as r`, [OWNER]);
     expect(again[0].r.ok).toBe(false);
     expect(again[0].r.error).toMatch(/already been decided/i);
   });
@@ -779,16 +742,10 @@ describe("upgrade path: through 0007 → seed → 0008–0013", () => {
       );
     `);
 
-    const claimed = await asServiceRole<{ id: string; attempts: number; delivery: string }>(
-      db,
-      `select id, attempts, delivery from public.claim_notification_outbox(5, now())`,
-    );
+    const claimed = await asServiceRole<{ id: string; attempts: number; delivery: string }>(db, `select id, attempts, delivery from public.claim_notification_outbox(5, now())`);
     expect(claimed).toEqual([{ id: "ob_upg", attempts: 1, delivery: "pending" }]);
 
-    const cleared = await asServiceRole<{ n: number }>(
-      db,
-      `select public.resolve_notification_source('swap:swap_legacy') as n`,
-    );
+    const cleared = await asServiceRole<{ n: number }>(db, `select public.resolve_notification_source('swap:swap_legacy') as n`);
     expect(cleared[0].n).toBe(1);
 
     const after = await db.query<{ action_required: boolean; delivery: string }>(`
@@ -841,10 +798,7 @@ describe("upgrade path: through 0011 → apply 0012–0013", () => {
         and table_name in ('chat_attachment_objects', 'notification_outbox')
       order by 1
     `);
-    expect(tables.rows.map((t) => t.table_name)).toEqual([
-      "chat_attachment_objects",
-      "notification_outbox",
-    ]);
+    expect(tables.rows.map((t) => t.table_name)).toEqual(["chat_attachment_objects", "notification_outbox"]);
 
     await db.exec(`
       insert into public.notification_outbox (
@@ -864,10 +818,7 @@ describe("upgrade path: through 0011 → apply 0012–0013", () => {
       `),
     ).rejects.toThrow(/unique|duplicate|idempotency/i);
 
-    const claimed = await asServiceRole<{ id: string }>(
-      db,
-      `select id from public.claim_notification_outbox(1, now())`,
-    );
+    const claimed = await asServiceRole<{ id: string }>(db, `select id from public.claim_notification_outbox(1, now())`);
     expect(claimed.map((r) => r.id)).toEqual(["ob_from_0011"]);
   });
 });
