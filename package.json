@@ -19,7 +19,9 @@
     "demo:reset": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/reset-demo.ts"
   },
   "dependencies": {
+    "@astryxdesign/core": "0.7.29",
     "@hookform/resolvers": "^5.9.1",
+    "@stylexjs/stylex": "0.19.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
     "@tanstack/react-table": "^9.2.8",

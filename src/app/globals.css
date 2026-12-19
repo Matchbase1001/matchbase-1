@@ -1,4 +1,12 @@
+/*
+ * Astryx (pilot design system). Its reset sits in a layer below Tailwind, so
+ * Tailwind's preflight and utilities keep shaping every existing page. Its
+ * component styles sit in a layer above Tailwind; they only match Astryx's own
+ * class names, so they style Astryx components and nothing else.
+ */
+@import "@astryxdesign/core/reset.css" layer(astryx-reset);
 @import "tailwindcss";
+@import "@astryxdesign/core/astryx.css" layer(astryx-ui);
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -635,4 +643,10 @@
 
 .premium-alert-late {
   animation: premium-alert-late 2.4s ease-out forwards;
+}
+
+/* Astryx also defines --color-border. Keep the app's own border colour, which charts read directly;
+   Astryx components then share it too. Unlayered, so it wins over both systems' layers. */
+:root {
+  --color-border: var(--border);
 }
