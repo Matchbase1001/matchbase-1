@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AstryxJobList, type AstryxJobRow } from "@/components/astryx/job-list";
+import { parseStatusFilter } from "@/components/astryx/job-status-filter";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { formatEmploymentTypes } from "@/lib/domain/labels";
 import { publicApplicationUrl } from "@/lib/jobs/public-link";
@@ -11,7 +12,8 @@ import { listOrgJobs, summariseJobs } from "@/server/queries/hiring-data";
 export const metadata: Metadata = { title: "Jobs" };
 
 /** The organisation's jobs, drawn with Astryx components. */
-export default async function JobsPage() {
+export default async function JobsPage({ searchParams }: { searchParams: Promise<{ status?: string | string[] }> }) {
+  const { status } = await searchParams;
   const ctx = await requireEmployer();
   const jobs = (await listOrgJobs(ctx)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const rows: AstryxJobRow[] = (await summariseJobs(ctx, jobs)).map((s) => ({
@@ -32,6 +34,10 @@ export default async function JobsPage() {
     applyUrl: s.job.status !== "draft" && s.job.slug ? publicApplicationUrl(s.job.slug) : null,
   }));
   return (
-    <AstryxJobList rows={rows} permissions={{ canCreate: ctx.can("jobs:create"), canEdit: ctx.can("jobs:edit"), canPublish: ctx.can("jobs:publish"), publishBlocked: !canPublishPublicly(ctx.org) }} />
+    <AstryxJobList
+      rows={rows}
+      initialStatus={parseStatusFilter(status)}
+      permissions={{ canCreate: ctx.can("jobs:create"), canEdit: ctx.can("jobs:edit"), canPublish: ctx.can("jobs:publish"), publishBlocked: !canPublishPublicly(ctx.org) }}
+    />
   );
 }

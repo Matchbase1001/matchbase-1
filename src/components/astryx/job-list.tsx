@@ -26,6 +26,7 @@ import { Thumbnail } from "@astryxdesign/core/Thumbnail";
 import { useToast } from "@astryxdesign/core/Toast";
 import type { JobStatus } from "@/lib/domain/types";
 import { applicationLinkQr, deleteJob, setJobStatus } from "@/server/actions/jobs";
+import { STATUS_FILTERS, type StatusFilter } from "./job-status-filter";
 import { MatchbaseAstryxTheme } from "./matchbase-theme";
 
 export type AstryxJobRow = {
@@ -49,22 +50,12 @@ export type AstryxJobRow = {
 
 export type AstryxJobPermissions = { canCreate: boolean; canEdit: boolean; canPublish: boolean; publishBlocked: boolean };
 
-type StatusFilter = JobStatus | "all";
-
 const STATUS: Record<JobStatus, { label: string; dot: "success" | "warning" | "neutral" | "accent" }> = {
   open: { label: "Open", dot: "success" },
   draft: { label: "Draft", dot: "accent" },
   paused: { label: "Paused", dot: "warning" },
   closed: { label: "Closed", dot: "neutral" },
 };
-
-const FILTERS: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "open", label: "Open" },
-  { value: "draft", label: "Drafts" },
-  { value: "paused", label: "Paused" },
-  { value: "closed", label: "Closed" },
-];
 
 const TILES: { status: JobStatus; label: string; caption: string }[] = [
   { status: "open", label: "Open", caption: "Live vacancies" },
@@ -82,22 +73,31 @@ const COMPARATORS: Partial<Record<string, TableSortComparator<AstryxJobRow>>> = 
   status: (a, b) => STATUS[a.status].label.localeCompare(STATUS[b.status].label),
 };
 
-export function AstryxJobList({ rows, permissions }: { rows: AstryxJobRow[]; permissions: AstryxJobPermissions }) {
+export function AstryxJobList({ rows, permissions, initialStatus = "all" }: { rows: AstryxJobRow[]; permissions: AstryxJobPermissions; initialStatus?: StatusFilter }) {
   return (
     <MatchbaseAstryxTheme>
-      <JobList rows={rows} permissions={permissions} />
+      <JobList key={initialStatus} rows={rows} permissions={permissions} initialStatus={initialStatus} />
     </MatchbaseAstryxTheme>
   );
 }
 
-function JobList({ rows, permissions }: { rows: AstryxJobRow[]; permissions: AstryxJobPermissions }) {
+function JobList({ rows, permissions, initialStatus }: { rows: AstryxJobRow[]; permissions: AstryxJobPermissions; initialStatus: StatusFilter }) {
   const router = useRouter();
   const showToast = useToast();
-  const [status, setStatus] = useState<StatusFilter>("all");
+  const [status, setStatus] = useState<StatusFilter>(initialStatus);
   const [query, setQuery] = useState("");
   const [deleting, setDeleting] = useState<AstryxJobRow | null>(null);
   const [sharing, setSharing] = useState<AstryxJobRow | null>(null);
   const [pending, startTransition] = useTransition();
+
+  /** Keeps the tab in the address so it survives a refresh and can be shared. */
+  const chooseStatus = (next: StatusFilter) => {
+    setStatus(next);
+    const url = new URL(window.location.href);
+    if (next === "all") url.searchParams.delete("status");
+    else url.searchParams.set("status", next);
+    window.history.replaceState(window.history.state, "", url);
+  };
 
   const count = (s: StatusFilter) => (s === "all" ? rows.length : rows.filter((r) => r.status === s).length);
   const visible = useMemo(() => {
@@ -242,8 +242,8 @@ function JobList({ rows, permissions }: { rows: AstryxJobRow[]; permissions: Ast
       </Grid>
 
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
-        <SegmentedControl label="Filter jobs by status" value={status} onChange={(v) => setStatus(v as StatusFilter)}>
-          {FILTERS.map((f) => (
+        <SegmentedControl label="Filter jobs by status" value={status} onChange={(v) => chooseStatus(v as StatusFilter)}>
+          {STATUS_FILTERS.map((f) => (
             <SegmentedControlItem key={f.value} value={f.value} label={`${f.label} ${count(f.value)}`} />
           ))}
         </SegmentedControl>

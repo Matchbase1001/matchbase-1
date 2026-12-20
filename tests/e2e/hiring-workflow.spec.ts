@@ -16,7 +16,8 @@ test("a half-finished job is saved as a draft, found under Drafts, then finished
 
   const row = maya.getByRole("row").filter({ hasText: "Evening Kitchen Hand" });
   await expect(row.getByText("Draft")).toBeVisible();
-  await row.getByRole("link", { name: "Continue editing" }).click();
+  await row.getByRole("button", { name: "Actions for Evening Kitchen Hand" }).click();
+  await maya.getByRole("menuitem", { name: "Continue editing" }).click();
   await maya.waitForURL(/\/employer\/jobs\/new\?draft=/);
   await expect(maya.getByRole("heading", { level: 1, name: "Finish your draft" })).toBeVisible();
   await expect(maya.locator("#title")).toHaveValue("Evening Kitchen Hand");
@@ -68,7 +69,7 @@ test("reviewing a candidate: resume, mark for review, and moving stage", async (
   await maya.goto("/employer/jobs/job_flagship/applications?sort=recent");
   const rows = maya.locator("tbody tr");
   await expect(rows.filter({ hasText: "Jonah Kim" }).getByText("Marked for review")).toBeVisible();
-  const marked = await rows.evaluateAll((trs) => trs.map((tr) => tr.hasAttribute("data-marked")));
+  const marked = await rows.evaluateAll((trs) => trs.map((tr) => (tr.textContent ?? "").includes("Marked for review")));
   expect(marked.indexOf(false)).toBeGreaterThan(0);
   expect(marked.slice(marked.indexOf(false))).not.toContain(true);
 
