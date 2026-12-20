@@ -13,6 +13,8 @@ import { requireCandidate } from "@/server/auth/session";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { candidateHasPendingDeletion } from "@/server/profile/save-candidate";
+import { listPublicJobs } from "@/server/queries/hiring-data";
+import { serviceClient, userClient } from "@/server/supabase/clients";
 
 export const metadata: Metadata = { title: "Privacy" };
 
@@ -30,17 +32,26 @@ export default async function PrivacyPage() {
   const latest = (t: ConsentType) => [...c.consents].reverse().find((x) => x.type === t);
   const live = dataMode() === "supabase";
   const state = live ? null : db();
-  const orgName = (id: string) => state?.organisations.find((o) => o.id === id)?.name ?? "An employer";
+  const liveAccess = live
+    ? ((await serviceClient().from("data_access_logs").select("id, org_id, purpose, at").eq("candidate_id", c.id).order("at", { ascending: false }).limit(25)).data ?? []).map((row) => {
+        const log = row as { id: string; org_id: string; purpose: keyof typeof PURPOSE_LABELS; at: string };
+        return { id: String(log.id), orgId: String(log.org_id), purpose: log.purpose, at: String(log.at), candidateId: c.id };
+      })
+    : [];
+  const liveJobs = live ? await listPublicJobs() : [];
+  const liveAppRows = live ? ((await (await userClient()).from("applications").select("org_id").eq("candidate_id", c.id)).data ?? []) : [];
+  const liveOrgNames = new Map(liveJobs.map((row) => [row.job.orgId, row.orgName]));
+  const orgName = (id: string) => state?.organisations.find((o) => o.id === id)?.name ?? liveOrgNames.get(id) ?? "An employer";
   const access = state
     ? state.dataAccessLogs
         .filter((l) => l.candidateId === c.id)
         .sort((a, b) => b.at.localeCompare(a.at))
         .slice(0, 25)
-    : [];
-  const appliedOrgs = new Set(state ? state.applications.filter((a) => a.candidateId === c.id).map((a) => a.orgId) : []);
+    : liveAccess;
+  const appliedOrgs = new Set(state ? state.applications.filter((a) => a.candidateId === c.id).map((a) => a.orgId) : liveAppRows.map((row) => String((row as { org_id: string }).org_id)));
   const listedOrgs = state
     ? state.organisations.filter((o) => state.jobs.some((j) => j.orgId === o.id && j.marketplaceVisible) || c.marketplace.hiddenOrgIds.includes(o.id))
-    : c.marketplace.hiddenOrgIds.map((id) => ({ id, name: "An employer" }));
+    : [...new Map([...liveJobs.map((row) => [row.job.orgId, { id: row.job.orgId, name: row.orgName }] as const), ...c.marketplace.hiddenOrgIds.map((id) => [id, { id, name: liveOrgNames.get(id) ?? "An employer" }] as const)]).values()];
   const pendingDeletion = state
     ? state.deletionRequests.some((r) => r.userId === user.id && r.status === "pending")
     : await candidateHasPendingDeletion(user.id);

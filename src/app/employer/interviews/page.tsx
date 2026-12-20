@@ -1,4 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarDays, CalendarOff, Download, MapPin, Phone, Video } from "lucide-react";
@@ -12,7 +11,8 @@ import { formatDateTime, isPast, relativeTime } from "@/lib/utils";
 import { canSeeJob, requireEmployer, visibleJobs } from "@/server/auth/session";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import { candidateName, userName } from "@/server/queries/employer";
+import { candidateName, userName as demoUserName } from "@/server/queries/employer";
+import { listOrgMembers } from "@/server/queries/hiring-data";
 import { loadHiringBoard } from "@/server/queries/live-board";
 
 export const metadata: Metadata = { title: "Interviews" };
@@ -45,9 +45,11 @@ function bucketInterviews(all: Interview[], now = Date.now()) {
 }
 
 export default async function InterviewsPage() {
-  if (isLiveData()) return <LiveUnavailable feature="The interviews list" backHref="/employer/dashboard" backLabel="Go back" />;
   const ctx = await requireEmployer("applications:view");
   const board = dataMode() === "supabase" ? await loadHiringBoard(ctx.org.id) : undefined;
+  const members = dataMode() === "supabase" ? await listOrgMembers(ctx.org.id) : [];
+  const memberNames = new Map(members.map((member) => [member.id, member.name]));
+  const userName = (userId: string) => (userId === "system" || userId === "autopilot" ? "Autopilot" : (memberNames.get(userId) ?? (dataMode() === "demo" ? demoUserName(userId) : "Team member")));
   const jobs = new Map((board ? board.jobs : visibleJobs(ctx)).filter((job) => canSeeJob(ctx, job)).map((j) => [j.id, j]));
   const all = (board ? board.interviews : db().interviews).filter((i) => i.orgId === ctx.org.id && jobs.has(i.jobId));
   const nameOf = (id: string) => candidateName(id, board?.candidates);

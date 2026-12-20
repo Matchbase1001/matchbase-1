@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Info, Lock } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { XeroPageHeader, XeroPanel } from "@/components/payroll/payroll-chrome";
 import { PayrollOrganisationSettingsForm } from "@/components/payroll/payroll-organisation-settings-form";
 import { WorkplaceAwardForm } from "@/components/payroll/workplace-award-form";
@@ -49,7 +48,7 @@ export default async function PayrollSettingsPage({
   const holidayGroup = (HOLIDAY_GROUPS.some((g) => g.id === sp.group) ? sp.group : "all") as HolidayGroup | "all";
   const payItemsSection = PAY_ITEM_NAV.some((n) => n.id === sp.items) ? sp.items! : "earnings";
 
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const schedules = (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
   const profiles = (state.payrollProfiles ?? []).filter((p) => p.orgId === ctx.org.id);
   const runs = (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id);

@@ -1,11 +1,13 @@
 import "server-only";
-import type { EssentialOutcome, PipelineStage } from "@/lib/domain/types";
+import type { Application, EssentialOutcome, Job, MatchResult, PipelineStage } from "@/lib/domain/types";
 import { SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import { requirementPressure } from "@/lib/simulator/simulate";
 import type { EmployerContext } from "@/server/auth/session";
 import { visibleJobs } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import { getJobMatches } from "@/server/services/matching";
+import { loadHiringBoard } from "@/server/queries/live-board";
+import { getJobMatches, matchApplication } from "@/server/services/matching";
 
 const FUNNEL: PipelineStage[] = ["applied", "ready_for_review", "shortlisted", "interview", "offer", "hired"];
 const ORDER: Record<PipelineStage, number> = { applied: 0, screening: 1, clarification: 2, ready_for_review: 3, shortlisted: 4, interview: 5, offer: 6, hired: 7, closed: -1 };
@@ -21,16 +23,22 @@ function median(xs: number[]): number | null {
  * Aggregated analytics. Contains counts and rates only — never names or
  * contact details — so it can be exported without exposing personal data.
  */
-export function analyticsData(ctx: EmployerContext, opts: { days: number; jobId?: string }) {
-  const state = db();
-  const jobs = visibleJobs(ctx).filter((j) => j.status !== "draft");
+export async function analyticsData(ctx: EmployerContext, opts: { days: number; jobId?: string }) {
+  const live = dataMode() === "supabase" ? await loadHiringBoard(ctx.org.id) : null;
+  const state = live
+    ? { applications: live.applications, clarifications: live.clarifications }
+    : db();
+  const jobs = (live ? live.jobs.filter((j) => j.orgId === ctx.org.id) : visibleJobs(ctx)).filter((j) => j.status !== "draft");
   const scoped = opts.jobId ? jobs.filter((j) => j.id === opts.jobId) : jobs;
   const jobIds = new Set(scoped.map((j) => j.id));
   const now = Date.now();
   const since = now - opts.days * 86_400_000;
   const apps = state.applications.filter((a) => jobIds.has(a.jobId) && Date.parse(a.appliedAt) >= since);
+  const matchFor = (job: Job, app: Application): MatchResult => (live ? matchApplication(job, app) : getJobMatches(job).get(app.id)!);
   const matches = new Map<string, EssentialOutcome>();
-  for (const j of scoped) for (const [id, r] of getJobMatches(j)) matches.set(id, r.essential);
+  for (const j of scoped) {
+    for (const app of state.applications.filter((a) => a.jobId === j.id)) matches.set(app.id, matchFor(j, app).essential);
+  }
 
   // Daily (or weekly for long periods) application volume by outcome.
   const bucketDays = opts.days > 120 ? 7 : 1;
@@ -78,7 +86,12 @@ export function analyticsData(ctx: EmployerContext, opts: { days: number; jobId?
   const resolvedToMeets = clar.filter((c) => c.outcomeChange?.before === "insufficient_info" && c.outcomeChange.after === "meets").length;
 
   const blockers = scoped
-    .flatMap((j) => requirementPressure(j.requirements, getJobMatches(j).values()).map((p) => ({ ...p, job: j.title })))
+    .flatMap((j) => {
+      const results = live
+        ? state.applications.filter((a) => a.jobId === j.id).map((a) => matchApplication(j, a))
+        : [...getJobMatches(j).values()];
+      return requirementPressure(j.requirements, results).map((p) => ({ ...p, job: j.title }));
+    })
     .filter((p) => p.notMet + p.unknown > 0)
     .sort((a, b) => b.notMet + b.unknown - (a.notMet + a.unknown))
     .slice(0, 8);

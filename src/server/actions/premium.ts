@@ -11,8 +11,10 @@ import { relevantExperience, resumeDraftFromProfile } from "@/lib/premium/resume
 import type { CoverTone, PremiumSearchPrefs, ResumeTemplateId } from "@/lib/premium/types";
 import { requireCandidate } from "@/server/auth/session";
 import { UserFacingError, run } from "@/server/actions/result";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { browsableJobs } from "@/server/queries/candidate";
+import { getPublicJobById } from "@/server/queries/hiring-data";
 import { premiumText } from "@/server/premium/ai";
 import { openPremiumPortal, premiumCheckoutReady, schedulePremiumCancellation, startPremiumCheckout } from "@/server/premium/checkout";
 import { requirePremium } from "@/server/premium/access";
@@ -189,7 +191,7 @@ export async function tailorToJob(jobId: string) {
   return run(async () => {
     const { user, candidate } = await requireCandidate();
     await requirePremium(user.id);
-    const job = findJob(jobId);
+    const job = await findJob(jobId);
     const draft = resumeDraftFromProfile(candidate);
     const relevant = relevantExperience(candidate, `${job.title} ${job.description}`);
     const now = new Date().toISOString();
@@ -266,7 +268,7 @@ export async function generateCoverLetter(input: { jobId?: string; tone: CoverTo
   return run(async () => {
     const { user, candidate } = await requireCandidate();
     await requirePremium(user.id);
-    const job = input.jobId ? findJob(input.jobId) : undefined;
+    const job = input.jobId ? await findJob(input.jobId) : undefined;
     const body = await premiumText({
       candidateId: candidate.id,
       userId: user.id,
@@ -296,7 +298,7 @@ export async function explainMatch(jobId: string) {
   return run(async () => {
     const { user, candidate } = await requireCandidate();
     await requirePremium(user.id);
-    const job = findJob(jobId);
+    const job = await findJob(jobId);
     const score = scorePremiumMatch(candidate, job);
     const notes = await listMatchNotes(candidate.id, jobId);
     const text = await premiumText({
@@ -331,7 +333,7 @@ export async function startInterview(jobId: string | null) {
   return run(async () => {
     const { user, candidate } = await requireCandidate();
     await requirePremium(user.id);
-    const job = jobId ? findJob(jobId) : undefined;
+    const job = jobId ? await findJob(jobId) : undefined;
     const questions = interviewQuestions(candidate, job);
     const now = new Date().toISOString();
     const id = newId("pint");
@@ -357,7 +359,7 @@ export async function answerInterview(sessionId: string, answer: string) {
     const session = (await listInterviews(candidate.id)).find((row) => row.id === sessionId);
     if (!session || session.userId !== user.id) throw new UserFacingError("That practice session was not found.");
     const now = new Date().toISOString();
-    const job = session.jobId ? findJob(session.jobId) : undefined;
+    const job = session.jobId ? await findJob(session.jobId) : undefined;
     let feedback = "";
     try {
       feedback = await premiumText({
@@ -496,8 +498,11 @@ async function deliverAlertsForCandidate(candidate: Candidate, userId: string): 
   return sent;
 }
 
-function findJob(jobId: string): Job {
-  const job = db().jobs.find((item) => item.id === jobId);
+async function findJob(jobId: string): Promise<Job> {
+  const job =
+    dataMode() === "supabase"
+      ? ((await getHiringRepo().getJobById(jobId)) ?? (await getPublicJobById(jobId))?.job)
+      : db().jobs.find((item) => item.id === jobId);
   if (!job || job.status === "draft") throw new UserFacingError("That job is not available.");
   return job;
 }

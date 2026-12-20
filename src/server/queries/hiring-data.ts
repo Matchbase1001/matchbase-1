@@ -49,6 +49,30 @@ export async function listOrgApplications(ctx: EmployerContext): Promise<Applica
   return getHiringRepo().listApplications(ctx.org.id);
 }
 
+async function listLiveImportJobs(orgId: string, jobId?: string): Promise<ImportJob[]> {
+  const sb = await userClient();
+  let query = sb.from("import_jobs").select("*").eq("org_id", orgId).order("created_at", { ascending: false });
+  if (jobId) query = query.eq("job_id", jobId);
+  const { data } = await query;
+  return (data ?? []).map((row) => {
+    const r = row as Record<string, unknown>;
+    return {
+      id: String(r.id),
+      orgId: String(r.org_id),
+      jobId: String(r.job_id),
+      fileName: String(r.file_name ?? ""),
+      status: (r.status as ImportJob["status"]) ?? "completed",
+      totalRows: Number(r.total_rows ?? 0),
+      importedRows: Number(r.imported_rows ?? 0),
+      duplicateRows: Number(r.duplicate_rows ?? 0),
+      errorRows: Number(r.error_rows ?? 0),
+      errors: Array.isArray(r.errors) ? (r.errors as ImportJob["errors"]) : [],
+      createdBy: String(r.created_by ?? ""),
+      createdAt: String(r.created_at ?? new Date(0).toISOString()),
+    };
+  });
+}
+
 /** Match results keyed by application id. Demo mode uses the cached matcher; live mode evaluates in memory. */
 export function matchesFor(job: Job, applications: Application[]): Map<string, MatchResult> {
   if (dataMode() === "demo") return getJobMatches(job);
@@ -166,8 +190,7 @@ export async function loadJobWorkspace(ctx: EmployerContext, jobId: string): Pro
     candidates,
     clarifications: clarifications.filter((c) => c.jobId === job.id),
     interviews: interviews.filter((i) => i.jobId === job.id),
-    // CSV import history and matching run logs are recorded by the demo store only.
-    importJobs: [],
+    importJobs: await listLiveImportJobs(ctx.org.id, job.id),
     matchingRuns: [],
     matches: matchesFor(job, applications),
   };
@@ -182,8 +205,8 @@ export async function loadApplicationsSource(ctx: EmployerContext, jobId?: strin
   const own = applications.filter((a) => visible.has(a.jobId));
   const candidateIds = [...new Set(own.map((a) => a.candidateId))];
   const candidates = (await Promise.all(candidateIds.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
-  // Shortlists and CSV import history are still recorded by the demo store only.
-  return { jobs, candidates, applications: own, clarifications, shortlists: [], importJobs: [] };
+  const importJobs = (await listLiveImportJobs(ctx.org.id, jobId)).filter((row) => visible.has(row.jobId));
+  return { jobs, candidates, applications: own, clarifications, shortlists: [], importJobs };
 }
 
 export interface CandidateJobSearch {

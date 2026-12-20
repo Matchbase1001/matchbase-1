@@ -1,4 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { ConfirmEmployment } from "@/components/employer/confirm-employment";
@@ -6,17 +5,16 @@ import { InstrumentConfirmationForm } from "@/components/workforce/instrument-co
 import { TeamMemberShell } from "@/components/workforce/team-member-shell";
 import { AvailabilityPanel, EmploymentPanel, FormsPanel, HistoryPanel, NotesPanel, PayslipsPanel, TimeOffPanel } from "@/components/workforce/team-member-panels";
 import { employerNameMatches } from "@/lib/profile/passport";
-import { employeePhotoSrcs } from "@/lib/workforce/employee-photo";
 import { resolveTeamDetailTab, visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
 import { getActivePayrollProvider } from "@/lib/payroll/provider";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { dataMode, getHiringRepo } from "@/server/db";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
+import { photoSrcByEmployee } from "@/server/queries/employee-photos";
 
 export const metadata: Metadata = { title: "Team member · My Team" };
 
 export default async function TeamMemberPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
-  if (isLiveData()) return <LiveUnavailable feature="Employee records" backHref="/app/teams" backLabel="Go back" />;
   const ctx = await requireEmployer("employees:view");
   const canViewPayroll = ctx.can("payroll:view") || ctx.can("payroll:manage_data");
   const canOffboard = ctx.can("employees:offboard");
@@ -28,9 +26,16 @@ export default async function TeamMemberPage({ params, searchParams }: { params:
     redirect(`/employer/employees/${id}?tab=employment`);
   }
 
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const employee = (state.employees ?? []).find((e) => e.id === id && e.orgId === ctx.org.id);
   if (!employee) notFound();
+  const live = dataMode() === "supabase";
+  if (live) {
+    const { loadOrgWorkforce } = await import("@/server/queries/workplace");
+    const workforce = await loadOrgWorkforce(ctx.org.id);
+    state.shiftDemands = workforce.shiftDemands;
+    state.shiftAssignments = workforce.shiftAssignments;
+  }
 
   const workplaces = ctx.org.workplaces?.length ? ctx.org.workplaces : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
 
@@ -76,7 +81,12 @@ export default async function TeamMemberPage({ params, searchParams }: { params:
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   const employmentType = employee.employmentTypes[0] ?? "casual";
-  const passportCandidate = employee.candidateId ? (state.candidates ?? []).find((candidate) => candidate.id === employee.candidateId) : undefined;
+  const passportCandidate = employee.candidateId
+    ? live
+      ? await getHiringRepo().getCandidate(employee.candidateId)
+      : (state.candidates ?? []).find((candidate) => candidate.id === employee.candidateId)
+    : undefined;
+  const photos = await photoSrcByEmployee([employee]);
   const passportRoles =
     employee.status === "active" && passportCandidate
       ? passportCandidate.experience
@@ -106,7 +116,7 @@ export default async function TeamMemberPage({ params, searchParams }: { params:
         teamAccess: employee.teamAccess,
         userId: employee.userId,
         status: employee.status,
-        photoUrl: employeePhotoSrcs([employee], state.candidates ?? [])[employee.id],
+        photoUrl: photos[employee.id],
       }}
       workplaces={workplaces}
       tab={tab}

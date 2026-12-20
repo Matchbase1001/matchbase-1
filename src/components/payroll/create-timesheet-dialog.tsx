@@ -72,7 +72,7 @@ export function CreateTimesheetButton({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex h-10 items-center rounded-md bg-[#0052cc] px-3.5 text-[14px] font-medium text-white hover:bg-[#0747a6] dark:bg-primary"
+        className="inline-flex h-10 items-center rounded-md bg-[#0052cc] px-3.5 text-[14px] font-medium text-white hover:bg-[#0747a6] dark:bg-primary dark:text-black dark:hover:bg-primary-hover"
       >
         Create timesheet
       </button>
@@ -173,7 +173,7 @@ export function CreateTimesheetButton({
                 <button
                   type="button"
                   onClick={close}
-                  className="h-9 rounded-md border border-[#dfe1e6] bg-white px-3.5 text-[14px] font-medium text-[#172b4d] dark:border-border dark:text-foreground"
+                  className="h-9 rounded-md border border-[#42526e] bg-white px-3.5 text-[14px] font-semibold text-[#172b4d] hover:bg-[#f4f5f7] dark:border-[#9aa8c4] dark:bg-[#1a2540] dark:text-white dark:hover:bg-[#24355c]"
                 >
                   Cancel
                 </button>
@@ -182,8 +182,8 @@ export function CreateTimesheetButton({
                   disabled={!employeeId || !week}
                   onClick={create}
                   className={cn(
-                    "h-9 rounded-md px-3.5 text-[14px] font-medium text-white disabled:opacity-50",
-                    employeeId ? "bg-[#0052cc] hover:bg-[#0747a6]" : "bg-[#6b7785]",
+                    "h-9 rounded-md px-3.5 text-[14px] font-medium text-white disabled:opacity-50 dark:text-black",
+                    employeeId ? "bg-[#0052cc] hover:bg-[#0747a6] dark:bg-primary dark:hover:bg-primary-hover" : "bg-[#6b7785] dark:text-white",
                   )}
                 >
                   Create

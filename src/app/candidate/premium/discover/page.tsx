@@ -1,4 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DiscoverTools, SignalButtons } from "@/components/premium/premium-actions";
@@ -7,15 +6,13 @@ import { explainRecommendation, matchesPremiumPrefs } from "@/lib/premium/discov
 import { scorePremiumMatch } from "@/lib/premium/match-score";
 import type { PremiumSearchPrefs } from "@/lib/premium/types";
 import { requireCandidate } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { browsableJobs } from "@/server/queries/candidate";
+import { listBrowsableJobs } from "@/server/queries/candidate";
 import { hasPremium } from "@/server/premium/access";
 import { listSearches, listSignals } from "@/server/premium/store";
 
 export const metadata: Metadata = { title: "Advanced discovery" };
 
 export default async function DiscoverPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  if (isLiveData()) return <LiveUnavailable feature="Advanced discovery" backHref="/candidate/jobs" backLabel="Go back" />;
   const { user, candidate } = await requireCandidate();
   if (!(await hasPremium(user.id)))
     return <PremiumGate title="Advanced job discovery" body="Filter by pay, industry, arrangement, and how recently a job was posted, then save that search. Ordinary job search stays free." />;
@@ -34,9 +31,9 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
   const signals = await listSignals(candidate.id);
   const dismissed = new Set(signals.filter((row) => row.kind === "dismissed").map((row) => row.jobId));
   const saved = new Set(signals.filter((row) => row.kind === "saved").map((row) => row.jobId));
-  const rows = browsableJobs(candidate)
-    .filter((job) => matchesPremiumPrefs(job, prefs) && !dismissed.has(job.id))
-    .map((job) => ({ job, score: scorePremiumMatch(candidate, job), org: db().organisations.find((item) => item.id === job.orgId)?.name ?? "" }))
+  const rows = (await listBrowsableJobs(candidate))
+    .filter(({ job }) => matchesPremiumPrefs(job, prefs) && !dismissed.has(job.id))
+    .map(({ job, orgName }) => ({ job, score: scorePremiumMatch(candidate, job), org: orgName }))
     .sort((a, b) => (b.score.percent ?? -1) - (a.score.percent ?? -1) || Number(saved.has(b.job.id)) - Number(saved.has(a.job.id)));
   const searches = await listSearches(candidate.id);
   return (

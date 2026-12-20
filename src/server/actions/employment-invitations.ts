@@ -6,7 +6,12 @@ import { integrations } from "@/config/env";
 import { assertJobAccess, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { commit, db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
-import { run, UserFacingError, type ActionResult } from "./result";
+import { run as runAction, UserFacingError, type ActionResult } from "./result";
+import { withLivePayrollSession } from "@/server/payroll/live-workspace";
+
+async function run<T>(fn: () => Promise<T> | T): Promise<ActionResult<T>> {
+  return runAction(() => withLivePayrollSession(fn));
+}
 import { isDiscoverableBy } from "@/server/queries/marketplace";
 import { notify } from "@/server/services/audit";
 import { findOpenEmployment, seedOnboarding, wf, workforceAudit } from "@/server/services/workforce";

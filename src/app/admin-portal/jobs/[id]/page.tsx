@@ -4,15 +4,14 @@ import { notFound } from "next/navigation";
 import { ListingModeration } from "@/components/admin-portal/actions";
 import { canRestoreListing } from "@/lib/admin-portal/view";
 import { formatDate } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../../data";
+import { portalRecords, requirePortalReady } from "../../data";
 
 export const metadata: Metadata = { title: "Job · Admin portal" };
 
 export default async function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const job = state.jobs.find((item) => item.id === id);
   if (!job) notFound();
   const org = state.organisations.find((item) => item.id === job.orgId);

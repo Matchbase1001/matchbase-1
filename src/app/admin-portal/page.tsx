@@ -5,14 +5,13 @@ import { EmptyState } from "@/components/ui/misc";
 import { verificationStatus } from "@/lib/abn/legitimacy";
 import { pendingEmploymentEvidence } from "@/lib/admin-portal/view";
 import { formatDate } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "./data";
+import { portalRecords, requirePortalReady } from "./data";
 
 export const metadata: Metadata = { title: "Admin portal", robots: { index: false, follow: false } };
 
 export default async function PortalHomePage() {
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
 
   const candidates = state.candidates.filter((candidate) => !candidate.applicantOnly);
   const employers = state.organisations;

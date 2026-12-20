@@ -13,7 +13,9 @@ import type {
 } from "@/lib/domain/types";
 import { consumeVerificationEmailCode, issueVerificationEmailCode } from "@/server/auth/verification-code";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
+import { loadOrganisationById, saveOrganisationVerification } from "@/server/queries/live-org";
 import { audit } from "@/server/services/audit";
 import { storeDocument, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
@@ -90,7 +92,7 @@ export async function confirmFullyVerifyEmailCode(emailRaw: string, codeRaw: str
     const code = codeRaw.replace(/\s/g, "");
     const result = consumeVerificationEmailCode(ctx.org.id, email, code);
     if (result === "ok") {
-      const org = db().organisations.find((o) => o.id === ctx.org.id);
+      const org = dataMode() === "supabase" ? await loadOrganisationById(ctx.org.id) : db().organisations.find((o) => o.id === ctx.org.id);
       if (!org) throw new UserFacingError("Organisation not found.");
       const now = new Date().toISOString();
       const v = baseVerification(org, now);
@@ -101,7 +103,8 @@ export async function confirmFullyVerifyEmailCode(emailRaw: string, codeRaw: str
         authorityCheck: { status: v.authorityCheck?.status === "passed" ? "passed" : "pending", method: "domain_email", updatedAt: now },
       };
       audit({ orgId: org.id, actorId: ctx.user.id, action: "organisation.verification_email_confirmed", targetType: "organisation", targetId: org.id, detail: email });
-      commit();
+      if (dataMode() === "supabase") await saveOrganisationVerification(org);
+      else commit();
       return undefined;
     }
     const messages = {
@@ -141,7 +144,7 @@ export async function submitFullyVerifyPack(input: {
     if (status === "business_verified") throw new UserFacingError("This organisation is already fully verified.");
     if (status === "restricted") throw new UserFacingError("This account is restricted. Contact Matchbase Support.");
 
-    const org = db().organisations.find((o) => o.id === ctx.org.id);
+    const org = dataMode() === "supabase" ? await loadOrganisationById(ctx.org.id) : db().organisations.find((o) => o.id === ctx.org.id);
     if (!org) throw new UserFacingError("Organisation not found.");
     const now = new Date().toISOString();
     const evidenceParsed = z.array(evidenceItemSchema).max(8).parse(input.evidence ?? []);
@@ -192,7 +195,11 @@ export async function submitFullyVerifyPack(input: {
 
     if (auto) {
       const checkedAbn = org.abn ?? prev.checkedAbn;
-      const held = checkedAbn ? abnHeldByVerifiedOrganisation(db().organisations, checkedAbn, org.id) : false;
+      const held = checkedAbn
+        ? dataMode() === "supabase"
+          ? await getHiringRepo().abnHeldByVerifiedOrganisation(checkedAbn, org.id)
+          : abnHeldByVerifiedOrganisation(db().organisations, checkedAbn, org.id)
+        : false;
       if (!org.abn && checkedAbn && !held) org.abn = checkedAbn;
       org.verification = {
         ...prev,
@@ -218,7 +225,8 @@ export async function submitFullyVerifyPack(input: {
         targetId: org.id,
         detail: `dual-signal score ${assessment.score}`,
       });
-      commit();
+      if (dataMode() === "supabase") await saveOrganisationVerification(org);
+      else commit();
       return { recommendation: assessment.recommendation, autoVerified: true };
     }
 
@@ -244,7 +252,8 @@ export async function submitFullyVerifyPack(input: {
       targetId: org.id,
       detail: `${method}; AI ${assessment.recommendation} (${assessment.score})`,
     });
-    commit();
+    if (dataMode() === "supabase") await saveOrganisationVerification(org);
+    else commit();
     return { recommendation: assessment.recommendation, autoVerified: false };
   });
 }

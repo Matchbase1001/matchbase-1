@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUp } from "lucide-react";
 import { AuthorizationError, requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { readinessFor, wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
+import { readinessFor } from "@/server/services/workforce";
 import {
   actionRequiredForEmployee,
   employeePayrollTab,
@@ -47,7 +47,7 @@ export default async function PayrollEmployeesPage({
   }
   const { tab: tabParam, q } = await searchParams;
   const tab: EmployeePayrollTab = TABS.some((t) => t.id === tabParam) ? (tabParam as EmployeePayrollTab) : "current";
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const schedules = state.paySchedules ?? [];
   const runs = (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id);
   const query = (q ?? "").trim().toLowerCase();

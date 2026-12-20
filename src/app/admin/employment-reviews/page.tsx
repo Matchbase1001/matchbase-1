@@ -1,15 +1,16 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmploymentReviewActions } from "@/components/admin/employment-review-actions";
 import { EmptyState } from "@/components/ui/misc";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
+import { loadLiveAdminSnapshot } from "@/server/queries/live-admin";
 
 export const metadata: Metadata = { title: "Employment evidence" };
 
-export default function EmploymentReviewsPage() {
-  if (isLiveData()) return <LiveUnavailable feature="Employment reviews" backHref="/admin" backLabel="Go back" />;
-  const pending = db().candidates.flatMap((candidate) =>
+export default async function EmploymentReviewsPage() {
+  const candidates = dataMode() === "supabase" ? (await loadLiveAdminSnapshot()).candidates : db().candidates;
+  const pending = candidates.flatMap((candidate) =>
     candidate.experience.filter((entry) => entry.verification?.method === "evidence" && entry.verification.status === "pending" && entry.verification.evidence).map((entry) => ({ candidate, entry })),
   );
 

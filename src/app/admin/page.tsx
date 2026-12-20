@@ -1,4 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
@@ -9,7 +8,9 @@ import { PageHeader } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { formatDate, formatNumber, isWithinPast, relativeTime } from "@/lib/utils";
 import { requirePlatformAdmin } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
+import { loadLiveAdminSnapshot } from "@/server/queries/live-admin";
 import { premiumAdminStats } from "@/server/premium/access";
 
 export const metadata: Metadata = { title: "Platform overview" };
@@ -21,9 +22,8 @@ export const metadata: Metadata = { title: "Platform overview" };
  * time-limited support session, which isn't implemented in this build.
  */
 export default async function AdminPage() {
-  if (isLiveData()) return <LiveUnavailable feature="The platform overview" backHref="/admin-portal" backLabel="Open the admin portal" />;
   await requirePlatformAdmin();
-  const state = db();
+  const state = dataMode() === "supabase" ? await loadLiveAdminSnapshot() : db();
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const profiles = state.candidates.filter((c) => !c.applicantOnly);
 

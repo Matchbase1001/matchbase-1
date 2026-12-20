@@ -1,6 +1,7 @@
 import "server-only";
 import type { Application, EssentialOutcome, Job, MatchResult, MatchingRun } from "@/lib/domain/types";
 import { evaluateApplication, type EvaluateOptions } from "@/lib/matching/evaluate";
+import { dataMode } from "@/server/db/mode";
 import { commit, db, jobEpoch } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 
@@ -29,8 +30,12 @@ export function matchApplication(job: Job, app: Application): MatchResult {
   return evaluateApplication({ applicationId: app.id, jobId: job.id, requirementsVersion: job.requirementsVersion, requirements: job.requirements, facts: app.facts }, evaluateOptions(job));
 }
 
+function matchEpoch(jobId: string): number {
+  return dataMode() === "demo" ? jobEpoch(jobId) : 0;
+}
+
 export function getJobMatches(job: Job, trigger: MatchingRun["trigger"] = "manual"): Map<string, MatchResult> {
-  const epoch = jobEpoch(job.id);
+  const epoch = matchEpoch(job.id);
   const hit = cache.get(job.id);
   if (hit && hit.version === job.requirementsVersion && hit.epoch === epoch) return hit.results;
 
@@ -68,7 +73,7 @@ export function getJobMatches(job: Job, trigger: MatchingRun["trigger"] = "manua
 export function upsertMatch(job: Job, app: Application): MatchResult {
   const result = matchApplication(job, app);
   const hit = cache.get(job.id);
-  if (hit && hit.version === job.requirementsVersion && hit.epoch === jobEpoch(job.id)) hit.results.set(app.id, result);
+  if (hit && hit.version === job.requirementsVersion && hit.epoch === matchEpoch(job.id)) hit.results.set(app.id, result);
   return result;
 }
 

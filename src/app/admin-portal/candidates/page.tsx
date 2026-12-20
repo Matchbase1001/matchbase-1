@@ -5,15 +5,14 @@ import { EmptyState } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { identityLabel, matchesQuery, pageOf } from "@/lib/admin-portal/view";
 import { formatDate } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../data";
+import { portalRecords, requirePortalReady } from "../data";
 
 export const metadata: Metadata = { title: "Candidates · Admin portal" };
 
 export default async function CandidatesPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
   const sp = await searchParams;
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const rows = state.candidates
     .filter((candidate) => !candidate.applicantOnly)
     .filter((candidate) => matchesQuery(`${candidate.fullName} ${candidate.email} ${candidate.headline} ${candidate.skills.join(" ")} ${candidate.location.city}`, sp.q ?? ""))

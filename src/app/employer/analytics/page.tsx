@@ -1,4 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CircleCheck, Download, Inbox, MessageSquareText, Timer, UserCheck } from "lucide-react";
@@ -28,7 +27,6 @@ const hours = (h: number | null) => (h === null ? "—" : h < 48 ? `${Math.round
 const rate = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 
 export default async function AnalyticsPage({ searchParams }: PageProps<"/employer/analytics">) {
-  if (isLiveData()) return <LiveUnavailable feature="Analytics" backHref="/employer/dashboard" backLabel="Go back" />;
   const sp = await searchParams;
   const ctx = await requireEmployer();
   if (!ctx.can("analytics:view")) return <NoAccess description="Your role can't view analytics." />;
@@ -38,7 +36,7 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/employ
 
   const days = Number(PERIODS.find((p) => p.value === sp.days)?.value ?? 90);
   const jobId = typeof sp.job === "string" && sp.job ? sp.job : undefined;
-  const d = analyticsData(ctx, { days, jobId });
+  const d = await analyticsData(ctx, { days, jobId });
   const t = d.totals;
   const exportHref = `/employer/analytics/export?days=${days}${jobId ? `&job=${jobId}` : ""}`;
 

@@ -2,14 +2,13 @@ import type { Metadata } from "next";
 import { EmptyState } from "@/components/ui/misc";
 import { PortalHeading } from "@/components/admin-portal/bits";
 import { formatDate } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../data";
+import { portalRecords, requirePortalReady } from "../data";
 
 export const metadata: Metadata = { title: "Reports · Admin portal" };
 
 export default async function ReportsPage() {
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const reports = (state.supportIssues ?? []).filter((issue) => issue.kind === "abuse_report");
 
   return (

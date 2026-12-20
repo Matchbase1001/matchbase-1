@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { batchStatus, fmtSuperDate, superBatchesFromPayRuns } from "@/lib/payroll/super-batches";
 import { PayrollMenuDropdown } from "@/components/payroll/payroll-chrome";
 import { SuperSubmittedCard } from "@/components/payroll/super-payment-flow";
@@ -17,7 +16,7 @@ export default async function SuperSubmittedPage({
 }) {
   const ctx = await requireEmployer("payroll:view");
   const { payRunId } = await params;
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const run = (state.payRuns ?? []).find((r) => r.id === payRunId && r.orgId === ctx.org.id);
   if (!run || run.totals.superCents <= 0) notFound();
 

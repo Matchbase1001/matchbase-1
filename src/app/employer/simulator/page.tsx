@@ -4,39 +4,29 @@ import { SimulatorWorkbench } from "@/components/simulator/simulator-workbench";
 import { PageHeader } from "@/components/ui/misc";
 import { requireEmployer, visibleJobs } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
-import { db } from "@/server/demo/store";
+import { listJobScenarios } from "@/server/actions/scenarios";
+import { listOrgJobs } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "Test requirement changes" };
 
 export default async function SimulatorPage({ searchParams }: { searchParams: Promise<{ job?: string; scenario?: string }> }) {
   const ctx = await requireEmployer("scenarios:run");
   const sp = await searchParams;
-  const jobs = visibleJobs(ctx).filter((job) => job.orgId === ctx.org.id);
-  if (dataMode() !== "demo") {
-    return (
-      <PageHeader
-        title="Test requirement changes"
-        description="Saved scenarios are stored with the demo hiring data. This data mode does not have that store, so the page does not change a live job or send you back to Home."
-      />
-    );
-  }
+  const jobs = dataMode() === "demo" ? visibleJobs(ctx).filter((job) => job.orgId === ctx.org.id) : await listOrgJobs(ctx);
   const job = jobs.find((item) => item.id === sp.job) ?? jobs[0];
   if (!job) {
     return <PageHeader title="Test requirement changes" description="Create a job first. The test opens from that job’s requirements." />;
   }
-  const stored = sp.scenario
-    ? db().hiringScenarios.find((scenario) => scenario.id === sp.scenario && scenario.orgId === ctx.org.id && scenario.jobId === job.id)
-    : undefined;
-  const scenarios = db()
-    .hiringScenarios.filter((scenario) => scenario.orgId === ctx.org.id && scenario.jobId === job.id)
-    .map((scenario) => ({
-      id: scenario.id,
-      name: scenario.name,
-      createdBy: scenario.createdBy,
-      createdAt: scenario.createdAt,
-      appliedAt: scenario.appliedAt,
-      baseRequirementsVersion: scenario.baseRequirementsVersion,
-    }));
+  const saved = await listJobScenarios(ctx.org.id, job.id);
+  const stored = sp.scenario ? saved.find((scenario) => scenario.id === sp.scenario) : undefined;
+  const scenarios = saved.map((scenario) => ({
+    id: scenario.id,
+    name: scenario.name,
+    createdBy: scenario.createdBy,
+    createdAt: scenario.createdAt,
+    appliedAt: scenario.appliedAt,
+    baseRequirementsVersion: scenario.baseRequirementsVersion,
+  }));
   return (
     <div className="space-y-4">
       <PageHeader title="Test requirement changes" description={`${job.title}. Changes stay as a scenario until you apply them.`} />

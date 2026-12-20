@@ -8,10 +8,9 @@ import { candidateNotificationSection } from "@/lib/chat/candidate-notifications
 import { employerNotificationSection } from "@/lib/chat/employer-notifications";
 import { redactSecretsFromText } from "@/lib/vault/redact";
 import { dataMode } from "@/server/db";
-import { StorageError } from "@/server/db/errors";
 import { db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
-import { recordAuditEvent } from "@/server/services/notifications";
+import { emitNotification, emitOrgMemberNotifications, recordAuditEvent } from "@/server/services/notifications";
 
 /**
  * Records an audit event. In Supabase mode the row is written to `audit_logs`
@@ -51,7 +50,27 @@ function resolveSection(entry: Omit<Notification, "id" | "createdAt">): Notifica
  */
 export function notify(entry: Omit<Notification, "id" | "createdAt" | "section"> & { section?: Notification["section"] }) {
   if (dataMode() === "supabase") {
-    throw new StorageError("notify() is demo-store only under APP_DATA_MODE=supabase — use emitNotification()", "forbidden");
+    const write = () =>
+      emitNotification({
+        userId: entry.userId,
+        orgId: entry.orgId,
+        kind: entry.kind,
+        title: entry.title,
+        body: entry.body,
+        href: entry.href,
+        section: entry.section,
+        actionRequired: entry.actionRequired,
+        sourceKey: entry.sourceKey,
+        idempotencyKey: newId("ntf"),
+      }).catch((err) => {
+        console.error("[notify] Could not record notification", entry.kind, err);
+      });
+    try {
+      after(write);
+    } catch {
+      void write();
+    }
+    return;
   }
   const section = resolveSection(entry);
   // Vault guard: never persist TFN/account-shaped digit runs in notification bodies.
@@ -89,7 +108,31 @@ export type NotifyOrgMembersOpts = {
 /** Demo org fan-out. Under supabase use `emitOrgMemberNotifications`. */
 export function notifyOrgMembers(orgId: string, entry: Omit<Parameters<typeof notify>[0], "userId">, opts?: NotifyOrgMembersOpts) {
   if (dataMode() === "supabase") {
-    throw new StorageError("notifyOrgMembers() is demo-store only under APP_DATA_MODE=supabase — use emitOrgMemberNotifications()", "forbidden");
+    const write = () =>
+      emitOrgMemberNotifications({
+        orgId,
+        exceptUserId: opts?.exceptUserId,
+        requirePermission: opts?.requirePermission,
+        redactedBody: opts?.redactedBody,
+        entry: {
+          kind: entry.kind,
+          title: entry.title,
+          body: entry.body,
+          href: entry.href,
+          section: entry.section,
+          actionRequired: entry.actionRequired,
+          sourceKey: entry.sourceKey,
+          idempotencyKey: newId("ntf"),
+        },
+      }).catch((err) => {
+        console.error("[notify] Could not record organisation notifications", entry.kind, err);
+      });
+    try {
+      after(write);
+    } catch {
+      void write();
+    }
+    return;
   }
   const state = db();
   for (const m of state.members.filter((x) => x.orgId === orgId)) {

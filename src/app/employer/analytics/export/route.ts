@@ -18,12 +18,10 @@ export async function GET(req: Request) {
   const ctx = await getEmployerContext();
   if (!ctx) return new NextResponse("Unauthorised", { status: 401 });
   if (!ctx.can("export:run") || !ctx.can("analytics:view") || !ctx.hasFeature("basic_analytics")) return new NextResponse("Forbidden", { status: 403 });
-  // Analytics still runs on demo data only.
-  if (dataMode() !== "demo") return new NextResponse("Analytics isn't available on live accounts yet.", { status: 404 });
   const url = new URL(req.url);
   const days = [30, 90, 365].includes(Number(url.searchParams.get("days"))) ? Number(url.searchParams.get("days")) : 90;
   const jobId = url.searchParams.get("job") || undefined;
-  const d = analyticsData(ctx, { days, jobId });
+  const d = await analyticsData(ctx, { days, jobId });
 
   const rows: (string | number)[][] = [
     ["section", "key", "applications", "meets_essentials", "missing_information", "shortlisted_or_later", "hired"],
@@ -33,7 +31,7 @@ export async function GET(req: Request) {
     ...d.funnel.map((f) => ["funnel", f.stage, f.count, "", "", "", ""]),
   ];
   audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "analytics.exported", targetType: "organisation", targetId: ctx.org.id, detail: `${days} days${jobId ? `, job ${jobId}` : ""}` });
-  commit();
+  if (dataMode() === "demo") commit();
   return new NextResponse(rows.map((r) => r.map(cell).join(",")).join("\r\n"), {
     headers: {
       "content-type": "text/csv; charset=utf-8",

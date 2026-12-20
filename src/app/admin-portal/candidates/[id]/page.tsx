@@ -5,15 +5,14 @@ import { identityLabel } from "@/lib/admin-portal/view";
 import { VERIFICATION_LABEL, verificationStatus } from "@/lib/profile/passport";
 import { summariseAvailability } from "@/lib/domain/time";
 import { formatDate } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../../data";
+import { portalRecords, requirePortalReady } from "../../data";
 
 export const metadata: Metadata = { title: "Candidate · Admin portal" };
 
 export default async function CandidateDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const candidate = state.candidates.find((item) => item.id === id);
   if (!candidate || candidate.applicantOnly) notFound();
   const applications = state.applications.filter((application) => application.candidateId === candidate.id);

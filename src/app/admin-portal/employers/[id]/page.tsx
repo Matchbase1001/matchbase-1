@@ -5,15 +5,14 @@ import { BusinessReviewForm } from "@/components/admin-portal/actions";
 import { businessStatusLabel } from "@/lib/admin-portal/view";
 import { VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
 import { formatDate } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../../data";
+import { portalRecords, requirePortalReady } from "../../data";
 
 export const metadata: Metadata = { title: "Employer · Admin portal" };
 
 export default async function EmployerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const org = state.organisations.find((item) => item.id === id);
   if (!org) notFound();
   const members = state.members.filter((member) => member.orgId === org.id);

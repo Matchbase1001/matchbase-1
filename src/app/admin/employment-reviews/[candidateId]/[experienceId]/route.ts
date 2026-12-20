@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/server/auth/session";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import { readDocument } from "@/server/services/storage";
+import { loadLiveCandidate } from "@/server/queries/live-admin";
+import { readStoredFile } from "@/server/services/storage";
 
 const notFound = () => new NextResponse("Not found", { status: 404 });
 
@@ -10,14 +11,12 @@ const notFound = () => new NextResponse("Not found", { status: 404 });
 export async function GET(_req: Request, { params }: RouteContext<"/admin/employment-reviews/[candidateId]/[experienceId]">) {
   const session = await getSessionUser();
   if (session?.user.platformRole !== "platform_admin") return notFound();
-  // Employment evidence review still runs on demo data only.
-  if (dataMode() !== "demo") return notFound();
   const { candidateId, experienceId } = await params;
-  const candidate = db().candidates.find((item) => item.id === candidateId);
+  const candidate = dataMode() === "supabase" ? await loadLiveCandidate(candidateId) : db().candidates.find((item) => item.id === candidateId);
   const entry = candidate?.experience.find((item) => item.id === experienceId);
   const evidence = entry?.verification?.method === "evidence" ? entry.verification.evidence : undefined;
   if (!candidate || !evidence || !evidence.storageKey.startsWith(`${candidate.id}/`)) return notFound();
-  const bytes = readDocument(evidence.storageKey);
+  const bytes = await readStoredFile(evidence.storageKey);
   if (!bytes) return notFound();
   return new NextResponse(new Uint8Array(bytes), {
     headers: {

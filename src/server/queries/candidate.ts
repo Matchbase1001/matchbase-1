@@ -91,6 +91,16 @@ export function browsableJobs(candidate: Candidate): Job[] {
   return state.jobs.filter((j) => j.status === "open" && j.marketplaceVisible && !candidate.marketplace.hiddenOrgIds.includes(j.orgId));
 }
 
+export async function listBrowsableJobs(candidate: Candidate): Promise<{ job: Job; orgName: string }[]> {
+  if (dataMode() === "demo") {
+    const state = db();
+    return browsableJobs(candidate).map((job) => ({ job, orgName: state.organisations.find((o) => o.id === job.orgId)?.name ?? "Employer" }));
+  }
+  const { listPublicJobs } = await import("@/server/queries/hiring-data");
+  const jobs = await listPublicJobs();
+  return jobs.filter((row) => !candidate.marketplace.hiddenOrgIds.includes(row.job.orgId));
+}
+
 export function recommendedJobs(candidate: Candidate, limit = 4): { job: Job; orgName: string; fit: JobFit }[] {
   if (dataMode() === "supabase") return [];
   const state = db();

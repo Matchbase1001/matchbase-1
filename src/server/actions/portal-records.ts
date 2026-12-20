@@ -5,9 +5,14 @@ import { z } from "zod";
 import { abnHeldByVerifiedOrganisation, canPublishPublicly, VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
 import { NOTE_MAX, reviewOutcome } from "@/lib/abn/review";
 import { canRestoreListing } from "@/lib/admin-portal/view";
+import type { Organisation } from "@/lib/domain/types";
 import { requirePortalAdmin } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { commit, db } from "@/server/demo/store";
+import { loadLiveCandidate, loadLiveJob, saveLiveCandidate, saveLiveJobStatus } from "@/server/queries/live-admin";
+import { loadOrganisationById, saveOrganisationVerification } from "@/server/queries/live-org";
 import { audit, notify } from "@/server/services/audit";
+import { serviceClient } from "@/server/supabase/clients";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const reasonSchema = z.object({
@@ -27,10 +32,11 @@ export async function moderateListing(_prev: ActionResult | undefined, form: For
       confirm: form.get("confirm"),
     });
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the moderation form.");
-    const state = db();
-    const job = state.jobs.find((item) => item.id === parsed.data.jobId);
+    const live = dataMode() === "supabase";
+    const state = live ? null : db();
+    const job = live ? await loadLiveJob(parsed.data.jobId) : state!.jobs.find((item) => item.id === parsed.data.jobId);
     if (!job) throw new UserFacingError("That job no longer exists.");
-    const org = state.organisations.find((item) => item.id === job.orgId);
+    const org = live ? await loadOrganisationById(job.orgId) : state!.organisations.find((item) => item.id === job.orgId);
     if (!org) throw new UserFacingError("That employer no longer exists.");
     if (job.status === "draft") throw new UserFacingError("Drafts are not public listings.");
 
@@ -54,7 +60,8 @@ export async function moderateListing(_prev: ActionResult | undefined, form: For
       targetId: job.id,
       detail: `${from} → ${next}. ${parsed.data.reason}`,
     });
-    commit([job.id]);
+    if (live) await saveLiveJobStatus(job);
+    else commit([job.id]);
     revalidatePath("/admin-portal", "layout");
     return undefined;
   });
@@ -66,6 +73,28 @@ const reviewSchema = z.object({
   note: z.string().trim().min(10).max(NOTE_MAX),
 });
 
+async function abnHeldLive(checkedAbn: string, orgId: string): Promise<boolean> {
+  const { data } = await serviceClient()
+    .from("organisations")
+    .select("id")
+    .eq("abn", checkedAbn)
+    .eq("verification_status", "business_verified")
+    .neq("id", orgId)
+    .limit(1);
+  return Boolean(data?.length);
+}
+
+async function pauseOpenJobs(org: Organisation, at: string): Promise<string[]> {
+  const paused: string[] = [];
+  const { data: openJobs } = await serviceClient().from("jobs").select("id").eq("org_id", org.id).eq("status", "open");
+  for (const row of openJobs ?? []) {
+    const id = String((row as { id: string }).id);
+    await saveLiveJobStatus({ id, status: "paused", marketplaceVisible: false, updatedAt: at });
+    paused.push(id);
+  }
+  return paused;
+}
+
 export async function reviewPortalBusiness(_prev: ActionResult | undefined, form: FormData): Promise<ActionResult> {
   return run(async () => {
     const admin = await requirePortalAdmin();
@@ -75,14 +104,16 @@ export async function reviewPortalBusiness(_prev: ActionResult | undefined, form
       note: form.get("note"),
     });
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Add a review note of at least 10 characters.");
-    const state = db();
-    const org = state.organisations.find((item) => item.id === parsed.data.orgId);
+    const live = dataMode() === "supabase";
+    const state = live ? null : db();
+    const org = live ? await loadOrganisationById(parsed.data.orgId) : state!.organisations.find((item) => item.id === parsed.data.orgId);
     if (!org) throw new UserFacingError("That organisation no longer exists.");
     const checkedAbn = org.verification?.checkedAbn;
+    const held = !!checkedAbn && (live ? await abnHeldLive(checkedAbn, org.id) : abnHeldByVerifiedOrganisation(state!.organisations, checkedAbn, org.id));
     const outcome = reviewOutcome(org, { decision: parsed.data.decision, note: parsed.data.note, recordAbn: true }, {
       reviewerId: admin.id,
       now: new Date(),
-      checkedAbnHeldByVerifiedOrg: !!checkedAbn && abnHeldByVerifiedOrganisation(state.organisations, checkedAbn, org.id),
+      checkedAbnHeldByVerifiedOrg: held,
     });
     if (!outcome.ok) throw new UserFacingError(outcome.error);
     const from = verificationStatus(org);
@@ -90,12 +121,15 @@ export async function reviewPortalBusiness(_prev: ActionResult | undefined, form
     org.verification = outcome.verification;
     const paused: string[] = [];
     if (!canPublishPublicly(org)) {
-      for (const job of state.jobs) {
-        if (job.orgId === org.id && job.status === "open") {
-          job.status = "paused";
-          job.marketplaceVisible = false;
-          job.updatedAt = outcome.verification.checkedAt;
-          paused.push(job.id);
+      if (live) paused.push(...(await pauseOpenJobs(org, outcome.verification.checkedAt)));
+      else {
+        for (const job of state!.jobs) {
+          if (job.orgId === org.id && job.status === "open") {
+            job.status = "paused";
+            job.marketplaceVisible = false;
+            job.updatedAt = outcome.verification.checkedAt;
+            paused.push(job.id);
+          }
         }
       }
     }
@@ -107,17 +141,21 @@ export async function reviewPortalBusiness(_prev: ActionResult | undefined, form
       targetId: org.id,
       detail: `${VERIFICATION_LABELS[from].label} → ${VERIFICATION_LABELS[outcome.verification.status].label}. ${parsed.data.note}`,
     });
-    const owner = state.members.find((member) => member.orgId === org.id && member.role === "owner");
-    if (owner) {
+    const owner = live
+      ? ((await serviceClient().from("org_members").select("user_id").eq("org_id", org.id).eq("role", "owner").maybeSingle()).data as { user_id?: string } | null)
+      : state!.members.find((member) => member.orgId === org.id && member.role === "owner");
+    const ownerId = live ? (owner as { user_id?: string } | null)?.user_id : (owner as { userId?: string } | undefined)?.userId;
+    if (ownerId) {
       notify({
-        userId: owner.userId,
+        userId: ownerId,
         kind: "system",
         title: "Business verification was reviewed",
         body: outcome.verification.reason ?? "A Matchbase reviewer recorded a decision.",
         href: "/employer/verification",
       });
     }
-    commit(paused);
+    if (live) await saveOrganisationVerification(org);
+    else commit(paused);
     revalidatePath("/admin-portal", "layout");
     return undefined;
   });
@@ -140,8 +178,9 @@ export async function reviewPortalEvidence(_prev: ActionResult | undefined, form
       reason: form.get("reason"),
     });
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Add a reason of at least 10 characters.");
-    const state = db();
-    const candidate = state.candidates.find((item) => item.id === parsed.data.candidateId);
+    const live = dataMode() === "supabase";
+    const state = live ? null : db();
+    const candidate = live ? await loadLiveCandidate(parsed.data.candidateId) : state!.candidates.find((item) => item.id === parsed.data.candidateId);
     const entry = candidate?.experience.find((item) => item.id === parsed.data.experienceId);
     if (!candidate || !entry?.verification || entry.verification.method !== "evidence" || entry.verification.status !== "pending" || !entry.verification.evidence) {
       throw new UserFacingError("This file is not waiting for review.");
@@ -173,7 +212,8 @@ export async function reviewPortalEvidence(_prev: ActionResult | undefined, form
         href: `/candidate/verify/employment/${entry.id}`,
       });
     }
-    commit();
+    if (live) await saveLiveCandidate(candidate);
+    else commit();
     revalidatePath("/admin-portal", "layout");
     return undefined;
   });

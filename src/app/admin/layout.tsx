@@ -1,9 +1,10 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { verificationStatus } from "@/lib/abn/legitimacy";
 import { BetaModeControl } from "@/components/admin-portal/beta-mode";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
+import { listLiveOrganisations } from "@/server/queries/live-org";
 import { Logo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,10 @@ export const dynamic = "force-dynamic";
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const user = await requirePlatformAdmin();
   const beta = await isBetaMode();
-  const reviewCount = isLiveData() ? 0 : db().organisations.filter((o) => verificationStatus(o) === "pending_review").length;
+  const reviewCount =
+    dataMode() === "supabase"
+      ? (await listLiveOrganisations()).filter((o) => verificationStatus(o) === "pending_review").length
+      : db().organisations.filter((o) => verificationStatus(o) === "pending_review").length;
   return (
     <div className="min-h-dvh bg-background">
       <header className="border-b border-border bg-surface">

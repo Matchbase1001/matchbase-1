@@ -1,12 +1,23 @@
 import "server-only";
 
 import { redirect } from "next/navigation";
-import { EmptyState } from "@/components/ui/misc";
+import type { Application, AuditLog, Candidate, Job, OrgMember, Organisation, SupportIssue, User } from "@/lib/domain/types";
 import { PORTAL_PASSWORD } from "@/server/auth/portal-admin";
 import { requirePortalAdmin } from "@/server/auth/session";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
-import type { DemoState } from "@/server/demo/state";
+import { loadLiveAdminSnapshot } from "@/server/queries/live-admin";
+
+export type PortalRecords = {
+  users: User[];
+  candidates: Candidate[];
+  organisations: Organisation[];
+  members: OrgMember[];
+  jobs: Job[];
+  applications: Application[];
+  auditLogs: AuditLog[];
+  supportIssues: SupportIssue[];
+};
 
 /** Existing portal session, after the required password change. */
 export async function requirePortalReady() {
@@ -15,16 +26,30 @@ export async function requirePortalReady() {
   return user;
 }
 
-export function portalRecords(): DemoState | null {
-  if (dataMode() === "supabase") return null;
-  return db();
-}
-
-export function PortalUnavailable() {
-  return (
-    <EmptyState
-      title="Admin records are not connected"
-      description="This portal reads the local Matchbase records. A Supabase query layer for these sections has not been added."
-    />
-  );
+/** Portal lists read the live database in production and the local demo store otherwise. */
+export async function portalRecords(): Promise<PortalRecords> {
+  if (dataMode() === "supabase") {
+    const snapshot = await loadLiveAdminSnapshot();
+    return {
+      users: snapshot.users,
+      candidates: snapshot.candidates,
+      organisations: snapshot.organisations,
+      members: snapshot.members,
+      jobs: snapshot.jobs,
+      applications: snapshot.applications,
+      auditLogs: snapshot.auditLogs,
+      supportIssues: snapshot.supportIssues,
+    };
+  }
+  const state = db();
+  return {
+    users: state.users,
+    candidates: state.candidates,
+    organisations: state.organisations,
+    members: state.members,
+    jobs: state.jobs,
+    applications: state.applications,
+    auditLogs: state.auditLogs,
+    supportIssues: state.supportIssues ?? [],
+  };
 }

@@ -11,7 +11,12 @@ import { requireEmployer } from "@/server/auth/session";
 import { requireUnlocked } from "@/server/auth/passcode";
 import { commit } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
-import { run, UserFacingError, type ActionResult } from "./result";
+import { run as runAction, UserFacingError, type ActionResult } from "./result";
+import { withLivePayrollSession } from "@/server/payroll/live-workspace";
+
+async function run<T>(fn: () => Promise<T> | T): Promise<ActionResult<T>> {
+  return runAction(() => withLivePayrollSession(fn));
+}
 import { wf, workforceAudit } from "@/server/services/workforce";
 import { getRulePackById } from "@/lib/payroll/rule-packs/registry";
 import { isLiveEligibleStatus } from "@/lib/payroll/rule-packs/types";

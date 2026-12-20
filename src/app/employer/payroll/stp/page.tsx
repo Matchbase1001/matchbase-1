@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { aud } from "@/lib/payroll/display";
 import { XeroGhostButton, XeroPageHeader, XeroPanel } from "@/components/payroll/payroll-chrome";
 import { StpSandboxActions } from "@/components/payroll/stp-sandbox-actions";
@@ -12,7 +11,7 @@ export const metadata: Metadata = { title: "Single Touch Payroll · Payroll" };
 
 export default async function PayrollStpPage() {
   const ctx = await requireEmployer("payroll:view");
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const runs = (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "finalised");
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
   const taxReady = employees.filter((e) => {
