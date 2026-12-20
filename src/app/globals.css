@@ -7,7 +7,7 @@
 @import "@astryxdesign/core/reset.css" layer(astryx-reset);
 @import "tailwindcss";
 @import "@astryxdesign/core/astryx.css" layer(astryx-ui);
-@import "../themes/matchbase/matchbase.css" layer(astryx-ui);
+@import "../themes/matchbase/matchbase.tokens.css" layer(astryx-ui);
 
 @custom-variant dark (&:where(.dark, .dark *));
 

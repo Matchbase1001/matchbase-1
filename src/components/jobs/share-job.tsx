@@ -2,13 +2,12 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { QrCode, Share2 } from "lucide-react";
+import { QrCode } from "lucide-react";
 import { toast } from "sonner";
 import { applicationLinkQr } from "@/server/actions/jobs";
 import { publicApplicationPath, publicApplicationUrl } from "@/lib/jobs/public-link";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 
 /** Copy, QR, preview, and applications for a job that already has a public link. */
 export function JobShareActions({ jobId, slug }: { jobId: string; slug: string }) {
@@ -58,20 +57,5 @@ export function JobShareActions({ jobId, slug }: { jobId: string; slug: string }
         </div>
       ) : null}
     </div>
-  );
-}
-
-export function ShareJobButton({ jobId, slug }: { jobId: string; slug: string }) {
-  return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button variant="ghost" size="sm">
-          <Share2 /> Share Job
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-w-lg" title="Share Job" description="This link was created when the job was published. Candidates open the job, then sign in or create an account to apply.">
-        <JobShareActions jobId={jobId} slug={slug} />
-      </DialogContent>
-    </Dialog>
   );
 }

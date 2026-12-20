@@ -3,10 +3,11 @@
 import { useMemo, useState, useTransition } from "react";
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { Link2, Plus, Search } from "lucide-react";
+import { Download, ExternalLink, Plus, QrCode, Search, Share2 } from "lucide-react";
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -21,9 +22,10 @@ import { Table, pixel, proportional, useTableSortable, useTableSortableState } f
 import type { TableColumn, TableSortComparator } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Thumbnail } from "@astryxdesign/core/Thumbnail";
 import { useToast } from "@astryxdesign/core/Toast";
 import type { JobStatus } from "@/lib/domain/types";
-import { deleteJob, setJobStatus } from "@/server/actions/jobs";
+import { applicationLinkQr, deleteJob, setJobStatus } from "@/server/actions/jobs";
 import { MatchbaseAstryxTheme } from "./matchbase-theme";
 
 export type AstryxJobRow = {
@@ -94,6 +96,7 @@ function JobList({ rows, permissions }: { rows: AstryxJobRow[]; permissions: Ast
   const [status, setStatus] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
   const [deleting, setDeleting] = useState<AstryxJobRow | null>(null);
+  const [sharing, setSharing] = useState<AstryxJobRow | null>(null);
   const [pending, startTransition] = useTransition();
 
   const count = (s: StatusFilter) => (s === "all" ? rows.length : rows.filter((r) => r.status === s).length);
@@ -199,7 +202,7 @@ function JobList({ rows, permissions }: { rows: AstryxJobRow[]; permissions: Ast
       renderCell: (row) => (
         <HStack gap={1} vAlign="center" hAlign="end">
           {row.applyUrl ? (
-            <IconButton label="Copy application link" tooltip="Copy application link" icon={<Icon icon={Link2} size="sm" />} variant="ghost" size="sm" onClick={() => void copyLink(row)} />
+            <IconButton label={`Share ${row.title}`} tooltip="Share application link" icon={<Icon icon={Share2} size="sm" />} variant="ghost" size="sm" onClick={() => setSharing(row)} />
           ) : null}
           <MoreMenu label={`Actions for ${row.title}`} items={menuFor(row)} alignment="end" isDisabled={pending} />
         </HStack>
@@ -260,6 +263,8 @@ function JobList({ rows, permissions }: { rows: AstryxJobRow[]; permissions: Ast
         </Card>
       )}
 
+      <ShareDialog row={sharing} onClose={() => setSharing(null)} onCopy={copyLink} />
+
       <AlertDialog
         isOpen={!!deleting}
         onOpenChange={(open) => !open && setDeleting(null)}
@@ -275,5 +280,56 @@ function JobList({ rows, permissions }: { rows: AstryxJobRow[]; permissions: Ast
         }}
       />
     </VStack>
+  );
+}
+
+/** Copy, preview and QR code for a published job's public application link. */
+function ShareDialog({ row, onClose, onCopy }: { row: AstryxJobRow | null; onClose: () => void; onCopy: (row: AstryxJobRow) => Promise<void> }) {
+  const showToast = useToast();
+  const [qr, setQr] = useState<{ jobId: string; dataUrl: string } | null>(null);
+  const [loading, startLoading] = useTransition();
+  const qrForRow = row && qr?.jobId === row.id ? qr.dataUrl : null;
+
+  return (
+    <Dialog isOpen={!!row} onOpenChange={(open) => !open && onClose()} width={440} padding={0}>
+      {row ? (
+        <VStack gap={5} padding={6}>
+          <DialogHeader title="Share this job" subtitle={row.title} onOpenChange={(open) => !open && onClose()} />
+          <VStack gap={5}>
+            <Text color="secondary">Candidates open this link, then sign in or create an account to apply.</Text>
+            <TextInput label="Application link" value={row.applyUrl ?? ""} onChange={() => undefined} isReadOnly />
+            <HStack gap={2} wrap="wrap">
+              <Button label="Copy link" variant="primary" onClick={() => void onCopy(row)} />
+              <Button label="Preview" variant="secondary" icon={<Icon icon={ExternalLink} size="sm" />} as={NextLink} href={`/apply/${row.slug}`} target="_blank" />
+              <Button
+                label={qrForRow ? "QR code ready" : "Generate QR code"}
+                variant="secondary"
+                icon={<Icon icon={QrCode} size="sm" />}
+                isLoading={loading}
+                isDisabled={!!qrForRow}
+                onClick={() =>
+                  startLoading(async () => {
+                    const res = await applicationLinkQr(row.id);
+                    if (res.ok && res.data) setQr({ jobId: row.id, dataUrl: res.data.dataUrl });
+                    else showToast({ body: res.ok ? "The QR code couldn't be made." : res.error, type: "error" });
+                  })
+                }
+              />
+            </HStack>
+            {qrForRow ? (
+              <HStack gap={4} vAlign="center">
+                <Thumbnail src={qrForRow} alt="QR code for the public application link" label={`${row.slug}-qr.png`} />
+                <Link href={qrForRow} download={`${row.slug}-qr.png`}>
+                  <HStack gap={1} vAlign="center">
+                    <Icon icon={Download} size="sm" />
+                    Download QR code
+                  </HStack>
+                </Link>
+              </HStack>
+            ) : null}
+          </VStack>
+        </VStack>
+      ) : null}
+    </Dialog>
   );
 }

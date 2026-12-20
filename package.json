@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "demo:reset": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/reset-demo.ts"
+    "demo:reset": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/reset-demo.ts",
+    "theme:build": "node scripts/build-astryx-theme.mjs"
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.29",
