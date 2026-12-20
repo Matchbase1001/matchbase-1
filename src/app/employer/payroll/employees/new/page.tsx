@@ -50,7 +50,7 @@ export default async function NewEmployeePage({
         <XeroPanel className="mx-auto max-w-2xl p-6">
           <h1 className="text-[18px] font-semibold text-[#172b4d] dark:text-foreground">Bulk import</h1>
           <p className="mt-2 text-[14px] text-[#6b7785]">
-            CSV bulk import is not enabled in this demo. Add employees one at a time, or bring them in via invitation / offer onboarding.
+            CSV bulk import is not enabled yet. Add employees one at a time, or bring them in via invitation / offer onboarding.
           </p>
           <Link href="/employer/payroll/employees/new?mode=manual" className="mt-4 inline-block rounded-md bg-[#0052cc] px-3.5 py-2 text-[14px] font-medium text-white dark:bg-primary">
             Add manually

@@ -80,7 +80,7 @@ export default async function PayrollSuperPage({
             <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-[#6b7785]">
               Past recordings come from finalised pay runs. Unpaid contributions are super amounts on
               calculated or approved runs that have not been posted yet. Live fund lodging is not
-              configured in this demo.
+              connected yet.
             </p>
             <Link
               href="/employer/payroll/settings"
@@ -154,7 +154,7 @@ export default async function PayrollSuperPage({
                 : "border-transparent text-[#6b7785] hover:text-[#172b4d]",
             )}
           >
-            Lodged demo ({paidBatches.length})
+            Recorded ({paidBatches.length})
           </Link>
         </div>
 

@@ -124,7 +124,7 @@ export function DeletionRequestButton({ pendingRequest }: { pendingRequest: bool
         </Button>
       }
       title="Request deletion of your account?"
-      description="Your marketplace profile is hidden immediately. Employers you applied to may keep application records they're legally required to retain. In this demo environment the request is recorded but not processed automatically."
+      description="Your marketplace profile is hidden immediately. Employers you applied to may keep application records they're legally required to retain. The request is recorded for review."
       confirmLabel="Request deletion"
       destructive
       onConfirm={() => exec(() => requestAccountDeletion(), "Deletion request recorded")}

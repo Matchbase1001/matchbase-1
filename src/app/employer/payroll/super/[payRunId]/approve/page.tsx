@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { batchStatus, fmtSuperDate, maskEmail, superBatchesFromPayRuns } from "@/lib/payroll/super-batches";
 import { PayrollMenuDropdown } from "@/components/payroll/payroll-chrome";
@@ -62,6 +63,7 @@ export default async function SuperApprovePage({
         authoriserEmail={maskEmail(ctx.user.email)}
         authoriserInitials={initials}
         maskedDestination={run.superPayment?.maskedDestination ?? "******"}
+        showDemoBank={dataMode() !== "supabase"}
       />
     </>
   );

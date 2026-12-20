@@ -99,7 +99,7 @@ export function payrollConnectionSummary(provider: PayrollProvider = getActivePa
   if (info.status === "demo") {
     return {
       status: "demo",
-      headline: "Demo payroll provider",
+      headline: "Sandbox payroll provider",
       detail:
         "Synthetic AU rates and status-only tax/bank/super. STP lodging and live bank payment are blocked until a real provider is connected. Finalising issues payslips only — it does not mark wages paid.",
       supportsStp: info.supportsStp,

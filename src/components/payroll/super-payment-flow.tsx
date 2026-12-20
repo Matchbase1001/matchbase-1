@@ -23,7 +23,7 @@ export function SuperStatusBadge({ status }: { status: string }) {
       </span>
     );
   }
-  const label = status === "Paid" ? "Lodged (demo)" : status;
+  const label = status === "Paid" ? "Recorded (not lodged)" : status;
   return (
     <span className="inline-flex rounded border border-[#dfe1e6] bg-white px-1.5 py-0.5 text-[11px] font-medium text-[#42526e] dark:border-border dark:bg-surface dark:text-muted-foreground">
       {label}
@@ -38,12 +38,14 @@ export function SuperSubmitPanel({
   totalCents,
   submissionDate,
   canSubmit,
+  showDemoBank = true,
 }: {
   payRunId: string;
   contributionCount: number;
   totalCents: number;
   submissionDate: string;
   canSubmit: boolean;
+  showDemoBank?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -70,15 +72,21 @@ export function SuperSubmitPanel({
       </dl>
       <div className="mt-4">
         <p className="text-[13px] font-semibold text-[#172b4d] dark:text-foreground">Pay from</p>
-        <div className="mt-2 flex items-center gap-3 rounded-md border border-[#dfe1e6] p-3 dark:border-border">
-          <div className="flex size-9 items-center justify-center rounded bg-[#0052cc] text-[10px] font-bold text-white">
-            {DEMO_PAYROLL_BANK.bankLabel}
+        {showDemoBank ? (
+          <div className="mt-2 flex items-center gap-3 rounded-md border border-[#dfe1e6] p-3 dark:border-border">
+            <div className="flex size-9 items-center justify-center rounded bg-[#0052cc] text-[10px] font-bold text-white">
+              {DEMO_PAYROLL_BANK.bankLabel}
+            </div>
+            <div className="min-w-0 text-[13px]">
+              <p className="truncate font-medium text-[#172b4d] dark:text-foreground">{DEMO_PAYROLL_BANK.accountName}</p>
+              <p className="text-[#6b7785]">{DEMO_PAYROLL_BANK.bsbAccount}</p>
+            </div>
           </div>
-          <div className="min-w-0 text-[13px]">
-            <p className="truncate font-medium text-[#172b4d] dark:text-foreground">{DEMO_PAYROLL_BANK.accountName}</p>
-            <p className="text-[#6b7785]">{DEMO_PAYROLL_BANK.bsbAccount}</p>
-          </div>
-        </div>
+        ) : (
+          <p className="mt-2 rounded-md border border-[#dfe1e6] p-3 text-[13px] text-[#6b7785] dark:border-border">
+            No bank account is connected. This sandbox flow cannot send a live super payment.
+          </p>
+        )}
       </div>
       <fieldset className="mt-4">
         <legend className="text-[13px] font-semibold text-[#172b4d] dark:text-foreground">Authorisation code</legend>
@@ -188,6 +196,7 @@ export function SuperApproveForm({
   authoriserEmail,
   authoriserInitials,
   maskedDestination,
+  showDemoBank = true,
 }: {
   payRunId: string;
   contributionCount: number;
@@ -198,6 +207,7 @@ export function SuperApproveForm({
   authoriserEmail: string;
   authoriserInitials: string;
   maskedDestination: string;
+  showDemoBank?: boolean;
 }) {
   const router = useRouter();
   const [code, setCode] = useState("");
@@ -224,14 +234,20 @@ export function SuperApproveForm({
       </dl>
 
       <p className="mt-5 text-[13px] font-semibold text-[#172b4d] dark:text-foreground">Pay from</p>
-      <div className="mt-2 flex items-center gap-3 rounded-md border border-[#dfe1e6] p-3 dark:border-border">
-        <Building2 className="size-5 text-[#0052cc]" aria-hidden />
-        <div className="min-w-0 text-[13px]">
-          <p className="font-medium text-[#172b4d] dark:text-foreground">{DEMO_PAYROLL_BANK.accountName}</p>
-          <p className="text-[#6b7785]">{DEMO_PAYROLL_BANK.bsbAccount.replace(/\d(?=\d{4})/g, "*")}</p>
+      {showDemoBank ? (
+        <div className="mt-2 flex items-center gap-3 rounded-md border border-[#dfe1e6] p-3 dark:border-border">
+          <Building2 className="size-5 text-[#0052cc]" aria-hidden />
+          <div className="min-w-0 text-[13px]">
+            <p className="font-medium text-[#172b4d] dark:text-foreground">{DEMO_PAYROLL_BANK.accountName}</p>
+            <p className="text-[#6b7785]">{DEMO_PAYROLL_BANK.bsbAccount.replace(/\d(?=\d{4})/g, "*")}</p>
+          </div>
         </div>
-      </div>
-      <p className="mt-1.5 text-[12px] text-[#6b7785]">Payments will be made from this account</p>
+      ) : (
+        <p className="mt-2 rounded-md border border-[#dfe1e6] p-3 text-[13px] text-[#6b7785] dark:border-border">
+          No bank account is connected. This sandbox flow cannot send a live super payment.
+        </p>
+      )}
+      {showDemoBank ? <p className="mt-1.5 text-[12px] text-[#6b7785]">Payments will be made from this account</p> : null}
 
       <p className="mt-5 text-[13px] font-semibold text-[#172b4d] dark:text-foreground">Authoriser</p>
       <div className="mt-2 flex items-center gap-3 rounded-md border border-[#dfe1e6] p-3 dark:border-border">

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CalendarDays } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import {
   audPlain,
@@ -120,6 +121,7 @@ export default async function SuperMakePaymentPage({
           totalCents={batch.amountCents}
           submissionDate={today}
           canSubmit={ctx.can("payroll:approve")}
+          showDemoBank={dataMode() !== "supabase"}
         />
       </div>
     </>

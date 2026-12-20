@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Info, Lock } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { XeroPageHeader, XeroPanel } from "@/components/payroll/payroll-chrome";
 import { PayrollOrganisationSettingsForm } from "@/components/payroll/payroll-organisation-settings-form";
@@ -52,7 +53,8 @@ export default async function PayrollSettingsPage({
   const schedules = (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
   const profiles = (state.payrollProfiles ?? []).filter((p) => p.orgId === ctx.org.id);
   const runs = (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id);
-  const funds = superFundsFromProfiles(profiles);
+  const live = dataMode() === "supabase";
+  const funds = superFundsFromProfiles(profiles, { includeCatalog: !live });
   const earnings = defaultEarningsPayItems(profiles);
   const holidays = holidaysForGroup(holidayGroup);
   const payrollSettings = resolvePayrollOrgSettings(ctx.org.settings.payroll);
@@ -73,7 +75,7 @@ export default async function PayrollSettingsPage({
         <p className="font-semibold">Provider: {connection.headline}</p>
         <p className="mt-1 text-[#6b7785] dark:text-muted-foreground">{connection.detail}</p>
         <p className="mt-1 text-[13px] text-[#6b7785] dark:text-muted-foreground">
-          Status: {connection.status}. Live OAuth/API connection is not configured in this build.
+          Status: {connection.status === "demo" ? "sandbox" : connection.status}. Live OAuth/API connection is not configured in this build.
         </p>
       </div>
       <PayrollSettingsHelpBanner hidden={payrollSettings.helpBannerHidden} />
@@ -119,6 +121,7 @@ export default async function PayrollSettingsPage({
           userName={ctx.user.name}
           userEmail={ctx.user.email}
           initials={initials}
+          live={live}
         />
       ) : null}
     </>
@@ -191,11 +194,11 @@ function HolidaysTab({
               <button
                 type="button"
                 disabled
-                title="Unavailable in demo"
+                title="Unavailable"
                 className="mt-2 block w-full px-4 py-2 text-left text-[14px] font-medium text-[#6b7785] opacity-80"
               >
                 Add Group
-                <span className="sr-only"> (Unavailable in demo)</span>
+                <span className="sr-only"> (Unavailable)</span>
               </button>
             </li>
           </ul>
@@ -223,9 +226,9 @@ function HolidaysTab({
                     <button
                       type="button"
                       disabled
-                      title="Unavailable in demo"
+                      title="Unavailable"
                       className="inline-flex size-7 cursor-not-allowed items-center justify-center rounded text-[#6b7785] opacity-60"
-                      aria-label={`Remove ${h.name} — Unavailable in demo`}
+                      aria-label={`Remove ${h.name} — Unavailable`}
                     >
                       <span className="text-sm" aria-hidden>
                         ×
@@ -332,12 +335,12 @@ function PayItemsTab({
                 <span className="relative inline-flex h-5 w-9 items-center rounded-full bg-[#dfe1e6]" aria-hidden>
                   <span className="size-4 translate-x-0.5 rounded-full bg-white shadow" />
                 </span>
-                <span className="text-[13px] text-[#6b7785]">Show inactive items (Unavailable in demo)</span>
+                <span className="text-[13px] text-[#6b7785]">Show inactive items (Unavailable)</span>
               </div>
             </>
           ) : (
             <p className="px-4 py-12 text-center text-[14px] text-[#6b7785]">
-              No {section} configured in this demo. Earnings are driven by timesheet rates and the synthetic rule pack.
+              No {section} configured yet. Earnings are driven by timesheet rates and the synthetic rule pack.
             </p>
           )}
         </div>
@@ -373,6 +376,13 @@ function SuperannuationTab({
               </tr>
             </thead>
             <tbody>
+              {funds.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-12 text-center text-[14px] text-[#6b7785]">
+                    No superannuation funds saved yet. Funds appear here after an employee payroll profile names one.
+                  </td>
+                </tr>
+              ) : null}
               {funds.map((f) => (
                 <tr key={f.name} className="border-b border-[#ebecf0] last:border-0 dark:border-border">
                   <td className="px-4 py-3">
@@ -405,12 +415,14 @@ function AutomaticSuperTab({
   userName,
   userEmail,
   initials,
+  live,
 }: {
   abn?: string;
   legalName: string;
   userName: string;
   userEmail: string;
   initials: string;
+  live: boolean;
 }) {
   return (
     <div className="overflow-hidden rounded-lg border border-[#dfe1e6] bg-white shadow-sm dark:border-border dark:bg-surface">
@@ -457,20 +469,26 @@ function AutomaticSuperTab({
           <h2 className="mt-8 text-[15px] font-semibold text-[#172b4d] dark:text-foreground">
             Which bank account do you make payments from?
           </h2>
-          <div className="mt-3 flex items-center gap-3 rounded-md border border-[#dfe1e6] p-4 dark:border-border">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded bg-[#0052cc] text-[11px] font-bold text-white">
-              {DEMO_PAYROLL_BANK.bankLabel}
+          {live ? (
+            <p className="mt-3 rounded-md border border-[#dfe1e6] p-4 text-[14px] text-[#6b7785] dark:border-border">
+              No bank account is connected. Live super payments stay blocked until a real payroll provider is connected.
+            </p>
+          ) : (
+            <div className="mt-3 flex items-center gap-3 rounded-md border border-[#dfe1e6] p-4 dark:border-border">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded bg-[#0052cc] text-[11px] font-bold text-white">
+                {DEMO_PAYROLL_BANK.bankLabel}
+              </div>
+              <div className="min-w-0 text-[14px]">
+                <p className="font-medium text-[#172b4d] dark:text-foreground">{DEMO_PAYROLL_BANK.accountName}</p>
+                <p className="text-[#6b7785]">{DEMO_PAYROLL_BANK.bsbAccount}</p>
+              </div>
             </div>
-            <div className="min-w-0 text-[14px]">
-              <p className="font-medium text-[#172b4d] dark:text-foreground">{DEMO_PAYROLL_BANK.accountName}</p>
-              <p className="text-[#6b7785]">{DEMO_PAYROLL_BANK.bsbAccount}</p>
-            </div>
-          </div>
+          )}
 
           <div className="mt-8 flex flex-col gap-3 border-t border-[#ebecf0] pt-4 sm:flex-row sm:items-end sm:justify-between dark:border-border">
             <p className="max-w-xl text-[12px] leading-relaxed text-[#6b7785]">
               Automatic superannuation settings can only be updated by the subscriber or the current superannuation
-              authoriser. Live edits are blocked while the demo synthetic provider is active.
+              authoriser. Live edits are blocked while the sandbox payroll provider is active.
             </p>
             <SettingsOutlineButton>Edit</SettingsOutlineButton>
           </div>

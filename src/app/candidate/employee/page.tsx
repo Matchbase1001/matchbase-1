@@ -1228,7 +1228,7 @@ export default async function CandidateEmployeePage({
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-xs text-muted-foreground">Payroll setup in this demo records status only. Never enter a real TFN, bank account or super member number here.</p>
+                <p className="mt-2 text-xs text-muted-foreground">Payroll setup records status only. Never enter a real TFN, bank account or super member number here.</p>
               </CardContent>
             </Card>
           ) : null}
