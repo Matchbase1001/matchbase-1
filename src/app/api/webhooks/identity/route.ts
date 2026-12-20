@@ -7,8 +7,11 @@ import { getIdentityProvider } from "@/server/verification/providers";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 import { listLiveCandidates, saveLiveCandidate } from "@/server/queries/live-admin";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 export async function POST(request: NextRequest) {
+  const started = perfStart();
+  try {
   const provider = getIdentityProvider();
   if (provider.id !== "persona" || !provider.capabilities().configured || !env.PERSONA_API_KEY || !env.PERSONA_TEMPLATE_ID || !env.PERSONA_WEBHOOK_SECRET) {
     return NextResponse.json({ ok: false }, { status: 503 });
@@ -41,6 +44,9 @@ export async function POST(request: NextRequest) {
   applyIdentityResult(candidate, "persona", result);
   if (live) await saveLiveCandidate(candidate);
   return NextResponse.json({ ok: true });
+  } finally {
+    perfLog("api.webhooks.identity", started);
+  }
 }
 
 function readInquiryId(payload: unknown): string | null {

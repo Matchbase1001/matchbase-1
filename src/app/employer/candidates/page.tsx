@@ -3,10 +3,13 @@ import { ApplicationsView } from "@/components/applications/applications-view";
 import { PageHeader } from "@/components/ui/misc";
 import { SectionSubnav } from "@/components/shell/section-subnav";
 import { requireEmployer } from "@/server/auth/session";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 export const metadata: Metadata = { title: "Candidates" };
 
 export default async function CandidatesPage({ searchParams }: PageProps<"/employer/candidates">) {
+  const started = perfStart();
+  try {
   const ctx = await requireEmployer("applications:view");
   return (
     <>
@@ -19,4 +22,7 @@ export default async function CandidatesPage({ searchParams }: PageProps<"/emplo
       <ApplicationsView ctx={ctx} sp={await searchParams} basePath="/employer/candidates" />
     </>
   );
+  } finally {
+    perfLog("page.employer.candidates", started);
+  }
 }

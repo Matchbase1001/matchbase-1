@@ -4,6 +4,7 @@ import { orgProductEntitlements, productsAvailableToMember, resolvePreferredProd
 import { PRODUCT_PREF_KEY } from "@/lib/products/types";
 import { HIRING_IMPLEMENTATION_HOME, PRODUCT_HOME } from "@/lib/products/routing";
 import { requireEmployer } from "@/server/auth/session";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 /** Hiring entry reads the session cookie and is never a static page. */
 export const dynamic = "force-dynamic";
@@ -13,6 +14,8 @@ export const dynamic = "force-dynamic";
  * Validates org entitlement + member permissions; never loops.
  */
 export default async function AppHiringEntryPage() {
+  const started = perfStart();
+  try {
   const ctx = await requireEmployer();
   const entitlements = orgProductEntitlements(ctx.org);
   const available = productsAvailableToMember({ entitlements, permissions: ctx.access.permissions });
@@ -25,4 +28,7 @@ export default async function AppHiringEntryPage() {
   }
 
   redirect(HIRING_IMPLEMENTATION_HOME);
+  } finally {
+    perfLog("page.app.hiring", started);
+  }
 }

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/server/auth/cookie-name";
 import { applyRefreshedCookies, refreshSupabaseSession } from "@/server/supabase/proxy-session";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 /**
  * Refreshes a Supabase session on navigation, then keeps signed-out visitors
@@ -10,6 +11,7 @@ import { applyRefreshedCookies, refreshSupabaseSession } from "@/server/supabase
 const PROTECTED = /^\/(employer|candidate|admin|admin-portal)(\/|$)/;
 
 export async function proxy(request: NextRequest) {
+  const started = perfStart();
   const path = request.nextUrl.pathname;
   // The Google return carries a one-time code. Refreshing the session here can
   // clear the sign-in cookie before that code is exchanged.
@@ -18,8 +20,10 @@ export async function proxy(request: NextRequest) {
     const mainLogin = path.startsWith("/candidate") || path.startsWith("/admin-portal");
     const url = new URL(mainLogin ? "/login" : "/employers/login", request.url);
     url.searchParams.set("next", path + request.nextUrl.search);
+    perfLog(`proxy ${request.method} ${path} redirect`, started);
     return applyRefreshedCookies(NextResponse.redirect(url), refreshed);
   }
+  perfLog(`proxy ${request.method} ${path}`, started);
   return applyRefreshedCookies(NextResponse.next({ request }), refreshed);
 }
 

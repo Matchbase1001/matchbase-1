@@ -9,6 +9,8 @@ import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { acceptedPlatformRole } from "@/server/auth/supabase-oauth";
 import { userClient } from "@/server/supabase/clients";
 import { StorageError } from "@/server/db/errors";
+import { perfLog, perfStart } from "@/server/perf-log";
+import { requestCache } from "@/server/request-cache";
 
 function toCamelKey(key: string): string {
   return key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -132,10 +134,10 @@ function mapUser(profile: Record<string, unknown>, candidateId?: string): User {
  * Resolve the signed-in user from Supabase Auth + profiles (RLS via userClient).
  * Fails closed: no auth user or missing profile → null. Never reads the demo store.
  */
-export async function loadSupabaseSessionUser(): Promise<{
+export const loadSupabaseSessionUser = requestCache(async (): Promise<{
   user: User;
   authTime?: number;
-} | null> {
+} | null> => {
   let sb;
   try {
     sb = await userClient();
@@ -148,7 +150,9 @@ export async function loadSupabaseSessionUser(): Promise<{
 
   const bearer = currentBearer();
   if (bearer && !bearer.token) return null;
+  const authStarted = perfStart();
   const { data: authData, error: authError } = bearer ? await sb.auth.getUser(bearer.token!) : await sb.auth.getUser();
+  perfLog("auth.loadSupabaseSessionUser.getUser", authStarted);
   if (authError || !authData.user) return null;
 
   const { data: profile, error: profileError } = await sb.from("profiles").select("*").eq("id", authData.user.id).maybeSingle();
@@ -166,13 +170,13 @@ export async function loadSupabaseSessionUser(): Promise<{
     user: mapUser(profile as Record<string, unknown>, candidate?.id ? String(candidate.id) : undefined),
     authTime,
   };
-}
+});
 
-export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
+export const loadSupabaseEmployerMemberships = requestCache(async (userId: string): Promise<{
   memberships: { org: Organisation; member: OrgMember }[];
   permissionSets: PermissionSet[];
   subscriptionsByOrg: Map<string, Subscription>;
-}> {
+}> => {
   let sb;
   try {
     sb = await userClient();
@@ -238,9 +242,9 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
 
   const permissionSets = (sets ?? []).map((r) => mapPermissionSet(r as Record<string, unknown>));
   return { memberships, permissionSets, subscriptionsByOrg };
-}
+});
 
-export async function loadSupabaseCandidate(userId: string, candidateId?: string): Promise<Candidate | null> {
+export const loadSupabaseCandidate = requestCache(async (userId: string, candidateId?: string): Promise<Candidate | null> => {
   let sb;
   try {
     sb = await userClient();
@@ -293,7 +297,7 @@ export async function loadSupabaseCandidate(userId: string, candidateId?: string
     at: String(row.at),
   }));
   return candidate;
-}
+});
 
 export async function supabaseUserHasOrgMembership(userId: string): Promise<boolean> {
   const sb = await userClient();

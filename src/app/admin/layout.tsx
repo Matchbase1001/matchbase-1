@@ -11,11 +11,14 @@ import { Button } from "@/components/ui/button";
 import { logout } from "@/server/actions/auth";
 import { isBetaMode } from "@/server/beta/mode";
 import { requirePlatformAdmin } from "@/server/auth/session";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 /** The platform admin shell reads the session cookie on every request. */
 export const dynamic = "force-dynamic";
 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
+  const started = perfStart();
+  try {
   const user = await requirePlatformAdmin();
   const beta = await isBetaMode();
   const reviewCount =
@@ -62,4 +65,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
       </main>
     </div>
   );
+  } finally {
+    perfLog("layout.admin", started);
+  }
 }

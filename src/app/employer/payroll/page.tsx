@@ -15,6 +15,7 @@ import {
 import { requireEmployer } from "@/server/auth/session";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { payrollWorkspace } from "@/server/payroll/live-workspace";
+import { perfLog, perfStart } from "@/server/perf-log";
 import { aud, employeePayrollTab, payRunStatusLabel, safeDateLabel, timesheetFilter, timesheetHours } from "@/lib/payroll/display";
 import { addPayRunHref, inPayPeriod, suggestedPayPeriod } from "@/lib/payroll/pay-period";
 import { zonedParts } from "@/lib/workforce/intervals";
@@ -40,14 +41,15 @@ const DESTINATIONS = [
 ] as const;
 
 export default async function PayrollOverviewPage() {
+  const started = perfStart();
+  try {
   const ctx = await requireEmployer("payroll:view");
-  const workforce = await loadOrgWorkforce(ctx.org.id);
+  const [workforce, payroll] = await Promise.all([loadOrgWorkforce(ctx.org.id), payrollWorkspace(ctx.org, ctx.user)]);
   const employees = workforce.employees;
   const current = employees.filter((e) => employeePayrollTab(e) === "current").length;
   const onboarding = employees.filter((e) => employeePayrollTab(e) === "onboarding").length;
   const timesheets = workforce.timesheets;
   const pendingTs = timesheets.filter((t) => timesheetFilter(t) === "pending").length;
-  const payroll = await payrollWorkspace(ctx.org, ctx.user);
   const schedules = (payroll.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
   const tz = ctx.org.settings.timezone || "Australia/Sydney";
   const today = zonedParts(new Date().toISOString(), tz).date;
@@ -179,4 +181,7 @@ export default async function PayrollOverviewPage() {
       </p>
     </div>
   );
+  } finally {
+    perfLog("page.employer.payroll", started);
+  }
 }

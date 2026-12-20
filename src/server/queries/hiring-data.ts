@@ -1,7 +1,7 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import type { Application, AuditLog, Candidate, CandidateInvitation, DataAccessLog, Invoice, ClarificationRequest, ImportJob, Interview, Job, MatchingRun, MatchResult } from "@/lib/domain/types";
-import { mapApplicationRow, mapClarificationRow, mapInterviewRow, mapInvitationRow, mapJobRow } from "@/lib/hiring/hiring-map";
+import { mapApplicationRow, mapCandidateRow, mapClarificationRow, mapInterviewRow, mapInvitationRow, mapJobRow } from "@/lib/hiring/hiring-map";
 import { assertJobAccess, canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getHiringRepo, StorageError } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
@@ -21,6 +21,24 @@ import type { ApplicationsSource } from "@/server/queries/applications";
  * security, so pages and actions built on these helpers never touch the demo
  * store on the live site.
  */
+
+async function loadCandidatesByIds(ids: string[]): Promise<Candidate[]> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return [];
+  const repo = getHiringRepo();
+  if (dataMode() === "demo") {
+    return (await Promise.all(unique.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
+  }
+  const sb = await userClient();
+  const candidates: Candidate[] = [];
+  for (let i = 0; i < unique.length; i += 80) {
+    const chunk = unique.slice(i, i + 80);
+    const { data, error } = await sb.from("candidates").select("*").in("id", chunk);
+    if (error) throw new StorageError(`Could not load candidates: ${error.message}`, "unavailable", { cause: error });
+    candidates.push(...(data ?? []).map((row) => mapCandidateRow(row as Record<string, unknown>)));
+  }
+  return candidates;
+}
 
 export async function listOrgJobs(ctx: EmployerContext): Promise<Job[]> {
   if (dataMode() === "demo") return db().jobs.filter((j) => canSeeJob(ctx, j));
@@ -183,14 +201,14 @@ export async function loadJobWorkspace(ctx: EmployerContext, jobId: string): Pro
   const repo = getHiringRepo();
   const [applications, clarifications, interviews] = await Promise.all([repo.listApplications(ctx.org.id, { jobId: job.id }), repo.listClarifications(ctx.org.id), repo.listInterviews(ctx.org.id)]);
   const candidateIds = [...new Set(applications.map((a) => a.candidateId))];
-  const candidates = (await Promise.all(candidateIds.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
+  const [candidates, importJobs] = await Promise.all([loadCandidatesByIds(candidateIds), listLiveImportJobs(ctx.org.id, job.id)]);
   return {
     job,
     applications,
     candidates,
     clarifications: clarifications.filter((c) => c.jobId === job.id),
     interviews: interviews.filter((i) => i.jobId === job.id),
-    importJobs: await listLiveImportJobs(ctx.org.id, job.id),
+    importJobs,
     matchingRuns: [],
     matches: matchesFor(job, applications),
   };
@@ -204,8 +222,8 @@ export async function loadApplicationsSource(ctx: EmployerContext, jobId?: strin
   const [applications, clarifications] = await Promise.all([repo.listApplications(ctx.org.id, jobId ? { jobId } : undefined), repo.listClarifications(ctx.org.id, { status: "pending" })]);
   const own = applications.filter((a) => visible.has(a.jobId));
   const candidateIds = [...new Set(own.map((a) => a.candidateId))];
-  const candidates = (await Promise.all(candidateIds.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
-  const importJobs = (await listLiveImportJobs(ctx.org.id, jobId)).filter((row) => visible.has(row.jobId));
+  const [candidates, importJobsRaw] = await Promise.all([loadCandidatesByIds(candidateIds), listLiveImportJobs(ctx.org.id, jobId)]);
+  const importJobs = importJobsRaw.filter((row) => visible.has(row.jobId));
   return { jobs, candidates, applications: own, clarifications, shortlists: [], importJobs };
 }
 
@@ -242,12 +260,17 @@ export interface LiveDashboard {
 /** Dashboard rows for the live site, read with the signed-in member's access. */
 export async function loadDashboardSource(ctx: EmployerContext): Promise<LiveDashboard> {
   const repo = getHiringRepo();
-  const jobs = await listOrgJobs(ctx);
-  const visible = new Set(jobs.map((j) => j.id));
-  const [applications, clarifications, interviews] = await Promise.all([repo.listApplications(ctx.org.id), repo.listClarifications(ctx.org.id), repo.listInterviews(ctx.org.id)]);
   const sb = await userClient();
-  // Audit history is visible to members who manage the team; others simply see no recent activity.
-  const { data: logRows } = await sb.from("audit_logs").select("*").eq("org_id", ctx.org.id).order("at", { ascending: false }).limit(8);
+  const [jobs, applications, clarifications, interviews, logResult] = await Promise.all([
+    listOrgJobs(ctx),
+    repo.listApplications(ctx.org.id),
+    repo.listClarifications(ctx.org.id),
+    repo.listInterviews(ctx.org.id),
+    // Audit history is visible to members who manage the team; others simply see no recent activity.
+    sb.from("audit_logs").select("*").eq("org_id", ctx.org.id).order("at", { ascending: false }).limit(8),
+  ]);
+  const visible = new Set(jobs.map((j) => j.id));
+  const { data: logRows } = logResult;
   const auditLogs: AuditLog[] = (logRows ?? []).map((r) => {
     const row = r as Record<string, unknown>;
     return {
@@ -263,7 +286,7 @@ export async function loadDashboardSource(ctx: EmployerContext): Promise<LiveDas
   });
   const own = applications.filter((a) => visible.has(a.jobId));
   const candidateIds = [...new Set([...own.map((a) => a.candidateId), ...clarifications.map((c) => c.candidateId), ...interviews.map((i) => i.candidateId)])];
-  const candidates = (await Promise.all(candidateIds.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
+  const candidates = await loadCandidatesByIds(candidateIds);
   const actorIds = [...new Set([...auditLogs.map((l) => l.actorId), ...clarifications.map((c) => c.createdBy)].filter((id) => id && id !== "system" && id !== "autopilot"))];
   const { data: profiles } = actorIds.length ? await sb.from("profiles").select("id, name").in("id", actorIds) : { data: [] };
   return {

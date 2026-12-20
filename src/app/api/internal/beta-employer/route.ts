@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createBetaEmployer } from "@/server/auth/beta-employer";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,8 @@ function sameSecret(expected: string, got: string): boolean {
  * Remove this route after the account exists.
  */
 export async function POST(request: Request) {
+  const started = perfStart();
+  try {
   const expected = process.env.BETA_EMPLOYER_PASSWORD?.trim();
   const got = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
   if (!expected || !got || !sameSecret(expected, got)) {
@@ -28,5 +31,8 @@ export async function POST(request: Request) {
   } catch (err) {
     const message = err instanceof Error ? err.message : "Couldn't create the employer account.";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+  } finally {
+    perfLog("api.internal.beta-employer", started);
   }
 }

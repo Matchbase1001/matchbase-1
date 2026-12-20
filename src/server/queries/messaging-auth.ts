@@ -6,6 +6,7 @@ import { db } from "@/server/demo/store";
 import { userClient } from "@/server/supabase/clients";
 import { authSnapshotFromDemo } from "@/server/services/team-chat";
 import { wf } from "@/server/services/workforce";
+import { requestCache } from "@/server/request-cache";
 
 export type HiringChatContext = {
   candidate: Pick<Candidate, "id" | "userId" | "preferredName" | "fullName" | "photo">;
@@ -48,7 +49,7 @@ export async function loadLatestApplication(
   };
 }
 
-export async function loadHiringChatContext(orgId: string, candidateId: string): Promise<HiringChatContext | null> {
+export const loadHiringChatContext = requestCache(async (orgId: string, candidateId: string): Promise<HiringChatContext | null> => {
   const application = await loadLatestApplication(orgId, candidateId);
   if (!application) return null;
 
@@ -124,10 +125,10 @@ export async function loadHiringChatContext(orgId: string, candidateId: string):
       : null,
     orgMemberUserIds: (members ?? []).map((m) => String(m.user_id)),
   };
-}
+});
 
 /** Team-chat auth snapshot from the active data mode. */
-export async function loadTeamAuthSnapshot(orgId?: string): Promise<TeamAuthSnapshot> {
+export const loadTeamAuthSnapshot = requestCache(async (orgId?: string): Promise<TeamAuthSnapshot> => {
   if (dataMode() === "demo") {
     return authSnapshotFromDemo(wf(db()));
   }
@@ -174,7 +175,7 @@ export async function loadTeamAuthSnapshot(orgId?: string): Promise<TeamAuthSnap
     })),
     users,
   };
-}
+});
 
 export async function loadOrgWorkplaces(
   orgId: string,

@@ -357,11 +357,24 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
   const sb = serviceClient();
 
   for (const orgId of orgIds) {
-    const { data: orgRow, error: orgError } = await sb.from("organisations").select("*").eq("id", orgId).maybeSingle();
+    const [{ data: orgRow, error: orgError }, { data: memberRows }, employees, timesheets, profiles, schedules, runs, slips, abas, invitations, tasks, payments, stps] = await Promise.all([
+      sb.from("organisations").select("*").eq("id", orgId).maybeSingle(),
+      sb.from("org_members").select("*").eq("org_id", orgId),
+      selectOrg("employees", orgId),
+      selectOrg("timesheets", orgId),
+      selectOrg("payroll_profiles", orgId),
+      selectOrg("pay_schedules", orgId),
+      selectOrg("pay_runs", orgId),
+      selectOrg("payslips", orgId),
+      selectOrg("aba_exports", orgId),
+      selectOrg("employment_invitations", orgId),
+      selectOrg("onboarding_tasks", orgId),
+      selectOrg("payment_submissions", orgId),
+      selectOrg("stp_submissions", orgId),
+    ]);
     if (orgError) throw new StorageError(`Could not load organisation: ${orgError.message}`, "unavailable", { cause: orgError });
     if (orgRow) state.organisations.push(mapOrganisation(orgRow as Record<string, unknown>));
 
-    const { data: memberRows } = await sb.from("org_members").select("*").eq("org_id", orgId);
     for (const row of memberRows ?? []) {
       const member = asRecord(row);
       state.members.push({
@@ -377,28 +390,14 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
 
     const userIds = [...new Set(state.members.filter((m) => m.orgId === orgId).map((m) => m.userId))];
     if (userIds.length) {
-      const { data: profiles } = await sb.from("profiles").select("id, email, name").in("id", userIds);
-      for (const profile of profiles ?? []) {
+      const { data: profileRows } = await sb.from("profiles").select("id, email, name").in("id", userIds);
+      for (const profile of profileRows ?? []) {
         const row = asRecord(profile);
         if (!state.users.some((u) => u.id === String(row.id))) {
           state.users.push({ id: String(row.id), email: String(row.email ?? ""), name: String(row.name ?? "Team member"), createdAt: new Date(0).toISOString(), isDemo: false });
         }
       }
     }
-
-    const [employees, timesheets, profiles, schedules, runs, slips, abas, invitations, tasks, payments, stps] = await Promise.all([
-      selectOrg("employees", orgId),
-      selectOrg("timesheets", orgId),
-      selectOrg("payroll_profiles", orgId),
-      selectOrg("pay_schedules", orgId),
-      selectOrg("pay_runs", orgId),
-      selectOrg("payslips", orgId),
-      selectOrg("aba_exports", orgId),
-      selectOrg("employment_invitations", orgId),
-      selectOrg("onboarding_tasks", orgId),
-      selectOrg("payment_submissions", orgId),
-      selectOrg("stp_submissions", orgId),
-    ]);
 
     state.employees!.push(...employees.map(camelEmployee));
     state.timesheets!.push(...timesheets.map(timesheetFromRow));

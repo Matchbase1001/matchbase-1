@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/overlay";
 import {
@@ -152,6 +152,7 @@ export function SwitchProductControl({
   scope?: "employer" | "candidate";
 }) {
   useRememberProductPath(current, userId, scope);
+  const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
   const products = (["hiring", "teams"] as const).filter((product) => available.includes(product) || locked?.[product]);
   if (products.length < 2) return null;
@@ -166,8 +167,7 @@ export function SwitchProductControl({
     if (product === current) return;
     const saved = readLastPath(product, userId);
     const dest = scope === "candidate" ? candidateProductDestination(product, saved) : resolveSavedProductDestination(product, saved);
-    // Full navigation so product chrome remounts with the correct nav.
-    window.location.assign(dest);
+    router.push(dest);
   }
 
   return (

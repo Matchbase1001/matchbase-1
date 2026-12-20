@@ -3,9 +3,9 @@ import { buildThreadMessage, messagePreview } from "@/lib/chat/message";
 import type { DockConversation } from "@/lib/chat/messaging-dock";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { canSeeJob, type EmployerContext } from "@/server/auth/session";
-import { getMessagingRepo } from "@/server/db";
 import { unreadTeamCount, canAccessRoomOnSnapshot } from "@/server/services/team-chat";
 import { loadHiringChatContext, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
+import { listConversations, listTeamConversationsForOrg } from "@/server/services/chat";
 
 export type { DockConversation, DockSide } from "@/lib/chat/messaging-dock";
 
@@ -18,13 +18,19 @@ export async function messagingDockFor(ctx: EmployerContext): Promise<{
   const selfName = ctx.user.name;
   const hiring: DockConversation[] = [];
   const workplace: DockConversation[] = [];
-  const repo = getMessagingRepo();
+  const canViewApplications = ctx.can("applications:view");
 
-  if (ctx.can("applications:view")) {
-    const conversations = await repo.listHiringConversations({ orgId: ctx.org.id });
-    for (const c of conversations) {
-      const chatCtx = await loadHiringChatContext(c.orgId, c.candidateId);
-      if (!chatCtx || !canSeeJob(ctx, chatCtx.job ?? undefined)) continue;
+  const [conversations, snap, teamRoomsAll] = await Promise.all([
+    canViewApplications ? listConversations({ orgId: ctx.org.id }) : Promise.resolve([]),
+    loadTeamAuthSnapshot(ctx.org.id),
+    listTeamConversationsForOrg(ctx.org.id),
+  ]);
+
+  if (canViewApplications) {
+    const chatContexts = await Promise.all(conversations.map((c) => loadHiringChatContext(c.orgId, c.candidateId)));
+    conversations.forEach((c, i) => {
+      const chatCtx = chatContexts[i];
+      if (!chatCtx || !canSeeJob(ctx, chatCtx.job ?? undefined)) return;
       const name = chatCtx.candidate.preferredName || chatCtx.candidate.fullName;
       const jobTitle = chatCtx.job?.title ?? "Application";
       const avatarUrl = chatCtx.candidate.photo
@@ -60,14 +66,11 @@ export async function messagingDockFor(ctx: EmployerContext): Promise<{
           });
         }),
       });
-    }
+    });
     hiring.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
-  const snap = await loadTeamAuthSnapshot(ctx.org.id);
-  const teamRooms = (await repo.listTeamConversations({ orgId: ctx.org.id })).filter((c) =>
-    canAccessRoomOnSnapshot(snap, c, ctx.user.id),
-  );
+  const teamRooms = teamRoomsAll.filter((c) => canAccessRoomOnSnapshot(snap, c, ctx.user.id));
   for (const c of teamRooms) {
     const nameOf = (id: string) =>
       snap.users.find((u) => u.id === id)?.name ??

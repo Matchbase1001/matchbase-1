@@ -8,11 +8,14 @@ import { formatSalaryRange } from "@/lib/matching/units";
 import { formatDate } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
 import { listOrgJobs, summariseJobs } from "@/server/queries/hiring-data";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 export const metadata: Metadata = { title: "Jobs" };
 
 /** The organisation's jobs, drawn with Astryx components. */
 export default async function JobsPage({ searchParams }: { searchParams: Promise<{ status?: string | string[] }> }) {
+  const started = perfStart();
+  try {
   const { status } = await searchParams;
   const ctx = await requireEmployer();
   const jobs = (await listOrgJobs(ctx)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -40,4 +43,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       permissions={{ canCreate: ctx.can("jobs:create"), canEdit: ctx.can("jobs:edit"), canPublish: ctx.can("jobs:publish"), publishBlocked: !canPublishPublicly(ctx.org) }}
     />
   );
+  } finally {
+    perfLog("page.employer.jobs", started);
+  }
 }

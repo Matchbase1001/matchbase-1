@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { mergePendingCookies } from "./pending-cookies";
 import { supabaseProjectUrl } from "./project-url";
+import { perfLog, perfStart, wrapPerfClient } from "@/server/perf-log";
 
 interface PendingCookie {
   name: string;
@@ -28,19 +29,25 @@ export async function refreshSupabaseSession(request: NextRequest): Promise<Pend
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anonKey) return [];
   const pending: PendingCookie[] = [];
-  const supabase = createServerClient(url, anonKey, {
-    cookies: {
-      getAll: () => request.cookies.getAll(),
-      setAll: (toSet) => {
-        mergePendingCookies(pending, toSet as PendingCookie[]);
-        for (const cookie of toSet) request.cookies.set(cookie.name, cookie.value);
+  const supabase = wrapPerfClient(
+    createServerClient(url, anonKey, {
+      cookies: {
+        getAll: () => request.cookies.getAll(),
+        setAll: (toSet) => {
+          mergePendingCookies(pending, toSet as PendingCookie[]);
+          for (const cookie of toSet) request.cookies.set(cookie.name, cookie.value);
+        },
       },
-    },
-  });
+    }),
+    "proxy",
+  );
+  const started = perfStart();
   try {
     await supabase.auth.getUser();
   } catch {
     return [];
+  } finally {
+    perfLog("proxy.refreshSupabaseSession.getUser", started);
   }
   return pending;
 }
