@@ -105,6 +105,24 @@ export async function listNotificationsForUser(userId: string): Promise<Notifica
 }
 
 /**
+ * Staff added by import carry claim_by_email. The first time someone signs in
+ * with that (confirmed) email, those records are linked to their account so
+ * they can clock in. Matching is exact on the lower-cased email.
+ */
+async function claimImportedEmployments(sb: Awaited<ReturnType<typeof userClient>>, userId: string): Promise<void> {
+  const { data } = await sb.auth.getUser();
+  const user = data.user;
+  if (!user || user.id !== userId || !user.email || !user.email_confirmed_at) return;
+  const { error } = await serviceClient()
+    .from("employees")
+    .update({ user_id: userId, claim_by_email: false })
+    .eq("claim_by_email", true)
+    .is("user_id", null)
+    .eq("email", user.email.trim().toLowerCase());
+  if (error) throw new StorageError(`Failed to link imported employment: ${error.message}`, "unavailable", { cause: error });
+}
+
+/**
  * Employments for a user via the active data mode.
  * Supabase: RLS self-read on employees (no demo store). Cross-org list works
  * without a prior orgId because rows are scoped by auth.uid().
@@ -119,6 +137,7 @@ export async function listEmploymentsForUser(
   }
 
   const sb = await userClient();
+  await claimImportedEmployments(sb, userId);
   let query = sb.from("employees").select("*");
   if (opts?.candidateId) {
     query = query.or(`user_id.eq.${userId},candidate_id.eq.${opts.candidateId}`);

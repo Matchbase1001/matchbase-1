@@ -52,6 +52,10 @@ export interface Employee {
   skills: string[];
   qualifications: QualificationFact[];
   employmentTypes: EmploymentType[];
+  /** This person's ID in outside payroll systems (Xero EmployeeID, Employment Hero external ID, MYOB card ID). */
+  payrollIds?: Partial<Record<"xero" | "employment_hero" | "myob" | "generic", string>>;
+  /** Imported record waiting to be linked to the account that signs in with `email`. */
+  claimByEmail?: boolean;
   startDate: ISODate;
   endDate?: ISODate;
   /** STP-style termination reason when employment ended. */

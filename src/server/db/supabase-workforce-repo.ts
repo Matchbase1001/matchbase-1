@@ -88,6 +88,8 @@ const EMPLOYEE_COLUMNS = [
   "sourceInvitationId",
   "fullName",
   "email",
+  "payrollIds",
+  "claimByEmail",
   "workplaceIds",
   "roleTitle",
   "skills",
