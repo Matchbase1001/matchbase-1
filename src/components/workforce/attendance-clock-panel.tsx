@@ -245,6 +245,11 @@ export function AttendanceClockPanel({
       </div>
       <p className="text-xs text-muted-foreground">Workplace time · {timezone.replace(/_/g, " ")}. Queued punches are not server-saved until sync succeeds.</p>
       {gateMessage ? <p className="text-sm text-foreground">{gateMessage}</p> : null}
+      {clockInArea ? (
+        <p className="text-[13px] text-muted-foreground">
+          Clock in and out within {clockInArea.radiusM} m of {clockInArea.label}. Your phone&apos;s location is checked at that moment only.
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         {derived === "clocked_in" ? (
           <>

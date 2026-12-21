@@ -349,7 +349,9 @@ export default async function CandidateEmployeePage({
   });
   if (selection.needsChoice) return <WorkplaceChooser workplaces={liveCards} />;
 
-  const mustSetup = !!employee && isLiveWorkplace(employee.status) && !workplaceAvailabilityReady(employee);
+  // Staff at a venue with a clock-in area (event crews) clock in from day one; weekly
+  // availability stays optional for them under Schedule.
+  const mustSetup = !!employee && isLiveWorkplace(employee.status) && !workplaceAvailabilityReady(employee) && !clockInArea;
   const copySources = employments
     .filter((item) => item.id !== employee?.id && item.availability && isLiveWorkplace(item.status))
     .map((item) => ({
