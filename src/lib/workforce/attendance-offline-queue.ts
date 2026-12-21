@@ -12,6 +12,9 @@ export type QueuedAttendanceOp = {
   assignmentId?: string;
   workplaceId?: string;
   breakPaid?: boolean;
+  /** Phone position captured at the punch (checked against the clock-in area on sync). */
+  location?: { latitude: number; longitude: number; accuracyM: number };
+  locationError?: string;
   status: OfflineOpStatus;
   lastError?: string;
   queuedAt: string;

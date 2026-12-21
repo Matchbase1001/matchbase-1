@@ -100,6 +100,8 @@ export function queueAttendanceOp(args: {
   workplaceId?: string;
   breakPaid?: boolean;
   clientOpId?: string;
+  location?: QueuedAttendanceOp["location"];
+  locationError?: string;
 }): { queue: AttendanceOfflineQueue; op: QueuedAttendanceOp | null; persisted: boolean } {
   const clientOpId = args.clientOpId ?? (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `local_${Date.now()}`);
   const previous = loadAttendanceQueue(args.userId, args.employmentId);
@@ -111,6 +113,8 @@ export function queueAttendanceOp(args: {
     assignmentId: args.assignmentId,
     workplaceId: args.workplaceId,
     breakPaid: args.breakPaid,
+    location: args.location,
+    locationError: args.locationError,
   });
   const saved = commitEnqueued(previous, next, saveAttendanceQueue(next));
   const op = saved.persisted ? (saved.queue.ops.find((item) => item.clientOpId === clientOpId) ?? null) : null;
@@ -153,6 +157,8 @@ export async function syncAttendanceQueue(userId: string, employmentId: string):
         assignmentId: op.assignmentId,
         workplaceId: op.workplaceId,
         breakPaid: op.breakPaid,
+        location: op.location,
+        locationError: op.locationError,
       });
     } catch {
       queue = commitSyncResult(loadAttendanceQueue(userId, employmentId), op.clientOpId, {
@@ -169,7 +175,8 @@ export async function syncAttendanceQueue(userId: string, employmentId: string):
       synced++;
     } else {
       const auth = /sign in/i.test(result.error);
-      const conflict = /already clocked|requires an open|only while/i.test(result.error);
+      // Refusals that retrying cannot fix: wrong state, or the punch was made away from the venue.
+      const conflict = /already clocked|requires an open|only while|clocking is only allowed|location is turned off|couldn't get your location/i.test(result.error);
       queue = commitSyncResult(loadAttendanceQueue(userId, employmentId), op.clientOpId, {
         ok: false,
         error: auth ? "Sign in to sync" : result.error,

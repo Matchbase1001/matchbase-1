@@ -8,11 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/form-controls";
 import { createOrgWorkplace, updateOrgWorkplace } from "@/server/actions/settings";
+import type { Workplace } from "@/lib/domain/types";
+import { WorkplaceGeofenceEditor } from "./workplace-geofence";
 
 export function WorkplaceLocationsCard({
   workplaces,
 }: {
-  workplaces: { id: string; label: string }[];
+  workplaces: Workplace[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -80,6 +82,7 @@ export function WorkplaceLocationsCard({
                     </Button>
                   </>
                 )}
+                <WorkplaceGeofenceEditor workplace={w} />
               </li>
             ))}
           </ul>

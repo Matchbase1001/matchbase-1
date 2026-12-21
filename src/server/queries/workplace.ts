@@ -1,5 +1,6 @@
 import "server-only";
 import type { Notification, Organisation, Workplace } from "@/lib/domain/types";
+import { WORKPLACE_COLUMNS, workplaceFromRow } from "@/lib/domain/types";
 import type {
   AttendanceCorrection,
   AttendanceEvent,
@@ -158,7 +159,7 @@ export async function loadOrganisationBrief(orgId: string): Promise<Organisation
   }
   if (!data) return null;
 
-  const { data: workplaces, error: wpError } = await sb.from("org_workplaces").select("id, label").eq("org_id", orgId);
+  const { data: workplaces, error: wpError } = await sb.from("org_workplaces").select(WORKPLACE_COLUMNS).eq("org_id", orgId);
   if (wpError) {
     throw new StorageError(`Failed to load workplaces: ${wpError.message}`, "unavailable", { cause: wpError });
   }
@@ -173,7 +174,7 @@ export async function loadOrganisationBrief(orgId: string): Promise<Organisation
     id: String(data.id),
     name: String(data.name ?? "Employer"),
     settings: settings as Organisation["settings"],
-    workplaces: (workplaces ?? []).map((w) => ({ id: String(w.id), label: String(w.label ?? "") })),
+    workplaces: (workplaces ?? []).map((w) => workplaceFromRow(w as Record<string, unknown>)),
   };
 }
 

@@ -27,6 +27,7 @@ import {
   validateAttendanceOp,
 } from "@/lib/workforce/attendance";
 import { findOpenTimesheetForAssignment, mergeAttendanceOntoTimesheet } from "@/lib/workforce/payable-time";
+import { bestGeofenceMatch, fencesForEmployee, outsideMessage, type GeofenceResult } from "@/lib/workforce/geofence";
 import type { AttendanceCorrection, AttendanceEvent, Employee, Timesheet } from "@/lib/domain/workforce";
 import { employerTimesheetsHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 
@@ -52,6 +53,16 @@ const eventInput = z.object({
   assignmentId: z.string().min(1).optional(),
   workplaceId: z.string().min(1).optional(),
   breakPaid: z.boolean().optional(),
+  /** Phone position at the moment of the punch. Required where the workplace has a clock-in area. */
+  location: z
+    .object({
+      latitude: z.number().min(-90).max(90),
+      longitude: z.number().min(-180).max(180),
+      accuracyM: z.number().min(0).max(100_000),
+    })
+    .optional(),
+  /** Why the phone gave no position (permission denied, unavailable, timeout). */
+  locationError: z.string().max(80).optional(),
 });
 
 const correctionInput = z.object({
@@ -318,6 +329,46 @@ async function ensureClockOutTimesheet(args: {
   return { timesheetId: result.timesheet.id, requiresCorrection: result.requiresCorrection };
 }
 
+/** What is kept about the phone's position for a punch (attendance_events.metadata.geo). */
+export type ClockGeoEvidence =
+  | (GeofenceResult & { latitude: number; longitude: number })
+  | { status: "manager_entry" | "not_required" | "no_location"; reason?: string; accuracyM?: number; latitude?: number; longitude?: number };
+
+/**
+ * Enforce the workplace clock-in area for clock in and clock out.
+ * - Outside the area: refused with a plain reason.
+ * - No position from the phone: refused, with how to fix it.
+ * - Vague position: accepted and kept as "uncertain" so the timesheet shows up for review.
+ * Manager-entered punches are not location checked and are marked as such.
+ */
+async function checkClockLocation(args: {
+  employee: Employee;
+  kind: "clock_in" | "clock_out" | "break_start" | "break_end";
+  asManager: boolean;
+  workplaceId?: string;
+  location?: { latitude: number; longitude: number; accuracyM: number };
+  locationError?: string;
+}): Promise<ClockGeoEvidence | undefined> {
+  const round = (n: number) => Math.round(n * 1e5) / 1e5;
+  const where = args.location ? { latitude: round(args.location.latitude), longitude: round(args.location.longitude), accuracyM: Math.round(args.location.accuracyM) } : {};
+  if (args.asManager) return { status: "manager_entry", ...where };
+  const enforced = args.kind === "clock_in" || args.kind === "clock_out";
+  const org = await loadOrganisationBrief(args.employee.orgId);
+  const fences = fencesForEmployee(org?.workplaces ?? [], args.employee.workplaceIds ?? [], args.workplaceId);
+  if (!fences.length) return args.location ? { status: "not_required", ...where } : undefined;
+  if (!args.location) {
+    if (!enforced) return { status: "no_location", reason: args.locationError };
+    throw new UserFacingError(
+      args.locationError === "permission_denied"
+        ? "Location is turned off for Matchbase. Allow location in your phone's settings, then try again. Clocking only works at the venue."
+        : "We couldn't get your location. Move near a window or outside the entrance and try again.",
+    );
+  }
+  const result = bestGeofenceMatch(fences, { ...args.location })!;
+  if (enforced && result.status === "outside") throw new UserFacingError(outsideMessage(result));
+  return { ...result, latitude: round(args.location.latitude), longitude: round(args.location.longitude) };
+}
+
 /**
  * Record a clock/break punch. Employee self OR manager with timesheets:approve.
  * Idempotent on (orgId, clientOpId). Never claims offline-queued as saved until ok.
@@ -396,6 +447,8 @@ export async function recordAttendanceEvent(
     const valid = validateAttendanceOp(stateNow, v.kind);
     if (!valid.ok) throw new UserFacingError(valid.error);
 
+    const geo = await checkClockLocation({ employee, kind: v.kind, asManager, workplaceId: v.workplaceId, location: v.location, locationError: v.locationError });
+
     const received = now();
     const event: AttendanceEvent = {
       id: newId("att"),
@@ -409,6 +462,7 @@ export async function recordAttendanceEvent(
       assignmentId: v.assignmentId,
       breakPaid: v.breakPaid,
       recordedBy: session.user.id,
+      metadata: geo ? { geo } : undefined,
       createdAt: received,
     };
     const saved = await repo.insertAttendanceEvent(event);

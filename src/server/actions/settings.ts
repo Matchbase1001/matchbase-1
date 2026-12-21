@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { DEFAULT_GEOFENCE_RADIUS_M, MAX_GEOFENCE_RADIUS_M, MIN_GEOFENCE_RADIUS_M, isValidCoordinate } from "@/lib/workforce/geofence";
 import { env } from "@/config/env";
 import type { PipelineStage, Workplace } from "@/lib/domain/types";
 import { requireEmployer } from "@/server/auth/session";
@@ -110,6 +111,57 @@ export async function createOrgWorkplace(input: { label: string }): Promise<Acti
     revalidatePath("/employer/employees");
     revalidatePath("/employer/roster");
     return { workplace };
+  });
+}
+
+const GeofenceInput = z.object({
+  id: z.string().min(1),
+  /** Clear the clock-in area when all three are null. */
+  latitude: z.number().min(-90).max(90).nullable(),
+  longitude: z.number().min(-180).max(180).nullable(),
+  radiusM: z.number().int().min(MIN_GEOFENCE_RADIUS_M).max(MAX_GEOFENCE_RADIUS_M).nullable(),
+});
+
+/**
+ * Set (or clear) where staff may clock in for a location: a centre point and
+ * a radius in metres. Clock in and clock out outside the circle are refused.
+ */
+export async function setOrgWorkplaceGeofence(input: z.input<typeof GeofenceInput>): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const ctx = await requireEmployer("settings:manage");
+    const v = GeofenceInput.parse(input);
+    const clearing = v.latitude === null && v.longitude === null;
+    if (!clearing && !isValidCoordinate({ latitude: v.latitude ?? undefined, longitude: v.longitude ?? undefined })) {
+      throw new UserFacingError("Enter a valid latitude and longitude for the venue.");
+    }
+    const org = editableOrg(ctx);
+    const wp = (org.workplaces ?? []).find((w) => w.id === v.id);
+    if (!wp) throw new UserFacingError("Location not found.");
+    const next = clearing
+      ? { latitude: undefined, longitude: undefined, geofenceRadiusM: undefined }
+      : { latitude: v.latitude!, longitude: v.longitude!, geofenceRadiusM: v.radiusM ?? DEFAULT_GEOFENCE_RADIUS_M };
+    Object.assign(wp, next);
+    if (isLive()) {
+      await liveWrite(
+        "save the clock-in area",
+        (await userClient())
+          .from("org_workplaces")
+          .update({ latitude: next.latitude ?? null, longitude: next.longitude ?? null, geofence_radius_m: next.geofenceRadiusM ?? null })
+          .eq("id", wp.id)
+          .eq("org_id", org.id),
+      );
+    } else commit();
+    audit({
+      orgId: org.id,
+      actorId: ctx.user.id,
+      action: clearing ? "org.workplace_geofence_cleared" : "org.workplace_geofence_set",
+      targetType: "organisation",
+      targetId: org.id,
+      detail: clearing ? wp.label : `${wp.label}: ${next.latitude!.toFixed(5)}, ${next.longitude!.toFixed(5)} · ${next.geofenceRadiusM} m`,
+    });
+    revalidatePath("/employer", "layout");
+    revalidatePath("/employer/details");
+    revalidatePath("/candidate/employee");
   });
 }
 

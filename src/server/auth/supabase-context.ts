@@ -3,7 +3,8 @@ import { attachPasscodes } from "@/server/db/team-store";
 import { currentBearer } from "@/server/auth/bearer";
 import { unstable_rethrow } from "next/navigation";
 import { organisationVerificationFromColumns } from "@/lib/abn/columns";
-import type { Candidate, ConsentEvent, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
+import type { Candidate, ConsentEvent, OrgMember, Organisation, PermissionSet, Subscription, User, Workplace } from "@/lib/domain/types";
+import { WORKPLACE_COLUMNS, workplaceFromRow } from "@/lib/domain/types";
 import { mapCandidateRow } from "@/lib/hiring/hiring-map";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { acceptedPlatformRole } from "@/server/auth/supabase-oauth";
@@ -197,7 +198,7 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
     sb.from("organisations").select("*").in("id", orgIds),
     sb.from("permission_sets").select("*").in("org_id", orgIds),
     sb.from("subscriptions").select("*").in("org_id", orgIds),
-    sb.from("org_workplaces").select("id, org_id, label").in("org_id", orgIds),
+    sb.from("org_workplaces").select(`org_id, ${WORKPLACE_COLUMNS}`).in("org_id", orgIds),
   ]);
 
   if (orgError) throw new StorageError(`Failed to load organisations: ${orgError.message}`, "unavailable", { cause: orgError });
@@ -211,11 +212,11 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
     subscriptionsByOrg.set(sub.orgId, sub);
   }
 
-  const workplacesByOrg = new Map<string, { id: string; label: string }[]>();
+  const workplacesByOrg = new Map<string, Workplace[]>();
   for (const row of workplaces ?? []) {
     const orgId = String((row as { org_id: string }).org_id);
     const list = workplacesByOrg.get(orgId) ?? [];
-    list.push({ id: String((row as { id: string }).id), label: String((row as { label: string }).label) });
+    list.push(workplaceFromRow(row as Record<string, unknown>));
     workplacesByOrg.set(orgId, list);
   }
 

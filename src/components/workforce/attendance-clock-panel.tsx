@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
+import { getDevicePosition } from "@/lib/workforce/device-location";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input, Field } from "@/components/ui/form-controls";
@@ -153,6 +154,10 @@ export function AttendanceClockPanel({
       return;
     }
     start(async () => {
+      // Clock in/out is only accepted at the venue, so read the phone's position first.
+      const needsFix = kind === "clock_in" || kind === "clock_out";
+      if (needsFix) toast.message("Checking your location…");
+      const where = needsFix ? await getDevicePosition() : {};
       const saved = queueAttendanceOp({
         userId,
         employmentId,
@@ -160,6 +165,8 @@ export function AttendanceClockPanel({
         assignmentId,
         workplaceId,
         breakPaid: kind === "break_start" ? breakPaid === true : undefined,
+        location: where.location,
+        locationError: where.locationError,
       });
       if (!saved.persisted) {
         toast.error("This punch was not saved on this device. Check storage and try again.");

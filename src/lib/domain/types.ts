@@ -83,6 +83,24 @@ export interface OrganisationClaim {
 export interface Workplace {
   id: ID;
   label: string;
+  /** Centre of the clock-in area. Clocking is only allowed within geofenceRadiusM of it. */
+  latitude?: number;
+  longitude?: number;
+  geofenceRadiusM?: number;
+}
+
+/** Columns read for a workplace, and how a row becomes a Workplace. */
+export const WORKPLACE_COLUMNS = "id, label, latitude, longitude, geofence_radius_m";
+
+export function workplaceFromRow(row: Record<string, unknown>): Workplace {
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  return {
+    id: String(row.id),
+    label: String(row.label ?? ""),
+    latitude: num(row.latitude),
+    longitude: num(row.longitude),
+    geofenceRadiusM: num(row.geofence_radius_m),
+  };
 }
 
 /**
