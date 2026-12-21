@@ -75,8 +75,8 @@ export function StaffImportPanel() {
           {fileName ? <span className="text-sm text-muted-foreground">{fileName}</span> : null}
         </div>
         <p className="mt-3 text-[13px] text-muted-foreground">
-          Needed: name and email. Optional: role, employment type (casual, part time, full time), start date (DD/MM/YYYY), location, and each person&apos;s ID in Xero,
-          Employment Hero or MYOB. Exported staff lists from those systems work as they are. Importing the same email again updates that person.
+          Needed: name and email. Optional: role, employment type (casual, part time, full time), start date (DD/MM/YYYY), location, and each person&apos;s ID in Xero, Employment Hero or MYOB.
+          Exported staff lists from those systems work as they are. Importing the same email again updates that person.
         </p>
       </div>
 
@@ -140,9 +140,13 @@ export function StaffImportPanel() {
                       <td className="px-3 py-1.5 capitalize">{r.employmentType.replace("_", " ")}</td>
                       <td className="px-3 py-1.5">{r.location ?? <span className="text-muted-foreground">—</span>}</td>
                       <td className="px-3 py-1.5 text-[13px]">
-                        {Object.entries(r.payrollIds).length
-                          ? Object.entries(r.payrollIds).map(([k, v]) => `${PROVIDER_LABEL[k] ?? k}: ${v}`).join(" · ")
-                          : <span className="text-muted-foreground">—</span>}
+                        {Object.entries(r.payrollIds).length ? (
+                          Object.entries(r.payrollIds)
+                            .map(([k, v]) => `${PROVIDER_LABEL[k] ?? k}: ${v}`)
+                            .join(" · ")
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </td>
                       <td className="px-3 py-1.5">{r.action === "create" ? <Badge tone="primary">New</Badge> : <Badge tone="neutral">Update</Badge>}</td>
                     </tr>

@@ -47,6 +47,9 @@ const schema = z.object({
 
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
+  /** Xero app (developer.xero.com) for sending timesheets to Xero Payroll AU. */
+  XERO_CLIENT_ID: optionalString,
+  XERO_CLIENT_SECRET: optionalString,
   APPLE_CLIENT_ID: optionalString,
   APPLE_TEAM_ID: optionalString,
   APPLE_KEY_ID: optionalString,
@@ -94,16 +97,10 @@ if (!parsed.success) {
 const raw = parsed.data;
 
 if (raw.APP_DATA_MODE === "supabase") {
-  const required = [
-    "NEXT_PUBLIC_SUPABASE_URL",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-    "SUPABASE_SERVICE_ROLE_KEY",
-  ] as const;
+  const required = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"] as const;
   const missing = required.filter((key) => !raw[key]);
   if (missing.length > 0) {
-    throw new Error(
-      `APP_DATA_MODE=supabase requires: ${missing.join(", ")}. Set these environment variables, or use APP_DATA_MODE=demo.`,
-    );
+    throw new Error(`APP_DATA_MODE=supabase requires: ${missing.join(", ")}. Set these environment variables, or use APP_DATA_MODE=demo.`);
   }
 }
 
@@ -125,6 +122,7 @@ export const integrations = {
   email: raw.EMAIL_PROVIDER !== "none" && Boolean(raw.EMAIL_API_KEY),
   abr: Boolean(raw.ABR_GUID),
   google: Boolean(raw.GOOGLE_CLIENT_ID && raw.GOOGLE_CLIENT_SECRET),
+  xero: Boolean(raw.XERO_CLIENT_ID && raw.XERO_CLIENT_SECRET),
   apple: Boolean(raw.APPLE_CLIENT_ID && raw.APPLE_TEAM_ID && raw.APPLE_KEY_ID && raw.APPLE_PRIVATE_KEY),
   identity: raw.IDENTITY_PROVIDER === "persona" && Boolean(raw.PERSONA_API_KEY && raw.PERSONA_TEMPLATE_ID && raw.PERSONA_WEBHOOK_SECRET),
 } as const;

@@ -1,16 +1,7 @@
 import "server-only";
 import type { Notification, Organisation, Workplace } from "@/lib/domain/types";
 import { WORKPLACE_COLUMNS, workplaceFromRow } from "@/lib/domain/types";
-import type {
-  AttendanceCorrection,
-  AttendanceEvent,
-  Employee,
-  ExtraHoursRequest,
-  ShiftAssignment,
-  ShiftDemand,
-  ShiftSwapRequest,
-  Timesheet,
-} from "@/lib/domain/workforce";
+import type { AttendanceCorrection, AttendanceEvent, Employee, ExtraHoursRequest, ShiftAssignment, ShiftDemand, ShiftSwapRequest, Timesheet } from "@/lib/domain/workforce";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { employmentsMatching } from "@/server/auth/employee";
 import { dataMode, getWorkforceRepo } from "@/server/db";
@@ -67,16 +58,7 @@ export async function loadOrgWorkforce(orgId: string): Promise<OrgWorkforceBundl
   }
 
   const repo = getWorkforceRepo();
-  const [
-    employees,
-    shiftDemands,
-    shiftAssignments,
-    timesheets,
-    attendanceEvents,
-    attendanceCorrections,
-    shiftSwapRequests,
-    extraHoursRequests,
-  ] = await Promise.all([
+  const [employees, shiftDemands, shiftAssignments, timesheets, attendanceEvents, attendanceCorrections, shiftSwapRequests, extraHoursRequests] = await Promise.all([
     repo.listEmployees(orgId),
     repo.listShiftDemands(orgId),
     repo.listShiftAssignments(orgId),
@@ -127,10 +109,7 @@ async function claimImportedEmployments(sb: Awaited<ReturnType<typeof userClient
  * Supabase: RLS self-read on employees (no demo store). Cross-org list works
  * without a prior orgId because rows are scoped by auth.uid().
  */
-export async function listEmploymentsForUser(
-  userId: string,
-  opts?: { orgId?: string; candidateId?: string },
-): Promise<Employee[]> {
+export async function listEmploymentsForUser(userId: string, opts?: { orgId?: string; candidateId?: string }): Promise<Employee[]> {
   if (dataMode() === "demo") {
     const all = employmentsMatching(wf(db()).employees ?? [], userId, opts?.candidateId);
     return opts?.orgId ? all.filter((e) => e.orgId === opts.orgId) : all;
@@ -184,10 +163,7 @@ export async function loadOrganisationBrief(orgId: string): Promise<Organisation
   }
 
   const settingsRaw = data.settings;
-  const settings =
-    settingsRaw && typeof settingsRaw === "object"
-      ? { ...DEFAULT_ORG_SETTINGS, ...(settingsRaw as object) }
-      : DEFAULT_ORG_SETTINGS;
+  const settings = settingsRaw && typeof settingsRaw === "object" ? { ...DEFAULT_ORG_SETTINGS, ...(settingsRaw as object) } : DEFAULT_ORG_SETTINGS;
 
   return {
     id: String(data.id),

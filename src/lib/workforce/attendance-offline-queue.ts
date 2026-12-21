@@ -29,9 +29,7 @@ export type AttendanceOfflineQueue = {
   ops: QueuedAttendanceOp[];
 };
 
-export type AttendanceSyncResult =
-  | { ok: true; eventId?: string }
-  | { ok: false; error: string; conflict?: boolean; auth?: boolean };
+export type AttendanceSyncResult = { ok: true; eventId?: string } | { ok: false; error: string; conflict?: boolean; auth?: boolean };
 
 export function queueKey(userId: string, employmentId: string): string {
   return `matchbase.attendance.v${ATTENDANCE_QUEUE_VERSION}.${userId}.${employmentId}`;
@@ -49,11 +47,7 @@ export function recoverInterruptedOps(queue: AttendanceOfflineQueue): Attendance
   if (!queue.ops.some((o) => o.status === "syncing")) return queue;
   return {
     ...queue,
-    ops: queue.ops.map((o) =>
-      o.status === "syncing"
-        ? { ...o, status: "pending" as const, lastError: o.lastError ?? "Interrupted before sync confirmed — retrying with same id." }
-        : o,
-    ),
+    ops: queue.ops.map((o) => (o.status === "syncing" ? { ...o, status: "pending" as const, lastError: o.lastError ?? "Interrupted before sync confirmed — retrying with same id." } : o)),
   };
 }
 
@@ -76,10 +70,7 @@ export function serializeQueue(queue: AttendanceOfflineQueue): string {
 }
 
 /** Enqueue a new op as pending. Duplicate clientOpId is ignored (idempotent local). */
-export function enqueueOp(
-  queue: AttendanceOfflineQueue,
-  op: Omit<QueuedAttendanceOp, "status" | "queuedAt"> & { queuedAt?: string },
-): AttendanceOfflineQueue {
+export function enqueueOp(queue: AttendanceOfflineQueue, op: Omit<QueuedAttendanceOp, "status" | "queuedAt"> & { queuedAt?: string }): AttendanceOfflineQueue {
   if (queue.ops.some((o) => o.clientOpId === op.clientOpId)) return queue;
   const next: QueuedAttendanceOp = {
     ...op,
@@ -94,12 +85,7 @@ export function opsNeedingSync(queue: AttendanceOfflineQueue): QueuedAttendanceO
   return queue.ops.filter((o) => o.status === "pending" || o.status === "failed" || o.status === "syncing");
 }
 
-export function markOpStatus(
-  queue: AttendanceOfflineQueue,
-  clientOpId: string,
-  status: OfflineOpStatus,
-  extra?: { lastError?: string; serverEventId?: string },
-): AttendanceOfflineQueue {
+export function markOpStatus(queue: AttendanceOfflineQueue, clientOpId: string, status: OfflineOpStatus, extra?: { lastError?: string; serverEventId?: string }): AttendanceOfflineQueue {
   return {
     ...queue,
     ops: queue.ops.map((o) => {
@@ -118,11 +104,7 @@ export function markOpStatus(
  * Apply a server ActionResult. Never marks synced unless ok === true.
  * Auth failures leave the op pending/failed without dropping the queue.
  */
-export function applySyncResult(
-  queue: AttendanceOfflineQueue,
-  clientOpId: string,
-  result: AttendanceSyncResult,
-): AttendanceOfflineQueue {
+export function applySyncResult(queue: AttendanceOfflineQueue, clientOpId: string, result: AttendanceSyncResult): AttendanceOfflineQueue {
   if (result.ok) {
     return markOpStatus(queue, clientOpId, "synced", { serverEventId: result.eventId, lastError: undefined });
   }
@@ -140,11 +122,7 @@ export function applySyncResult(
  * Keep a newly enqueued operation only when the write succeeded.
  * A failed write returns the previous queue so the caller cannot claim it was stored.
  */
-export function commitEnqueued(
-  previous: AttendanceOfflineQueue,
-  next: AttendanceOfflineQueue,
-  writeOk: boolean,
-): { queue: AttendanceOfflineQueue; persisted: boolean } {
+export function commitEnqueued(previous: AttendanceOfflineQueue, next: AttendanceOfflineQueue, writeOk: boolean): { queue: AttendanceOfflineQueue; persisted: boolean } {
   if (!writeOk) return { queue: previous, persisted: false };
   return { queue: next, persisted: true };
 }
@@ -153,11 +131,7 @@ export function commitEnqueued(
  * Apply one sync result to the queue loaded after the request.
  * Operations enqueued while the request was in flight stay in `latest`.
  */
-export function commitSyncResult(
-  latest: AttendanceOfflineQueue,
-  clientOpId: string,
-  result: AttendanceSyncResult,
-): AttendanceOfflineQueue {
+export function commitSyncResult(latest: AttendanceOfflineQueue, clientOpId: string, result: AttendanceSyncResult): AttendanceOfflineQueue {
   return applySyncResult(latest, clientOpId, result);
 }
 

@@ -47,7 +47,13 @@
           }
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Matchbase checks that you're at your workplace when you clock in or out. Your location is only read at that moment."
+        }
+      ]
     ]
   }
 }

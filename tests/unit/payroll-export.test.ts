@@ -8,13 +8,47 @@ const TZ = "Australia/Melbourne";
 const period: PayPeriod = { start: "2027-02-01", end: "2027-02-07", timeZone: TZ };
 
 const emp = (id: string, name: string, payrollIds: Employee["payrollIds"] = {}): Employee =>
-  ({ id, orgId: "o", fullName: name, email: `${id}@x.com`, payrollIds, workplaceIds: [], roleTitle: "", skills: [], qualifications: [], employmentTypes: ["casual"], startDate: "2027-01-01", status: "active", leave: [], version: 1, createdAt: "", updatedAt: "" }) as Employee;
+  ({
+    id,
+    orgId: "o",
+    fullName: name,
+    email: `${id}@x.com`,
+    payrollIds,
+    workplaceIds: [],
+    roleTitle: "",
+    skills: [],
+    qualifications: [],
+    employmentTypes: ["casual"],
+    startDate: "2027-01-01",
+    status: "active",
+    leave: [],
+    version: 1,
+    createdAt: "",
+    updatedAt: "",
+  }) as Employee;
 
 // Local Melbourne time → UTC ISO (AEDT is UTC+11 in February).
 const at = (date: string, time: string) => new Date(`${date}T${time}:00+11:00`).toISOString();
 
 const ts = (id: string, employeeId: string, s: string, e: string, extra: Partial<Timesheet> = {}): Timesheet =>
-  ({ id, orgId: "o", employeeId, status: "approved", startsAt: s, endsAt: e, breaks: [], timezone: TZ, workplaceLabel: "REB", roleTitle: "", revision: 1, submittedBy: "u", version: 1, createdAt: "", updatedAt: "", ...extra }) as Timesheet;
+  ({
+    id,
+    orgId: "o",
+    employeeId,
+    status: "approved",
+    startsAt: s,
+    endsAt: e,
+    breaks: [],
+    timezone: TZ,
+    workplaceLabel: "REB",
+    roleTitle: "",
+    revision: 1,
+    submittedBy: "u",
+    version: 1,
+    createdAt: "",
+    updatedAt: "",
+    ...extra,
+  }) as Timesheet;
 
 const alex = emp("e1", "Alex Kim", { xero: "x-1", employment_hero: "EH1", myob: "C001" });
 const bo = emp("e2", "Bo");

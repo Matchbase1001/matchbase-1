@@ -28,8 +28,7 @@ function chainable(result: { data: unknown; error: null }) {
     api[m] = vi.fn(self);
   }
   api.maybeSingle = vi.fn(async () => result);
-  api.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
-    Promise.resolve(result).then(resolve, reject);
+  api.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(result).then(resolve, reject);
   return api;
 }
 
@@ -53,7 +52,7 @@ const serviceFrom = vi.fn((table: string) => {
 });
 
 vi.mock("@/server/supabase/clients", () => ({
-  userClient: vi.fn(async () => ({ from: userFrom })),
+  userClient: vi.fn(async () => ({ from: userFrom, auth: { getUser: async () => ({ data: { user: null } }) } })),
   serviceClient: vi.fn(() => ({ from: serviceFrom })),
 }));
 

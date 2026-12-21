@@ -8,16 +8,8 @@ import { dataMode, getWorkforceRepo } from "@/server/db";
 import { listEmploymentsForUser, loadOrganisationBrief } from "@/server/queries/workplace";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
-import {
-  clearWorkplaceNotificationSource,
-  emitEmployeeNotification,
-  emitWorkplaceOrgNotify,
-  recordWorkplaceAudit,
-} from "@/server/services/workplace-notify";
-import {
-  attendanceCorrectionSourceKey,
-  timesheetSourceKey,
-} from "@/lib/notifications/idempotency";
+import { clearWorkplaceNotificationSource, emitEmployeeNotification, emitWorkplaceOrgNotify, recordWorkplaceAudit } from "@/server/services/workplace-notify";
+import { attendanceCorrectionSourceKey, timesheetSourceKey } from "@/lib/notifications/idempotency";
 import {
   completedIntervalForClockOutEvent,
   completedIntervalFromEvents,
@@ -90,13 +82,7 @@ function isLiveEmployment(employee: Employee): boolean {
  * Demo and supabase both go through listEmploymentsForUser / WorkforceRepo —
  * never reads db()/wf() under APP_DATA_MODE=supabase.
  */
-async function findEmployeeForActor(args: {
-  sessionUserId: string;
-  employmentId?: string;
-  employeeId?: string;
-  asManager: boolean;
-  orgId?: string;
-}): Promise<Employee> {
+async function findEmployeeForActor(args: { sessionUserId: string; employmentId?: string; employeeId?: string; asManager: boolean; orgId?: string }): Promise<Employee> {
   const id = args.employmentId ?? args.employeeId;
   let employee: Employee | undefined;
 
@@ -143,35 +129,25 @@ async function buildSubmittedTimesheetFromClockOut(args: {
   clockOutEventId?: string;
 }): Promise<ClockOutTimesheetResult> {
   const repo = getWorkforceRepo();
-  const interval = args.clockOutEventId
-    ? completedIntervalForClockOutEvent(args.events, args.clockOutEventId)
-    : completedIntervalFromEvents(args.events);
+  const interval = args.clockOutEventId ? completedIntervalForClockOutEvent(args.events, args.clockOutEventId) : completedIntervalFromEvents(args.events);
   if (!interval) return { timesheet: null, notifySubmission: false };
 
   const assignments = await repo.listShiftAssignments(args.employee.orgId, { employeeId: args.employee.id });
   const assignment =
     (args.assignmentId ? assignments.find((a) => a.id === args.assignmentId) : undefined) ??
     assignments.find(
-      (a) =>
-        a.status === "confirmed" &&
-        new Date(a.startsAt).getTime() <= new Date(interval.startsAt).getTime() &&
-        new Date(interval.endsAt).getTime() <= new Date(a.endsAt).getTime() + 4 * 3_600_000,
+      (a) => a.status === "confirmed" && new Date(a.startsAt).getTime() <= new Date(interval.startsAt).getTime() && new Date(interval.endsAt).getTime() <= new Date(a.endsAt).getTime() + 4 * 3_600_000,
     );
   const demand = assignment ? await repo.getShiftDemand(args.employee.orgId, assignment.shiftId) : null;
 
   // Workplace labels from shift demand, else org brief (demo store or trusted supabase read).
   const org = await loadOrganisationBrief(args.employee.orgId);
   const workplace = args.workplaceId ?? demand?.workplaceId ?? args.employee.workplaceIds[0];
-  const workplaceLabel =
-    demand?.workplaceLabel ??
-    org?.workplaces?.find((w) => w.id === workplace)?.label ??
-    args.employee.roleTitle;
+  const workplaceLabel = demand?.workplaceLabel ?? org?.workplaces?.find((w) => w.id === workplace)?.label ?? args.employee.roleTitle;
   const timezone = demand?.timezone ?? org?.settings?.timezone ?? "Australia/Sydney";
 
   const timesheets = await repo.listTimesheets(args.employee.orgId, { employeeId: args.employee.id });
-  const unpaidBreakMinutes = interval.breaks
-    .filter((b) => !b.paid)
-    .reduce((sum, b) => sum + Math.max(0, (new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
+  const unpaidBreakMinutes = interval.breaks.filter((b) => !b.paid).reduce((sum, b) => sum + Math.max(0, (new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000), 0);
 
   // Canonical payable row: open timesheet for this assignment regardless of source (roster OR attendance).
   const existing =
@@ -181,13 +157,7 @@ async function buildSubmittedTimesheetFromClockOut(args: {
           assignmentId: assignment.id,
         })
       : undefined) ??
-    timesheets.find(
-      (t) =>
-        t.source === "attendance" &&
-        !t.consumedByPayRunId &&
-        t.status !== "returned" &&
-        Math.abs(new Date(t.startsAt).getTime() - new Date(interval.startsAt).getTime()) < 60_000,
-    );
+    timesheets.find((t) => t.source === "attendance" && !t.consumedByPayRunId && t.status !== "returned" && Math.abs(new Date(t.startsAt).getTime() - new Date(interval.startsAt).getTime()) < 60_000);
 
   const at = now();
   if (existing) {
@@ -238,10 +208,7 @@ async function buildSubmittedTimesheetFromClockOut(args: {
         idempotencyKey: `audit:timesheet.approval_revoked:${saved.id}:${saved.version}`,
       });
     }
-    const notifySubmission =
-      merged.outcome === "updated" ||
-      merged.outcome === "approval_revoked" ||
-      merged.outcome === "blocked_reserved_applied";
+    const notifySubmission = merged.outcome === "updated" || merged.outcome === "approval_revoked" || merged.outcome === "blocked_reserved_applied";
     return { timesheet: saved, notifySubmission, invalidatedPayRunId: merged.invalidatedPayRunId };
   }
 
@@ -287,9 +254,7 @@ async function ensureClockOutTimesheet(args: {
 }): Promise<{ timesheetId?: string; requiresCorrection?: boolean }> {
   const result = await buildSubmittedTimesheetFromClockOut(args);
   if (result.requiresCorrection) {
-    throw new UserFacingError(
-      "This shift’s hours are already in a finalised pay run. Submit an attendance correction linked to that timesheet instead of changing the original.",
-    );
+    throw new UserFacingError("This shift’s hours are already in a finalised pay run. Submit an attendance correction linked to that timesheet instead of changing the original.");
   }
   if (!result.timesheet) {
     throw new UserFacingError("Clock-out saved, but payable hours could not be built from the punch pair. Retry when online.");
@@ -331,8 +296,7 @@ async function ensureClockOutTimesheet(args: {
 
 /** What is kept about the phone's position for a punch (attendance_events.metadata.geo). */
 export type ClockGeoEvidence =
-  | (GeofenceResult & { latitude: number; longitude: number })
-  | { status: "manager_entry" | "not_required" | "no_location"; reason?: string; accuracyM?: number; latitude?: number; longitude?: number };
+  (GeofenceResult & { latitude: number; longitude: number }) | { status: "manager_entry" | "not_required" | "no_location"; reason?: string; accuracyM?: number; latitude?: number; longitude?: number };
 
 /**
  * Enforce the workplace clock-in area for clock in and clock out.
@@ -373,9 +337,7 @@ async function checkClockLocation(args: {
  * Record a clock/break punch. Employee self OR manager with timesheets:approve.
  * Idempotent on (orgId, clientOpId). Never claims offline-queued as saved until ok.
  */
-export async function recordAttendanceEvent(
-  input: z.infer<typeof eventInput>,
-): Promise<ActionResult<{ eventId: string; sessionState: string; timesheetId?: string; idempotent?: boolean }>> {
+export async function recordAttendanceEvent(input: z.infer<typeof eventInput>): Promise<ActionResult<{ eventId: string; sessionState: string; timesheetId?: string; idempotent?: boolean }>> {
   return run(async () => {
     const parsed = eventInput.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the attendance details.");
@@ -385,9 +347,7 @@ export async function recordAttendanceEvent(
 
     const targetId = v.employmentId ?? v.employeeId;
     const mine = await listEmploymentsForUser(session.user.id);
-    const owned = targetId
-      ? mine.find((e) => e.id === targetId && e.userId === session.user.id)
-      : mine.find((e) => e.userId === session.user.id && isLiveEmployment(e));
+    const owned = targetId ? mine.find((e) => e.id === targetId && e.userId === session.user.id) : mine.find((e) => e.userId === session.user.id && isLiveEmployment(e));
 
     let asManager = false;
     let orgId: string | undefined;
@@ -417,11 +377,7 @@ export async function recordAttendanceEvent(
       if (v.kind === "clock_out") {
         const all = prior;
         const sessionEvents = completedSessionForClockOutEvent(all, existing.id);
-        const assignmentHint =
-          v.assignmentId ??
-          existing.assignmentId ??
-          sessionEvents.map(assignmentIdOf).find(Boolean) ??
-          lastCompletedSessionEvents(all).map(assignmentIdOf).find(Boolean);
+        const assignmentHint = v.assignmentId ?? existing.assignmentId ?? sessionEvents.map(assignmentIdOf).find(Boolean) ?? lastCompletedSessionEvents(all).map(assignmentIdOf).find(Boolean);
         const ensured = await ensureClockOutTimesheet({
           employee,
           events: all,
@@ -511,9 +467,7 @@ export async function recordAttendanceEvent(
   });
 }
 
-export async function requestAttendanceCorrection(
-  input: z.infer<typeof correctionInput>,
-): Promise<ActionResult<{ correctionId: string }>> {
+export async function requestAttendanceCorrection(input: z.infer<typeof correctionInput>): Promise<ActionResult<{ correctionId: string }>> {
   return run(async () => {
     const parsed = correctionInput.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the correction details.");
@@ -523,9 +477,7 @@ export async function requestAttendanceCorrection(
 
     const targetId = v.employmentId ?? v.employeeId;
     const mine = await listEmploymentsForUser(session.user.id);
-    const owned = targetId
-      ? mine.find((e) => e.id === targetId && e.userId === session.user.id)
-      : mine.find((e) => e.userId === session.user.id && e.status !== "ended");
+    const owned = targetId ? mine.find((e) => e.id === targetId && e.userId === session.user.id) : mine.find((e) => e.userId === session.user.id && e.status !== "ended");
 
     let asManager = false;
     let orgId: string | undefined;
@@ -594,11 +546,7 @@ export async function requestAttendanceCorrection(
   });
 }
 
-export async function reviewAttendanceCorrection(
-  id: string,
-  decision: "approve" | "reject",
-  reason = "",
-): Promise<ActionResult> {
+export async function reviewAttendanceCorrection(id: string, decision: "approve" | "reject", reason = ""): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const ctx = await requireEmployer("timesheets:approve");
     const repo = getWorkforceRepo();

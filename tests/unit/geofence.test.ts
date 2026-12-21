@@ -6,7 +6,7 @@ const REB = { workplaceId: "wp_reb", label: "Royal Exhibition Building", latitud
 // Flinders Street Station: about 2.2 km south.
 const FLINDERS = { latitude: -37.8183, longitude: 144.9671 };
 // A point roughly 300 m north of the REB centre.
-const NORTH_300 = { latitude: -37.8020, longitude: 144.9717 };
+const NORTH_300 = { latitude: -37.802, longitude: 144.9717 };
 // A point roughly 560 m north.
 const NORTH_560 = { latitude: -37.79966, longitude: 144.9717 };
 

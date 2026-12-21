@@ -7,16 +7,7 @@
 import type { AttendanceEvent, Timesheet } from "@/lib/domain/workforce";
 import { unpaidBreakMinutes } from "./timesheet-review";
 
-export type TimeFlag =
-  | "location_uncertain"
-  | "no_location"
-  | "manager_entry"
-  | "manual_entry"
-  | "long_shift"
-  | "short_shift"
-  | "no_meal_break"
-  | "pending_correction"
-  | "changed_after_approval";
+export type TimeFlag = "location_uncertain" | "no_location" | "manager_entry" | "manual_entry" | "long_shift" | "short_shift" | "no_meal_break" | "pending_correction" | "changed_after_approval";
 
 export const TIME_FLAG_LABEL: Record<TimeFlag, string> = {
   location_uncertain: "Location unclear",

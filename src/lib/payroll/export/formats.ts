@@ -134,7 +134,17 @@ export function genericCsv(hours: EmployeePeriodHours[], period: PayPeriod): Bui
   for (const e of hours) {
     const pid = e.payrollIds?.generic ?? e.payrollIds?.xero ?? e.payrollIds?.employment_hero ?? e.payrollIds?.myob ?? "";
     for (const s of e.shifts) {
-      rows.push([e.fullName, e.email, pid, auDate(s.date), s.startTime, s.endTime, s.unpaidBreakMinutes, hoursText(s.payableMinutes), ...PAY_CATEGORIES.map((c) => hoursText(s.categoryMinutes[c] ?? 0))]);
+      rows.push([
+        e.fullName,
+        e.email,
+        pid,
+        auDate(s.date),
+        s.startTime,
+        s.endTime,
+        s.unpaidBreakMinutes,
+        hoursText(s.payableMinutes),
+        ...PAY_CATEGORIES.map((c) => hoursText(s.categoryMinutes[c] ?? 0)),
+      ]);
     }
   }
   return { fileName: `${fileStem("generic", period)}.csv`, mime: "text/csv", content: csv(rows), missing: [], rowCount: rows.length - 1 };

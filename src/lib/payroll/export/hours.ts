@@ -95,12 +95,7 @@ function splitByLocalDate(aMs: number, bMs: number, timeZone: string): Map<strin
   return out;
 }
 
-export function buildPeriodHours(args: {
-  period: PayPeriod;
-  employees: readonly Employee[];
-  timesheets: readonly Timesheet[];
-  holidays: ReadonlySet<string>;
-}): EmployeePeriodHours[] {
+export function buildPeriodHours(args: { period: PayPeriod; employees: readonly Employee[]; timesheets: readonly Timesheet[]; holidays: ReadonlySet<string> }): EmployeePeriodHours[] {
   const { period } = args;
   const byEmployee = new Map<string, EmployeePeriodHours>();
   const employees = new Map(args.employees.map((e) => [e.id, e]));

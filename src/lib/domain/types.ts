@@ -150,14 +150,7 @@ export interface OrganisationVerification {
   };
 }
 
-export type EmployerRelationship =
-  | "owner"
-  | "director"
-  | "sole_trader"
-  | "manager"
-  | "hr"
-  | "authorised_representative"
-  | "other";
+export type EmployerRelationship = "owner" | "director" | "sole_trader" | "manager" | "hr" | "authorised_representative" | "other";
 
 export type AuthorityPathway = "existing_org" | "owner_director" | "sole_trader" | "staff";
 
@@ -337,14 +330,7 @@ export interface OrganisationSettings {
 export type PermissionLevel = "standard" | "enhanced" | "full";
 
 /** A named bundle of permissions assigned to team members. Editing a set changes access for everyone in it. */
-export type BuiltInPermissionSetKey =
-  | "full_access"
-  | "recruiter"
-  | "hiring_manager"
-  | "workplace_manager"
-  | "payroll_operator"
-  | "payroll_approver"
-  | "payroll_desk";
+export type BuiltInPermissionSetKey = "full_access" | "recruiter" | "hiring_manager" | "workplace_manager" | "payroll_operator" | "payroll_approver" | "payroll_desk";
 
 export interface PermissionSet {
   id: ID;
@@ -512,21 +498,9 @@ export interface QualificationFact {
 export const COVER_PRESET_IDS = ["dusk", "coastal", "nature", "gradient", "geometric", "neutral", "colour", "atlas", "organic", "monochrome"] as const;
 export type CoverPresetId = (typeof COVER_PRESET_IDS)[number];
 
-export type ProfileCover =
-  | { kind: "preset"; id: CoverPresetId }
-  | { kind: "upload"; storageKey: string; mimeType: ProfilePhoto["mimeType"]; uploadedAt: ISODate };
+export type ProfileCover = { kind: "preset"; id: CoverPresetId } | { kind: "upload"; storageKey: string; mimeType: ProfilePhoto["mimeType"]; uploadedAt: ISODate };
 
-export type EmploymentVerificationStatus =
-  | "self_reported"
-  | "requested"
-  | "pending"
-  | "documents_reviewed"
-  | "verified"
-  | "partial"
-  | "disputed"
-  | "unable_to_verify"
-  | "expired"
-  | "revoked";
+export type EmploymentVerificationStatus = "self_reported" | "requested" | "pending" | "documents_reviewed" | "verified" | "partial" | "disputed" | "unable_to_verify" | "expired" | "revoked";
 
 export type VerifierAuthority = "owner" | "hr" | "manager";
 

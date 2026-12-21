@@ -11,12 +11,7 @@ import { Input, Field } from "@/components/ui/form-controls";
 import type { AttendanceEventKind, AttendanceSessionState } from "@/lib/domain/workforce";
 import { deriveAttendanceState, validateAttendanceOp } from "@/lib/workforce/attendance";
 import { shiftClockGate } from "@/lib/workforce/shift-clock-window";
-import {
-  clearAttendanceQueueForUser,
-  loadAttendanceQueue,
-  queueAttendanceOp,
-  syncAttendanceQueue,
-} from "@/components/workforce/attendance-offline";
+import { clearAttendanceQueueForUser, loadAttendanceQueue, queueAttendanceOp, syncAttendanceQueue } from "@/components/workforce/attendance-offline";
 import { requestAttendanceCorrection } from "@/server/actions/attendance";
 import { pendingCount, hasAuthBlockedOps } from "@/lib/workforce/attendance-offline-queue";
 
@@ -81,11 +76,7 @@ export function AttendanceClockPanel({
     const q = loadAttendanceQueue(userId, employmentId);
     setBadge(pendingCount(q));
     setAuthMsg(hasAuthBlockedOps(q));
-    setLocalHints(
-      q.ops
-        .filter((o) => o.status === "pending" || o.status === "syncing" || o.status === "failed")
-        .map((o) => ({ kind: o.kind, deviceAt: o.deviceAt })),
-    );
+    setLocalHints(q.ops.filter((o) => o.status === "pending" || o.status === "syncing" || o.status === "failed").map((o) => ({ kind: o.kind, deviceAt: o.deviceAt })));
   }, [userId, employmentId]);
 
   const runSync = useCallback(async () => {
@@ -130,21 +121,10 @@ export function AttendanceClockPanel({
   // Server evidence + unsynced local ops. Pending never claimed as server-saved.
   const derived = deriveAttendanceState([...serverEvents, ...localHints]);
   const inSession = derived === "clocked_in" || derived === "on_break";
-  const gate = shiftClockGate(
-    now,
-    shiftStartsAt && shiftEndsAt ? { startsAt: shiftStartsAt, endsAt: shiftEndsAt } : null,
-    inSession,
-  );
+  const gate = shiftClockGate(now, shiftStartsAt && shiftEndsAt ? { startsAt: shiftStartsAt, endsAt: shiftEndsAt } : null, inSession);
   const locked = gate !== "open";
-  const gateMessage =
-    gate === "no_shift"
-      ? "You do not have any upcoming shifts scheduled"
-      : gate === "too_far"
-        ? "your shift is too far away"
-        : null;
-  const lockedButton = locked
-    ? "disabled:border-border disabled:bg-neutral-bg disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
-    : undefined;
+  const gateMessage = gate === "no_shift" ? "You do not have any upcoming shifts scheduled" : gate === "too_far" ? "your shift is too far away" : null;
+  const lockedButton = locked ? "disabled:border-border disabled:bg-neutral-bg disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none" : undefined;
 
   const punch = (kind: AttendanceEventKind, breakPaid?: boolean) => {
     if (locked) return;
@@ -174,15 +154,7 @@ export function AttendanceClockPanel({
       }
       refreshLocal();
       toast.message(
-        kind === "clock_in"
-          ? "Clock in queued"
-          : kind === "clock_out"
-            ? "Clock out queued"
-            : kind === "break_start"
-              ? breakPaid
-                ? "Paid rest queued"
-                : "Unpaid meal queued"
-              : "Break end queued",
+        kind === "clock_in" ? "Clock in queued" : kind === "clock_out" ? "Clock out queued" : kind === "break_start" ? (breakPaid ? "Paid rest queued" : "Unpaid meal queued") : "Break end queued",
         { description: navigator.onLine ? "Syncing…" : "Will sync when you are back online. Not server-saved yet." },
       );
       await runSync();
@@ -210,9 +182,7 @@ export function AttendanceClockPanel({
   if (!requiresClocking) {
     return (
       <div className="space-y-2 text-sm">
-        <p className="text-muted-foreground">
-          Clocking is optional for this role (salaried / office policy). Planned shifts still appear on Schedule; pay uses approved timesheets.
-        </p>
+        <p className="text-muted-foreground">Clocking is optional for this role (salaried / office policy). Planned shifts still appear on Schedule; pay uses approved timesheets.</p>
         <p className="text-xs text-muted-foreground">Timezone: {timezone.replace(/_/g, " ")}</p>
         {gateMessage ? <p className="text-sm text-muted-foreground">{gateMessage}</p> : null}
         <div className="flex flex-wrap gap-2 pt-1">
@@ -258,11 +228,9 @@ export function AttendanceClockPanel({
             {badge} pending sync{badge === 1 ? "" : "s"}
           </Badge>
         ) : null}
-        {authMsg ? <span className="text-xs text-destructive">Sign in to sync</span> : null}
+        {authMsg ? <span className="text-destructive text-xs">Sign in to sync</span> : null}
       </div>
-      <p className="text-xs text-muted-foreground">
-        Workplace time · {timezone.replace(/_/g, " ")}. Queued punches are not server-saved until sync succeeds.
-      </p>
+      <p className="text-xs text-muted-foreground">Workplace time · {timezone.replace(/_/g, " ")}. Queued punches are not server-saved until sync succeeds.</p>
       {gateMessage ? <p className="text-sm text-foreground">{gateMessage}</p> : null}
       <div className="flex flex-wrap gap-2">
         {derived === "clocked_in" ? (

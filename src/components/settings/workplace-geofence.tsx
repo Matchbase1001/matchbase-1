@@ -106,15 +106,7 @@ export function WorkplaceGeofenceEditor({ workplace }: { workplace: Workplace })
           <Input id={`geo-${workplace.id}`} value={coords} onChange={(e) => setCoords(e.target.value)} placeholder="-37.8047, 144.9717" inputMode="decimal" />
         </Field>
         <Field label="Radius (metres)" htmlFor={`geo-r-${workplace.id}`} className="w-36">
-          <Input
-            id={`geo-r-${workplace.id}`}
-            type="number"
-            min={MIN_GEOFENCE_RADIUS_M}
-            max={MAX_GEOFENCE_RADIUS_M}
-            step={50}
-            value={radius}
-            onChange={(e) => setRadius(e.target.value)}
-          />
+          <Input id={`geo-r-${workplace.id}`} type="number" min={MIN_GEOFENCE_RADIUS_M} max={MAX_GEOFENCE_RADIUS_M} step={50} value={radius} onChange={(e) => setRadius(e.target.value)} />
         </Field>
         <Button type="button" variant="secondary" size="sm" onClick={useHere} disabled={locating}>
           <LocateFixed /> {locating ? "Finding…" : "Use where I am now"}

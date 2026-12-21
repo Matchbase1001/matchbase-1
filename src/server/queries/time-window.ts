@@ -67,16 +67,8 @@ export async function loadTimeWindow(orgId: string, fromIso: string, toIso: stri
       (r) => rowToCamel<Timesheet>(r),
       "timesheets",
     ),
-    pageAll(
-      (a, b) => sb.from("attendance_events").select("*").eq("org_id", orgId).gte("device_at", padFrom).lt("device_at", padTo).order("id").range(a, b),
-      attendanceFromRow,
-      "clock punches",
-    ),
-    pageAll(
-      (a, b) => sb.from("attendance_corrections").select("*").eq("org_id", orgId).eq("status", "pending").order("id").range(a, b),
-      correctionFromRow,
-      "corrections",
-    ),
+    pageAll((a, b) => sb.from("attendance_events").select("*").eq("org_id", orgId).gte("device_at", padFrom).lt("device_at", padTo).order("id").range(a, b), attendanceFromRow, "clock punches"),
+    pageAll((a, b) => sb.from("attendance_corrections").select("*").eq("org_id", orgId).eq("status", "pending").order("id").range(a, b), correctionFromRow, "corrections"),
   ]);
   return { employees, timesheets, attendanceEvents, pendingCorrections };
 }

@@ -59,14 +59,7 @@ export interface Employee {
   startDate: ISODate;
   endDate?: ISODate;
   /** STP-style termination reason when employment ended. */
-  terminationReason?:
-    | "voluntary_cessation"
-    | "ill_health"
-    | "deceased"
-    | "redundancy"
-    | "dismissal"
-    | "contract_cessation"
-    | "transfer";
+  terminationReason?: "voluntary_cessation" | "ill_health" | "deceased" | "redundancy" | "dismissal" | "contract_cessation" | "transfer";
   /** Reviewed employment-terms hourly rate (cents). Payroll never falls back to a shared invented rate when this is set. */
   hourlyRateCents?: number;
   /**
@@ -112,13 +105,7 @@ export interface Employee {
 
 export type InstrumentKind = "modern_award" | "enterprise_agreement" | "other" | "unresolved";
 
-export type InstrumentEmploymentCategory =
-  | "full_time"
-  | "part_time"
-  | "casual"
-  | "apprentice"
-  | "trainee"
-  | "junior";
+export type InstrumentEmploymentCategory = "full_time" | "part_time" | "casual" | "apprentice" | "trainee" | "junior";
 
 export type InstrumentReviewStatus = "unconfirmed" | "confirmed" | "review_required";
 
@@ -265,16 +252,7 @@ export interface AvailabilityRequest {
 }
 
 /** Guided offboarding checklist steps (order matters for the wizard). */
-export const OFFBOARDING_STEP_KEYS = [
-  "effectiveEndDate",
-  "reason",
-  "futureShifts",
-  "pendingRequests",
-  "outstandingTime",
-  "documents",
-  "finalPayReview",
-  "accessRevocation",
-] as const;
+export const OFFBOARDING_STEP_KEYS = ["effectiveEndDate", "reason", "futureShifts", "pendingRequests", "outstandingTime", "documents", "finalPayReview", "accessRevocation"] as const;
 
 export type OffboardingStepKey = (typeof OFFBOARDING_STEP_KEYS)[number];
 
@@ -493,14 +471,7 @@ export interface ScheduleTemplate {
   updatedAt: ISODate;
 }
 
-export type ShiftSwapStatus =
-  | "requested"
-  | "accepted"
-  | "declined"
-  | "approved"
-  | "rejected"
-  | "withdrawn"
-  | "expired";
+export type ShiftSwapStatus = "requested" | "accepted" | "declined" | "approved" | "rejected" | "withdrawn" | "expired";
 
 /**
  * Employee-initiated swap or cover request.

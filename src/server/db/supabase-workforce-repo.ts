@@ -12,16 +12,7 @@ import type {
   ShiftSwapRequest,
   Timesheet,
 } from "@/lib/domain/workforce";
-import {
-  contractToRow,
-  mapContractRow,
-  mapOfferRow,
-  mapOnboardingTaskRow,
-  mapPayrollProfileRow,
-  offerToRow,
-  onboardingTaskToRow,
-  payrollProfileToRow,
-} from "@/lib/workforce/offer-map";
+import { contractToRow, mapContractRow, mapOfferRow, mapOnboardingTaskRow, mapPayrollProfileRow, offerToRow, onboardingTaskToRow, payrollProfileToRow } from "@/lib/workforce/offer-map";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { StorageError } from "./errors";
 import type {
@@ -137,20 +128,7 @@ const SHIFT_DEMAND_COLUMNS = [
   "updatedAt",
 ] as const;
 
-const SHIFT_ASSIGNMENT_COLUMNS = [
-  "id",
-  "orgId",
-  "shiftId",
-  "employeeId",
-  "startsAt",
-  "endsAt",
-  "status",
-  "version",
-  "plannedBreaks",
-  "breakPlanNote",
-  "createdAt",
-  "updatedAt",
-] as const;
+const SHIFT_ASSIGNMENT_COLUMNS = ["id", "orgId", "shiftId", "employeeId", "startsAt", "endsAt", "status", "version", "plannedBreaks", "breakPlanNote", "createdAt", "updatedAt"] as const;
 
 const TIMESHEET_COLUMNS = [
   "id",
@@ -245,33 +223,9 @@ const SHIFT_SWAP_COLUMNS = [
   "updatedAt",
 ] as const;
 
-const EXTRA_HOURS_COLUMNS = [
-  "id",
-  "orgId",
-  "employeeId",
-  "shiftId",
-  "status",
-  "note",
-  "decidedBy",
-  "createdAt",
-  "updatedAt",
-] as const;
+const EXTRA_HOURS_COLUMNS = ["id", "orgId", "employeeId", "shiftId", "status", "note", "decidedBy", "createdAt", "updatedAt"] as const;
 
-const SCHEDULED_JOB_COLUMNS = [
-  "id",
-  "orgId",
-  "kind",
-  "payload",
-  "runAfter",
-  "status",
-  "attempts",
-  "lastError",
-  "nextAttemptAt",
-  "leaseExpiresAt",
-  "idempotencyKey",
-  "createdAt",
-  "updatedAt",
-] as const;
+const SCHEDULED_JOB_COLUMNS = ["id", "orgId", "kind", "payload", "runAfter", "status", "attempts", "lastError", "nextAttemptAt", "leaseExpiresAt", "idempotencyKey", "createdAt", "updatedAt"] as const;
 
 function scheduledJobFromRow(row: Record<string, unknown>): ScheduledWorkforceJob {
   return rowToCamel<ScheduledWorkforceJob>(row);
@@ -282,11 +236,7 @@ function jobsClient(): SupabaseClient {
   try {
     return serviceClient();
   } catch (err) {
-    throw new StorageError(
-      err instanceof Error ? err.message : "Supabase service client is unavailable",
-      "unavailable",
-      { cause: err },
-    );
+    throw new StorageError(err instanceof Error ? err.message : "Supabase service client is unavailable", "unavailable", { cause: err });
   }
 }
 
@@ -320,24 +270,9 @@ function attendanceToRow(event: AttendanceEvent): Record<string, unknown> {
 function attendanceFromRow(row: Record<string, unknown>): AttendanceEvent {
   const camel = rowToCamel<AttendanceEvent & { shiftAssignmentId?: string }>(row);
   const meta = (camel.metadata ?? {}) as Record<string, unknown>;
-  const assignmentId =
-    camel.assignmentId ??
-    camel.shiftAssignmentId ??
-    (typeof meta.assignmentId === "string" ? meta.assignmentId : undefined);
-  const breakPaid =
-    camel.breakPaid ??
-    (typeof meta.breakPaid === "boolean"
-      ? meta.breakPaid
-      : typeof meta.break_paid === "boolean"
-        ? meta.break_paid
-        : undefined);
-  const recordedBy =
-    camel.recordedBy ??
-    (typeof meta.recordedBy === "string"
-      ? meta.recordedBy
-      : typeof meta.recorded_by === "string"
-        ? meta.recorded_by
-        : undefined);
+  const assignmentId = camel.assignmentId ?? camel.shiftAssignmentId ?? (typeof meta.assignmentId === "string" ? meta.assignmentId : undefined);
+  const breakPaid = camel.breakPaid ?? (typeof meta.breakPaid === "boolean" ? meta.breakPaid : typeof meta.break_paid === "boolean" ? meta.break_paid : undefined);
+  const recordedBy = camel.recordedBy ?? (typeof meta.recordedBy === "string" ? meta.recordedBy : typeof meta.recorded_by === "string" ? meta.recorded_by : undefined);
   return {
     ...camel,
     assignmentId,
@@ -357,11 +292,7 @@ function correctionFromRow(row: Record<string, unknown>): AttendanceCorrection {
       targetEventId?: string;
     }
   >(row);
-  const relatedEventIds = Array.isArray(camel.relatedEventIds)
-    ? camel.relatedEventIds.map(String)
-    : camel.targetEventId
-      ? [String(camel.targetEventId)]
-      : undefined;
+  const relatedEventIds = Array.isArray(camel.relatedEventIds) ? camel.relatedEventIds.map(String) : camel.targetEventId ? [String(camel.targetEventId)] : undefined;
   return {
     id: String(camel.id),
     orgId: String(camel.orgId),
@@ -453,11 +384,7 @@ async function client(useServiceRole: boolean): Promise<SupabaseClient> {
   try {
     return useServiceRole ? serviceClient() : await userClient();
   } catch (err) {
-    throw new StorageError(
-      err instanceof Error ? err.message : "Supabase client is unavailable",
-      "unavailable",
-      { cause: err },
-    );
+    throw new StorageError(err instanceof Error ? err.message : "Supabase client is unavailable", "unavailable", { cause: err });
   }
 }
 
@@ -472,14 +399,7 @@ async function optimisticUpsert<T extends { id: string; orgId: string }>(
   mapRow: (data: Record<string, unknown>) => T = (data) => rowToCamel<T>(data),
 ): Promise<T> {
   if (opts?.expectedVersion !== undefined) {
-    const { data, error } = await sb
-      .from(table)
-      .update(row)
-      .eq("id", entity.id)
-      .eq("org_id", entity.orgId)
-      .eq(versionColumn, opts.expectedVersion)
-      .select("*")
-      .maybeSingle();
+    const { data, error } = await sb.from(table).update(row).eq("id", entity.id).eq("org_id", entity.orgId).eq(versionColumn, opts.expectedVersion).select("*").maybeSingle();
     if (error) throwFromPostgrest(error, `update ${table}`);
     if (!data) {
       throw new StorageError(`${label} changed since you loaded it (version conflict).`, "conflict");
@@ -518,11 +438,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
 
     async listActiveEmployeesForPayroll(orgId) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("employees")
-        .select("*")
-        .eq("org_id", orgId)
-        .or("status.eq.active,and(status.eq.ended,end_date.not.is.null)");
+      const { data, error } = await sb.from("employees").select("*").eq("org_id", orgId).or("status.eq.active,and(status.eq.ended,end_date.not.is.null)");
       if (error) throwFromPostgrest(error, "list active employees");
       return (data ?? []).map((row) => rowToCamel<Employee>(row as Record<string, unknown>));
     },
@@ -608,20 +524,11 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async insertAttendanceEvent(event) {
       const sb = await client(useServiceRole);
       const row = attendanceToRow(event);
-      const { data, error } = await sb
-        .from("attendance_events")
-        .upsert(row, { onConflict: "org_id,client_op_id", ignoreDuplicates: true })
-        .select("*")
-        .maybeSingle();
+      const { data, error } = await sb.from("attendance_events").upsert(row, { onConflict: "org_id,client_op_id", ignoreDuplicates: true }).select("*").maybeSingle();
       if (error) throwFromPostgrest(error, "insert attendance_event");
       if (data) return attendanceFromRow(data as Record<string, unknown>);
 
-      const existing = await sb
-        .from("attendance_events")
-        .select("*")
-        .eq("org_id", event.orgId)
-        .eq("client_op_id", event.clientOpId)
-        .maybeSingle();
+      const existing = await sb.from("attendance_events").select("*").eq("org_id", event.orgId).eq("client_op_id", event.clientOpId).maybeSingle();
       if (existing.error) throwFromPostgrest(existing.error, "read attendance_event");
       if (!existing.data) {
         throw new StorageError("Attendance event insert did not return a row.", "unavailable");
@@ -644,12 +551,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
 
     async getAttendanceCorrection(orgId, id) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("attendance_corrections")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("id", id)
-        .maybeSingle();
+      const { data, error } = await sb.from("attendance_corrections").select("*").eq("org_id", orgId).eq("id", id).maybeSingle();
       if (error) throwFromPostgrest(error, "get attendance_correction");
       return data ? correctionFromRow(data as Record<string, unknown>) : null;
     },
@@ -658,20 +560,11 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       const row = pickSnake(correction as unknown as Record<string, unknown>, ATTENDANCE_CORRECTION_COLUMNS);
       if (!row.related_event_ids) row.related_event_ids = correction.relatedEventIds ?? [];
-      const { data, error } = await sb
-        .from("attendance_corrections")
-        .upsert(row, { onConflict: "id", ignoreDuplicates: true })
-        .select("*")
-        .maybeSingle();
+      const { data, error } = await sb.from("attendance_corrections").upsert(row, { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
       if (error) throwFromPostgrest(error, "insert attendance_correction");
       if (data) return correctionFromRow(data as Record<string, unknown>);
 
-      const existing = await sb
-        .from("attendance_corrections")
-        .select("*")
-        .eq("id", correction.id)
-        .eq("org_id", correction.orgId)
-        .maybeSingle();
+      const existing = await sb.from("attendance_corrections").select("*").eq("id", correction.id).eq("org_id", correction.orgId).maybeSingle();
       if (existing.error) throwFromPostgrest(existing.error, "read attendance_correction");
       if (!existing.data) {
         throw new StorageError("Attendance correction insert did not return a row.", "unavailable");
@@ -692,12 +585,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       // pay_runs has org-member SELECT only — no authenticated UPDATE policy.
       // Trusted post-auth side effect after attendance merge authorised the actor.
       const sb = jobsClient();
-      const { data: existing, error: readError } = await sb
-        .from("pay_runs")
-        .select("id, status, version")
-        .eq("id", payRunId)
-        .eq("org_id", orgId)
-        .maybeSingle();
+      const { data: existing, error: readError } = await sb.from("pay_runs").select("id, status, version").eq("id", payRunId).eq("org_id", orgId).maybeSingle();
       if (readError) throwFromPostgrest(readError, "read pay_run for invalidation");
       if (!existing) return false;
       const status = String((existing as { status: string }).status);
@@ -720,12 +608,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       if (error) throwFromPostgrest(error, "mark pay_run needs_recalculation");
       if (data) return true;
       // Lost race — re-check whether another writer already invalidated.
-      const { data: again, error: againError } = await sb
-        .from("pay_runs")
-        .select("status")
-        .eq("id", payRunId)
-        .eq("org_id", orgId)
-        .maybeSingle();
+      const { data: again, error: againError } = await sb.from("pay_runs").select("status").eq("id", payRunId).eq("org_id", orgId).maybeSingle();
       if (againError) throwFromPostgrest(againError, "re-read pay_run after invalidation race");
       return again ? String((again as { status: string }).status) === "needs_recalculation" : false;
     },
@@ -755,16 +638,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const row = pickSnake(case_ as unknown as Record<string, unknown>, OFFBOARDING_COLUMNS);
       // Keep legacy created_by in sync when present.
       if (case_.startedBy) row.created_by = case_.startedBy;
-      return optimisticUpsert(
-        sb,
-        "offboarding_cases",
-        row,
-        case_,
-        "version",
-        opts,
-        "Offboarding case",
-        offboardingFromRow,
-      );
+      return optimisticUpsert(sb, "offboarding_cases", row, case_, "version", opts, "Offboarding case", offboardingFromRow);
     },
 
     async listShiftSwapRequests(orgId, opts?: ListShiftSwapRequestsOpts) {
@@ -789,12 +663,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
 
     async getShiftSwapRequest(orgId, id) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("shift_swap_requests")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("id", id)
-        .maybeSingle();
+      const { data, error } = await sb.from("shift_swap_requests").select("*").eq("org_id", orgId).eq("id", id).maybeSingle();
       if (error) throwFromPostgrest(error, "get shift_swap_request");
       return data ? swapFromRow(data as Record<string, unknown>) : null;
     },
@@ -802,19 +671,10 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async insertShiftSwapRequest(swap) {
       const sb = await client(useServiceRole);
       const row = pickSnake(swap as unknown as Record<string, unknown>, SHIFT_SWAP_COLUMNS);
-      const { data, error } = await sb
-        .from("shift_swap_requests")
-        .upsert(row, { onConflict: "id", ignoreDuplicates: true })
-        .select("*")
-        .maybeSingle();
+      const { data, error } = await sb.from("shift_swap_requests").upsert(row, { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
       if (error) throwFromPostgrest(error, "insert shift_swap_request");
       if (data) return swapFromRow(data as Record<string, unknown>);
-      const existing = await sb
-        .from("shift_swap_requests")
-        .select("*")
-        .eq("id", swap.id)
-        .eq("org_id", swap.orgId)
-        .maybeSingle();
+      const existing = await sb.from("shift_swap_requests").select("*").eq("id", swap.id).eq("org_id", swap.orgId).maybeSingle();
       if (existing.error) throwFromPostgrest(existing.error, "read shift_swap_request");
       if (!existing.data) throw new StorageError("Swap request insert did not return a row.", "unavailable");
       return swapFromRow(existing.data as Record<string, unknown>);
@@ -854,12 +714,8 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       }
       return {
         swap: payload.swap ? swapFromRow(payload.swap) : input.swap,
-        withdrawnAssignment: payload.withdrawn_assignment
-          ? rowToCamel<ShiftAssignment>(payload.withdrawn_assignment)
-          : input.withdrawnAssignment,
-        newAssignment: payload.new_assignment
-          ? rowToCamel<ShiftAssignment>(payload.new_assignment)
-          : input.newAssignment,
+        withdrawnAssignment: payload.withdrawn_assignment ? rowToCamel<ShiftAssignment>(payload.withdrawn_assignment) : input.withdrawnAssignment,
+        newAssignment: payload.new_assignment ? rowToCamel<ShiftAssignment>(payload.new_assignment) : input.newAssignment,
         idempotent: payload.idempotent === true,
       };
     },
@@ -880,12 +736,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
 
     async getExtraHoursRequest(orgId, id) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("extra_hours_requests")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("id", id)
-        .maybeSingle();
+      const { data, error } = await sb.from("extra_hours_requests").select("*").eq("org_id", orgId).eq("id", id).maybeSingle();
       if (error) throwFromPostgrest(error, "get extra_hours_request");
       return data ? extraHoursFromRow(data as Record<string, unknown>) : null;
     },
@@ -893,19 +744,10 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async insertExtraHoursRequest(request) {
       const sb = await client(useServiceRole);
       const row = pickSnake(request as unknown as Record<string, unknown>, EXTRA_HOURS_COLUMNS);
-      const { data, error } = await sb
-        .from("extra_hours_requests")
-        .upsert(row, { onConflict: "id", ignoreDuplicates: true })
-        .select("*")
-        .maybeSingle();
+      const { data, error } = await sb.from("extra_hours_requests").upsert(row, { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
       if (error) throwFromPostgrest(error, "insert extra_hours_request");
       if (data) return extraHoursFromRow(data as Record<string, unknown>);
-      const existing = await sb
-        .from("extra_hours_requests")
-        .select("*")
-        .eq("id", request.id)
-        .eq("org_id", request.orgId)
-        .maybeSingle();
+      const existing = await sb.from("extra_hours_requests").select("*").eq("id", request.id).eq("org_id", request.orgId).maybeSingle();
       if (existing.error) throwFromPostgrest(existing.error, "read extra_hours_request");
       if (!existing.data) throw new StorageError("Extra hours request insert did not return a row.", "unavailable");
       return extraHoursFromRow(existing.data as Record<string, unknown>);
@@ -945,33 +787,21 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       }
       return {
         request: payload.request ? extraHoursFromRow(payload.request) : input.request,
-        newAssignment: payload.new_assignment
-          ? rowToCamel<ShiftAssignment>(payload.new_assignment)
-          : input.newAssignment,
+        newAssignment: payload.new_assignment ? rowToCamel<ShiftAssignment>(payload.new_assignment) : input.newAssignment,
         idempotent: payload.idempotent === true,
       };
     },
 
     async revokeOrgMembership(orgId, userId) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("org_members")
-        .delete()
-        .eq("org_id", orgId)
-        .eq("user_id", userId)
-        .select("id");
+      const { data, error } = await sb.from("org_members").delete().eq("org_id", orgId).eq("user_id", userId).select("id");
       if (error) throwFromPostgrest(error, "revoke org membership");
       return { revoked: (data?.length ?? 0) > 0 };
     },
 
     async findOrgMembership(orgId, userId) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("org_members")
-        .select("id, role")
-        .eq("org_id", orgId)
-        .eq("user_id", userId)
-        .maybeSingle();
+      const { data, error } = await sb.from("org_members").select("id, role").eq("org_id", orgId).eq("user_id", userId).maybeSingle();
       if (error) throwFromPostgrest(error, "find org membership");
       if (!data) return null;
       return { id: String((data as { id: string }).id), role: String((data as { role: string }).role) };
@@ -979,11 +809,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
 
     async countOrgOwners(orgId) {
       const sb = await client(useServiceRole);
-      const { count, error } = await sb
-        .from("org_members")
-        .select("id", { count: "exact", head: true })
-        .eq("org_id", orgId)
-        .eq("role", "owner");
+      const { count, error } = await sb.from("org_members").select("id", { count: "exact", head: true }).eq("org_id", orgId).eq("role", "owner");
       if (error) throwFromPostgrest(error, "count org owners");
       return count ?? 0;
     },
@@ -998,39 +824,24 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
 
     async getScheduledJob(orgId, id) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("scheduled_workforce_jobs")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("id", id)
-        .maybeSingle();
+      const { data, error } = await sb.from("scheduled_workforce_jobs").select("*").eq("org_id", orgId).eq("id", id).maybeSingle();
       if (error) throwFromPostgrest(error, "get scheduled_workforce_jobs");
       return data ? scheduledJobFromRow(data as Record<string, unknown>) : null;
     },
 
     async getScheduledJobByIdempotencyKey(idempotencyKey) {
       const sb = jobsClient();
-      const { data, error } = await sb
-        .from("scheduled_workforce_jobs")
-        .select("*")
-        .eq("idempotency_key", idempotencyKey)
-        .maybeSingle();
+      const { data, error } = await sb.from("scheduled_workforce_jobs").select("*").eq("idempotency_key", idempotencyKey).maybeSingle();
       if (error) throwFromPostgrest(error, "get scheduled_workforce_jobs by key");
       return data ? scheduledJobFromRow(data as Record<string, unknown>) : null;
     },
 
     async listDueScheduledJobs(kind, asOf) {
       const sb = jobsClient();
-      const { data, error } = await sb
-        .from("scheduled_workforce_jobs")
-        .select("*")
-        .eq("kind", kind)
-        .eq("status", "pending");
+      const { data, error } = await sb.from("scheduled_workforce_jobs").select("*").eq("kind", kind).eq("status", "pending");
       if (error) throwFromPostgrest(error, "list due scheduled_workforce_jobs");
       const asOfMs = asOf.getTime();
-      return (data ?? [])
-        .map((row) => scheduledJobFromRow(row as Record<string, unknown>))
-        .filter((j) => new Date(j.nextAttemptAt ?? j.runAfter).getTime() <= asOfMs);
+      return (data ?? []).map((row) => scheduledJobFromRow(row as Record<string, unknown>)).filter((j) => new Date(j.nextAttemptAt ?? j.runAfter).getTime() <= asOfMs);
     },
 
     async claimScheduledJob(id, asOf, leaseMs = 300_000) {
@@ -1074,12 +885,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async updateScheduledJob(job) {
       const sb = jobsClient();
       const row = pickSnake(job as unknown as Record<string, unknown>, SCHEDULED_JOB_COLUMNS);
-      const { data, error } = await sb
-        .from("scheduled_workforce_jobs")
-        .update(row)
-        .eq("id", job.id)
-        .select("*")
-        .single();
+      const { data, error } = await sb.from("scheduled_workforce_jobs").update(row).eq("id", job.id).select("*").single();
       if (error) throwFromPostgrest(error, "update scheduled_workforce_jobs");
       return scheduledJobFromRow(data as Record<string, unknown>);
     },
@@ -1118,13 +924,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     },
     async withdrawIssuedOffersForApplication(orgId, applicationId, at) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("offers")
-        .update({ status: "withdrawn", updated_at: at })
-        .eq("org_id", orgId)
-        .eq("application_id", applicationId)
-        .eq("status", "issued")
-        .select("id");
+      const { data, error } = await sb.from("offers").update({ status: "withdrawn", updated_at: at }).eq("org_id", orgId).eq("application_id", applicationId).eq("status", "issued").select("id");
       if (error) throwFromPostgrest(error, "withdraw issued offers");
       return data?.length ?? 0;
     },
@@ -1151,24 +951,12 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     },
     async insertContract(contract) {
       const sb = await client(useServiceRole);
-      const { data: existing } = await sb
-        .from("contracts")
-        .select("*")
-        .eq("offer_id", contract.offerId)
-        .eq("offer_revision", contract.offerRevision)
-        .neq("status", "revoked")
-        .maybeSingle();
+      const { data: existing } = await sb.from("contracts").select("*").eq("offer_id", contract.offerId).eq("offer_revision", contract.offerRevision).neq("status", "revoked").maybeSingle();
       if (existing) return { contract: mapContractRow(existing as Record<string, unknown>), created: false };
       const { data, error } = await sb.from("contracts").insert(contractToRow(contract)).select("*").single();
       if (error) {
         if (error.code === "23505") {
-          const { data: again } = await sb
-            .from("contracts")
-            .select("*")
-            .eq("offer_id", contract.offerId)
-            .eq("offer_revision", contract.offerRevision)
-            .neq("status", "revoked")
-            .maybeSingle();
+          const { data: again } = await sb.from("contracts").select("*").eq("offer_id", contract.offerId).eq("offer_revision", contract.offerRevision).neq("status", "revoked").maybeSingle();
           if (again) return { contract: mapContractRow(again as Record<string, unknown>), created: false };
         }
         throwFromPostgrest(error, "insert contract");
@@ -1198,45 +986,27 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     },
     async upsertOnboardingTask(task) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("onboarding_tasks")
-        .upsert(onboardingTaskToRow(task), { onConflict: "id" })
-        .select("*")
-        .single();
+      const { data, error } = await sb.from("onboarding_tasks").upsert(onboardingTaskToRow(task), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert onboarding task");
       return mapOnboardingTaskRow(data as Record<string, unknown>);
     },
 
     async getPayrollProfile(orgId, employeeId) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("payroll_profiles")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("employee_id", employeeId)
-        .maybeSingle();
+      const { data, error } = await sb.from("payroll_profiles").select("*").eq("org_id", orgId).eq("employee_id", employeeId).maybeSingle();
       if (error) throwFromPostgrest(error, "get payroll profile");
       return data ? mapPayrollProfileRow(data as Record<string, unknown>) : null;
     },
     async upsertPayrollProfile(profile) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("payroll_profiles")
-        .upsert(payrollProfileToRow(profile), { onConflict: "employee_id" })
-        .select("*")
-        .single();
+      const { data, error } = await sb.from("payroll_profiles").upsert(payrollProfileToRow(profile), { onConflict: "employee_id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert payroll profile");
       return mapPayrollProfileRow(data as Record<string, unknown>);
     },
 
     async findEmployeeBySourceOffer(orgId, offerId) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb
-        .from("employees")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("source_offer_id", offerId)
-        .maybeSingle();
+      const { data, error } = await sb.from("employees").select("*").eq("org_id", orgId).eq("source_offer_id", offerId).maybeSingle();
       if (error) throwFromPostgrest(error, "find employee by source offer");
       return data ? rowToCamel<Employee>(data as Record<string, unknown>) : null;
     },

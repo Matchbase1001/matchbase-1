@@ -41,10 +41,7 @@ export function mapOrganisation(row: Record<string, unknown>, planId: Organisati
       verificationSummary?: unknown;
     }
   >(row);
-  const settings =
-    camel.settings && typeof camel.settings === "object"
-      ? { ...DEFAULT_ORG_SETTINGS, ...(camel.settings as object) }
-      : DEFAULT_ORG_SETTINGS;
+  const settings = camel.settings && typeof camel.settings === "object" ? { ...DEFAULT_ORG_SETTINGS, ...(camel.settings as object) } : DEFAULT_ORG_SETTINGS;
   return {
     id: String(camel.id),
     name: String(camel.name ?? ""),

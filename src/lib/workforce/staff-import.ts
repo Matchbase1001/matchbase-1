@@ -51,7 +51,12 @@ const HEADER_ALIASES: Record<string, string[]> = {
   generic: ["payroll id", "employee id", "employee number", "staff id", "staff number"],
 };
 
-const norm = (h: string) => h.toLowerCase().replace(/[_\-.]+/g, " ").replace(/\s+/g, " ").trim();
+const norm = (h: string) =>
+  h
+    .toLowerCase()
+    .replace(/[_\-.]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
 function fieldFor(header: string): string | null {
   const h = norm(header);
