@@ -46,6 +46,11 @@ export type AttendanceClockPanelProps = {
   shiftEndsAt?: string;
   timeViewHref: string;
   correctionsHref: string;
+  /**
+   * Where this person may clock (workplace clock-in area). When set, clocking
+   * is allowed without a rostered shift: the location check is the control.
+   */
+  clockInArea?: { label: string; radiusM: number };
 };
 
 export function AttendanceClockPanel({
@@ -60,6 +65,7 @@ export function AttendanceClockPanel({
   shiftEndsAt,
   timeViewHref,
   correctionsHref,
+  clockInArea,
 }: AttendanceClockPanelProps) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -121,7 +127,9 @@ export function AttendanceClockPanel({
   // Server evidence + unsynced local ops. Pending never claimed as server-saved.
   const derived = deriveAttendanceState([...serverEvents, ...localHints]);
   const inSession = derived === "clocked_in" || derived === "on_break";
-  const gate = shiftClockGate(now, shiftStartsAt && shiftEndsAt ? { startsAt: shiftStartsAt, endsAt: shiftEndsAt } : null, inSession);
+  const rosterGate = shiftClockGate(now, shiftStartsAt && shiftEndsAt ? { startsAt: shiftStartsAt, endsAt: shiftEndsAt } : null, inSession);
+  // Unrostered staff at a venue with a clock-in area clock in on arrival; someone mid-shift can always clock out.
+  const gate = rosterGate === "no_shift" && (clockInArea || inSession) ? "open" : rosterGate;
   const locked = gate !== "open";
   const gateMessage = gate === "no_shift" ? "You do not have any upcoming shifts scheduled" : gate === "too_far" ? "your shift is too far away" : null;
   const lockedButton = locked ? "disabled:border-border disabled:bg-neutral-bg disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none" : undefined;
@@ -185,6 +193,11 @@ export function AttendanceClockPanel({
         <p className="text-muted-foreground">Clocking is optional for this role (salaried / office policy). Planned shifts still appear on Schedule; pay uses approved timesheets.</p>
         <p className="text-xs text-muted-foreground">Timezone: {timezone.replace(/_/g, " ")}</p>
         {gateMessage ? <p className="text-sm text-muted-foreground">{gateMessage}</p> : null}
+        {clockInArea ? (
+          <p className="text-[13px] text-muted-foreground">
+            Clock in and out within {clockInArea.radiusM} m of {clockInArea.label}. Your phone&apos;s location is checked at that moment only.
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2 pt-1">
           {derived === "clocked_in" ? (
             <>

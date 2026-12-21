@@ -14,45 +14,25 @@ import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
 import { isBetaMode } from "@/server/beta/mode";
 import { db } from "@/server/demo/store";
-import {
-  listEmploymentsForUser,
-  loadOrganisationBrief,
-  loadOrgWorkforce,
-  type OrganisationBrief,
-} from "@/server/queries/workplace";
+import { listEmploymentsForUser, loadOrganisationBrief, loadOrgWorkforce, type OrganisationBrief } from "@/server/queries/workplace";
 import { employeeTodayTasks } from "@/server/services/today";
 import { AssignmentRespondButtons, ExtraHoursButtons, LeaveEmployeeActions, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
 import { workplaceIndustryForOrg } from "@/lib/workforce/award-breaks";
-import {
-  ScheduleRequestSwapButton,
-  ScheduleSwapRespondButtons,
-  ScheduleSwapWithdrawButton,
-} from "@/components/workforce/schedule-request-swap-button";
+import { ScheduleRequestSwapButton, ScheduleSwapRespondButtons, ScheduleSwapWithdrawButton } from "@/components/workforce/schedule-request-swap-button";
 import { RequestTrackerList } from "@/components/workforce/request-tracker-list";
-import {
-  assembleRequestTracker,
-  presentExtraHoursRequest,
-  presentLeaveRequest,
-  presentSwapRequest,
-} from "@/lib/workforce/request-tracker";
+import { assembleRequestTracker, presentExtraHoursRequest, presentLeaveRequest, presentSwapRequest } from "@/lib/workforce/request-tracker";
 import { WorkplaceAvailabilitySetup } from "@/components/workforce/workplace-availability-setup";
 import { WorkplaceChooser, WorkplaceSwitcher, type WorkplaceCard } from "@/components/workforce/workplace-chooser";
 import { TeamSection } from "@/components/workforce/team-section";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { gapQueue, internalOptions, wf } from "@/server/services/workforce";
 import { schedulePeriodPreview } from "@/lib/payroll/settings-defaults";
-import {
-  employmentStatusLabel,
-  formatEmploymentPickerLabel,
-  isFormerEmployment,
-  isGettingStartedEmployment,
-  isOnApprovedLeave,
-  myJobLifecycleCopy,
-} from "@/lib/workforce/employment-lifecycle";
+import { employmentStatusLabel, formatEmploymentPickerLabel, isFormerEmployment, isGettingStartedEmployment, isOnApprovedLeave, myJobLifecycleCopy } from "@/lib/workforce/employment-lifecycle";
 import { deriveAttendanceState, employeeRequiresClocking } from "@/lib/workforce/attendance";
 import { zonedParts } from "@/lib/workforce/intervals";
 import { activityDayKey, calendarDayLabel, openAttendanceAssignmentId, SHIFT_CLOCK_LEAD_MS } from "@/lib/workforce/shift-clock-window";
 import { AttendanceClockPanel } from "@/components/workforce/attendance-clock-panel";
+import { fencesForEmployee } from "@/lib/workforce/geofence";
 import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
 import { questionRecordHref } from "@/lib/workforce/workplace-hrefs";
 import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
@@ -104,8 +84,7 @@ const fmtShift = (iso: string, timeZone: string) =>
     minute: "2-digit",
   }).format(new Date(iso));
 
-const fmtTime = (iso: string, timeZone: string) =>
-  new Intl.DateTimeFormat("en-AU", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+const fmtTime = (iso: string, timeZone: string) => new Intl.DateTimeFormat("en-AU", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 
 function payPeriodLine(args: {
   scheduleLabel?: string;
@@ -149,18 +128,7 @@ export default async function CandidateEmployeePage({
   const beta = await isBetaMode();
   const sp = await searchParams;
   const rememberedWorkplace = (await cookies()).get(ACTIVE_WORKPLACE_COOKIE)?.value;
-  const {
-    employment: requested,
-    view: viewParam,
-    shiftId,
-    assignmentId,
-    timesheetId,
-    conversationId,
-    highlight,
-    about: aboutParam,
-    aboutId: aboutIdParam,
-    day: dayParam,
-  } = sp;
+  const { employment: requested, view: viewParam, shiftId, assignmentId, timesheetId, conversationId, highlight, about: aboutParam, aboutId: aboutIdParam, day: dayParam } = sp;
   // highlight may be a swap id when deep-linked from notifications
   const LEGACY: Record<string, WorkView> = { documents: "employment" };
   const view: WorkView = VIEWS.some((v) => v.id === viewParam) ? (viewParam as WorkView) : (LEGACY[viewParam ?? ""] ?? "overview");
@@ -204,26 +172,17 @@ export default async function CandidateEmployeePage({
       tasks = (state.onboardingTasks ?? []).filter((t) => t.employeeId === employee!.id);
       slips = (state.payslips ?? []).filter((p) => p.employeeId === employee!.id);
       assignments = (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee!.id);
-      ownTimesheets = (state.timesheets ?? [])
-        .filter((t) => t.employeeId === employee!.id)
-        .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+      ownTimesheets = (state.timesheets ?? []).filter((t) => t.employeeId === employee!.id).sort((a, b) => b.startsAt.localeCompare(a.startsAt));
       demandById = new Map((state.shiftDemands ?? []).filter((d) => d.orgId === employee!.orgId).map((d) => [d.id, d]));
-      attendanceEvents = (state.attendanceEvents ?? [])
-        .filter((e) => e.employeeId === employee!.id && e.orgId === employee!.orgId)
-        .sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
-      attendanceCorrections = (state.attendanceCorrections ?? [])
-        .filter((c) => c.employeeId === employee!.id)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      attendanceEvents = (state.attendanceEvents ?? []).filter((e) => e.employeeId === employee!.id && e.orgId === employee!.orgId).sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+      attendanceCorrections = (state.attendanceCorrections ?? []).filter((c) => c.employeeId === employee!.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       payrollProfile = (state.payrollProfiles ?? []).find((p) => p.employeeId === employee!.id);
       schedule = (state.paySchedules ?? []).find((s) => s.orgId === employee!.orgId);
       orgRuns = (state.payRuns ?? []).filter((r) => r.orgId === employee!.orgId);
       orgEmployees = (state.employees ?? []).filter((e) => e.orgId === employee!.orgId);
       extraHoursRequests = (state.extraHoursRequests ?? []).filter((r) => r.employeeId === employee!.id);
       shiftSwapRequests = (state.shiftSwapRequests ?? []).filter(
-        (r) =>
-          r.orgId === employee!.orgId &&
-          (r.fromEmployeeId === employee!.id || r.toEmployeeId === employee!.id) &&
-          (r.status === "requested" || r.status === "accepted"),
+        (r) => r.orgId === employee!.orgId && (r.fromEmployeeId === employee!.id || r.toEmployeeId === employee!.id) && (r.status === "requested" || r.status === "accepted"),
       );
       orgBrief = await loadOrganisationBrief(employee.orgId);
       for (const org of state.organisations) orgNamesById.set(org.id, org.name);
@@ -231,12 +190,7 @@ export default async function CandidateEmployeePage({
       const employmentLivePreview = !isFormerEmployment(employee.status);
       if (employmentLivePreview) {
         const teamAdmin = orgEmployees.find(
-          (e) =>
-            e.id !== employee!.id &&
-            e.teamAccess === "admin" &&
-            e.status !== "ended" &&
-            e.status !== "inactive" &&
-            e.workplaceIds.some((w) => employee!.workplaceIds.includes(w)),
+          (e) => e.id !== employee!.id && e.teamAccess === "admin" && e.status !== "ended" && e.status !== "inactive" && e.workplaceIds.some((w) => employee!.workplaceIds.includes(w)),
         );
         if (teamAdmin) {
           managerContact = { name: teamAdmin.fullName, detail: teamAdmin.email || teamAdmin.roleTitle };
@@ -265,33 +219,21 @@ export default async function CandidateEmployeePage({
       }
     }
   } else {
-    candidate = user.candidateId
-      ? ((await loadSupabaseCandidate(user.id, user.candidateId)) ?? undefined)
-      : undefined;
+    candidate = user.candidateId ? ((await loadSupabaseCandidate(user.id, user.candidateId)) ?? undefined) : undefined;
     employments = await listEmploymentsForUser(user.id, { candidateId: user.candidateId });
     employee = chooseWorkplace(employments, requested, rememberedWorkplace).employee;
     if (employee) {
       const workforce = await loadOrgWorkforce(employee.orgId);
       orgEmployees = workforce.employees;
       assignments = workforce.shiftAssignments.filter((a) => a.employeeId === employee!.id);
-      ownTimesheets = workforce.timesheets
-        .filter((t) => t.employeeId === employee!.id)
-        .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+      ownTimesheets = workforce.timesheets.filter((t) => t.employeeId === employee!.id).sort((a, b) => b.startsAt.localeCompare(a.startsAt));
       demandById = new Map(workforce.shiftDemands.map((d) => [d.id, d]));
-      attendanceEvents = workforce.attendanceEvents
-        .filter((e) => e.employeeId === employee!.id)
-        .sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
-      attendanceCorrections = workforce.attendanceCorrections
-        .filter((c) => c.employeeId === employee!.id)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      attendanceEvents = workforce.attendanceEvents.filter((e) => e.employeeId === employee!.id).sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+      attendanceCorrections = workforce.attendanceCorrections.filter((c) => c.employeeId === employee!.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       orgBrief = await loadOrganisationBrief(employee.orgId);
       if (orgBrief) orgNamesById.set(orgBrief.id, orgBrief.name);
       extraHoursRequests = workforce.extraHoursRequests.filter((r) => r.employeeId === employee!.id);
-      shiftSwapRequests = workforce.shiftSwapRequests.filter(
-        (r) =>
-          r.fromEmployeeId === employee!.id ||
-          r.toEmployeeId === employee!.id,
-      );
+      shiftSwapRequests = workforce.shiftSwapRequests.filter((r) => r.fromEmployeeId === employee!.id || r.toEmployeeId === employee!.id);
       // Hiring offers/contracts, pay runs, onboarding tasks, messaging:
       // still demo-only adapters — empty lists rather than fictional db() fallback.
     }
@@ -306,14 +248,12 @@ export default async function CandidateEmployeePage({
   const employmentEnded = !!employee && isFormerEmployment(employee.status);
   const employmentLive = !!employee && !employmentEnded;
   const nowMs = Date.now();
-  const upcoming = assignments
-    .filter((a) => a.status !== "declined" && new Date(a.endsAt).getTime() > nowMs)
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const upcoming = assignments.filter((a) => a.status !== "declined" && new Date(a.endsAt).getTime() > nowMs).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const nextConfirmed = upcoming.find((a) => a.status === "confirmed") ?? upcoming.find((a) => a.status === "accepted" || a.status === "proposed");
   const nextShift = nextConfirmed;
   const nextDemand = nextShift ? demandById.get(nextShift.shiftId) : undefined;
   const shiftTz = nextDemand?.timezone ?? orgBrief?.settings.timezone ?? "Australia/Sydney";
-  const orgName = employee ? orgNamesById.get(employee.orgId) ?? orgBrief?.name ?? "Employer" : "";
+  const orgName = employee ? (orgNamesById.get(employee.orgId) ?? orgBrief?.name ?? "Employer") : "";
   const empQuery = employee ? `employment=${employee.id}&` : "";
   const onboardingOpen = tasks.filter((t) => t.status === "not_started" || t.status === "needs_changes");
   const gettingStarted = !!employee && isGettingStartedEmployment(employee.status);
@@ -324,33 +264,22 @@ export default async function CandidateEmployeePage({
         orgName,
         openOnboardingTasks: onboardingOpen.length,
         nextShiftLabel: nextShift ? fmtShift(nextShift.startsAt, shiftTz) : null,
-        nextShiftDetail: nextShift && nextDemand
-          ? `${fmtTime(nextShift.startsAt, shiftTz)} – ${fmtTime(nextShift.endsAt, shiftTz)} · ${nextDemand.workplaceLabel} · ${nextShift.status}`
-          : null,
+        nextShiftDetail: nextShift && nextDemand ? `${fmtTime(nextShift.startsAt, shiftTz)} – ${fmtTime(nextShift.endsAt, shiftTz)} · ${nextDemand.workplaceLabel} · ${nextShift.status}` : null,
       })
     : null;
   const pendingLeave = employee ? employee.leave.filter((l) => l.status === "pending").length : 0;
   const pendingExtra = extraHoursRequests.filter((r) => r.status === "pending").length;
-  const attentionTasks =
-    employee && demoState ? employeeTodayTasks(demoState, employee).filter((t) => t.kind === "shift_proposal") : [];
+  const attentionTasks = employee && demoState ? employeeTodayTasks(demoState, employee).filter((t) => t.kind === "shift_proposal") : [];
   const requestAttention = pendingLeave + pendingExtra + attentionTasks.length;
 
+  const clockFence = employee ? fencesForEmployee(orgBrief?.workplaces ?? [], employee.workplaceIds ?? [])[0] : undefined;
+  const clockInArea = clockFence ? { label: clockFence.label, radiusM: clockFence.radiusM } : undefined;
   const requiresClocking = employee
-    ? employeeRequiresClocking(
-        { employmentTypes: employee.employmentTypes, classification: payrollProfile?.classification },
-        { requireClocking: orgBrief?.settings.requireClocking },
-      )
+    ? employeeRequiresClocking({ employmentTypes: employee.employmentTypes, classification: payrollProfile?.classification }, { requireClocking: orgBrief?.settings.requireClocking })
     : false;
   const attendanceState = deriveAttendanceState(attendanceEvents);
-  const clockWorkplaceId =
-    nextDemand?.workplaceId ??
-    (nextShift ? demandById.get(nextShift.shiftId)?.workplaceId : undefined) ??
-    employee?.workplaceIds[0];
-  const clockTz =
-    nextDemand?.timezone ??
-    (nextShift ? demandById.get(nextShift.shiftId)?.timezone : undefined) ??
-    orgBrief?.settings.timezone ??
-    "Australia/Sydney";
+  const clockWorkplaceId = nextDemand?.workplaceId ?? (nextShift ? demandById.get(nextShift.shiftId)?.workplaceId : undefined) ?? employee?.workplaceIds[0];
+  const clockTz = nextDemand?.timezone ?? (nextShift ? demandById.get(nextShift.shiftId)?.timezone : undefined) ?? orgBrief?.settings.timezone ?? "Australia/Sydney";
   const rosteredUpcoming = assignments
     .filter((a) => (a.status === "confirmed" || a.status === "accepted") && new Date(a.endsAt).getTime() > nowMs)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
@@ -378,13 +307,7 @@ export default async function CandidateEmployeePage({
 
   const employeeId = employee?.id;
   const openRun =
-    (employeeId
-      ? orgRuns.find(
-          (r) =>
-            ["draft", "calculated", "approved", "needs_recalculation"].includes(r.status) &&
-            r.linesByEmployee.some((l) => l.employeeId === employeeId),
-        )
-      : undefined) ??
+    (employeeId ? orgRuns.find((r) => ["draft", "calculated", "approved", "needs_recalculation"].includes(r.status) && r.linesByEmployee.some((l) => l.employeeId === employeeId)) : undefined) ??
     orgRuns.find((r) => ["draft", "calculated", "approved", "needs_recalculation"].includes(r.status)) ??
     null;
   const payPreview = schedule ? schedulePeriodPreview(schedule, orgRuns) : undefined;
@@ -457,11 +380,7 @@ export default async function CandidateEmployeePage({
       <PageHeader
         eyebrow="My Job"
         title={employee && lifecycle ? lifecycle.title : "Your workplace"}
-        description={
-          employee && lifecycle
-            ? lifecycle.description
-            : "Your workplace opens when you accept a company invitation."
-        }
+        description={employee && lifecycle ? lifecycle.description : "Your workplace opens when you accept a company invitation."}
       />
       {!offers.length && !employee ? (
         <div className="space-y-3">
@@ -505,9 +424,7 @@ export default async function CandidateEmployeePage({
                 );
               })}
             </ul>
-            {!employee ? (
-              <p className="mt-2 text-sm text-muted-foreground">Choose which employment to view — shifts, time and pay are kept separate per employer.</p>
-            ) : null}
+            {!employee ? <p className="mt-2 text-sm text-muted-foreground">Choose which employment to view — shifts, time and pay are kept separate per employer.</p> : null}
           </CardContent>
         </Card>
       ) : null}
@@ -550,13 +467,7 @@ export default async function CandidateEmployeePage({
             <div className="space-y-3">
               <SurfaceSection
                 title={lifecycle?.former ? "Employment ended" : onLeave ? "On leave" : gettingStarted ? "Getting started" : "Next shift"}
-                description={
-                  lifecycle?.former
-                    ? "Historical roster only — new shift actions are closed."
-                    : onLeave
-                      ? "Approved leave is in effect."
-                      : undefined
-                }
+                description={lifecycle?.former ? "Historical roster only — new shift actions are closed." : onLeave ? "Approved leave is in effect." : undefined}
               >
                 {lifecycle?.former ? (
                   <p className="text-sm text-muted-foreground">{lifecycle.heroDetail}</p>
@@ -589,9 +500,7 @@ export default async function CandidateEmployeePage({
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    {gettingStarted
-                      ? lifecycle?.heroDetail ?? "Finish setup before your first shift."
-                      : "No confirmed shift yet. When your manager confirms one, it lands here."}
+                    {gettingStarted ? (lifecycle?.heroDetail ?? "Finish setup before your first shift.") : "No confirmed shift yet. When your manager confirms one, it lands here."}
                   </p>
                 )}
               </SurfaceSection>
@@ -631,6 +540,7 @@ export default async function CandidateEmployeePage({
                     shiftEndsAt={nextRostered?.endsAt}
                     timeViewHref={`/candidate/employee?${empQuery}view=time`}
                     correctionsHref={`/candidate/employee?${empQuery}view=time`}
+                    clockInArea={clockInArea}
                   />
                 </SurfaceSection>
               ) : null}
@@ -663,7 +573,9 @@ export default async function CandidateEmployeePage({
                     {pendingLeave > 0 ? (
                       <li>
                         {beta ? (
-                          <span className="font-medium text-muted-foreground">{pendingLeave} leave request{pendingLeave === 1 ? "" : "s"} pending</span>
+                          <span className="font-medium text-muted-foreground">
+                            {pendingLeave} leave request{pendingLeave === 1 ? "" : "s"} pending
+                          </span>
                         ) : (
                           <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">
                             {pendingLeave} leave request{pendingLeave === 1 ? "" : "s"} pending
@@ -674,7 +586,9 @@ export default async function CandidateEmployeePage({
                     {pendingExtra > 0 ? (
                       <li>
                         {beta ? (
-                          <span className="font-medium text-muted-foreground">{pendingExtra} extra-hours request{pendingExtra === 1 ? "" : "s"} pending</span>
+                          <span className="font-medium text-muted-foreground">
+                            {pendingExtra} extra-hours request{pendingExtra === 1 ? "" : "s"} pending
+                          </span>
                         ) : (
                           <Link href={`/candidate/employee?${empQuery}view=requests`} className="font-medium text-primary hover:underline">
                             {pendingExtra} extra-hours request{pendingExtra === 1 ? "" : "s"} pending
@@ -733,6 +647,7 @@ export default async function CandidateEmployeePage({
                 shiftEndsAt={nextRostered?.endsAt}
                 timeViewHref={`/candidate/employee?${empQuery}view=time`}
                 correctionsHref={`/candidate/employee?${empQuery}view=time`}
+                clockInArea={clockInArea}
               />
             </SurfaceSection>
           ) : null}
@@ -746,11 +661,7 @@ export default async function CandidateEmployeePage({
                   const d = demandById.get(a.shiftId);
                   const tz = d?.timezone ?? clockTz;
                   const sheet = ownTimesheets.find((t) => t.assignmentId === a.id || (t.startsAt >= a.startsAt && t.startsAt < a.endsAt));
-                  const punches = attendanceEvents.filter(
-                    (e) =>
-                      (e.assignmentId === a.id || e.shiftAssignmentId === a.id) ||
-                      (e.deviceAt >= a.startsAt && e.deviceAt <= a.endsAt),
-                  );
+                  const punches = attendanceEvents.filter((e) => e.assignmentId === a.id || e.shiftAssignmentId === a.id || (e.deviceAt >= a.startsAt && e.deviceAt <= a.endsAt));
                   return (
                     <li key={a.id} className="rounded-lg border border-border px-3 py-2.5">
                       <p className="font-medium">
@@ -764,9 +675,7 @@ export default async function CandidateEmployeePage({
                     </li>
                   );
                 })}
-              {!assignments.some((a) => a.status === "confirmed" || a.status === "accepted") ? (
-                <li className="text-muted-foreground">No confirmed shifts to compare yet.</li>
-              ) : null}
+              {!assignments.some((a) => a.status === "confirmed" || a.status === "accepted") ? <li className="text-muted-foreground">No confirmed shifts to compare yet.</li> : null}
             </ul>
           </SurfaceSection>
           <SurfaceSection title="Recent Shifts" description="Original evidence — corrections never rewrite these.">
@@ -803,9 +712,7 @@ export default async function CandidateEmployeePage({
                     ))}
                   </ul>
                 ) : null}
-                {!currentActivityDay && pastActivityDays.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No punches recorded yet.</p>
-                ) : null}
+                {!currentActivityDay && pastActivityDays.length === 0 ? <p className="text-sm text-muted-foreground">No punches recorded yet.</p> : null}
               </div>
             )}
           </SurfaceSection>
@@ -858,7 +765,9 @@ export default async function CandidateEmployeePage({
           <CardContent>
             <p className="mb-2 text-xs text-muted-foreground">
               Rostered shifts your employer has assigned or proposed — different from your general availability.
-              {employmentEnded ? " This employment has ended; responding to new proposals is closed." : " Cancelled or changed shifts are marked. Swap/cover requests are approved on Schedule, never in chat."}
+              {employmentEnded
+                ? " This employment has ended; responding to new proposals is closed."
+                : " Cancelled or changed shifts are marked. Swap/cover requests are approved on Schedule, never in chat."}
             </p>
             {shiftSwapRequests.length ? (
               <ul className="mb-3 space-y-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
@@ -866,15 +775,13 @@ export default async function CandidateEmployeePage({
                   const d = demandById.get(r.shiftId);
                   const highlighted = highlight === r.id;
                   return (
-                    <li key={r.id} id={`swap-${r.id}`} className={cn("flex flex-wrap items-center gap-2", highlighted && "rounded-md bg-primary-soft ring-1 ring-primary px-1 py-1")}>
+                    <li key={r.id} id={`swap-${r.id}`} className={cn("flex flex-wrap items-center gap-2", highlighted && "rounded-md bg-primary-soft px-1 py-1 ring-1 ring-primary")}>
                       <Badge tone="warning">{r.status}</Badge>
                       <span>
                         {r.fromEmployeeId === employee.id ? "Your" : "Incoming"} swap/cover · {d?.roleTitle ?? "Shift"}
                         {r.toEmployeeId === employee.id ? " (you were asked to cover)" : r.toEmployeeId ? "" : " (open cover)"}
                       </span>
-                      {r.toEmployeeId === employee.id && r.status === "requested" && employmentLive ? (
-                        <ScheduleSwapRespondButtons swapId={r.id} />
-                      ) : null}
+                      {r.toEmployeeId === employee.id && r.status === "requested" && employmentLive ? <ScheduleSwapRespondButtons swapId={r.id} /> : null}
                       {r.fromEmployeeId === employee.id && employmentLive ? <ScheduleSwapWithdrawButton swapId={r.id} /> : null}
                     </li>
                   );
@@ -920,7 +827,8 @@ export default async function CandidateEmployeePage({
                         <span className={d?.status === "cancelled" ? "line-through" : undefined}>
                           {fmtShift(a.startsAt, tz)} – {fmtTime(a.endsAt, tz)} · {d?.roleTitle ?? employee.roleTitle} · {d?.workplaceLabel ?? ""}
                           {d ? ` · ${tz.replace(/_/g, " ")}` : ""}
-                          {breakText ? ` · ${breakText}` : ""} · <span className="font-medium">{a.status === "proposed" ? "Proposed" : a.status === "accepted" ? "Accepted" : a.status === "confirmed" ? "Confirmed" : a.status}</span>
+                          {breakText ? ` · ${breakText}` : ""} ·{" "}
+                          <span className="font-medium">{a.status === "proposed" ? "Proposed" : a.status === "accepted" ? "Accepted" : a.status === "confirmed" ? "Confirmed" : a.status}</span>
                           {d?.status === "cancelled" ? " · shift cancelled by employer" : ""}
                         </span>
                         {a.status === "proposed" && employmentLive ? <AssignmentRespondButtons assignmentId={a.id} /> : null}
@@ -1007,13 +915,9 @@ export default async function CandidateEmployeePage({
             ) : null}
             <WorkspaceLink href={`/candidate/employee?${empQuery}view=time`} label="Time & attendance" detail="Clock, punches, planned vs actual" icon={Clock} />
             <WorkspaceLink href={`/candidate/employee?${empQuery}view=timesheets`} label="Timesheets" detail={employmentEnded ? "Historical hours" : "Hours from roster and exceptions"} icon={Clock} />
-            {employmentLive ? (
-              <WorkspaceLink href={`/candidate/employee?${empQuery}view=availability`} label="Availability" detail="What managers use when rostering" icon={CalendarClock} />
-            ) : null}
+            {employmentLive ? <WorkspaceLink href={`/candidate/employee?${empQuery}view=availability`} label="Availability" detail="What managers use when rostering" icon={CalendarClock} /> : null}
             <WorkspaceLink href={`/candidate/employee?${empQuery}view=employment`} label="Employment & docs" detail="Role, onboarding, agreements, and historical pay" icon={ClipboardList} />
-            {employmentLive ? (
-              <WorkspaceLink href="/candidate/messages?view=team" label="Team messages" detail={`Workplace chat with ${orgName}`} icon={MessageSquare} />
-            ) : null}
+            {employmentLive ? <WorkspaceLink href="/candidate/messages?view=team" label="Team messages" detail={`Workplace chat with ${orgName}`} icon={MessageSquare} /> : null}
             <WorkspaceLink href="/candidate/settings" label="Settings" detail="Account and notification preferences" icon={Settings} />
             <WorkspaceLink href="/candidate/dashboard" label="Personal Job Search" detail="Your applications and Find work — private from your employer" icon={ArrowRight} />
           </div>
@@ -1036,17 +940,12 @@ export default async function CandidateEmployeePage({
                     const mins = Math.max(
                       0,
                       Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60000) -
-                        (t.unpaidBreakMinutes ??
-                          t.breaks.reduce(
-                            (s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0),
-                            0,
-                          )),
+                        (t.unpaidBreakMinutes ?? t.breaks.reduce((s, b) => s + (!b.paid ? Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60000)) : 0), 0)),
                     );
                     const focused = timesheetId === t.id;
                     return (
                       <li key={t.id} id={`timesheet-${t.id}`} className={cn("rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}>
-                        {new Date(t.startsAt).toLocaleDateString("en-AU")} · {t.roleTitle} · {t.workplaceLabel} · {(mins / 60).toFixed(2)} hrs ·{" "}
-                        <span className="font-medium">{t.status}</span>
+                        {new Date(t.startsAt).toLocaleDateString("en-AU")} · {t.roleTitle} · {t.workplaceLabel} · {(mins / 60).toFixed(2)} hrs · <span className="font-medium">{t.status}</span>
                         {t.source === "roster" ? " · from roster" : ""}
                         {t.status === "approved" ? " (ready for pay — not paid until your employer confirms payment)" : " (awaiting approval)"}
                         {t.returnReason ? ` · returned: ${t.returnReason}` : ""}
@@ -1103,7 +1002,9 @@ export default async function CandidateEmployeePage({
                 <CardTitle>Availability request</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-sm">
-                <p>{orgName} has asked you to submit the hours you can work as {employee.roleTitle}. This request is only for this workplace.</p>
+                <p>
+                  {orgName} has asked you to submit the hours you can work as {employee.roleTitle}. This request is only for this workplace.
+                </p>
                 <Button asChild>
                   <Link href={`/candidate/employee?employment=${employee.id}&view=availability`}>Submit availability</Link>
                 </Button>
@@ -1116,26 +1017,12 @@ export default async function CandidateEmployeePage({
           {enquiry?.ok ? (
             <RecordEnquiryCard card={enquiry.card} recipientName={enquiry.recipient?.name} />
           ) : wantsEnquiry ? (
-            <RecordEnquiryUnavailable
-              aboutLabel={
-                aboutParam && aboutParam in ENQUIRY_ABOUT_LABEL
-                  ? ENQUIRY_ABOUT_LABEL[aboutParam as keyof typeof ENQUIRY_ABOUT_LABEL]
-                  : undefined
-              }
-            />
+            <RecordEnquiryUnavailable aboutLabel={aboutParam && aboutParam in ENQUIRY_ABOUT_LABEL ? ENQUIRY_ABOUT_LABEL[aboutParam as keyof typeof ENQUIRY_ABOUT_LABEL] : undefined} />
           ) : null}
           {mode === "demo" ? (
-            <TeamSection
-              userId={user.id}
-              orgId={employee.orgId}
-              conversationId={conversationId}
-              preferOpenUserId={enquiry?.ok ? enquiry.preferOpenUserId : undefined}
-            />
+            <TeamSection userId={user.id} orgId={employee.orgId} conversationId={conversationId} preferOpenUserId={enquiry?.ok ? enquiry.preferOpenUserId : undefined} />
           ) : (
-            <EmptyState
-              title="Team messaging coming soon"
-              description="Workplace chat is not wired to production storage yet. Schedule, time, and employment details still load here."
-            />
+            <EmptyState title="Team messaging coming soon" description="Workplace chat is not wired to production storage yet. Schedule, time, and employment details still load here." />
           )}
         </div>
       ) : null}
@@ -1186,10 +1073,7 @@ export default async function CandidateEmployeePage({
                 <span className="font-medium">Start date:</span> {employee.startDate}
               </p>
               <p>
-                <span className="font-medium">Workplaces:</span>{" "}
-                {employee.workplaceIds
-                  .map((id) => orgBrief?.workplaces.find((w) => w.id === id)?.label ?? id)
-                  .join(", ") || "—"}
+                <span className="font-medium">Workplaces:</span> {employee.workplaceIds.map((id) => orgBrief?.workplaces.find((w) => w.id === id)?.label ?? id).join(", ") || "—"}
               </p>
               {employee.endDate ? (
                 <p>
@@ -1231,7 +1115,7 @@ export default async function CandidateEmployeePage({
                     </p>
                     {c.status === "issued" && !employmentEnded ? (
                       <>
-                        <pre className="whitespace-pre-wrap rounded-lg bg-surface-subtle p-3 text-xs">{c.content}</pre>
+                        <pre className="rounded-lg bg-surface-subtle p-3 text-xs whitespace-pre-wrap">{c.content}</pre>
                         <SignContractForm contractId={c.id} />
                       </>
                     ) : null}
@@ -1254,9 +1138,7 @@ export default async function CandidateEmployeePage({
         </>
       ) : null}
 
-      {view === "requests" && employee && beta ? (
-        <EmptyState title="Requests" description="Coming soon." />
-      ) : null}
+      {view === "requests" && employee && beta ? <EmptyState title="Requests" description="Coming soon." /> : null}
 
       {view === "requests" && employee && !beta ? (
         employmentEnded ? (
@@ -1266,9 +1148,7 @@ export default async function CandidateEmployeePage({
             <Card className="mb-4">
               <CardHeader>
                 <CardTitle>Your requests</CardTitle>
-                <p className="text-sm text-muted-foreground">
-                  Same fields as the employer tracker — status, next action, and withdraw where allowed. Decisions still happen on each source record.
-                </p>
+                <p className="text-sm text-muted-foreground">Same fields as the employer tracker — status, next action, and withdraw where allowed. Decisions still happen on each source record.</p>
               </CardHeader>
               <CardContent className="space-y-3">
                 <RequestTrackerList
@@ -1276,12 +1156,8 @@ export default async function CandidateEmployeePage({
                   highlightId={highlight}
                   rows={[
                     ...employee.leave.map((l) => presentLeaveRequest(l, employee, {}, { side: "employee" })),
-                    ...shiftSwapRequests.map((r) =>
-                      presentSwapRequest(r, {}, { side: "employee", employmentId: employee.id }),
-                    ),
-                    ...extraHoursRequests.map((r) =>
-                      presentExtraHoursRequest(r, {}, { side: "employee", employmentId: employee.id }),
-                    ),
+                    ...shiftSwapRequests.map((r) => presentSwapRequest(r, {}, { side: "employee", employmentId: employee.id })),
+                    ...extraHoursRequests.map((r) => presentExtraHoursRequest(r, {}, { side: "employee", employmentId: employee.id })),
                     ...assembleRequestTracker({
                       orgId: employee.orgId,
                       corrections: attendanceCorrections,
@@ -1292,19 +1168,9 @@ export default async function CandidateEmployeePage({
                   actionsById={Object.fromEntries([
                     ...employee.leave
                       .filter((l) => l.status === "pending")
-                      .map(
-                        (l) =>
-                          [
-                            l.id,
-                            <LeaveEmployeeActions key={l.id} leaveId={l.id} startsAt={l.startsAt} endsAt={l.endsAt} note={l.note} />,
-                          ] as const,
-                      ),
-                    ...extraHoursRequests
-                      .filter((r) => r.status === "pending")
-                      .map((r) => [r.id, <ExtraHoursButtons key={r.id} requestId={r.id} status={r.status} />] as const),
-                    ...shiftSwapRequests
-                      .filter((r) => r.status === "requested" || r.status === "accepted")
-                      .map((r) => [r.id, <ScheduleSwapWithdrawButton key={r.id} swapId={r.id} />] as const),
+                      .map((l) => [l.id, <LeaveEmployeeActions key={l.id} leaveId={l.id} startsAt={l.startsAt} endsAt={l.endsAt} note={l.note} />] as const),
+                    ...extraHoursRequests.filter((r) => r.status === "pending").map((r) => [r.id, <ExtraHoursButtons key={r.id} requestId={r.id} status={r.status} />] as const),
+                    ...shiftSwapRequests.filter((r) => r.status === "requested" || r.status === "accepted").map((r) => [r.id, <ScheduleSwapWithdrawButton key={r.id} swapId={r.id} />] as const),
                   ])}
                   emptyTitle="No requests yet"
                   emptyDescription="Leave, swaps, extra hours, and corrections you raise will list here."
@@ -1331,7 +1197,8 @@ export default async function CandidateEmployeePage({
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm text-muted-foreground">
-                  Open shifts at your employer that still need people. Requesting never assigns you — your manager decides, then confirms on the roster. Your other employers&rsquo; shifts are never shown here.
+                  Open shifts at your employer that still need people. Requesting never assigns you — your manager decides, then confirms on the roster. Your other employers&rsquo; shifts are never
+                  shown here.
                 </p>
                 {(() => {
                   const myRequests = extraHoursRequests;
@@ -1360,9 +1227,7 @@ export default async function CandidateEmployeePage({
                       })}
                     </ul>
                   ) : (
-                    <p className="text-sm text-muted-foreground">
-                      {mode === "demo" ? "No open shifts right now." : "Open shifts are not available in production storage yet."}
-                    </p>
+                    <p className="text-sm text-muted-foreground">{mode === "demo" ? "No open shifts right now." : "Open shifts are not available in production storage yet."}</p>
                   );
                 })()}
               </CardContent>
@@ -1381,12 +1246,8 @@ function PunchList({ events, timeZone, empty }: { events: AttendanceEvent[]; tim
       {[...events].reverse().map((event) => (
         <li key={event.id} className="flex flex-wrap gap-2">
           <Badge tone="outline">{event.kind.replaceAll("_", " ")}</Badge>
-          <span className="tabular-nums text-muted-foreground">{fmtShift(event.deviceAt, timeZone)}</span>
-          {event.serverReceivedAt ? (
-            <span className="text-xs text-muted-foreground">saved</span>
-          ) : (
-            <span className="text-xs text-warning-fg">awaiting server</span>
-          )}
+          <span className="text-muted-foreground tabular-nums">{fmtShift(event.deviceAt, timeZone)}</span>
+          {event.serverReceivedAt ? <span className="text-xs text-muted-foreground">saved</span> : <span className="text-xs text-warning-fg">awaiting server</span>}
         </li>
       ))}
     </ul>
