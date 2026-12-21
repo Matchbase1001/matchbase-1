@@ -6,7 +6,7 @@ import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { employmentsMatching } from "@/server/auth/employee";
 import { dataMode, getWorkforceRepo } from "@/server/db";
 import { StorageError } from "@/server/db/errors";
-import { db } from "@/server/demo/store";
+import { commit, db } from "@/server/demo/store";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { wf } from "@/server/services/workforce";
 
@@ -111,6 +111,20 @@ async function claimImportedEmployments(sb: Awaited<ReturnType<typeof userClient
  */
 export async function listEmploymentsForUser(userId: string, opts?: { orgId?: string; candidateId?: string }): Promise<Employee[]> {
   if (dataMode() === "demo") {
+    // Same rule as live: imported records link to the account with the same email.
+    const email = db()
+      .users.find((u) => u.id === userId)
+      ?.email?.trim()
+      .toLowerCase();
+    let linked = false;
+    for (const e of wf(db()).employees ?? []) {
+      if (email && e.claimByEmail && !e.userId && e.email.trim().toLowerCase() === email) {
+        e.userId = userId;
+        e.claimByEmail = false;
+        linked = true;
+      }
+    }
+    if (linked) commit();
     const all = employmentsMatching(wf(db()).employees ?? [], userId, opts?.candidateId);
     return opts?.orgId ? all.filter((e) => e.orgId === opts.orgId) : all;
   }
