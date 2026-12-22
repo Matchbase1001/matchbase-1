@@ -16,7 +16,7 @@ export function ForgotPasswordForm({ site }: { site: Site }) {
         <p className="text-sm text-muted-foreground">
           {state.sent.demoPath
             ? "Email is not configured, so this link was not emailed. Use it to choose a new password, then sign in."
-            : `If an account uses ${state.sent.email}, we sent a reset link. Open it to create a new password.`}
+            : `If an account uses ${state.sent.email}, we sent a reset link. Open the Matchbase email to create a new password.`}
         </p>
         {state.sent.demoPath ? (
           <p className="text-sm">

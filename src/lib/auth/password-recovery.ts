@@ -43,3 +43,11 @@ export function passwordResetRedirectTo(site: RecoverySite, headerList: { get(na
   const origin = (host ? allowedResetOrigin(host, headerList.get("x-forwarded-proto")) : null) ?? fallbackOrigin.replace(/\/$/, "");
   return `${origin}/auth/recovery?site=${site}`;
 }
+
+/** Direct Matchbase recovery link. The token hash is single-use and is never logged. */
+export function passwordResetEmailHref(site: RecoverySite, headerList: { get(name: string): string | null }, fallbackOrigin: string, tokenHash: string): string {
+  const url = new URL(passwordResetRedirectTo(site, headerList, fallbackOrigin));
+  url.searchParams.set("token_hash", tokenHash);
+  url.searchParams.set("type", "recovery");
+  return url.toString();
+}

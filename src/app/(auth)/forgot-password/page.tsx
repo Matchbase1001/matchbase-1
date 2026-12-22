@@ -11,7 +11,7 @@ export default function ForgotPasswordPage() {
     <Card className="w-full max-w-md">
       <CardHeader>
         <CardTitle className="text-xl">Reset your password</CardTitle>
-        <CardDescription>Enter the email on your account. We&apos;ll prepare a link so you can choose a new password.</CardDescription>
+        <CardDescription>Enter the email on your account. We&apos;ll email a link so you can choose a new password.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <ForgotPasswordForm site="seeker" />

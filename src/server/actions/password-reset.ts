@@ -10,10 +10,11 @@ import { endSession } from "@/server/auth/session";
 import { signupCodeDeliveryAvailable } from "@/server/auth/signup-code";
 import { commit, db } from "@/server/demo/store";
 import { brand } from "@/config/brand";
-import { passwordResetRedirectTo } from "@/lib/auth/password-recovery";
+import { passwordResetEmailHref, passwordResetRedirectTo } from "@/lib/auth/password-recovery";
 import { dataMode } from "@/server/db/mode";
-import { userClient } from "@/server/supabase/clients";
+import { serviceClient, userClient } from "@/server/supabase/clients";
 import { audit } from "@/server/services/audit";
+import { passwordResetEmailReady, sendPasswordResetEmail } from "@/server/services/password-reset-email";
 import { rateLimit } from "@/server/util/rate-limit";
 
 export type ResetRequestState =
@@ -58,9 +59,38 @@ export async function requestPasswordReset(_prev: ResetRequestState, form: FormD
   }
 
   if (live) {
-    // Supabase Auth emails the reset link. The answer is the same whether or not the account exists.
+    // The answer stays the same whether or not the account exists.
+    if (passwordResetEmailReady().ok) {
+      const generated = await serviceClient().auth.admin.generateLink({
+        type: "recovery",
+        email,
+        options: { redirectTo: passwordResetRedirectTo(site, headerList, brand.siteUrl) },
+      });
+      if (generated.error) {
+        if (generated.error.status !== 404 && !/user not found/i.test(generated.error.message)) {
+          console.error("[password-reset] recovery link failed", generated.error.message);
+          return { error: "We couldn't send the reset email. Please try again in a moment." };
+        }
+        return { sent: { email } };
+      }
+      const tokenHash = generated.data.properties?.hashed_token;
+      if (!tokenHash) {
+        console.error("[password-reset] recovery link missing token");
+        return { error: "We couldn't send the reset email. Please try again in a moment." };
+      }
+      const delivered = await sendPasswordResetEmail(email, passwordResetEmailHref(site, headerList, brand.siteUrl, tokenHash));
+      if (!delivered.ok) return { error: delivered.error };
+      return { sent: { email } };
+    }
+
     const { error } = await (await userClient()).auth.resetPasswordForEmail(email, { redirectTo: passwordResetRedirectTo(site, headerList, brand.siteUrl) });
-    if (error && error.status !== 404) console.error("[password-reset] Supabase reset email failed", error.message);
+    if (error && error.status !== 404) {
+      console.error("[password-reset] Supabase reset email failed", error.message);
+      if (error.status === 429 || /rate limit/i.test(error.message)) {
+        return { error: "Too many reset emails were sent just now. Please wait a few minutes and try again." };
+      }
+      return { error: "We couldn't send the reset email. Please try again in a moment." };
+    }
     return { sent: { email } };
   }
   const user = db().users.find((u) => u.email.toLowerCase() === email);
