@@ -8,6 +8,7 @@ import { addRoleSkillsToProfile, mergeExperience } from "@/lib/profile/experienc
 import { isCoverPreset } from "@/lib/profile/covers";
 import { AUSTRALIAN_REGIONS } from "@/lib/jobs/details";
 import { requireCandidate } from "@/server/auth/session";
+import { isBetaMode } from "@/server/beta/mode";
 import { dataMode } from "@/server/db/mode";
 import { getHiringRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
@@ -547,6 +548,7 @@ export type PreferencesInput = z.input<typeof preferencesSchema>;
 
 export async function updatePreferences(input: PreferencesInput): Promise<ActionResult> {
   return run(async () => {
+    if (await isBetaMode()) throw new UserFacingError("Preferences are coming soon.");
     const { candidate } = await requireCandidate();
     const parsed = preferencesSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your preferences.");

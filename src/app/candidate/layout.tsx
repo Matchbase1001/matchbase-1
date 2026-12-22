@@ -19,7 +19,7 @@ import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queri
 import { listConversations } from "@/server/services/chat";
 import { availabilityCompletion, profileCompletion } from "@/lib/beta/completion";
 import { accountVerificationTone, type AccountVerificationTone } from "@/lib/profile/verification-centre";
-import { betaNotificationVisible, isBetaMode, syncBetaReminders, verifyHrefBlocked } from "@/server/beta/mode";
+import { betaNotificationVisible, isBetaMode, preferencesHrefBlocked, syncBetaReminders, verifyHrefBlocked } from "@/server/beta/mode";
 import { hasPremium } from "@/server/premium/access";
 import { perfLog, perfStart } from "@/server/perf-log";
 
@@ -70,7 +70,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     const allNotifications = state.notifications.filter((n) => n.userId === user.id && betaNotificationVisible(n.sourceKey, beta));
     notifications = allNotifications
       .slice(0, 20)
-      .map((n) => ({ id: n.id, title: n.title, body: n.body, href: verifyHrefBlocked(n.href, beta) ? undefined : n.href, createdAt: n.createdAt, read: !!n.readAt }));
+      .map((n) => ({ id: n.id, title: n.title, body: n.body, href: verifyHrefBlocked(n.href, beta) || preferencesHrefBlocked(n.href, beta) ? undefined : n.href, createdAt: n.createdAt, read: !!n.readAt }));
     const unreadBySection = allNotifications.reduce(
       (acc, n) => {
         if (n.readAt) return acc;
@@ -124,7 +124,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     }
     notifications = allNotifications
       .slice(0, 20)
-      .map((n) => ({ id: n.id, title: n.title, body: n.body, href: verifyHrefBlocked(n.href, beta) ? undefined : n.href, createdAt: n.createdAt, read: !!n.readAt }));
+      .map((n) => ({ id: n.id, title: n.title, body: n.body, href: verifyHrefBlocked(n.href, beta) || preferencesHrefBlocked(n.href, beta) ? undefined : n.href, createdAt: n.createdAt, read: !!n.readAt }));
     const unreadBySection = allNotifications.reduce(
       (acc, n) => {
         if (n.readAt) return acc;

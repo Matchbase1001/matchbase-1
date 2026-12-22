@@ -32,6 +32,7 @@ export function CandidateProfileView({
   availabilityHref,
   preferencesHref,
   hideVerify,
+  hidePreferences,
 }: {
   candidate: Pick<
     Candidate,
@@ -70,6 +71,8 @@ export function CandidateProfileView({
   preferencesHref?: string;
   /** Private beta removes every way into candidate verification. */
   hideVerify?: boolean;
+  /** Private beta keeps Preferences visible and unavailable. */
+  hidePreferences?: boolean;
 }) {
   const audience: Audience = editable ? "owner" : discoverable ? "discoverable" : "applicant";
   const name = audience === "discoverable" ? alias || "Candidate" : candidate.fullName;
@@ -181,7 +184,12 @@ export function CandidateProfileView({
           <section className="rounded-xl bg-surface-subtle p-4">
             <h3 className="text-sm font-semibold">Career preferences</h3>
             <PreferenceSummary preferences={candidate.preferences} />
-            {editable && preferencesHref ? (
+            {editable && hidePreferences ? (
+              <p className="mt-3 inline-flex cursor-not-allowed items-center gap-1.5 text-sm font-medium text-muted-foreground/45">
+                Preferences
+                <span className="text-[10px] font-medium">Coming soon</span>
+              </p>
+            ) : editable && preferencesHref ? (
               <Link href={preferencesHref} className="mt-3 inline-block text-sm text-primary hover:underline">
                 Edit preferences
               </Link>

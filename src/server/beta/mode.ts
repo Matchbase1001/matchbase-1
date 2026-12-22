@@ -113,3 +113,9 @@ export function verifyHrefBlocked(href: string | undefined, beta: boolean): bool
   if (!beta || !href) return false;
   return href === "/candidate/verify" || href.startsWith("/candidate/verify/");
 }
+
+/** Preferences stay in the product, but private beta does not let anyone open them. */
+export function preferencesHrefBlocked(href: string | undefined, beta: boolean): boolean {
+  if (!beta || !href) return false;
+  return href === "/candidate/preferences" || href.startsWith("/candidate/preferences/");
+}

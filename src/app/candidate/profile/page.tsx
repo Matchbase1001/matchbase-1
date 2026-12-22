@@ -10,6 +10,7 @@ export const metadata: Metadata = { title: "Profile" };
 /** Profile has its own real destination (under Me) — it is not embedded in Today. */
 export default async function ProfilePage() {
   const { candidate } = await requireCandidate();
+  const beta = await isBetaMode();
   return (
     <>
       <MeSectionSubnav className="lg:hidden" />
@@ -18,7 +19,8 @@ export default async function ProfilePage() {
         email={candidate.email}
         photoUrl={candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
         coverImageUrl={candidate.cover?.kind === "upload" ? `/candidate/profile/cover?v=${encodeURIComponent(candidate.cover.uploadedAt)}` : undefined}
-        hideVerify={await isBetaMode()}
+        hideVerify={beta}
+        hidePreferences={beta}
         editable
         availabilityHref="/candidate/availability"
         preferencesHref="/candidate/preferences"

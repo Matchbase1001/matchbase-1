@@ -393,7 +393,7 @@ export function CandidateSidebar({
         )}
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Me</p>
         <ul className="space-y-0.5">
-          {ME_VIEWS.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href, i.href === "/candidate/profile" ? badges.profile : i.href === "/candidate/availability" ? badges.availability : undefined, betaMode && i.href === "/candidate/verify"))}
+          {ME_VIEWS.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href, i.href === "/candidate/profile" ? badges.profile : i.href === "/candidate/availability" ? badges.availability : undefined, betaMode && (i.href === "/candidate/verify" || i.href === "/candidate/preferences")))}
         </ul>
       </nav>
       <div className="space-y-1 border-t border-sidebar-border p-2.5">
