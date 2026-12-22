@@ -1,22 +1,29 @@
 import type { DemoPersonaId, DemoPersonasResponse } from "@contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Briefcase, Building, FlaskConical, UserRound, Users } from "lucide-react-native";
-import { useRef, useState } from "react";
+import * as AppleAuthentication from "expo-apple-authentication";
+import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { api, ApiError, errorMessage } from "@/api/client";
 import { API_BASE_URL } from "@/api/config";
 import { useAuth } from "@/auth/auth-provider";
+import { appleSignInAvailable, openWebsitePage, SignInCancelled, signInOnWebsite, signInWithApple, type SignInTab } from "@/auth/sign-in-methods";
 import { Logo } from "@/components/brand/logo";
-import { Badge, Banner, Button, ListRow, Screen, Section, Text, TextField, VStack } from "@/components/ui";
+import { Badge, Banner, Button, ListRow, Screen, Section, SegmentedControl, Text, TextField, VStack } from "@/components/ui";
 import { haptic } from "@/lib/haptics";
 import { space, useTheme } from "@/theme";
 
 const PERSONA_ICON: Record<DemoPersonaId, typeof UserRound> = { owner: Building, recruiter: Users, hiring_manager: Briefcase, candidate: UserRound };
 
 export default function SignIn() {
-  const { colors } = useTheme();
-  const { state, signIn, demoSignIn } = useAuth();
+  const { colors, scheme } = useTheme();
+  const { state, signIn, adoptSession, demoSignIn } = useAuth();
+  const [tab, setTab] = useState<SignInTab>("candidate");
+  const [appleReady, setAppleReady] = useState(false);
+  useEffect(() => {
+    void appleSignInAvailable().then(setAppleReady);
+  }, []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +44,7 @@ export default function SignIn() {
       await fn();
       haptic.success();
     } catch (err) {
+      if (err instanceof SignInCancelled) return;
       haptic.error();
       setError(errorMessage(err));
     } finally {
@@ -53,12 +61,25 @@ export default function SignIn() {
           <View style={styles.hero}>
             <Logo size={28} />
             <Text variant="title2" center accessibilityRole="header">
-              Sign in
+              {tab === "candidate" ? "Sign in" : "Employer sign in"}
             </Text>
             <Text variant="subhead" color="muted" center>
-              Hiring decisions with the evidence behind them, for candidates and employers.
+              {tab === "candidate" ? "Find work, apply and clock in to your shifts." : "Hire, manage your team and approve hours."}
             </Text>
           </View>
+
+          <SegmentedControl
+            accessibilityLabel="Account type"
+            value={tab}
+            onChange={(v) => {
+              setTab(v);
+              setError(null);
+            }}
+            segments={[
+              { value: "candidate", label: "Job seeker · Staff" },
+              { value: "employer", label: "Employer" },
+            ]}
+          />
 
           {notice ? <Banner tone="warning" body={notice} /> : null}
           {error ? <Banner tone="danger" title="Couldn't sign in" body={error} /> : null}
@@ -84,10 +105,68 @@ export default function SignIn() {
               autoComplete="current-password"
               textContentType="password"
               returnKeyType="go"
-              onSubmitEditing={() => email && password && run("password", () => signIn(email.trim(), password))}
+              onSubmitEditing={() => email && password && run("password", () => signIn(email.trim(), password, tab))}
             />
-            <Button label="Sign in" loading={busy === "password"} disabled={!email || !password || !!busy} onPress={() => run("password", () => signIn(email.trim(), password))} />
+            <Button label="Sign in" loading={busy === "password"} disabled={!email || !password || !!busy} onPress={() => run("password", () => signIn(email.trim(), password, tab))} />
+            <Text variant="footnote" color="primary" center onPress={() => void openWebsitePage("/forgot-password")} accessibilityRole="link">
+              Forgot password?
+            </Text>
           </VStack>
+
+          <View style={styles.divider}>
+            <View style={[styles.rule, { backgroundColor: colors.border }]} />
+            <Text variant="footnote" color="muted">
+              or
+            </Text>
+            <View style={[styles.rule, { backgroundColor: colors.border }]} />
+          </View>
+
+          <VStack gap={space.sm}>
+            {appleReady ? (
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={scheme === "dark" ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                cornerRadius={12}
+                style={styles.apple}
+                onPress={() => !busy && run("apple", async () => adoptSession(await signInWithApple(tab), tab))}
+              />
+            ) : null}
+            <Button
+              label="Continue with Google"
+              variant="secondary"
+              loading={busy === "google"}
+              disabled={!!busy}
+              onPress={() => run("google", async () => adoptSession(await signInOnWebsite("google", tab), tab))}
+            />
+          </VStack>
+
+          {tab === "candidate" ? (
+            <VStack gap={space.xs}>
+              <Button
+                label="Create an account"
+                variant="plain"
+                loading={busy === "signup"}
+                disabled={!!busy}
+                onPress={() => run("signup", async () => adoptSession(await signInOnWebsite("signup", "candidate"), "candidate"))}
+              />
+            </VStack>
+          ) : (
+            <Text variant="footnote" color="muted" center>
+              Employer accounts are set up by invitation. Sign in with the email your team invited, or ask your Matchbase administrator.
+            </Text>
+          )}
+
+          <Text variant="caption" color="muted" center>
+            By continuing you agree to the{" "}
+            <Text variant="caption" color="primary" onPress={() => void openWebsitePage("/terms")}>
+              Terms
+            </Text>{" "}
+            and{" "}
+            <Text variant="caption" color="primary" onPress={() => void openWebsitePage("/privacy")}>
+              Privacy Policy
+            </Text>
+            .
+          </Text>
 
           {personas.data ? (
             <Section title="Try a demo persona" footer={personas.data.notice}>
@@ -108,9 +187,11 @@ export default function SignIn() {
             <Banner tone="neutral" title="Demo personas unavailable" body={errorMessage(personas.error)} />
           ) : null}
 
-          <Text variant="footnote" color="muted" center>
-            Server: {API_BASE_URL}
-          </Text>
+          {__DEV__ ? (
+            <Text variant="footnote" color="muted" center>
+              Server: {API_BASE_URL}
+            </Text>
+          ) : null}
         </Screen>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -119,4 +200,7 @@ export default function SignIn() {
 
 const styles = StyleSheet.create({
   hero: { alignItems: "center", gap: space.sm, paddingTop: space.xxl, paddingBottom: space.sm },
+  divider: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  rule: { flex: 1, height: StyleSheet.hairlineWidth },
+  apple: { width: "100%", height: 50 },
 });

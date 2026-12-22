@@ -13,7 +13,8 @@ export function LogoMark({ height = 28 }: { height?: number }) {
   const maskId = `mb-overlap-${useId().replace(/:/g, "")}`;
   return (
     <View aria-hidden>
-      <Svg width={(height * 48) / 40} height={height} viewBox="0 0 48 40">
+      {/* A little room above and below: the heads sit right at the top edge and were clipped. */}
+      <Svg width={(height * 48) / 42} height={height} viewBox="0 -1 48 42">
         <Mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="40">
           <Path d={RIGHT_FIGURE} {...STROKE} stroke="#FFFFFF" />
         </Mask>
@@ -31,7 +32,8 @@ export function LogoMark({ height = 28 }: { height?: number }) {
 export function Wordmark({ size = 22 }: { size?: number }) {
   const { colors } = useTheme();
   return (
-    <Text style={{ fontSize: size, lineHeight: size * 1.15, fontWeight: "700", letterSpacing: -0.4 }} maxFontSizeMultiplier={1.3}>
+    // Line height below ~1.3× clips the tops of t, h and b on iOS.
+    <Text style={{ fontSize: size, lineHeight: Math.ceil(size * 1.35), paddingTop: 1, fontWeight: "700", letterSpacing: -0.4 }} maxFontSizeMultiplier={1.3}>
       <Text style={{ fontSize: size, fontWeight: "700", color: colors.wordmarkLead }}>match</Text>
       <Text style={{ fontSize: size, fontWeight: "700", color: colors.wordmarkAccent }}>base</Text>
     </Text>

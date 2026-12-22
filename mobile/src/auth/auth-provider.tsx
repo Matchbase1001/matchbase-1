@@ -12,7 +12,10 @@ type AuthState =
 
 interface AuthContextValue {
   state: AuthState;
-  signIn: (email: string, password: string) => Promise<void>;
+  /** `mode` is the tab the person signed in from; used when the account has both. */
+  signIn: (email: string, password: string, mode?: AppMode) => Promise<void>;
+  /** A session from Google, Apple or website sign-up. */
+  adoptSession: (session: SessionResponse, mode?: AppMode) => Promise<void>;
   demoSignIn: (persona: DemoPersonaId) => Promise<void>;
   signOut: () => Promise<void>;
   switchOrg: (orgId: string) => Promise<void>;
@@ -110,7 +113,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [attempt, clearSession]);
 
   const adopt = useCallback(
-    async (session: SessionResponse, orgId?: string) => {
+    async (session: SessionResponse, orgId?: string, preferred?: AppMode) => {
+      if (preferred) {
+        modeRef.current = preferred;
+        void setItem(KEYS.mode, preferred);
+      }
       const next: ClientSession = { token: session.token, refreshToken: session.refreshToken, expiresAt: session.expiresAt, orgId: orgId ?? session.me.activeOrg?.orgId };
       const chosen = pickMode(session.me, modeRef.current);
       if (!chosen) {
@@ -130,8 +137,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       state,
-      async signIn(email, password) {
-        await adopt(await api.post<SessionResponse>("/auth/login", { email, password }));
+      async signIn(email, password, mode) {
+        await adopt(await api.post<SessionResponse>("/auth/login", { email, password }), undefined, mode);
+      },
+      async adoptSession(session, mode) {
+        await adopt(session, undefined, mode);
       },
       async demoSignIn(persona) {
         await adopt(await api.post<SessionResponse>("/auth/demo-login", { persona }));

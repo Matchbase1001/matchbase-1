@@ -12,6 +12,10 @@ import { dataMode, getNotificationsRepo } from "@/server/db";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
 import { serviceClient } from "@/server/supabase/clients";
+import { openHandoffCode } from "@/server/auth/mobile-handoff";
+import { bootstrapSupabaseAccount } from "@/server/auth/account-bootstrap";
+import { sharedRateLimit } from "@/server/util/shared-rate-limit";
+import { createHash } from "node:crypto";
 import { rateLimit } from "@/server/util/rate-limit";
 import { ApiError, notFound, parseBody, parseQuery } from "../http";
 import { route, type ApiContext } from "../router";
@@ -115,6 +119,69 @@ async function refresh(c: ApiContext): Promise<SessionResponse> {
   if (error || !data.session) throw new ApiError(401, "unauthenticated", "Your session has ended. Sign in again.");
   const s = data.session;
   return { token: s.access_token, refreshToken: s.refresh_token, expiresAt: new Date((s.expires_at ?? 0) * 1000).toISOString(), me: await meFor(s.access_token) };
+}
+
+function sessionFrom(s: { access_token: string; refresh_token: string; expires_at?: number }) {
+  return { token: s.access_token, refreshToken: s.refresh_token, expiresAt: new Date((s.expires_at ?? 0) * 1000).toISOString() };
+}
+
+const exchangeSchema = z.object({ code: z.string().min(20).max(8192), verifier: z.string().min(43).max(128) });
+
+/**
+ * Finishes a sign-in the app started on the website (Google, or creating an
+ * account): swaps the one-time code from matchbase://auth for a session.
+ */
+async function mobileExchange(c: ApiContext): Promise<SessionResponse> {
+  const { code, verifier } = await parseBody(c.req, exchangeSchema);
+  const perIp = rateLimit(`api-handoff-ip:${c.ip}`, 30, 10 * 60_000);
+  if (!perIp.ok) throw tooMany(perIp.retryAfterMs);
+  const opened = openHandoffCode(code, verifier);
+  const failed = new ApiError(401, "unauthenticated", "That sign-in link has expired. Please try again.");
+  if (!opened.ok) throw failed;
+  // Each code works once, across every server copy.
+  const once = createHash("sha256").update(code).digest("base64url");
+  if (!(await sharedRateLimit(`mobile-handoff:${once}`, 1, 10 * 60_000))) throw failed;
+  const session = { token: opened.session.accessToken, refreshToken: opened.session.refreshToken, expiresAt: opened.session.expiresAt };
+  return { ...session, me: await meFor(session.token) };
+}
+
+const appleSchema = z.object({
+  identityToken: z.string().min(20).max(8192),
+  /** The raw nonce; Apple's token carries its SHA-256. */
+  nonce: z.string().min(16).max(128),
+  /** Apple only shares the name on the very first sign-in. */
+  givenName: z.string().trim().max(80).optional(),
+  familyName: z.string().trim().max(80).optional(),
+  tab: z.enum(["candidate", "employer"]).default("candidate"),
+});
+
+/**
+ * Sign in with Apple from the iPhone app. Existing accounts sign straight in.
+ * A first-time job seeker gets the same Matchbase account the website creates
+ * after a Google or Apple sign-in. Employer accounts are set up by invitation,
+ * so the Employer tab never creates one.
+ */
+async function appleSignIn(c: ApiContext): Promise<SessionResponse> {
+  if (!live()) throw new ApiError(400, "bad_request", "Sign in with Apple works on the live site only.");
+  const body = await parseBody(c.req, appleSchema);
+  const perIp = rateLimit(`api-apple-ip:${c.ip}`, 30, 10 * 60_000);
+  if (!perIp.ok) throw tooMany(perIp.retryAfterMs);
+  const { data, error } = await authClient().auth.signInWithIdToken({ provider: "apple", token: body.identityToken, nonce: body.nonce });
+  if (error || !data.session || !data.user) throw new ApiError(401, "unauthenticated", "Apple sign-in didn't go through. Please try again.");
+  const session = sessionFrom(data.session);
+  let me = await meFor(session.token);
+  if (me.modes.length === 0) {
+    if (body.tab === "employer") {
+      throw new ApiError(403, "forbidden", "There's no employer account for this Apple ID. Employer accounts are set up by invitation. Sign in with the email your team invited, or use the Job seeker · Staff tab.");
+    }
+    const email = data.user.email?.trim().toLowerCase();
+    if (!email) throw new ApiError(400, "bad_request", "Apple didn't share an email address, so an account can't be created. Please share your email (or the private relay) and try again.");
+    const name = [body.givenName, body.familyName].filter(Boolean).join(" ").trim() || email.split("@")[0];
+    const subject = String((data.user.identities ?? []).find((i) => i.provider === "apple")?.id ?? data.user.id);
+    await bootstrapSupabaseAccount({ accountType: "candidate", name, email, existingAuthUserId: data.user.id, identity: { provider: "apple", subject } });
+    me = await meFor(session.token);
+  }
+  return { ...session, me };
 }
 
 const PERSONA_INFO: Record<DemoPersonaId, Omit<DemoPersona, "id"> & { userId: string; orgId?: string }> = {
@@ -236,6 +303,8 @@ async function readAllNotifications(): Promise<OkResponse> {
 export const authRoutes = [
   route("POST", "/auth/login", login, { public: true }),
   route("POST", "/auth/refresh", refresh, { public: true }),
+  route("POST", "/auth/mobile-exchange", mobileExchange, { public: true }),
+  route("POST", "/auth/apple", appleSignIn, { public: true }),
   route("GET", "/auth/demo-personas", demoPersonas, { public: true }),
   route("POST", "/auth/demo-login", demoLogin, { public: true }),
   route("POST", "/auth/logout", logout),
