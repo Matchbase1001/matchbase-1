@@ -146,8 +146,8 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
       : new Map<string, string | undefined>();
 
   return (
-    <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_1.2fr]">
-      <Card className="h-fit">
+    <div className={demoMode ? "grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_1.2fr]" : "w-full max-w-md"}>
+      <Card className="h-fit w-full">
         <CardHeader>
           <CardTitle className="text-xl">{employer ? "Employer sign in" : "Sign in"}</CardTitle>
           <CardDescription>{employer ? "Welcome back. Sign in to manage your jobs and team." : "Welcome back. Sign in to find work and manage your applications."}</CardDescription>
