@@ -20,8 +20,9 @@ step "1/5  Installing the app's packages (first time takes a few minutes)"
 npm ci --no-audit --no-fund
 
 step "2/5  Expo sign-in"
-if ! $EAS whoami >/dev/null 2>&1; then
-  $EAS login
+echo "Checking whether you're already signed in (the first time also downloads Expo's tool)…"
+if ! $EAS whoami; then
+  $EAS login --browser
 fi
 echo "Signed in to Expo as: $($EAS whoami)"
 
