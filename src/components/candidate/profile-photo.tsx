@@ -4,7 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { PROFILE_PHOTO_ACCEPT, profilePhotoSelectionError, profilePhotoUploadError } from "@/lib/profile-photo";
+import { PROFILE_PHOTO_ACCEPT, preparePhotoForUpload, profilePhotoUploadError } from "@/lib/profile-photo";
 import { removeProfilePhoto, uploadProfilePhoto } from "@/server/actions/candidate";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,11 +23,12 @@ export function ProfilePhotoUpload({ name, uploadedAt }: { name: string; uploade
       setRemoving(false);
       const file = formData.get("photo");
       if (file instanceof File) {
-        const problem = profilePhotoSelectionError(file);
-        if (problem) {
-          toast.error(problem);
+        const prepared = await preparePhotoForUpload(file);
+        if ("error" in prepared) {
+          toast.error(prepared.error);
           return;
         }
+        formData.set("photo", prepared.file);
       }
       try {
         const res = await uploadProfilePhoto(formData);

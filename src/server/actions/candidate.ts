@@ -293,7 +293,7 @@ const qualificationDocumentSchema = z.object({
     .number()
     .int()
     .positive()
-    .max(5 * 1024 * 1024),
+    .max(4 * 1024 * 1024),
   uploadedAt: z.string().min(10).max(40),
 });
 

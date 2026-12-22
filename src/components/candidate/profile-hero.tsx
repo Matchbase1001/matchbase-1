@@ -9,7 +9,7 @@ import { InlineProfileField, ProfilePhotoButton } from "@/components/candidate/p
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
 import { COVER_PRESETS } from "@/lib/profile/covers";
-import { PROFILE_PHOTO_ACCEPT, profilePhotoSelectionError, profilePhotoUploadError } from "@/lib/profile-photo";
+import { PROFILE_PHOTO_ACCEPT, preparePhotoForUpload, profilePhotoUploadError } from "@/lib/profile-photo";
 import { removeProfileCover, setProfileCover, uploadProfileCover } from "@/server/actions/candidate";
 import type { CoverPresetId } from "@/lib/domain/types";
 
@@ -144,14 +144,14 @@ function CoverPicker({ selected, uploaded, onClose }: { selected?: CoverPresetId
 
   const upload = (file: File | undefined) => {
     if (!file) return;
-    const problem = profilePhotoSelectionError(file);
-    if (problem) {
-      toast.error(problem);
-      return;
-    }
-    const body = new FormData();
-    body.set("cover", file);
     start(async () => {
+      const prepared = await preparePhotoForUpload(file);
+      if ("error" in prepared) {
+        toast.error(prepared.error);
+        return;
+      }
+      const body = new FormData();
+      body.set("cover", prepared.file);
       try {
         const res = await uploadProfileCover(body);
         if (!res.ok) {

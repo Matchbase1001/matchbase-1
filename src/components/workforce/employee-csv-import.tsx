@@ -97,8 +97,8 @@ function EmployeeCsvImportSheet({ open, onOpenChange }: { open: boolean; onOpenC
             onChange={async (e) => {
               const f = e.target.files?.[0];
               if (!f) return;
-              if (f.size > 5 * 1024 * 1024) {
-                toast.error("Files must be 5 MB or smaller.");
+              if (f.size > 4 * 1024 * 1024) {
+                toast.error("Files must be 4 MB or smaller.");
                 return;
               }
               load(f.name, await f.text());

@@ -18,6 +18,7 @@ import { StorageError } from "@/server/db/errors";
 import { DEMO_STATE_VERSION, type DemoState } from "@/server/demo/state";
 import { serviceClient } from "@/server/supabase/clients";
 import { livePayrollAls, livePayrollStore, markLivePayrollState } from "@/server/payroll/live-als";
+import { allPages } from "@/server/db/paging";
 
 export { isLivePayrollWorkspace, livePayrollStore, markLivePayrollDirty } from "@/server/payroll/live-als";
 
@@ -343,7 +344,9 @@ function invitationFromRow(row: Record<string, unknown>): EmploymentInvitation {
 }
 
 async function selectOrg(table: string, orgId: string) {
-  const { data, error } = await serviceClient().from(table).select("*").eq("org_id", orgId);
+  // Paged: 300 staff build well past 1,000 timesheets and payslips, and the
+  // Data API stops at 1,000 rows without saying so.
+  const { data, error } = await allPages(serviceClient().from(table).select("*").eq("org_id", orgId));
   if (error) {
     if (/does not exist|schema cache/i.test(error.message)) return [];
     throw new StorageError(`Could not load ${table}: ${error.message}`, "unavailable", { cause: error });

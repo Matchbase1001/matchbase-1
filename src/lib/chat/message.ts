@@ -13,8 +13,10 @@ export const COMPOSER_EMOJIS = [
 
 export const MAX_MESSAGE_CHARS = 2000;
 export const MAX_CHAT_FILES = 4;
-export const MAX_CHAT_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_CHAT_FILE_BYTES = 4 * 1024 * 1024; // under the host's 4.5 MB request limit
 export const MAX_CHAT_PHOTO_BYTES = 8 * 1024 * 1024;
+/** All attachments in one message together: one request, under the host's 4.5 MB limit. */
+export const MAX_CHAT_MESSAGE_BYTES = 4 * 1024 * 1024;
 
 export interface ChatReaction {
   userId: string;
@@ -143,7 +145,7 @@ export function everyoneElseReadAt(memberIds: string[], lastReadBy: Record<strin
 export function chatFileSelectionError(file: File, kind: "image" | "file"): string | null {
   if (file.size <= 0) return kind === "image" ? "Choose a photo to upload." : "Choose a file to upload.";
   const max = kind === "image" ? MAX_CHAT_PHOTO_BYTES : MAX_CHAT_FILE_BYTES;
-  if (file.size > max) return kind === "image" ? "Photos must be 8 MB or smaller." : "Files must be 5 MB or smaller.";
+  if (file.size > max) return kind === "image" ? "Photos must be 8 MB or smaller." : "Files must be 4 MB or smaller.";
   return null;
 }
 

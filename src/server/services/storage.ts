@@ -6,7 +6,8 @@ import { MAX_PHOTO_BYTES } from "@/lib/profile-photo";
 import { dataMode } from "@/server/db/mode";
 import { newId } from "@/server/util/ids";
 
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+/** Under the host's 4.5 MB request limit, with room for the rest of the form. */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 export { MAX_PHOTO_BYTES };
 
 const ALLOWED = {
@@ -27,7 +28,7 @@ function root() {
  */
 export async function storeDocument(file: File, scope: { orgId: string }): Promise<{ storageKey: string; mimeType: string; sizeBytes: number; fileName: string }> {
   if (file.size === 0) throw new UploadError("The uploaded file is empty.");
-  if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("Files must be 5 MB or smaller.");
+  if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("Files must be 4 MB or smaller.");
   const spec = ALLOWED[file.type as keyof typeof ALLOWED];
   if (!spec) throw new UploadError("Upload a PDF or DOCX file.");
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -262,7 +263,7 @@ export type QualificationFile = { storageKey: string; mimeType: "application/pdf
 export async function storeQualificationEvidence(file: File, ownerId: string): Promise<QualificationFile> {
   if (!/^[\w-]+$/.test(ownerId)) throw new UploadError("That upload could not be stored.");
   if (file.size === 0) throw new UploadError("The uploaded file is empty.");
-  if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("Files must be 5 MB or smaller.");
+  if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("Files must be 4 MB or smaller.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   let ext: "pdf" | "jpg" | "png" | "webp";
   let mimeType: QualificationFile["mimeType"];
@@ -354,7 +355,7 @@ export async function storeChatUpload(
     return { ...stored, fileName: safeUploadName(file.name, `photo.${ext}`), kind: "image" };
   }
   if (file.size === 0) throw new UploadError("The uploaded file is empty.");
-  if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("Files must be 5 MB or smaller.");
+  if (file.size > MAX_UPLOAD_BYTES) throw new UploadError("Files must be 4 MB or smaller.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   let ext: "pdf" | "docx" | "txt" | "csv";
   let mimeType: string;

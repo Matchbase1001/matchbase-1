@@ -19,6 +19,7 @@ import {
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { StorageError } from "./errors";
 import type { HiringRepo } from "./hiring-repo";
+import { allPages, mapLimit } from "./paging";
 
 function mapUnavailable(err: { message?: string; code?: string } | null, action: string): never {
   throw new StorageError(`Supabase ${action} failed: ${err?.message ?? "unknown error"}`, "unavailable", { cause: err });
@@ -45,7 +46,8 @@ async function client(): Promise<SupabaseClient> {
 }
 
 const IN_CHUNK = 80;
-const PAGE = 1000;
+/** How many chunked reads run at once. Keeps a big page fast without crowding the database. */
+const CHUNK_CONCURRENCY = 6;
 
 function chunkIds(ids: string[], size = IN_CHUNK): string[][] {
   const out: string[][] = [];
@@ -62,21 +64,16 @@ async function selectInChunks(
   order?: { column: string; ascending: boolean },
 ): Promise<Record<string, unknown>[]> {
   if (!ids.length) return [];
-  const rows: Record<string, unknown>[] = [];
-  for (const chunk of chunkIds(ids)) {
-    let from = 0;
-    for (;;) {
-      let query = sb.from(table).select(columns).in(column, chunk).range(from, from + PAGE - 1);
-      if (order) query = query.order(order.column, { ascending: order.ascending });
-      const { data, error } = await query;
-      if (error) throwFromPostgrest(error, `list ${table}`);
-      const page = (data ?? []) as unknown as Record<string, unknown>[];
-      rows.push(...page);
-      if (page.length < PAGE) break;
-      from += PAGE;
-    }
-  }
-  return rows;
+  // Chunks run a few at a time: 10,000 applicants is 125 chunks per table,
+  // which took several seconds one after another.
+  const pages = await mapLimit(chunkIds(ids), CHUNK_CONCURRENCY, async (chunk) => {
+    let query = sb.from(table).select(columns).in(column, chunk);
+    if (order) query = query.order(order.column, { ascending: order.ascending });
+    const { data, error } = await allPages<Record<string, unknown>>(query);
+    if (error) throwFromPostgrest(error, `list ${table}`);
+    return data;
+  });
+  return pages.flat();
 }
 
 function groupBy(rows: Record<string, unknown>[], key: string): Map<string, Record<string, unknown>[]> {
@@ -265,7 +262,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
         else q = q.eq("status", opts.status);
       }
       if (opts?.marketplaceVisible !== undefined) q = q.eq("marketplace_visible", opts.marketplaceVisible);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list jobs");
       return (data ?? []).map((r) => mapJobRow(r as Record<string, unknown>));
     },
@@ -351,7 +348,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
         if (Array.isArray(opts.stage)) q = q.in("stage", opts.stage);
         else q = q.eq("stage", opts.stage);
       }
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list applications");
       return hydrateApplications(sb, (data ?? []) as Record<string, unknown>[]);
     },
@@ -389,7 +386,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
         if (Array.isArray(opts.status)) q = q.in("status", opts.status);
         else q = q.eq("status", opts.status);
       }
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list clarifications");
       return (data ?? []).map((r) => mapClarificationRow(r as Record<string, unknown>));
     },
@@ -449,7 +446,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
         if (Array.isArray(opts.status)) q = q.in("status", opts.status);
         else q = q.eq("status", opts.status);
       }
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list interviews");
       return hydrateInterviews(sb, (data ?? []) as Record<string, unknown>[]);
     },
@@ -521,7 +518,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
 
     async listTalentPools(orgId) {
       const sb = await client();
-      const { data, error } = await sb.from("talent_pools").select("*").eq("org_id", orgId);
+      const { data, error } = await allPages(sb.from("talent_pools").select("*").eq("org_id", orgId));
       if (error) throwFromPostgrest(error, "list talent pools");
       return Promise.all((data ?? []).map((r) => hydrateTalentPool(sb, r as Record<string, unknown>)));
     },
@@ -569,7 +566,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
       let q = sb.from("candidate_invitations").select("*");
       if (opts.orgId) q = q.eq("org_id", opts.orgId);
       if (opts.candidateId) q = q.eq("candidate_id", opts.candidateId);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list invitations");
       return (data ?? []).map((r) => mapInvitationRow(r as Record<string, unknown>));
     },

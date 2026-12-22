@@ -168,7 +168,7 @@ export function QuestionFields({
                   error={error}
                   hint={
                     <>
-                      PDF or DOCX, up to 5 MB. Stored privately and only shared with this employer. {resumeChoice === "saved" ? <ProfileNote /> : profileNote}
+                      PDF or DOCX, up to 4 MB. Stored privately and only shared with this employer. {resumeChoice === "saved" ? <ProfileNote /> : profileNote}
                     </>
                   }
                 >
@@ -186,7 +186,7 @@ export function QuestionFields({
               );
             }
             return (
-              <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={<>PDF or DOCX, up to 5 MB. Stored privately and only shared with this employer. {profileNote}</>}>
+              <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={<>PDF or DOCX, up to 4 MB. Stored privately and only shared with this employer. {profileNote}</>}>
                 <Input
                   id={id}
                   type="file"

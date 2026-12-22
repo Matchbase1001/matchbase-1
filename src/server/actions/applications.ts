@@ -13,8 +13,12 @@ import { matchApplication } from "@/server/services/matching";
 import { placeApplicantInPeople } from "@/server/services/place-in-people";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
+import { mapLimit } from "@/server/db/paging";
 
 const STAGES = ["applied", "screening", "clarification", "ready_for_review", "shortlisted", "interview", "offer", "hired", "closed"] as const;
+
+/** Applications updated at once by bulk actions. */
+const BULK_CONCURRENCY = 5;
 
 async function loadApp(ctx: EmployerContext, applicationId: string): Promise<{ app: Application; job: Job }> {
   const repo = getHiringRepo();
@@ -38,9 +42,11 @@ export async function moveApplicationStage(applicationIds: string[], stage: Pipe
     const repo = getHiringRepo();
     const jobIds = new Set<string>();
     let moved = 0;
-    for (const id of applicationIds) {
+    // A few at a time: one by one, 50+ applicants took long enough to risk the
+    // request timing out partway through.
+    await mapLimit([...new Set(applicationIds)], BULK_CONCURRENCY, async (id) => {
       const { app, job } = await loadApp(ctx, id);
-      if (app.stage === target) continue;
+      if (app.stage === target) return;
       moveStage(app, target, ctx.user.id, note?.slice(0, 500));
       markReviewed(app);
       await repo.upsertApplication(app);
@@ -69,7 +75,7 @@ export async function moveApplicationStage(applicationIds: string[], stage: Pipe
           });
         }
       }
-    }
+    });
     if (dataMode() === "demo") {
       audit({
         orgId: ctx.org.id,

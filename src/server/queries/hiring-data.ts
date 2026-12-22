@@ -8,6 +8,7 @@ import { commit, db } from "@/server/demo/store";
 import { recordAuditEvent } from "@/server/services/notifications";
 import { newId } from "@/server/util/ids";
 import { serviceClient, userClient } from "@/server/supabase/clients";
+import { mapLimit } from "@/server/db/paging";
 import { candidateApplications, type CandidateApplicationRow } from "@/server/queries/candidate";
 import { getJobMatches, getMatch, matchApplication, outcomeCounts } from "@/server/services/matching";
 import { summariseJob, userName as demoUserName, type DashboardSource, type JobSummary } from "@/server/queries/employer";
@@ -30,14 +31,15 @@ async function loadCandidatesByIds(ids: string[]): Promise<Candidate[]> {
     return (await Promise.all(unique.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
   }
   const sb = await userClient();
-  const candidates: Candidate[] = [];
-  for (let i = 0; i < unique.length; i += 80) {
-    const chunk = unique.slice(i, i + 80);
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += 80) chunks.push(unique.slice(i, i + 80));
+  // A few chunks at a time: 10,000 applicants is 125 chunks.
+  const pages = await mapLimit(chunks, 6, async (chunk) => {
     const { data, error } = await sb.from("candidates").select("*").in("id", chunk);
     if (error) throw new StorageError(`Could not load candidates: ${error.message}`, "unavailable", { cause: error });
-    candidates.push(...(data ?? []).map((row) => mapCandidateRow(row as Record<string, unknown>)));
-  }
-  return candidates;
+    return (data ?? []).map((row) => mapCandidateRow(row as Record<string, unknown>));
+  });
+  return pages.flat();
 }
 
 export async function listOrgJobs(ctx: EmployerContext): Promise<Job[]> {

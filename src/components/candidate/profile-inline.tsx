@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { toast } from "sonner";
-import { PROFILE_PHOTO_ACCEPT, profilePhotoSelectionError, profilePhotoUploadError } from "@/lib/profile-photo";
+import { PROFILE_PHOTO_ACCEPT, preparePhotoForUpload, profilePhotoUploadError } from "@/lib/profile-photo";
 import { updateProfileField, uploadProfilePhoto } from "@/server/actions/candidate";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/form-controls";
@@ -16,14 +16,14 @@ export function ProfilePhotoButton({ name, photoUrl, size = "md" }: { name: stri
 
   const upload = (file: File | undefined) => {
     if (!file) return;
-    const problem = profilePhotoSelectionError(file);
-    if (problem) {
-      toast.error(problem);
-      return;
-    }
-    const body = new FormData();
-    body.set("photo", file);
     start(async () => {
+      const prepared = await preparePhotoForUpload(file);
+      if ("error" in prepared) {
+        toast.error(prepared.error);
+        return;
+      }
+      const body = new FormData();
+      body.set("photo", prepared.file);
       try {
         const res = await uploadProfilePhoto(body);
         if (!res.ok) {

@@ -15,6 +15,7 @@ import type {
 import { contractToRow, mapContractRow, mapOfferRow, mapOnboardingTaskRow, mapPayrollProfileRow, offerToRow, onboardingTaskToRow, payrollProfileToRow } from "@/lib/workforce/offer-map";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { StorageError } from "./errors";
+import { allPages } from "./paging";
 import type {
   ListAttendanceCorrectionsOpts,
   ListAttendanceEventsOpts,
@@ -418,7 +419,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
   return {
     async listEmployees(orgId) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb.from("employees").select("*").eq("org_id", orgId);
+      const { data, error } = await allPages(sb.from("employees").select("*").eq("org_id", orgId));
       if (error) throwFromPostgrest(error, "list employees");
       return (data ?? []).map((row) => rowToCamel<Employee>(row as Record<string, unknown>));
     },
@@ -438,7 +439,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
 
     async listActiveEmployeesForPayroll(orgId) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb.from("employees").select("*").eq("org_id", orgId).or("status.eq.active,and(status.eq.ended,end_date.not.is.null)");
+      const { data, error } = await allPages(sb.from("employees").select("*").eq("org_id", orgId).or("status.eq.active,and(status.eq.ended,end_date.not.is.null)"));
       if (error) throwFromPostgrest(error, "list active employees");
       return (data ?? []).map((row) => rowToCamel<Employee>(row as Record<string, unknown>));
     },
@@ -449,7 +450,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       if (opts?.workplaceId) q = q.eq("workplace_id", opts.workplaceId);
       if (opts?.from) q = q.gte("starts_at", `${opts.from}T00:00:00.000Z`);
       if (opts?.to) q = q.lte("starts_at", `${opts.to}T23:59:59.999Z`);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list shift_demands");
       return (data ?? []).map((row) => rowToCamel<ShiftDemand>(row as Record<string, unknown>));
     },
@@ -472,7 +473,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       let q = sb.from("shift_assignments").select("*").eq("org_id", orgId);
       if (opts?.shiftId) q = q.eq("shift_id", opts.shiftId);
       if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list shift_assignments");
       return (data ?? []).map((row) => rowToCamel<ShiftAssignment>(row as Record<string, unknown>));
     },
@@ -494,7 +495,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       let q = sb.from("timesheets").select("*").eq("org_id", orgId);
       if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list timesheets");
       return (data ?? []).map((row) => rowToCamel<Timesheet>(row as Record<string, unknown>));
     },
@@ -516,7 +517,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       let q = sb.from("attendance_events").select("*").eq("org_id", orgId);
       if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list attendance_events");
       return (data ?? []).map((row) => attendanceFromRow(row as Record<string, unknown>));
     },
@@ -544,7 +545,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
         const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
         q = q.in("status", statuses);
       }
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list attendance_corrections");
       return (data ?? []).map((row) => correctionFromRow(row as Record<string, unknown>));
     },
@@ -621,7 +622,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
         const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
         q = q.in("status", statuses);
       }
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list offboarding_cases");
       return (data ?? []).map((row) => offboardingFromRow(row as Record<string, unknown>));
     },
@@ -651,7 +652,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
         const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
         q = q.in("status", statuses);
       }
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list shift_swap_requests");
       let rows = (data ?? []).map((row) => swapFromRow(row as Record<string, unknown>));
       if (opts?.partyEmployeeId) {
@@ -729,7 +730,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
         const statuses = Array.isArray(opts.status) ? opts.status : [opts.status];
         q = q.in("status", statuses);
       }
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list extra_hours_requests");
       return (data ?? []).map((row) => extraHoursFromRow(row as Record<string, unknown>));
     },
@@ -894,7 +895,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       let q = sb.from("offers").select("*").eq("org_id", orgId);
       if (opts?.applicationId) q = q.eq("application_id", opts.applicationId);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list offers");
       return (data ?? []).map((r) => mapOfferRow(r as Record<string, unknown>));
     },
@@ -933,7 +934,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       let q = sb.from("contracts").select("*").eq("org_id", orgId);
       if (opts?.offerId) q = q.eq("offer_id", opts.offerId);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list contracts");
       return (data ?? []).map((r) => mapContractRow(r as Record<string, unknown>));
     },
@@ -974,7 +975,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       let q = sb.from("onboarding_tasks").select("*").eq("org_id", orgId);
       if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
-      const { data, error } = await q;
+      const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list onboarding tasks");
       return (data ?? []).map((r) => mapOnboardingTaskRow(r as Record<string, unknown>));
     },

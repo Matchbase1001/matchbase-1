@@ -62,7 +62,7 @@ export function ResumeUpload({ current }: { current: SavedResume | null }) {
       <CardHeader>
         <CardTitle>Upload your resume</CardTitle>
         <CardDescription>
-          Choose a PDF or DOCX from your computer, up to 5 MB. It stays on your profile and is attached when you apply.
+          Choose a PDF or DOCX from your computer, up to 4 MB. It stays on your profile and is attached when you apply.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

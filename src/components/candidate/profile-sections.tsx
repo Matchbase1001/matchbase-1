@@ -627,7 +627,7 @@ function QualificationsSection({ editable, showEvidence, items }: { editable?: b
                   </Button>
                 </div>
               </div>
-              <Field label="Documentation" htmlFor={`qual-${i}-file`} hint="PDF or a screenshot (PNG, JPEG, or WEBP), up to 5 MB.">
+              <Field label="Documentation" htmlFor={`qual-${i}-file`} hint="PDF or a screenshot (PNG, JPEG, or WEBP), up to 4 MB.">
                 <Input
                   id={`qual-${i}-file`}
                   type="file"

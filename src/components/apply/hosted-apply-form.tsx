@@ -12,6 +12,9 @@ import { CopyButton } from "@/components/ui/copy-button";
 import { brand } from "@/config/brand";
 import { QuestionFields, type ProfileResumeChoice } from "./question-fields";
 
+/** Must stay under the host's 4.5 MB request limit, with room for the rest of the form. */
+const MAX_RESUME_BYTES = 4 * 1024 * 1024;
+
 type Done = { statusUrl?: string; questionsAsked: number };
 
 function blankAnswer(value: AnswerValue | undefined) {
@@ -183,6 +186,14 @@ export function HostedApplyForm({
           disabled={pending}
           fileName={file?.name}
           onFile={(next) => {
+            const fileQuestion = questions.find((q) => q.type === "file");
+            if (next && next.size > MAX_RESUME_BYTES) {
+              // Checked here: a bigger file is refused by the host before the server sees it.
+              if (fileQuestion) setErrors((prev) => ({ ...prev, [fileQuestion.id]: "This file is over 4 MB. Please choose a smaller PDF or DOCX." }));
+              setFile(null);
+              return;
+            }
+            if (fileQuestion) setErrors(({ [fileQuestion.id]: _cleared, ...rest }) => rest);
             setFile(next);
             if (mode !== "profile") return;
             setResumeChoice(next ? "upload" : savedResume?.fileName ? "saved" : "");

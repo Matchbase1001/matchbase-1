@@ -3,7 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Forward, Image as ImageIcon, MoreHorizontal, Paperclip, Pencil, Pin, Reply, RotateCcw, Smile, SmilePlus, X } from "lucide-react";
 import { toast } from "sonner";
-import { COMPOSER_EMOJIS, MAX_CHAT_FILES, MAX_MESSAGE_CHARS, REACTION_EMOJIS, chatFileSelectionError, type ReactionEmoji, type ThreadMessage } from "@/lib/chat/message";
+import { COMPOSER_EMOJIS, MAX_CHAT_FILES, MAX_CHAT_MESSAGE_BYTES, MAX_MESSAGE_CHARS, REACTION_EMOJIS, chatFileSelectionError, type ReactionEmoji, type ThreadMessage } from "@/lib/chat/message";
 import {
   clearDraft,
   clearStoredComposerText,
@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
 import { ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
+import { MAX_PHOTO_REQUEST_BYTES, preparePhotoForUpload } from "@/lib/profile-photo";
 
 type Act = { ok: true } | { ok: false; error: string };
 type SendInput = { body: string; replyToId?: string; files: File[]; clientId: string };
@@ -220,19 +221,36 @@ export function MessageThread({
     setOutgoingById((prev) => ({ ...prev, [id]: updater(prev[id] ?? []) }));
   };
 
-  const addFiles = (list: FileList | null, kind: "image" | "file") => {
+  const addFiles = async (list: FileList | null, kind: "image" | "file") => {
     if (!list?.length) return;
+    const picked = [...list];
     const next = [...draft.files];
-    for (const file of list) {
+    let total = next.reduce((n, f) => n + f.size, 0);
+    for (const original of picked) {
       if (next.length >= MAX_CHAT_FILES) {
         toast.error("You can attach up to 4 files.");
         break;
       }
-      const problem = chatFileSelectionError(file, kind);
+      const problem = chatFileSelectionError(original, kind);
       if (problem) {
         toast.error(problem);
         continue;
       }
+      let file = original;
+      if (kind === "image" && file.size > MAX_PHOTO_REQUEST_BYTES) {
+        // Phone photos are often bigger than the host lets one request carry.
+        const prepared = await preparePhotoForUpload(file);
+        if ("error" in prepared) {
+          toast.error(prepared.error);
+          continue;
+        }
+        file = prepared.file;
+      }
+      if (total + file.size > MAX_CHAT_MESSAGE_BYTES) {
+        toast.error("Attachments in one message must add up to 4 MB or less. Send the rest in another message.");
+        continue;
+      }
+      total += file.size;
       next.push(file);
     }
     setDrafts((d) => patchDraft(d, conversationId, { files: next }));
@@ -715,9 +733,9 @@ export function MessageThread({
           }}
         />
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
-          <input id={`${uid}-photo`} type="file" accept={PROFILE_PHOTO_ACCEPT} multiple className="sr-only" onChange={(e) => { addFiles(e.target.files, "image"); e.target.value = ""; }} />
+          <input id={`${uid}-photo`} type="file" accept={PROFILE_PHOTO_ACCEPT} multiple className="sr-only" onChange={(e) => { void addFiles(e.target.files, "image"); e.target.value = ""; }} />
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Add a photo" onClick={() => document.getElementById(`${uid}-photo`)?.click()}><ImageIcon /></Button>
-          <input id={`${uid}-file`} type="file" accept={FILE_ACCEPT} multiple className="sr-only" onChange={(e) => { addFiles(e.target.files, "file"); e.target.value = ""; }} />
+          <input id={`${uid}-file`} type="file" accept={FILE_ACCEPT} multiple className="sr-only" onChange={(e) => { void addFiles(e.target.files, "file"); e.target.value = ""; }} />
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Add a file" onClick={() => document.getElementById(`${uid}-file`)?.click()}><Paperclip /></Button>
           <Popover>
             <PopoverTrigger asChild>
