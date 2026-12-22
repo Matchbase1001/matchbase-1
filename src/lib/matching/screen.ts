@@ -170,7 +170,10 @@ export function screenApplicants(args: {
     (a, b) =>
       (b.match.preferenceScore ?? -1) - (a.match.preferenceScore ?? -1) ||
       b.match.preferenceCoverage - a.match.preferenceCoverage ||
-      b.applicant.appliedAt.localeCompare(a.applicant.appliedAt),
+      // Equal score and coverage: whoever applied first. Newest-first let a
+      // late application jump everyone who applied earlier with the same score.
+      a.applicant.appliedAt.localeCompare(b.applicant.appliedAt) ||
+      a.applicant.id.localeCompare(b.applicant.id),
   );
   const ranked = rankable.map((row, i) => ({
     applicationId: row.applicant.id,

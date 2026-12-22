@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, FileText, Rocket, Save } from "lucid
 import type { Job, Requirement } from "@/lib/domain/types";
 import type { JobDetailsInput } from "@/lib/jobs/schema";
 import { salaryFromDetails } from "@/lib/jobs/details";
+import { JOB_PRESETS } from "@/lib/jobs/presets";
 import { locationHasPostcode } from "@/lib/geo/au-localities";
 import { createJob } from "@/server/actions/jobs";
 import { checkCriterionText } from "@/lib/fairness/guard";
@@ -57,6 +58,7 @@ export function NewJobWizard({
   copiedFrom,
   orgName,
   draftId,
+  presetKeys = [],
 }: {
   initialDetails: JobDetailsInput;
   initialRequirements: Requirement[];
@@ -67,6 +69,8 @@ export function NewJobWizard({
   orgName: string;
   /** Continuing a saved draft: saving updates it instead of creating another job. */
   draftId?: string;
+  /** Ready-made setups this organisation may start from. */
+  presetKeys?: string[];
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -75,6 +79,21 @@ export function NewJobWizard({
   const [issues, setIssues] = useState<RequirementIssueLike[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [pending, start] = useTransition();
+  const [presetKey, setPresetKey] = useState("");
+  const presets = JOB_PRESETS.filter((p) => presetKeys.includes(p.key));
+
+  const applyPreset = (key: string) => {
+    const preset = JOB_PRESETS.find((p) => p.key === key);
+    if (!preset) return;
+    const edited = details.title.trim() !== "" || reqs !== initialRequirements;
+    if (edited && !window.confirm(`Replace this job's details and requirements with the "${preset.label}" setup?`)) return;
+    setPresetKey(key);
+    setDetails(preset.details(details));
+    setReqs(preset.requirements());
+    setIssues([]);
+    setProblems([]);
+    toast.success("Setup applied. Check the pay and dates, then preview.");
+  };
 
   const pay = salaryFromDetails(details);
   const ctx = {
@@ -166,6 +185,34 @@ export function NewJobWizard({
 
       {step === 0 ? (
         <div className="space-y-4">
+          {!draftId && presets.length ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Start from a ready-made setup</CardTitle>
+                <CardDescription>Fills in the details, requirements and application questions for a role. Everything stays editable.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {presets.map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      disabled={pending}
+                      onClick={() => applyPreset(p.key)}
+                      aria-pressed={presetKey === p.key}
+                      className={cn(
+                        "rounded-lg border p-3 text-left text-sm transition-colors hover:border-primary",
+                        presetKey === p.key ? "border-primary bg-primary-soft" : "border-border bg-surface",
+                      )}
+                    >
+                      <span className="block font-medium">{p.label}</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">{p.description}</span>
+                    </button>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader>
               <CardTitle>Job details</CardTitle>

@@ -188,7 +188,14 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters, s
         return y.missingCount - x.missingCount || ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential];
       default: {
         if (f.pool === "ready") return (readyRank.get(x.id) ?? 0) - (readyRank.get(y.id) ?? 0);
-        return ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential] || (y.score ?? -1) - (x.score ?? -1) || y.appliedAt.localeCompare(x.appliedAt);
+        // Equal scores: more complete answers first, then whoever applied first.
+        return (
+          ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential] ||
+          (y.score ?? -1) - (x.score ?? -1) ||
+          y.coverage - x.coverage ||
+          x.appliedAt.localeCompare(y.appliedAt) ||
+          x.id.localeCompare(y.id)
+        );
       }
     }
   });

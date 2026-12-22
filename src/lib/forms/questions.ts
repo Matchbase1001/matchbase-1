@@ -66,6 +66,18 @@ export function buildDefaultQuestions(job: Pick<Job, "id" | "requirements" | "lo
   if (attrs.has("start_date")) {
     q("start", { label: "Earliest start date", type: "date", required: false, attribute: "start_date" });
   }
+  // Custom requirements (for example "months of event experience") get their
+  // own question, so every applicant is scored on the same answers instead of
+  // being asked follow-ups one by one.
+  for (const r of job.requirements) {
+    if (!r.attribute.startsWith("custom:")) continue;
+    const base = { label: r.prompt ?? r.label, help: r.rationale, required: r.kind === "essential", attribute: r.attribute };
+    const id = r.attribute.slice("custom:".length);
+    if (r.spec.type === "yes_no") q(id, { ...base, type: "yes_no" });
+    else if (r.spec.type === "numeric") q(id, { ...base, type: "number" });
+    else if (r.spec.type === "multi_choice") q(id, { ...base, type: "multi_choice", options: r.spec.options });
+    else if (r.spec.type === "single_choice") q(id, { ...base, type: "single_choice", options: r.spec.options });
+  }
   q("about", { label: "Anything else you'd like us to know?", type: "long_text", required: false });
   q("resume", { label: "Resume (PDF or DOCX, optional)", type: "file", required: false });
   return qs.map((x, i) => ({ ...x, order: i }));

@@ -651,6 +651,8 @@ export interface Requirement {
   spec: RequirementSpec;
   /** Short plain-language reason shown to candidates. Must be job-related. */
   rationale?: string;
+  /** How the application form asks for a custom requirement. Defaults to the label. */
+  prompt?: string;
   order: number;
 }
 

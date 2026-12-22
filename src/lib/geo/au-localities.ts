@@ -35,6 +35,7 @@ export const AU_LOCALITIES: AuLocality[] = [
   { suburb: "Pitt Street", postcode: "2000", city: "Sydney", state: "NSW", lat: -33.8705, lng: 151.208 },
   // Melbourne
   { suburb: "Melbourne CBD", postcode: "3000", city: "Melbourne", state: "VIC", lat: -37.8136, lng: 144.9631 },
+  { suburb: "Carlton", postcode: "3053", city: "Melbourne", state: "VIC", lat: -37.8001, lng: 144.9671 },
   { suburb: "Fitzroy", postcode: "3065", city: "Melbourne", state: "VIC", lat: -37.7984, lng: 144.9784 },
   { suburb: "Richmond", postcode: "3121", city: "Melbourne", state: "VIC", lat: -37.8183, lng: 145.0018 },
   { suburb: "St Kilda", postcode: "3182", city: "Melbourne", state: "VIC", lat: -37.8676, lng: 144.9809 },

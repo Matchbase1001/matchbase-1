@@ -38,6 +38,7 @@ export const requirementSchema = z.object({
   attribute: attributeSchema,
   spec: requirementSpecSchema,
   rationale: z.string().trim().max(300).optional(),
+  prompt: z.string().trim().max(200).optional(),
   order: z.number().int().min(0),
 });
 
@@ -63,7 +64,7 @@ export function validateRequirements(input: unknown): { ok: true; value: Require
   }
   const issues: RequirementIssue[] = [];
   for (const r of parsed.data) {
-    const texts = [r.label, r.rationale ?? ""];
+    const texts = [r.label, r.rationale ?? "", r.prompt ?? ""];
     if (r.spec.type === "text") texts.push(...r.spec.keywords);
     if (r.spec.type === "single_choice" || r.spec.type === "multi_choice") texts.push(...r.spec.options);
     for (const t of texts) for (const issue of checkCriterionText(t)) issues.push({ requirementId: r.id, message: issue.message });
