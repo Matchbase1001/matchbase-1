@@ -59,38 +59,31 @@ export async function requestPasswordReset(_prev: ResetRequestState, form: FormD
   }
 
   if (live) {
-    // The answer stays the same whether or not the account exists.
-    if (passwordResetEmailReady().ok) {
-      const generated = await serviceClient().auth.admin.generateLink({
-        type: "recovery",
-        email,
-        options: { redirectTo: passwordResetRedirectTo(site, headerList, brand.siteUrl) },
-      });
-      if (generated.error) {
-        if (generated.error.status !== 404 && !/user not found/i.test(generated.error.message)) {
-          console.error("[password-reset] recovery link failed", generated.error.message);
-          return { error: "We couldn't send the reset email. Please try again in a moment." };
-        }
-        return { sent: { email } };
-      }
-      const tokenHash = generated.data.properties?.hashed_token;
-      if (!tokenHash) {
-        console.error("[password-reset] recovery link missing token");
-        return { error: "We couldn't send the reset email. Please try again in a moment." };
-      }
-      const delivered = await sendPasswordResetEmail(email, passwordResetEmailHref(site, headerList, brand.siteUrl, tokenHash));
-      if (!delivered.ok) return { error: delivered.error };
-      return { sent: { email } };
-    }
-
-    const { error } = await (await userClient()).auth.resetPasswordForEmail(email, { redirectTo: passwordResetRedirectTo(site, headerList, brand.siteUrl) });
-    if (error && error.status !== 404) {
-      console.error("[password-reset] Supabase reset email failed", error.message);
-      if (error.status === 429 || /rate limit/i.test(error.message)) {
-        return { error: "Too many reset emails were sent just now. Please wait a few minutes and try again." };
-      }
+    // Matchbase sends the reset email. Supabase only creates the one-time recovery token.
+    if (!passwordResetEmailReady().ok) {
+      console.error("[password-reset] Matchbase mail is not configured");
       return { error: "We couldn't send the reset email. Please try again in a moment." };
     }
+    const generated = await serviceClient().auth.admin.generateLink({
+      type: "recovery",
+      email,
+      options: { redirectTo: passwordResetRedirectTo(site, headerList, brand.siteUrl) },
+    });
+    if (generated.error) {
+      if (generated.error.status !== 404 && !/user not found/i.test(generated.error.message)) {
+        console.error("[password-reset] recovery link failed", generated.error.message);
+        return { error: "We couldn't send the reset email. Please try again in a moment." };
+      }
+      return { sent: { email } };
+    }
+    const tokenHash = generated.data.properties?.hashed_token;
+    if (!tokenHash) {
+      console.error("[password-reset] recovery link missing token");
+      return { error: "We couldn't send the reset email. Please try again in a moment." };
+    }
+    const delivered = await sendPasswordResetEmail(email, passwordResetEmailHref(site, headerList, brand.siteUrl, tokenHash));
+    if (!delivered.ok) return { error: delivered.error };
+    console.info("[password-reset] Matchbase reset email sent");
     return { sent: { email } };
   }
   const user = db().users.find((u) => u.email.toLowerCase() === email);

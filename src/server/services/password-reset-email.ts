@@ -1,12 +1,19 @@
 import "server-only";
 import { brand } from "@/config/brand";
 import { env } from "@/config/env";
-import { signupEmailFrom, signupVerificationEmailReady } from "@/server/services/signup-email";
+import { SIGNUP_FROM_ADDRESS, signupVerificationEmailReady } from "@/server/services/signup-email";
 
 const USER_ERROR = "We couldn't send the reset email. Please try again in a moment.";
 
 export function passwordResetEmailReady(): { ok: true } | { ok: false; error: string } {
   return signupVerificationEmailReady();
+}
+
+/** Reset mail always shows Matchbase as the sender name. */
+export function passwordResetEmailFrom(): string {
+  const configured = env.EMAIL_FROM?.trim() || SIGNUP_FROM_ADDRESS;
+  const address = configured.includes("<") ? (configured.match(/<([^>]+)>/)?.[1] ?? SIGNUP_FROM_ADDRESS) : configured;
+  return `${brand.name} <${address}>`;
 }
 
 function passwordResetText(href: string): string {
@@ -57,7 +64,7 @@ export async function sendPasswordResetEmail(to: string, href: string): Promise<
   if (!ready.ok) return { ok: false, error: USER_ERROR };
   if (process.env.NODE_ENV === "test") return { ok: true };
 
-  const from = signupEmailFrom();
+  const from = passwordResetEmailFrom();
   const subject = "Reset your Matchbase password";
   const html = passwordResetHtml(href);
   const text = passwordResetText(href);
