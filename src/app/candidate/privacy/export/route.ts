@@ -16,15 +16,25 @@ export async function GET() {
   if (dataMode() === "supabase") {
     const candidate = await loadSupabaseCandidate(session.user.id, session.user.candidateId);
     if (!candidate) return new Response("Forbidden", { status: 403 });
+    const { loadCandidateApplicationRows } = await import("@/server/queries/hiring-data");
+    const { getHiringRepo } = await import("@/server/db");
+    const { listNotificationsForUser } = await import("@/server/queries/workplace");
+    const { serviceClient, userClient } = await import("@/server/supabase/clients");
+    const applications = await loadCandidateApplicationRows(candidate);
+    const invitations = await getHiringRepo().listInvitations({ candidateId: candidate.id });
+    const sb = await userClient();
+    const { data: clarifications } = await sb.from("clarification_requests").select("*").eq("candidate_id", candidate.id);
+    const { data: accessLog } = await serviceClient().from("data_access_logs").select("org_id, purpose, at").eq("candidate_id", candidate.id);
+    const notifications = await listNotificationsForUser(session.user.id);
     const data = {
       exportedAt: new Date().toISOString(),
       account: { email: session.user.email, name: session.user.name, createdAt: session.user.createdAt },
       profile: candidate,
-      applications: [],
-      clarifications: [],
-      invitations: [],
-      accessLog: [],
-      notifications: [],
+      applications,
+      clarifications: clarifications ?? [],
+      invitations,
+      accessLog: accessLog ?? [],
+      notifications,
     };
     return new Response(JSON.stringify(data, null, 2), {
       headers: {

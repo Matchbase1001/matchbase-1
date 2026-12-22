@@ -13,6 +13,7 @@ import { demoLogin } from "@/server/actions/auth";
 import { readPendingSignup } from "@/server/auth/oauth-signup";
 import { displayedSignInOptions, PROVIDER_LABELS } from "@/server/auth/oidc";
 import { getSessionUser, homeForAsync } from "@/server/auth/session";
+import { perfLog, perfStart } from "@/server/perf-log";
 import { DEMO_IDS, DEMO_MEMBER_PROFILES, DEMO_PASSWORD } from "@/server/demo/seed";
 import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
@@ -113,6 +114,8 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
 };
 
 export async function LoginScreen({ site, searchParams: sp }: { site: Site; searchParams: SearchParams }) {
+  const started = perfStart();
+  try {
   const productIntent = typeof sp.product === "string" ? sp.product : undefined;
   const productNext =
     productIntent === "teams" ? "/app/teams" : productIntent === "hiring" || productIntent === "both" ? "/app/hiring" : undefined;
@@ -216,6 +219,9 @@ export async function LoginScreen({ site, searchParams: sp }: { site: Site; sear
       ) : null}
     </div>
   );
+  } finally {
+    perfLog("page.loginScreen", started);
+  }
 }
 
 // Sign up. A return path keeps the person on the vacancy they opened.

@@ -41,16 +41,48 @@ async function client(): Promise<SupabaseClient> {
   }
 }
 
+const MESSAGE_COLUMNS =
+  "id, conversation_id, sender_user_id, body, created_at, client_id, edited_at, unsent_at, pinned, forwarded, reply_to_id, reactions, attachments";
+const IN_CHUNK = 80;
+const PAGE = 1000;
+
+function chunkIds(ids: string[], size = IN_CHUNK): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+}
+
+async function loadMessagesForConversations(sb: SupabaseClient, table: "conversation_messages" | "team_conversation_messages", conversationIds: string[], action: string): Promise<Map<string, ChatMessage[]>> {
+  const byConversation = new Map<string, ChatMessage[]>();
+  for (const id of conversationIds) byConversation.set(id, []);
+  if (!conversationIds.length) return byConversation;
+  for (const chunk of chunkIds(conversationIds)) {
+    let from = 0;
+    for (;;) {
+      const { data, error } = await sb
+        .from(table)
+        .select(MESSAGE_COLUMNS)
+        .in("conversation_id", chunk)
+        .order("created_at", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) throwFromPostgrest(error, action);
+      const page = data ?? [];
+      for (const row of page) {
+        const conversationId = String((row as { conversation_id: string }).conversation_id);
+        const list = byConversation.get(conversationId) ?? [];
+        list.push(mapChatMessageRow(row as Record<string, unknown>));
+        byConversation.set(conversationId, list);
+      }
+      if (page.length < PAGE) break;
+      from += PAGE;
+    }
+  }
+  return byConversation;
+}
+
 async function loadHiringMessages(sb: SupabaseClient, conversationId: string): Promise<ChatMessage[]> {
-  const { data, error } = await sb
-    .from("conversation_messages")
-    .select(
-      "id, conversation_id, sender_user_id, body, created_at, client_id, edited_at, unsent_at, pinned, forwarded, reply_to_id, reactions, attachments",
-    )
-    .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: true });
-  if (error) throwFromPostgrest(error, "list hiring messages");
-  return (data ?? []).map((row) => mapChatMessageRow(row as Record<string, unknown>));
+  const grouped = await loadMessagesForConversations(sb, "conversation_messages", [conversationId], "list hiring messages");
+  return grouped.get(conversationId) ?? [];
 }
 
 async function hydrateHiring(sb: SupabaseClient, row: Record<string, unknown>): Promise<Conversation> {
@@ -58,26 +90,42 @@ async function hydrateHiring(sb: SupabaseClient, row: Record<string, unknown>): 
   return mapHiringConversationRow(row, messages);
 }
 
+async function hydrateHiringRows(sb: SupabaseClient, rows: Record<string, unknown>[]): Promise<Conversation[]> {
+  const grouped = await loadMessagesForConversations(
+    sb,
+    "conversation_messages",
+    rows.map((row) => String(row.id)),
+    "list hiring messages",
+  );
+  return rows.map((row) => mapHiringConversationRow(row, grouped.get(String(row.id)) ?? []));
+}
+
 async function loadTeamMessages(sb: SupabaseClient, conversationId: string): Promise<ChatMessage[]> {
-  const { data, error } = await sb
-    .from("team_conversation_messages")
-    .select(
-      "id, conversation_id, sender_user_id, body, created_at, client_id, edited_at, unsent_at, pinned, forwarded, reply_to_id, reactions, attachments",
-    )
-    .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: true });
-  if (error) throwFromPostgrest(error, "list team messages");
-  return (data ?? []).map((row) => mapChatMessageRow(row as Record<string, unknown>));
+  const grouped = await loadMessagesForConversations(sb, "team_conversation_messages", [conversationId], "list team messages");
+  return grouped.get(conversationId) ?? [];
 }
 
 async function hydrateTeam(sb: SupabaseClient, row: Record<string, unknown>): Promise<TeamConversation> {
-  const messages = await loadTeamMessages(sb, String(row.id));
-  // Fall back to legacy jsonb when child table is empty (pre-migration rows).
-  if (messages.length === 0 && Array.isArray(row.messages) && row.messages.length > 0) {
-    const legacy = (row.messages as Record<string, unknown>[]).map((m) => mapChatMessageRow(m));
-    return mapTeamConversationRow(row, legacy);
-  }
-  return mapTeamConversationRow(row, messages);
+  const [conversation] = await hydrateTeamRows(sb, [row]);
+  return conversation;
+}
+
+async function hydrateTeamRows(sb: SupabaseClient, rows: Record<string, unknown>[]): Promise<TeamConversation[]> {
+  const grouped = await loadMessagesForConversations(
+    sb,
+    "team_conversation_messages",
+    rows.map((row) => String(row.id)),
+    "list team messages",
+  );
+  return rows.map((row) => {
+    const messages = grouped.get(String(row.id)) ?? [];
+    // Fall back to legacy jsonb when child table is empty (pre-migration rows).
+    if (messages.length === 0 && Array.isArray(row.messages) && row.messages.length > 0) {
+      const legacy = (row.messages as Record<string, unknown>[]).map((m) => mapChatMessageRow(m));
+      return mapTeamConversationRow(row, legacy);
+    }
+    return mapTeamConversationRow(row, messages);
+  });
 }
 
 async function findHiringByClientId(
@@ -129,8 +177,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
       if (opts?.candidateId) q = q.eq("candidate_id", opts.candidateId);
       const { data, error } = await q.order("updated_at", { ascending: false });
       if (error) throwFromPostgrest(error, "list hiring conversations");
-      const rows = data ?? [];
-      return Promise.all(rows.map((row) => hydrateHiring(sb, row as Record<string, unknown>)));
+      return hydrateHiringRows(sb, (data ?? []) as Record<string, unknown>[]);
     },
 
     async getHiringConversation(id) {
@@ -276,7 +323,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
       if (opts?.orgId) q = q.eq("org_id", opts.orgId);
       const { data, error } = await q.order("updated_at", { ascending: false });
       if (error) throwFromPostgrest(error, "list team conversations");
-      return Promise.all((data ?? []).map((row) => hydrateTeam(sb, row as Record<string, unknown>)));
+      return hydrateTeamRows(sb, (data ?? []) as Record<string, unknown>[]);
     },
 
     async getTeamConversation(id) {

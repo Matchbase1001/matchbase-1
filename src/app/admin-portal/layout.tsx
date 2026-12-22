@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/button";
 import { logout } from "@/server/actions/auth";
 import { requirePortalAdmin } from "@/server/auth/session";
 import { isBetaMode } from "@/server/beta/mode";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 /** The admin portal shell reads the session cookie on every request. */
 export const dynamic = "force-dynamic";
 
 export default async function PortalLayout({ children }: LayoutProps<"/admin-portal">) {
+  const started = perfStart();
+  try {
   const user = await requirePortalAdmin();
   const beta = await isBetaMode();
   return (
@@ -42,4 +45,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/admin-por
       </div>
     </div>
   );
+  } finally {
+    perfLog("layout.admin-portal", started);
+  }
 }

@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { getEmployerContext } from "@/server/auth/session";
-import { dataMode } from "@/server/db/mode";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { isDiscoverableBy } from "@/server/queries/marketplace";
-import { readDocument } from "@/server/services/storage";
+import { readStoredFile } from "@/server/services/storage";
 
 const notFound = () => new NextResponse("Not found", { status: 404 });
 
@@ -12,13 +12,11 @@ export async function GET(_req: Request, { params }: RouteContext<"/employer/tal
   const { id } = await params;
   const ctx = await getEmployerContext();
   if (!ctx || !ctx.can("marketplace:search")) return notFound();
-  // Talent pools still run on demo data only.
-  if (dataMode() !== "demo") return notFound();
-  const candidate = db().candidates.find((item) => item.id === id);
+  const candidate = dataMode() === "supabase" ? await getHiringRepo().getCandidate(id) : db().candidates.find((item) => item.id === id);
   if (!candidate || !isDiscoverableBy(candidate, ctx.org.id)) return notFound();
   const cover = candidate.cover?.kind === "upload" ? candidate.cover : undefined;
   if (!cover || !cover.storageKey.startsWith(`${candidate.id}/`)) return notFound();
-  const bytes = readDocument(cover.storageKey);
+  const bytes = await readStoredFile(cover.storageKey);
   if (!bytes) return notFound();
   return new NextResponse(new Uint8Array(bytes), {
     headers: {

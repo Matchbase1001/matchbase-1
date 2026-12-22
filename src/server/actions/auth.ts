@@ -47,6 +47,7 @@ import {
 import { endSession, getEmployerContext, getSessionUser, homeFor, homeForAsync, startSession } from "@/server/auth/session";
 import { PREVIEW_DEMO_COOKIE } from "@/server/auth/cookie-name";
 import { loadSupabaseSessionUser, signOutSupabaseAuth } from "@/server/auth/supabase-context";
+import { perfLog, perfStart } from "@/server/perf-log";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { commit, db } from "@/server/demo/store";
 import { dataMode, getHiringRepo, isStorageError } from "@/server/db";
@@ -93,6 +94,8 @@ function candidateAfterSignup(form: FormData): string {
 const loginSchema = z.object({ email: z.email("Enter a valid email address"), password: z.string().min(1, "Enter your password") });
 
 export async function login(_prev: FormState, form: FormData): Promise<FormState> {
+  const started = perfStart();
+  try {
   const parsed = loginSchema.safeParse({
     email: String(form.get("email") ?? "")
       .trim()
@@ -145,6 +148,9 @@ export async function login(_prev: FormState, form: FormData): Promise<FormState
     await startSession(user.id);
     redirect(portalHome(user) ?? safeNext(form.get("next")) ?? homeFor(user));
   });
+  } finally {
+    perfLog("action.login", started);
+  }
 }
 
 const PERSONAS: Record<string, { userId: string; orgId?: string }> = {

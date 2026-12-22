@@ -1,5 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
-import { brand } from "@/config/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppealForm } from "@/components/verification/appeal-form";
@@ -8,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { formatAbn } from "@/lib/abn/format";
 import { verificationStatus } from "@/lib/abn/legitimacy";
 import { requireEmployer } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
 
 export const metadata: Metadata = { title: "Verify your business" };
@@ -23,19 +22,8 @@ export default async function EmployerVerificationPage() {
   const status = verificationStatus(ctx.org);
   const verified = status === "business_verified" && !ctx.org.suspendedAt;
   const application = ctx.org.verification?.application;
-  if (isLiveData() && !verified) {
-    // The self-serve verification wizard still saves to demo data. Live businesses are verified by the Matchbase team.
-    return (
-      <div className="mx-auto max-w-3xl">
-        <LiveUnavailable feature="Online business verification" backHref="/employer/dashboard" backLabel="Back to dashboard" />
-        <p className="mt-4 text-center text-sm text-muted-foreground">
-          To verify {ctx.org.legalName || ctx.org.name}, email {brand.supportEmail} with your ABN and your role in the business. Drafts can be saved while you wait.
-        </p>
-      </div>
-    );
-  }
   const requests =
-    !isLiveData() && (ctx.member.role === "owner" || ctx.member.role === "admin")
+    dataMode() === "demo" && (ctx.member.role === "owner" || ctx.member.role === "admin")
       ? (db().organisationAccessRequests ?? []).filter((request) => request.targetOrgId === ctx.org.id && request.status === "pending")
       : [];
 

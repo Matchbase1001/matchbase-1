@@ -44,28 +44,73 @@ async function client(): Promise<SupabaseClient> {
   }
 }
 
-async function hydrateApplication(sb: SupabaseClient, row: Record<string, unknown>): Promise<Application> {
-  const id = String(row.id);
-  const [{ data: stages }, { data: notes }, { data: docs }] = await Promise.all([
-    sb.from("application_stage_changes").select("from_stage, to_stage, by, note, at").eq("application_id", id).order("at", { ascending: true }),
-    sb.from("application_notes").select("id, author_id, body, at").eq("application_id", id).order("at", { ascending: false }),
-    sb.from("application_documents").select("id, kind, file_name, mime_type, size_bytes, storage_key, uploaded_at").eq("application_id", id),
-  ]);
+const IN_CHUNK = 80;
+const PAGE = 1000;
 
-  const stageHistory: StageChange[] = (stages ?? []).map((s) => ({
+function chunkIds(ids: string[], size = IN_CHUNK): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+}
+
+async function selectInChunks(
+  sb: SupabaseClient,
+  table: string,
+  columns: string,
+  column: string,
+  ids: string[],
+  order?: { column: string; ascending: boolean },
+): Promise<Record<string, unknown>[]> {
+  if (!ids.length) return [];
+  const rows: Record<string, unknown>[] = [];
+  for (const chunk of chunkIds(ids)) {
+    let from = 0;
+    for (;;) {
+      let query = sb.from(table).select(columns).in(column, chunk).range(from, from + PAGE - 1);
+      if (order) query = query.order(order.column, { ascending: order.ascending });
+      const { data, error } = await query;
+      if (error) throwFromPostgrest(error, `list ${table}`);
+      const page = (data ?? []) as unknown as Record<string, unknown>[];
+      rows.push(...page);
+      if (page.length < PAGE) break;
+      from += PAGE;
+    }
+  }
+  return rows;
+}
+
+function groupBy(rows: Record<string, unknown>[], key: string): Map<string, Record<string, unknown>[]> {
+  const map = new Map<string, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const id = String(row[key]);
+    const list = map.get(id);
+    if (list) list.push(row);
+    else map.set(id, [row]);
+  }
+  return map;
+}
+
+function mapStage(s: Record<string, unknown>): StageChange {
+  return {
     from: (s.from_stage as StageChange["from"]) ?? null,
     to: s.to_stage as StageChange["to"],
     at: String(s.at),
     by: (s.by as StageChange["by"]) ?? "system",
     note: s.note ? String(s.note) : undefined,
-  }));
-  const noteList: RecruiterNote[] = (notes ?? []).map((n) => ({
+  };
+}
+
+function mapNote(n: Record<string, unknown>): RecruiterNote {
+  return {
     id: String(n.id),
     authorId: String(n.author_id ?? ""),
     body: String(n.body ?? ""),
     at: String(n.at),
-  }));
-  const documents = (docs ?? []).map((d) => ({
+  };
+}
+
+function mapDocument(d: Record<string, unknown>): Application["documents"][number] {
+  return {
     id: String(d.id),
     kind: d.kind as Application["documents"][number]["kind"],
     fileName: String(d.file_name),
@@ -73,8 +118,32 @@ async function hydrateApplication(sb: SupabaseClient, row: Record<string, unknow
     sizeBytes: Number(d.size_bytes),
     storageKey: String(d.storage_key),
     uploadedAt: String(d.uploaded_at),
-  }));
-  return mapApplicationRow(row, { stageHistory, notes: noteList, documents });
+  };
+}
+
+async function hydrateApplication(sb: SupabaseClient, row: Record<string, unknown>): Promise<Application> {
+  const [application] = await hydrateApplications(sb, [row]);
+  return application;
+}
+
+async function hydrateApplications(sb: SupabaseClient, rows: Record<string, unknown>[]): Promise<Application[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((row) => String(row.id));
+  const [stages, notes, docs] = await Promise.all([
+    selectInChunks(sb, "application_stage_changes", "application_id, from_stage, to_stage, by, note, at", "application_id", ids, { column: "at", ascending: true }),
+    selectInChunks(sb, "application_notes", "application_id, id, author_id, body, at", "application_id", ids, { column: "at", ascending: false }),
+    selectInChunks(sb, "application_documents", "application_id, id, kind, file_name, mime_type, size_bytes, storage_key, uploaded_at", "application_id", ids),
+  ]);
+  const stagesByApp = groupBy(stages, "application_id");
+  const notesByApp = groupBy(notes, "application_id");
+  const docsByApp = groupBy(docs, "application_id");
+  return rows.map((row) => {
+    const id = String(row.id);
+    const stageHistory = (stagesByApp.get(id) ?? []).slice().sort((a, b) => String(a.at).localeCompare(String(b.at))).map(mapStage);
+    const noteList = (notesByApp.get(id) ?? []).slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).map(mapNote);
+    const documents = (docsByApp.get(id) ?? []).map(mapDocument);
+    return mapApplicationRow(row, { stageHistory, notes: noteList, documents });
+  });
 }
 
 async function syncApplicationChildren(sb: SupabaseClient, app: Application): Promise<void> {
@@ -132,16 +201,31 @@ async function syncApplicationChildren(sb: SupabaseClient, app: Application): Pr
 }
 
 async function hydrateInterview(sb: SupabaseClient, row: Record<string, unknown>): Promise<Interview> {
-  const { data, error } = await sb.from("interview_feedback").select("id, author_id, recommendation, notes, at").eq("interview_id", String(row.id)).order("at", { ascending: true });
-  if (error) throwFromPostgrest(error, "list interview_feedback");
-  const feedback: InterviewFeedback[] = (data ?? []).map((f) => ({
-    id: String(f.id),
-    authorId: String(f.author_id ?? ""),
-    recommendation: f.recommendation as InterviewFeedback["recommendation"],
-    notes: String(f.notes ?? ""),
-    at: String(f.at),
-  }));
-  return mapInterviewRow(row, feedback);
+  const [interview] = await hydrateInterviews(sb, [row]);
+  return interview;
+}
+
+async function hydrateInterviews(sb: SupabaseClient, rows: Record<string, unknown>[]): Promise<Interview[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((row) => String(row.id));
+  const feedbackRows = await selectInChunks(sb, "interview_feedback", "interview_id, id, author_id, recommendation, notes, at", "interview_id", ids, {
+    column: "at",
+    ascending: true,
+  });
+  const byInterview = groupBy(feedbackRows, "interview_id");
+  return rows.map((row) => {
+    const feedback: InterviewFeedback[] = (byInterview.get(String(row.id)) ?? [])
+      .slice()
+      .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+      .map((f) => ({
+        id: String(f.id),
+        authorId: String(f.author_id ?? ""),
+        recommendation: f.recommendation as InterviewFeedback["recommendation"],
+        notes: String(f.notes ?? ""),
+        at: String(f.at),
+      }));
+    return mapInterviewRow(row, feedback);
+  });
 }
 
 async function hydrateTalentPool(sb: SupabaseClient, row: Record<string, unknown>): Promise<TalentPool> {
@@ -269,7 +353,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
       }
       const { data, error } = await q;
       if (error) throwFromPostgrest(error, "list applications");
-      return Promise.all((data ?? []).map((r) => hydrateApplication(sb, r as Record<string, unknown>)));
+      return hydrateApplications(sb, (data ?? []) as Record<string, unknown>[]);
     },
     async insertApplication(application) {
       const sb = await client();
@@ -367,7 +451,7 @@ export function createSupabaseHiringRepo(): HiringRepo {
       }
       const { data, error } = await q;
       if (error) throwFromPostgrest(error, "list interviews");
-      return Promise.all((data ?? []).map((r) => hydrateInterview(sb, r as Record<string, unknown>)));
+      return hydrateInterviews(sb, (data ?? []) as Record<string, unknown>[]);
     },
     async getInterview(orgId, id) {
       const sb = await client();

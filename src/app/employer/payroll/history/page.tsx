@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { aud, payRunStatusLabel } from "@/lib/payroll/display";
 import { XeroPageHeader, XeroPanel, XeroStatusPill } from "@/components/payroll/payroll-chrome";
 
@@ -18,7 +17,7 @@ function fmtDay(raw: string): string {
 
 export default async function PayrollHistoryPage() {
   const ctx = await requireEmployer("payroll:view");
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
   const runs = (state.payRuns ?? [])
     .filter((r) => r.orgId === ctx.org.id && (r.status === "finalised" || r.status === "reversed" || r.status === "cancelled"))

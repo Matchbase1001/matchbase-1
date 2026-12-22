@@ -57,7 +57,24 @@ export function isDiscoverableBy(c: Candidate, orgId: string): boolean {
 }
 
 /** Logs a full preview (at most once an hour per viewer); candidates see these on their privacy page. */
-export function recordProfileView(orgId: string, userId: string, candidateId: string) {
+export async function recordProfileView(orgId: string, userId: string, candidateId: string) {
+  if (dataMode() === "supabase") {
+    const { serviceClient } = await import("@/server/supabase/clients");
+    const sb = serviceClient();
+    const since = new Date(Date.now() - 3_600_000).toISOString();
+    const { data } = await sb
+      .from("data_access_logs")
+      .select("id")
+      .eq("org_id", orgId)
+      .eq("actor_id", userId)
+      .eq("candidate_id", candidateId)
+      .eq("purpose", "marketplace_profile_view")
+      .gte("at", since)
+      .limit(1);
+    if (data?.length) return;
+    await sb.from("data_access_logs").insert({ org_id: orgId, actor_id: userId, candidate_id: candidateId, purpose: "marketplace_profile_view" });
+    return;
+  }
   const state = db();
   const recent = state.dataAccessLogs.some(
     (l) => l.orgId === orgId && l.actorId === userId && l.candidateId === candidateId && l.purpose === "marketplace_profile_view" && isWithinPast(l.at, 3_600_000),

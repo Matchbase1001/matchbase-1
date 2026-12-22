@@ -6,14 +6,13 @@ import { PortalHeading } from "@/components/admin-portal/bits";
 import { verificationStatus } from "@/lib/abn/legitimacy";
 import { businessStatusLabel, identityLabel, pendingEmploymentEvidence } from "@/lib/admin-portal/view";
 import { VERIFICATION_LABEL, verificationStatus as employmentStatus } from "@/lib/profile/passport";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../data";
+import { portalRecords, requirePortalReady } from "../data";
 
 export const metadata: Metadata = { title: "Verification · Admin portal" };
 
 export default async function VerificationPage() {
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const businesses = state.organisations
     .filter((org) => verificationStatus(org) === "pending_review" || verificationStatus(org) === "restricted" || verificationStatus(org) === "abn_validated")
     .sort((a, b) => a.name.localeCompare(b.name));

@@ -259,11 +259,11 @@ export function PayrollOrganisationSettingsForm({
               <button
                 type="button"
                 disabled
-                title="Unavailable in demo"
+                title="Unavailable"
                 className="mt-2 inline-flex h-9 cursor-not-allowed items-center rounded-md border border-[#dfe1e6] bg-[#f4f5f7] px-3 text-[14px] font-medium text-[#6b7785] opacity-80"
               >
                 Upload Logo
-                <span className="sr-only"> (Unavailable in demo)</span>
+                <span className="sr-only"> (Unavailable)</span>
               </button>
             </div>
           </div>

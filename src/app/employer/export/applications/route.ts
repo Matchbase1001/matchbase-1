@@ -48,11 +48,18 @@ export async function GET(req: NextRequest) {
         .join(","),
     );
   }
-  const state = db();
-  for (const r of rows.slice(0, 2000))
-    state.dataAccessLogs.push({ id: newId("dal"), orgId: ctx.org.id, actorId: ctx.user.id, candidateId: r.candidateId, purpose: "export", at: new Date().toISOString() });
+  if (dataMode() === "demo") {
+    const state = db();
+    for (const r of rows.slice(0, 2000))
+      state.dataAccessLogs.push({ id: newId("dal"), orgId: ctx.org.id, actorId: ctx.user.id, candidateId: r.candidateId, purpose: "export", at: new Date().toISOString() });
+    commit();
+  } else {
+    const { serviceClient } = await import("@/server/supabase/clients");
+    const at = new Date().toISOString();
+    const logs = rows.slice(0, 2000).map((r) => ({ org_id: ctx.org.id, actor_id: ctx.user.id, candidate_id: r.candidateId, purpose: "export", at }));
+    if (logs.length) await serviceClient().from("data_access_logs").insert(logs);
+  }
   audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "applications.exported", targetType: "export", targetId: f.jobId ?? "all", detail: `${rows.length} rows` });
-  commit();
 
   return new NextResponse(lines.join("\n"), {
     headers: {

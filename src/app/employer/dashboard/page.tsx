@@ -14,6 +14,7 @@ import { employerTodayTasks } from "@/server/services/today";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { loadDashboardSource, summariseJobs } from "@/server/queries/hiring-data";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -25,6 +26,8 @@ const PERIODS = [
 ];
 
 export default async function DashboardPage({ searchParams }: PageProps<"/employer/dashboard">) {
+  const started = perfStart();
+  try {
   const ctx = await requireEmployer();
   const sp = await searchParams;
   const days = Number(PERIODS.find((p) => p.value === sp.days)?.value ?? 90);
@@ -186,4 +189,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/employ
       }))}
     />
   );
+  } finally {
+    perfLog("page.employer.dashboard", started);
+  }
 }

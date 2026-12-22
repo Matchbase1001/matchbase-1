@@ -12,14 +12,15 @@ import { memberHasTeamsManageAccess, orgProductEntitlements, productsAvailableTo
 import { hasWorkPortalMembership, TEAMS_MY_WORK_HOME } from "@/lib/products/routing";
 import type { ProductId } from "@/lib/products/types";
 import { canSeeJob, requireEmployer } from "@/server/auth/session";
-import { dataMode, getMessagingRepo } from "@/server/db";
+import { dataMode } from "@/server/db";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
 import { messagingDockFor } from "@/server/queries/messaging-dock";
 import { loadHiringChatContext, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
 import { listEmploymentsForUser, listNotificationsForUser } from "@/server/queries/workplace";
-import { listConversations } from "@/server/services/chat";
+import { listConversations, listTeamConversationsForOrg } from "@/server/services/chat";
 import { canAccessRoomOnSnapshot, unreadTeamCount } from "@/server/services/team-chat";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 /** The employer shell reads the session cookie on every request. */
 export const dynamic = "force-dynamic";
@@ -32,6 +33,8 @@ const ACCOUNT_BY_USER: Record<string, string> = {
 };
 
 export default async function EmployerLayout({ children }: LayoutProps<"/employer">) {
+  const started = perfStart();
+  try {
   const ctx = await requireEmployer();
   const mode = dataMode();
   const locked: NavKey[] = [];
@@ -72,8 +75,14 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   // hiding shared keys like "messages" that exist in both products.
 
   // Production never reads the demo store for shell chrome.
-  const allNotifications =
-    mode === "demo" ? db().notifications.filter((n) => n.userId === ctx.user.id) : await listNotificationsForUser(ctx.user.id);
+  const canViewApplications = ctx.can("applications:view");
+  const [allNotifications, conversations, snap, rooms, employments] = await Promise.all([
+    mode === "demo" ? Promise.resolve(db().notifications.filter((n) => n.userId === ctx.user.id)) : listNotificationsForUser(ctx.user.id),
+    canViewApplications ? listConversations({ orgId: ctx.org.id }) : Promise.resolve([]),
+    loadTeamAuthSnapshot(ctx.org.id),
+    listTeamConversationsForOrg(ctx.org.id),
+    listEmploymentsForUser(ctx.user.id, { candidateId: ctx.user.candidateId }),
+  ]);
   const canSeeWorkplaceAlerts =
     memberHasTeamsManageAccess(ctx.access.permissions) || ctx.can("employees:view") || ctx.can("roster:view");
   // Filter BEFORE serialising — hiring-only members must not receive workplace/payroll bodies.
@@ -107,22 +116,18 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
     sets = db().permissionSets ?? [];
   }
 
-  if (ctx.can("applications:view")) {
-    const conversations = await listConversations({ orgId: ctx.org.id });
-    for (const c of conversations) {
-      const chatCtx = await loadHiringChatContext(c.orgId, c.candidateId);
-      if (!chatCtx || !canSeeJob(ctx, chatCtx.job ?? undefined)) continue;
+  if (canViewApplications) {
+    const chatContexts = await Promise.all(conversations.map((c) => loadHiringChatContext(c.orgId, c.candidateId)));
+    conversations.forEach((c, i) => {
+      const chatCtx = chatContexts[i];
+      if (!chatCtx || !canSeeJob(ctx, chatCtx.job ?? undefined)) return;
       if (isConversationUnreadForEmployer(c, new Set(chatCtx.orgMemberUserIds))) unreadMessages += 1;
-    }
+    });
   }
 
-  {
-    const snap = await loadTeamAuthSnapshot(ctx.org.id);
-    const rooms = await getMessagingRepo().listTeamConversations({ orgId: ctx.org.id });
-    unreadTeam = rooms
-      .filter((c) => canAccessRoomOnSnapshot(snap, c, ctx.user.id))
-      .reduce((sum, c) => sum + unreadTeamCount(c, ctx.user.id), 0);
-  }
+  unreadTeam = rooms
+    .filter((c) => canAccessRoomOnSnapshot(snap, c, ctx.user.id))
+    .reduce((sum, c) => sum + unreadTeamCount(c, ctx.user.id), 0);
 
   const badges: Partial<Record<BadgeKey, number>> = {
     ...(unreadMessages ? { messages: unreadMessages } : {}),
@@ -131,7 +136,6 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
     ...(unreadBySection.workplace ? { workplaceNotifications: unreadBySection.workplace } : {}),
   };
   const dock = await messagingDockFor(ctx);
-  const employments = await listEmploymentsForUser(ctx.user.id, { candidateId: ctx.user.candidateId });
   const hasMyWork = hasWorkPortalMembership(employments.map((employment) => employment.status));
 
   return (
@@ -196,4 +200,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
       <MessagingDock selfName={dock.selfName} hiring={dock.hiring} workplace={dock.workplace} />
     </div>
   );
+  } finally {
+    perfLog("layout.employer", started);
+  }
 }

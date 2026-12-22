@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { NewPayRunMenu } from "@/components/payroll/new-pay-run-menu";
 import { aud, payFrequencyLabel, timesheetFilter } from "@/lib/payroll/display";
 import { buildPayRunPicker } from "@/lib/payroll/pay-period";
@@ -61,7 +60,7 @@ export default async function PayEmployeesPage({
   if (payRunId) redirect(`/employer/payroll/pay-runs/${payRunId}`);
 
   const draftOnly = view === "draft";
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const tz = ctx.org.settings.timezone || "Australia/Sydney";
   const schedules = (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
   const timesheets = (state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id);

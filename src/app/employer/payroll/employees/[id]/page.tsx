@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AuthorizationError, requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
+import type { DemoState } from "@/server/demo/state";
 import { aud, nextPaymentDate, payFrequencyLabel, safeDateLabel } from "@/lib/payroll/display";
 import { maskTfn } from "@/lib/payroll/tfn";
 import { leaveBalanceView } from "@/lib/workforce/leave-balance";
@@ -31,9 +31,8 @@ import {
 
 export const metadata: Metadata = { title: "Employee · Payroll" };
 
-function safeWeekHours(employeeId: string, timezone: string) {
+function safeWeekHours(employeeId: string, timezone: string, state: DemoState) {
   try {
-    const state = wf(db());
     const tz = timezone || "Australia/Sydney";
     const entries = (state.timesheets ?? []).filter((t) => t.employeeId === employeeId && t.status !== "returned");
     const seedIso = entries.find((t) => !Number.isNaN(new Date(t.startsAt).getTime()))?.startsAt ?? new Date().toISOString();
@@ -69,7 +68,7 @@ export default async function PayrollEmployeeProfilePage({
     throw new AuthorizationError("Your access doesn't include this employee section.");
   }
 
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const employee = (state.employees ?? []).find((e) => e.id === id && e.orgId === ctx.org.id);
   if (!employee) notFound();
 
@@ -91,7 +90,7 @@ export default async function PayrollEmployeeProfilePage({
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const tz = ctx.org.settings?.timezone || "Australia/Sydney";
-  const hours = canPayroll ? safeWeekHours(employee.id, tz) : { ordinary: 0, saturday: 0, sunday: 0 };
+  const hours = canPayroll ? safeWeekHours(employee.id, tz, state) : { ordinary: 0, saturday: 0, sunday: 0 };
 
   const empProp = {
     id: employee.id,

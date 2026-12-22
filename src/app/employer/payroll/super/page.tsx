@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertCircle, ChevronRight, X } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
-import { commit, db } from "@/server/demo/store";
+import { dataMode } from "@/server/db/mode";
+import { commit } from "@/server/demo/store";
 import { seedDemoSuperBatches } from "@/server/demo/workforce-backfill";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { audPlain, superBatchesFromPayRuns } from "@/lib/payroll/super-batches";
 import {
   XeroPageHeader,
@@ -26,8 +27,8 @@ export default async function PayrollSuperPage({
   const paidOnly = view === "paid";
   const unpaidOnly = view === "unpaid";
 
-  const state = wf(db());
-  if (seedDemoSuperBatches(state)) commit();
+  const state = await payrollWorkspace(ctx.org, ctx.user);
+  if (dataMode() === "demo" && seedDemoSuperBatches(state)) commit();
   const runs = (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id);
   const batches = superBatchesFromPayRuns(runs, (id) =>
     id ? state.users.find((u) => u.id === id)?.name : undefined,
@@ -79,7 +80,7 @@ export default async function PayrollSuperPage({
             <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-[#6b7785]">
               Past recordings come from finalised pay runs. Unpaid contributions are super amounts on
               calculated or approved runs that have not been posted yet. Live fund lodging is not
-              configured in this demo.
+              connected yet.
             </p>
             <Link
               href="/employer/payroll/settings"
@@ -153,7 +154,7 @@ export default async function PayrollSuperPage({
                 : "border-transparent text-[#6b7785] hover:text-[#172b4d]",
             )}
           >
-            Lodged demo ({paidBatches.length})
+            Recorded ({paidBatches.length})
           </Link>
         </div>
 

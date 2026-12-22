@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AuthorizationError, requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { timesheetFilter } from "@/lib/payroll/display";
 import { buildWeekGrid, weekDates, weekMondayDate, weekRangeHeading } from "@/lib/payroll/timesheet-week";
@@ -33,7 +32,8 @@ export default async function EmployeeTimesheetWeekPage({
   const employee = workforce.employees.find((e) => e.id === employeeId);
   if (!employee) notFound();
 
-  const users = db().users ?? [];
+  const payroll = await payrollWorkspace(ctx.org, ctx.user);
+  const users = payroll.users ?? [];
   const userName = (id?: string) => (id ? users.find((u) => u.id === id)?.name : undefined);
 
   const tz = ctx.org.settings.timezone || "Australia/Sydney";
@@ -64,7 +64,7 @@ export default async function EmployeeTimesheetWeekPage({
 
   const approved = weekEntries.find((t) => t.approvedBy && t.status === "approved");
   const approver = approved?.approvedBy ? userName(approved.approvedBy) : undefined;
-  const payrollProfile = wf(db()).payrollProfiles?.find((p) => p.employeeId === employee.id && p.orgId === ctx.org.id);
+  const payrollProfile = payroll.payrollProfiles?.find((p) => p.employeeId === employee.id && p.orgId === ctx.org.id);
   const defaultApprover = payrollProfile?.defaultTimesheetApproverId
     ? workforce.employees.find((person) => person.id === payrollProfile.defaultTimesheetApproverId)?.fullName
     : undefined;

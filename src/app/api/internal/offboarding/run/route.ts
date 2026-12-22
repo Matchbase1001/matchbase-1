@@ -3,6 +3,7 @@ import {
   processDueOffboardingJobs,
   verifyOffboardingJobSecret,
 } from "@/server/jobs/offboarding-runner";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,8 @@ function extractSecret(req: Request): string | null {
  * execution cannot be forced via HTTP.
  */
 export async function POST(req: Request) {
+  const started = perfStart();
+  try {
   const secret = extractSecret(req);
   if (!verifyOffboardingJobSecret(secret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -45,6 +48,9 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("[offboarding-run] Failed", err);
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
+  }
+  } finally {
+    perfLog("api.internal.offboarding.run", started);
   }
 }
 

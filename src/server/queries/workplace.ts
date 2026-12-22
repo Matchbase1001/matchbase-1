@@ -9,6 +9,7 @@ import { StorageError } from "@/server/db/errors";
 import { commit, db } from "@/server/demo/store";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { wf } from "@/server/services/workforce";
+import { requestCache } from "@/server/request-cache";
 
 export type OrgWorkforceBundle = {
   employees: Employee[];
@@ -81,9 +82,13 @@ export async function loadOrgWorkforce(orgId: string): Promise<OrgWorkforceBundl
 }
 
 /** Notifications for the signed-in user from the active data mode. */
-export async function listNotificationsForUser(userId: string): Promise<Notification[]> {
+const cachedNotificationsForUser = requestCache(async (userId: string): Promise<Notification[]> => {
   const { getNotificationsRepo } = await import("@/server/db");
   return getNotificationsRepo().listNotificationsForUser(userId, 100);
+});
+
+export async function listNotificationsForUser(userId: string): Promise<Notification[]> {
+  return cachedNotificationsForUser(userId);
 }
 
 /**
@@ -109,7 +114,7 @@ async function claimImportedEmployments(sb: Awaited<ReturnType<typeof userClient
  * Supabase: RLS self-read on employees (no demo store). Cross-org list works
  * without a prior orgId because rows are scoped by auth.uid().
  */
-export async function listEmploymentsForUser(userId: string, opts?: { orgId?: string; candidateId?: string }): Promise<Employee[]> {
+const cachedEmploymentsForUser = requestCache(async (userId: string, orgId: string | null, candidateId: string | null): Promise<Employee[]> => {
   if (dataMode() === "demo") {
     // Same rule as live: imported records link to the account with the same email.
     const email = db()
@@ -125,25 +130,29 @@ export async function listEmploymentsForUser(userId: string, opts?: { orgId?: st
       }
     }
     if (linked) commit();
-    const all = employmentsMatching(wf(db()).employees ?? [], userId, opts?.candidateId);
-    return opts?.orgId ? all.filter((e) => e.orgId === opts.orgId) : all;
+    const all = employmentsMatching(wf(db()).employees ?? [], userId, candidateId ?? undefined);
+    return orgId ? all.filter((e) => e.orgId === orgId) : all;
   }
 
   const sb = await userClient();
   await claimImportedEmployments(sb, userId);
   let query = sb.from("employees").select("*");
-  if (opts?.candidateId) {
-    query = query.or(`user_id.eq.${userId},candidate_id.eq.${opts.candidateId}`);
+  if (candidateId) {
+    query = query.or(`user_id.eq.${userId},candidate_id.eq.${candidateId}`);
   } else {
     query = query.eq("user_id", userId);
   }
-  if (opts?.orgId) query = query.eq("org_id", opts.orgId);
+  if (orgId) query = query.eq("org_id", orgId);
 
   const { data, error } = await query;
   if (error) {
     throw new StorageError(`Failed to load employments: ${error.message}`, "unavailable", { cause: error });
   }
   return (data ?? []).map((row) => rowToEmployee(row as Record<string, unknown>));
+});
+
+export async function listEmploymentsForUser(userId: string, opts?: { orgId?: string; candidateId?: string }): Promise<Employee[]> {
+  return cachedEmploymentsForUser(userId, opts?.orgId ?? null, opts?.candidateId ?? null);
 }
 
 /**

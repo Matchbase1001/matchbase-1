@@ -15,11 +15,13 @@ import { builtInSetId, ensureBuiltInSets, previewBuiltInReconciliation } from "@
 import { requireSensitive } from "@/server/auth/passcode";
 import type { EmployerContext } from "@/server/auth/session";
 import {
+  deleteLivePermissionSet,
   listAccessReviewItems,
   listOrgPermissionSets,
   loadAccessReviewContext,
   persistAccessReviewResolution,
   persistReconciliation,
+  saveLivePermissionSet,
 } from "@/server/db/access-review";
 import { dataMode } from "@/server/db/mode";
 import { StorageError } from "@/server/db/errors";
@@ -101,7 +103,8 @@ export async function savePermissionSet(id: string | null, input: PermissionSetI
     const v = SetSchema.parse(input);
     const permissions = normalisePermissions(v.permissions);
     if (permissions.length === 0) throw new UserFacingError("Choose at least one permission.");
-    const sets = orgPermissionSets(ctx.org.id);
+    const live = dataMode() === "supabase";
+    const sets = live ? await listOrgPermissionSets(ctx.org.id) : orgPermissionSets(ctx.org.id);
     if (sets.some((s) => s.id !== id && s.name.toLowerCase() === v.name.toLowerCase())) throw new UserFacingError("There's already a permission set with that name.");
     assertCanGrant(ctx, permissions);
 
@@ -115,6 +118,12 @@ export async function savePermissionSet(id: string | null, input: PermissionSetI
       set.level = v.level;
       set.permissions = permissions;
       set.assignedJobsOnly = v.assignedJobsOnly;
+      if (live) {
+        await saveLivePermissionSet(set);
+        audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.permission_set_updated", targetType: "permission_set", targetId: set.id, detail: set.name });
+        revalidatePath("/employer", "layout");
+        return { id: set.id };
+      }
       const affected = syncMembers(set.id);
       audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.permission_set_updated", targetType: "permission_set", targetId: set.id, detail: `${set.name} (${affected} member${affected === 1 ? "" : "s"})` });
       commit();
@@ -123,6 +132,12 @@ export async function savePermissionSet(id: string | null, input: PermissionSetI
     }
 
     const set = { id: newId("pset"), orgId: ctx.org.id, name: v.name, description: v.description, level: v.level, permissions, assignedJobsOnly: v.assignedJobsOnly, createdAt: new Date().toISOString() };
+    if (live) {
+      await saveLivePermissionSet(set);
+      audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.permission_set_created", targetType: "permission_set", targetId: set.id, detail: set.name });
+      revalidatePath("/employer/team", "layout");
+      return { id: set.id };
+    }
     db().permissionSets.push(set);
     audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.permission_set_created", targetType: "permission_set", targetId: set.id, detail: set.name });
     commit();
@@ -134,6 +149,19 @@ export async function savePermissionSet(id: string | null, input: PermissionSetI
 export async function deletePermissionSet(id: string): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireSensitive("team:manage");
+    if (dataMode() === "supabase") {
+      const loaded = await loadAccessReviewContext(ctx.org.id);
+      const set = loaded.sets.find((item) => item.id === id);
+      if (!set) throw new UserFacingError("Permission set not found.");
+      if (set.builtIn) throw new UserFacingError("Built-in permission sets can't be deleted.");
+      assertCanGrant(ctx, set.permissions);
+      const inUse = loaded.members.filter((member) => member.permissionSetId === id).length + (loaded.invitationCountsBySet[id] ?? 0);
+      if (inUse) throw new UserFacingError(`${inUse} ${inUse === 1 ? "person uses" : "people use"} this permission set. Move them to another set first.`);
+      await deleteLivePermissionSet(ctx.org.id, id);
+      audit({ orgId: ctx.org.id, actorId: ctx.user.id, action: "team.permission_set_deleted", targetType: "permission_set", targetId: id, detail: set.name });
+      revalidatePath("/employer/team", "layout");
+      return undefined;
+    }
     const state = db();
     const set = state.permissionSets.find((s) => s.id === id && s.orgId === ctx.org.id);
     if (!set) throw new UserFacingError("Permission set not found.");

@@ -50,7 +50,11 @@ export const DEMO_SUPER_FUNDS: DemoSuperFund[] = [
   { name: "Rest Super", type: "Regulated", usi: "52653003840001", locked: true },
 ];
 
-export function superFundsFromProfiles(profiles: PayrollProfile[]): DemoSuperFund[] {
+export function superFundsFromProfiles(
+  profiles: PayrollProfile[],
+  options?: { includeCatalog?: boolean },
+): DemoSuperFund[] {
+  const includeCatalog = options?.includeCatalog !== false;
   const fromProfiles = profiles
     .map((p) => p.superFundLabel?.trim())
     .filter((n): n is string => !!n)
@@ -60,10 +64,11 @@ export function superFundsFromProfiles(profiles: PayrollProfile[]): DemoSuperFun
       return known ?? ({ name, type: "Regulated" as const, usi: "—", locked: true });
     });
   if (fromProfiles.length) {
+    if (!includeCatalog) return fromProfiles;
     const names = new Set(fromProfiles.map((f) => f.name.toLowerCase()));
     return [...fromProfiles, ...DEMO_SUPER_FUNDS.filter((f) => !names.has(f.name.toLowerCase()))];
   }
-  return DEMO_SUPER_FUNDS;
+  return includeCatalog ? DEMO_SUPER_FUNDS : [];
 }
 
 export type PayItemRow = {

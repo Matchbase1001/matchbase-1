@@ -3,6 +3,7 @@ import {
   processDueNotificationOutboxJobs,
   verifyNotificationOutboxSecret,
 } from "@/server/jobs/notification-outbox-runner";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +25,8 @@ function extractSecret(req: Request): string | null {
  * Requires Authorization: Bearer <OFFBOARDING_JOB_SECRET|CRON_SECRET>.
  */
 export async function POST(req: Request) {
+  const started = perfStart();
+  try {
   const secret = extractSecret(req);
   if (!verifyNotificationOutboxSecret(secret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -41,6 +44,9 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("[notification-outbox-run] Failed", err);
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
+  }
+  } finally {
+    perfLog("api.internal.notifications.run", started);
   }
 }
 

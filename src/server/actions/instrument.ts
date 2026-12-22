@@ -7,7 +7,12 @@ import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
 import { wf, workforceAudit } from "@/server/services/workforce";
 import { newId } from "@/server/util/ids";
-import { run, UserFacingError, type ActionResult } from "./result";
+import { run as runAction, UserFacingError, type ActionResult } from "./result";
+import { withLivePayrollSession } from "@/server/payroll/live-workspace";
+
+async function run<T>(fn: () => Promise<T> | T): Promise<ActionResult<T>> {
+  return runAction(() => withLivePayrollSession(fn));
+}
 
 const CATEGORIES: InstrumentEmploymentCategory[] = ["full_time", "part_time", "casual", "apprentice", "trainee", "junior"];
 

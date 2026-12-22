@@ -7,7 +7,7 @@ import { env } from "@/config/env";
 import { applyIdentityResult, saveIdentityDraft } from "@/server/verification/identity-record";
 import { refreshPersonaInquiry, resumePersonaInquiry } from "@/server/verification/persona";
 import { getIdentityProvider, type IdentityDocumentKind } from "@/server/verification/providers";
-import { commit } from "@/server/demo/store";
+import { persistCandidate } from "@/server/profile/save-candidate";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const documentKind = z.enum(["passport", "drivers_licence", "government_photo_id"]);
@@ -25,6 +25,7 @@ export async function saveIdentityJourney(input: unknown): Promise<ActionResult>
     if (!parsed.success) throw new UserFacingError("Choose a country before continuing.");
     if (candidate.identityVerification?.status === "verified") return undefined;
     saveIdentityDraft(candidate, parsed.data);
+    await persistCandidate(candidate);
     return undefined;
   });
 }
@@ -45,6 +46,7 @@ export async function beginIdentityVerification(): Promise<ActionResult<{ url: s
       const refreshed = await refreshPersonaInquiry(config, record.providerRef);
       if (refreshed.status === "passed" || refreshed.status === "failed") {
         applyIdentityResult(candidate, provider.id, refreshed);
+        await persistCandidate(candidate);
         throw new UserFacingError(refreshed.status === "passed" ? "Persona has already approved this check." : refreshed.status === "failed" ? refreshed.reason : "Persona did not approve this check.");
       }
       if (refreshed.status === "pending") {
@@ -79,7 +81,7 @@ export async function beginIdentityVerification(): Promise<ActionResult<{ url: s
       updatedAt: now,
     };
     candidate.profileUpdatedAt = now;
-    commit();
+    await persistCandidate(candidate);
     return { url: started.hostedUrl };
   });
 }
@@ -99,6 +101,7 @@ export async function refreshIdentityVerification(): Promise<ActionResult<{ stat
     );
     if (result.referenceId && result.referenceId !== user.id) throw new UserFacingError("This identity check does not belong to your account.");
     applyIdentityResult(candidate, provider.id, result);
+    await persistCandidate(candidate);
     return { status: candidate.identityVerification?.status ?? "unavailable" };
   });
 }
@@ -112,7 +115,7 @@ export async function cancelIdentityJourney(): Promise<ActionResult> {
     }
     candidate.identityVerification = undefined;
     candidate.profileUpdatedAt = new Date().toISOString();
-    commit();
+    await persistCandidate(candidate);
     return undefined;
   });
 }

@@ -13,10 +13,9 @@ import {
   Wallet,
 } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
-import { dataMode } from "@/server/db";
-import { db } from "@/server/demo/store";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
+import { perfLog, perfStart } from "@/server/perf-log";
 import { aud, employeePayrollTab, payRunStatusLabel, safeDateLabel, timesheetFilter, timesheetHours } from "@/lib/payroll/display";
 import { addPayRunHref, inPayPeriod, suggestedPayPeriod } from "@/lib/payroll/pay-period";
 import { zonedParts } from "@/lib/workforce/intervals";
@@ -35,26 +34,26 @@ const DESTINATIONS = [
   { href: "/employer/payroll/timesheets", label: "Timesheets", detail: "Approve hours before pay", icon: ClipboardList },
   { href: "/employer/payroll/leave", label: "Leave", detail: "Requests that affect cover", icon: Leaf },
   { href: "/employer/payroll/pay-runs", label: "Pay runs", detail: "Prepare and finalise", icon: Wallet },
-  { href: "/employer/payroll/super", label: "Super", detail: "Demo super batches", icon: ShieldCheck },
+  { href: "/employer/payroll/super", label: "Super", detail: "Sandbox super batches", icon: ShieldCheck },
   { href: "/employer/payroll/stp", label: "STP", detail: "Reporting status", icon: FileSpreadsheet },
   { href: "/employer/payroll/history", label: "History", detail: "Past pay activity", icon: History },
   { href: "/employer/payroll/settings", label: "Settings", detail: "Schedules and pay items", icon: Settings2 },
 ] as const;
 
 export default async function PayrollOverviewPage() {
+  const started = perfStart();
+  try {
   const ctx = await requireEmployer("payroll:view");
-  const workforce = await loadOrgWorkforce(ctx.org.id);
+  const [workforce, payroll] = await Promise.all([loadOrgWorkforce(ctx.org.id), payrollWorkspace(ctx.org, ctx.user)]);
   const employees = workforce.employees;
   const current = employees.filter((e) => employeePayrollTab(e) === "current").length;
   const onboarding = employees.filter((e) => employeePayrollTab(e) === "onboarding").length;
   const timesheets = workforce.timesheets;
   const pendingTs = timesheets.filter((t) => timesheetFilter(t) === "pending").length;
-  const schedules =
-    dataMode() === "demo" ? (wf(db()).paySchedules ?? []).filter((s) => s.orgId === ctx.org.id) : [];
+  const schedules = (payroll.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
   const tz = ctx.org.settings.timezone || "Australia/Sydney";
   const today = zonedParts(new Date().toISOString(), tz).date;
-  const runs =
-    dataMode() === "demo" ? (wf(db()).payRuns ?? []).filter((p) => p.orgId === ctx.org.id) : [];
+  const runs = (payroll.payRuns ?? []).filter((p) => p.orgId === ctx.org.id);
   const period = suggestedPayPeriod(schedules[0], runs, timesheets, tz, today);
   const periodSheets = period ? timesheets.filter((t) => inPayPeriod(t, period, tz)) : [];
   const pendingInPeriod = periodSheets.filter((t) => timesheetFilter(t) === "pending").length;
@@ -182,4 +181,7 @@ export default async function PayrollOverviewPage() {
       </p>
     </div>
   );
+  } finally {
+    perfLog("page.employer.payroll", started);
+  }
 }

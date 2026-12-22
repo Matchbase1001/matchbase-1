@@ -16,6 +16,11 @@ import { previewHostsGoogle } from "@/server/auth/oidc";
 import { portalHome } from "@/server/auth/portal-admin";
 import { isSolePortalEmail } from "@/server/auth/supabase-oauth";
 import { loadSupabaseCandidate, loadSupabaseEmployerMemberships, loadSupabaseSessionUser, signOutSupabaseAuth, supabaseUserHasEmployment, supabaseUserHasOrgMembership } from "./supabase-context";
+import { perfLog, perfStart } from "@/server/perf-log";
+import { requestCache } from "@/server/request-cache";
+import { orgProductEntitlements, productsAvailableToMember, resolvePreferredProduct } from "@/lib/products/access";
+import { PRODUCT_PREF_KEY } from "@/lib/products/types";
+import { HIRING_IMPLEMENTATION_HOME, PRODUCT_HOME } from "@/lib/products/routing";
 
 /**
  * Session handling:
@@ -93,7 +98,9 @@ export async function endSession() {
   }
 }
 
-export async function getSessionUser(): Promise<{ user: User; activeOrgId?: string; authTime?: number } | null> {
+export const getSessionUser = requestCache(async (): Promise<{ user: User; activeOrgId?: string; authTime?: number } | null> => {
+  const started = perfStart();
+  try {
   const bearer = currentBearer();
   if (bearer) {
     if (!bearer.token) return null;
@@ -118,7 +125,10 @@ export async function getSessionUser(): Promise<{ user: User; activeOrgId?: stri
   if (!payload) return null;
   const user = db().users.find((u) => u.id === payload.uid);
   return user ? { user, activeOrgId: payload.org, authTime: payload.at } : null;
-}
+  } finally {
+    perfLog("auth.getSessionUser", started);
+  }
+});
 
 /** How recently a Google/Apple-only member must have signed in to do something that would otherwise need their password. */
 export const RECENT_SIGN_IN_SECONDS = 10 * 60;
@@ -185,7 +195,9 @@ function buildEmployerContext(args: {
   };
 }
 
-export async function getEmployerContext(): Promise<EmployerContext | null> {
+export const getEmployerContext = requestCache(async (): Promise<EmployerContext | null> => {
+  const started = perfStart();
+  try {
   const session = await getSessionUser();
   if (!session) return null;
 
@@ -217,9 +229,14 @@ export async function getEmployerContext(): Promise<EmployerContext | null> {
     subscription,
     plans: state.plans,
   });
-}
+  } finally {
+    perfLog("auth.getEmployerContext", started);
+  }
+});
 
 export async function requireEmployer(permission?: Permission): Promise<EmployerContext> {
+  const started = perfStart();
+  try {
   const ctx = await getEmployerContext();
   if (!ctx) {
     const session = await getSessionUser();
@@ -229,6 +246,9 @@ export async function requireEmployer(permission?: Permission): Promise<Employer
     throw new AuthorizationError(`Your access (${ctx.access.label}) doesn't include permission: ${permission}`);
   }
   return ctx;
+  } finally {
+    perfLog("auth.requireEmployer", started);
+  }
 }
 
 export class AuthorizationError extends Error {
@@ -332,7 +352,19 @@ export async function homeForAsync(user: User): Promise<string> {
   if (dataMode() !== "supabase") return homeFor(user);
   if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
   if (user.platformRole === "platform_admin") return "/admin";
-  if (await supabaseUserHasOrgMembership(user.id)) return "/app/hiring";
+  if (await supabaseUserHasOrgMembership(user.id)) {
+    // Same destination /app/hiring would choose, without the extra redirect hop.
+    const ctx = await getEmployerContext();
+    if (!ctx) return "/app/hiring";
+    const entitlements = orgProductEntitlements(ctx.org);
+    const available = productsAvailableToMember({ entitlements, permissions: ctx.access.permissions });
+    const preferred = resolvePreferredProduct(available, (await cookies()).get(PRODUCT_PREF_KEY)?.value);
+    if (!available.includes("hiring")) {
+      if (preferred === "teams" || available.includes("teams")) return PRODUCT_HOME.teams;
+      return "/employer/settings";
+    }
+    return HIRING_IMPLEMENTATION_HOME;
+  }
   if (user.candidateId) return "/candidate/dashboard";
   if (await supabaseUserHasEmployment(user.id)) return "/app/teams";
   return "/signup";

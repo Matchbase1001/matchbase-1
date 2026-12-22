@@ -243,6 +243,35 @@ export async function persistReconciliation(opts: {
   }
 }
 
+export async function saveLivePermissionSet(set: PermissionSet): Promise<void> {
+  if (dataMode() !== "supabase") {
+    throw new StorageError("saveLivePermissionSet requires APP_DATA_MODE=supabase", "forbidden");
+  }
+  const sb = await userClient();
+  const { error } = await sb.from("permission_sets").upsert({
+    id: set.id,
+    org_id: set.orgId,
+    name: set.name,
+    description: set.description,
+    level: set.level,
+    permissions: set.permissions,
+    assigned_jobs_only: set.assignedJobsOnly,
+    built_in: set.builtIn ?? null,
+    defaults_version: set.defaultsVersion ?? null,
+    created_at: set.createdAt,
+  });
+  if (error) throw new StorageError(`Failed to save permission set ${set.id}: ${error.message}`, "unavailable", { cause: error });
+}
+
+export async function deleteLivePermissionSet(orgId: string, id: string): Promise<void> {
+  if (dataMode() !== "supabase") {
+    throw new StorageError("deleteLivePermissionSet requires APP_DATA_MODE=supabase", "forbidden");
+  }
+  const sb = await userClient();
+  const { error } = await sb.from("permission_sets").delete().eq("id", id).eq("org_id", orgId);
+  if (error) throw new StorageError(`Failed to delete permission set ${id}: ${error.message}`, "unavailable", { cause: error });
+}
+
 export async function persistAccessReviewResolution(opts: {
   orgId: string;
   item: AccessReviewItem;

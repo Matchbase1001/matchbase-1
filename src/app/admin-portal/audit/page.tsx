@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { matchesQuery, pageOf } from "@/lib/admin-portal/view";
 import { formatDateTime } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../data";
+import { portalRecords, requirePortalReady } from "../data";
 
 export const metadata: Metadata = { title: "Audit log · Admin portal" };
 
@@ -20,8 +20,7 @@ function targetHref(type: string, id: string): string | null {
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
   const sp = await searchParams;
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const rows = [...state.auditLogs]
     .sort((a, b) => b.at.localeCompare(a.at))
     .filter((entry) => matchesQuery(`${entry.action} ${entry.targetType} ${entry.detail ?? ""}`, sp.q ?? ""));

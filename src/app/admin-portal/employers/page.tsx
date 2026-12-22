@@ -7,15 +7,14 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { verificationStatus } from "@/lib/abn/legitimacy";
 import { businessStatusLabel, matchesQuery, pageOf } from "@/lib/admin-portal/view";
 import { formatDate } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../data";
+import { portalRecords, requirePortalReady } from "../data";
 
 export const metadata: Metadata = { title: "Employers · Admin portal" };
 
 export default async function EmployersPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; page?: string }> }) {
   const sp = await searchParams;
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const status = sp.status ?? "";
   const rows = state.organisations
     .map((org) => {

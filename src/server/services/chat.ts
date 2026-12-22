@@ -1,12 +1,29 @@
 import "server-only";
 import type { Conversation } from "@/lib/domain/types";
+import type { TeamConversation } from "@/lib/domain/workforce";
 import { getMessagingRepo } from "@/server/db";
+import { requestCache } from "@/server/request-cache";
+
+const cachedHiringConversations = requestCache(async (orgId: string | null, candidateId: string | null): Promise<Conversation[]> => {
+  return getMessagingRepo().listHiringConversations({
+    ...(orgId ? { orgId } : {}),
+    ...(candidateId ? { candidateId } : {}),
+  });
+});
+
+const cachedTeamConversations = requestCache(async (orgId: string): Promise<TeamConversation[]> => {
+  return getMessagingRepo().listTeamConversations({ orgId });
+});
 
 export async function listConversations(opts?: {
   orgId?: string;
   candidateId?: string;
 }): Promise<Conversation[]> {
-  return getMessagingRepo().listHiringConversations(opts);
+  return cachedHiringConversations(opts?.orgId ?? null, opts?.candidateId ?? null);
+}
+
+export async function listTeamConversationsForOrg(orgId: string): Promise<TeamConversation[]> {
+  return cachedTeamConversations(orgId);
 }
 
 export async function conversationBetween(orgId: string, candidateId: string): Promise<Conversation | undefined> {

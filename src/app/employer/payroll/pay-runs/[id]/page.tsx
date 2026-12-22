@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { PayrollActions } from "@/components/workforce/actions";
 import { aud, formatHours, payRunStatusLabel } from "@/lib/payroll/display";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +18,7 @@ function fmtDate(iso: string) {
 export default async function PayRunDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireEmployer("payroll:view");
   const { id } = await params;
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const run = (state.payRuns ?? []).find((p) => p.id === id && p.orgId === ctx.org.id);
   if (!run) notFound();
 

@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { InterviewReply, InterviewStarter } from "@/components/premium/premium-actions";
 import { PremiumGate } from "@/components/premium/premium-gate";
 import { requireCandidate } from "@/server/auth/session";
-import { dataMode } from "@/server/db/mode";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { loadCandidateApplicationRows } from "@/server/queries/hiring-data";
 import { hasPremium } from "@/server/premium/access";
 import { listInterviews } from "@/server/premium/store";
 
@@ -15,7 +16,10 @@ export default async function InterviewPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const sessions = await listInterviews(candidate.id);
   const current = sessions.find((row) => row.id === sp.session);
-  const jobs = dataMode() === "supabase" ? [] : db().applications.filter((row) => row.candidateId === candidate.id).map((row) => db().jobs.find((job) => job.id === row.jobId)).filter((job) => job != null);
+  const jobs =
+    dataMode() === "supabase"
+      ? (await Promise.all((await loadCandidateApplicationRows(candidate)).map((row) => getHiringRepo().getJobById(row.jobId)))).filter((job) => job != null)
+      : db().applications.filter((row) => row.candidateId === candidate.id).map((row) => db().jobs.find((job) => job.id === row.jobId)).filter((job) => job != null);
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Interview practice</h1>

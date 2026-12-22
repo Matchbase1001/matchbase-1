@@ -1,25 +1,22 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PremiumGate } from "@/components/premium/premium-gate";
 import { formatMoney, toAnnual } from "@/lib/matching/units";
 import { requireCandidate } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { browsableJobs } from "@/server/queries/candidate";
+import { listBrowsableJobs } from "@/server/queries/candidate";
 import { hasPremium } from "@/server/premium/access";
 
 export const metadata: Metadata = { title: "Salary comparison" };
 
 export default async function SalaryPage() {
-  if (isLiveData()) return <LiveUnavailable feature="Salary insights" backHref="/candidate/dashboard" backLabel="Go back" />;
   const { user, candidate } = await requireCandidate();
   if (!(await hasPremium(user.id)))
     return (
       <PremiumGate title="Salary comparison" body="Compare your saved pay expectation with pay the employer published on a job. There is no separate market dataset, so no percentile is shown." />
     );
   const expectation = candidate.preferences.salary;
-  const rows = browsableJobs(candidate)
-    .filter((job) => job.salary)
+  const rows = (await listBrowsableJobs(candidate))
+    .filter((row) => row.job.salary)
     .slice(0, 12);
   return (
     <div className="space-y-4">
@@ -29,8 +26,7 @@ export default async function SalaryPage() {
       </p>
       <p className="text-sm">{expectation ? `Your expectation: ${formatMoney(expectation)}.` : "You have not saved a pay expectation, so jobs cannot be compared with one."}</p>
       <ul className="space-y-2">
-        {rows.map((job) => {
-          const org = db().organisations.find((item) => item.id === job.orgId)?.name ?? "Employer";
+        {rows.map(({ job, orgName: org }) => {
           const salary = job.salary!;
           let note = "Your expectation is missing or uses another currency, so no comparison is made.";
           if (expectation && expectation.currency === salary.currency) {

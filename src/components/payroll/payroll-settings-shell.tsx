@@ -88,7 +88,7 @@ export function SettingsHistory({ history }: { history: PayrollOrgSettings["hist
       </summary>
       {!history.length ? (
         <p className="border-t border-[#ebecf0] px-4 py-4 text-[13px] text-[#6b7785] dark:border-border">
-          No payroll settings changes recorded yet in this demo.
+          No payroll settings changes recorded yet.
         </p>
       ) : (
         <ul className="divide-y divide-[#ebecf0] border-t border-[#ebecf0] dark:divide-border dark:border-border">
@@ -111,7 +111,7 @@ export function SettingsHistory({ history }: { history: PayrollOrgSettings["hist
 export function SettingsOutlineButton({
   children,
   className,
-  unavailableLabel = "Unavailable in demo",
+  unavailableLabel = "Unavailable",
 }: {
   children: React.ReactNode;
   className?: string;
@@ -175,9 +175,9 @@ export function RowMenu() {
     <button
       type="button"
       disabled
-      title="Unavailable in demo"
+      title="Unavailable"
       className="inline-flex size-8 cursor-not-allowed items-center justify-center rounded text-[#6b7785] opacity-60"
-      aria-label="More actions — Unavailable in demo"
+      aria-label="More actions — Unavailable"
     >
       <span className="text-lg leading-none" aria-hidden>
         ⋮

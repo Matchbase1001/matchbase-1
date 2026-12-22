@@ -1,4 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BusinessReviewActions } from "@/components/admin/business-review-dialog";
@@ -10,7 +9,9 @@ import { VERIFICATION_LABELS, verificationStatus } from "@/lib/abn/legitimacy";
 import type { Organisation, VerificationStatus } from "@/lib/domain/types";
 import { cn, formatDate } from "@/lib/utils";
 import { requirePlatformAdmin } from "@/server/auth/session";
+import { dataMode } from "@/server/db/mode";
 import { db } from "@/server/demo/store";
+import { loadLiveAdminSnapshot } from "@/server/queries/live-admin";
 
 export const metadata: Metadata = { title: "Business reviews" };
 
@@ -27,12 +28,11 @@ const QUEUE_ORDER: VerificationStatus[] = ["pending_review", "restricted", "unve
 const ABR_RESULT_LABEL = { active: "Active ABN", inactive: "ABN not active", not_found: "ABN not found", unavailable: "ABR unavailable" } as const;
 
 export default async function BusinessReviewsPage({ searchParams }: PageProps<"/admin/businesses">) {
-  if (isLiveData()) return <LiveUnavailable feature="Business review" backHref="/admin" backLabel="Go back" />;
   await requirePlatformAdmin();
   const sp = await searchParams;
   const filter: FilterKey = sp.status === "checked" || sp.status === "verified" ? sp.status : "review";
   const query = (Array.isArray(sp.q) ? sp.q[0] : (sp.q ?? "")).trim().toLowerCase();
-  const state = db();
+  const state = dataMode() === "supabase" ? await loadLiveAdminSnapshot() : db();
 
   const counts = Object.fromEntries(
     Object.entries(FILTERS).map(([k, f]) => [k, state.organisations.filter((o) => (f.statuses as VerificationStatus[]).includes(verificationStatus(o))).length]),

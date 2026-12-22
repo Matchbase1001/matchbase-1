@@ -6,15 +6,14 @@ import { EmptyState } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { accountStatus, employerOrgs, kindLabel, matchesQuery, pageOf, userKinds, userVerificationLabel, type AccountKind } from "@/lib/admin-portal/view";
 import { formatDate } from "@/lib/utils";
-import { PortalUnavailable, portalRecords, requirePortalReady } from "../data";
+import { portalRecords, requirePortalReady } from "../data";
 
 export const metadata: Metadata = { title: "Users · Admin portal" };
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; status?: string; page?: string }> }) {
   const sp = await searchParams;
   await requirePortalReady();
-  const state = portalRecords();
-  if (!state) return <PortalUnavailable />;
+  const state = await portalRecords();
   const type = sp.type === "candidate" || sp.type === "employer" || sp.type === "staff" ? sp.type : "";
   const status = sp.status === "active" || sp.status === "suspended" ? sp.status : "";
   const rows = state.users

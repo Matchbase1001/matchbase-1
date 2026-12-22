@@ -25,7 +25,12 @@ import {
 } from "@/server/services/offboarding-execute";
 import { wf, workforceAudit } from "@/server/services/workforce";
 import { newId } from "@/server/util/ids";
-import { run, UserFacingError, type ActionResult } from "./result";
+import { run as runAction, UserFacingError, type ActionResult } from "./result";
+import { withLivePayrollSession } from "@/server/payroll/live-workspace";
+
+async function run<T>(fn: () => Promise<T> | T): Promise<ActionResult<T>> {
+  return runAction(() => withLivePayrollSession(fn));
+}
 
 const now = () => new Date().toISOString();
 

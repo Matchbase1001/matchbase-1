@@ -20,7 +20,9 @@ import {
 import { env } from "@/config/env";
 import { requireEmployer } from "@/server/auth/session";
 import { createAbrClient, lookupAbn } from "@/server/abr/client";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
+import { loadOrganisationById, saveOrganisationVerification } from "@/server/queries/live-org";
 import { audit, notify } from "@/server/services/audit";
 import { getIdentityProvider } from "@/server/verification/providers";
 import { newId } from "@/server/util/ids";
@@ -37,10 +39,15 @@ const personSchema = z.object({
   relationship: z.enum(["owner", "director", "sole_trader", "manager", "hr", "authorised_representative", "other"]),
 });
 
-function liveOrg(orgId: string): Organisation {
-  const org = db().organisations.find((item) => item.id === orgId);
+async function liveOrg(orgId: string): Promise<Organisation> {
+  const org = dataMode() === "supabase" ? await loadOrganisationById(orgId) : db().organisations.find((item) => item.id === orgId);
   if (!org) throw new UserFacingError("That organisation no longer exists.");
   return org;
+}
+
+async function persistOrg(org: Organisation) {
+  if (dataMode() === "supabase") await saveOrganisationVerification(org);
+  else commit();
 }
 
 /** The ABN confirmed at signup. Verify does not ask for it again. */
@@ -85,7 +92,11 @@ function abnOf(lookup: AbnLookup) {
   return lookup.result === "active" || lookup.result === "inactive" ? lookup.record.abn : lookup.abn;
 }
 
-function verifiedOrgForAbn(abn: string, exceptOrgId: string) {
+async function verifiedOrgForAbn(abn: string, exceptOrgId: string) {
+  if (dataMode() === "supabase") {
+    const held = await getHiringRepo().abnHeldByVerifiedOrganisation(abn, exceptOrgId);
+    return held ? { id: "held", name: "another verified organisation" } : undefined;
+  }
   return db().organisations.find((org) => org.id !== exceptOrgId && org.abn === abn && verificationStatus(org) === "business_verified");
 }
 
@@ -105,7 +116,7 @@ export async function lookupBusinessAbn(abn: string): Promise<ActionResult<{ loo
       throw new UserFacingError("Too many ABN checks. Wait a few minutes and try again.");
     }
     const lookup = await lookupAbn(abn, createAbrClient(env.ABR_GUID));
-    const held = lookup.result === "active" ? verifiedOrgForAbn(lookup.record.abn, ctx.org.id) : undefined;
+    const held = lookup.result === "active" ? await verifiedOrgForAbn(lookup.record.abn, ctx.org.id) : undefined;
     return { lookup, heldBy: held ? { id: held.id, name: held.name } : undefined };
   });
 }
@@ -117,7 +128,7 @@ export async function saveBusinessDetails(input: { abn: string; tradingName: str
     const tradingName = input.tradingName.trim().slice(0, 120);
     const address = input.address.trim().slice(0, 200);
     const lookup = await lookupAbn(input.abn, createAbrClient(env.ABR_GUID));
-    const org = liveOrg(ctx.org.id);
+    const org = await liveOrg(ctx.org.id);
     const application = ensureApplication(org);
     const base = {
       abn: abnOf(lookup),
@@ -143,7 +154,7 @@ export async function saveBusinessDetails(input: { abn: string; tradingName: str
         };
         org.verification!.reason = `ABN ${formatAbn(lookup.record.abn)} is ${lookup.record.abnStatus}. An inactive ABN cannot be verified.`;
       }
-      commit();
+      await persistOrg(org);
       throw new UserFacingError(
         lookup.result === "inactive"
           ? `This ABN is ${lookup.record.abnStatus}. Matchbase does not verify inactive or cancelled ABNs.`
@@ -194,7 +205,7 @@ export async function saveBusinessDetails(input: { abn: string; tradingName: str
       targetId: org.id,
       detail: `ABR active ${formatAbn(lookup.record.abn)} ${lookup.record.legalName}. Authority is not established.`,
     });
-    commit();
+    await persistOrg(org);
     revalidatePath("/employer/verification");
     return undefined;
   });
@@ -205,14 +216,14 @@ export async function savePersonDetails(input: z.input<typeof personSchema>): Pr
     const ctx = await requireEmployer();
     const parsed = personSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check your details.");
-    const org = liveOrg(ctx.org.id);
+    const org = await liveOrg(ctx.org.id);
     const application = ensureApplication(org);
     if (!application.business?.confirmed) throw new UserFacingError("This account has no ABN confirmed at signup, so verification cannot continue.");
     const allowed = relationshipOptions(application.business.entityType);
     if (!allowed.includes(parsed.data.relationship)) throw new UserFacingError("That relationship does not apply to this type of business.");
     application.person = parsed.data;
     touch(application, 3);
-    commit();
+    await persistOrg(org);
     revalidatePath("/employer/verification");
     return undefined;
   });
@@ -222,7 +233,7 @@ export async function savePersonDetails(input: z.input<typeof personSchema>): Pr
 export async function startBusinessIdentity(): Promise<ActionResult<{ status: string; note: string }>> {
   return run(async () => {
     const ctx = await requireEmployer();
-    const org = liveOrg(ctx.org.id);
+    const org = await liveOrg(ctx.org.id);
     const application = ensureApplication(org);
     if (!application.person) throw new UserFacingError("Add your personal details before the identity check.");
     const provider = getIdentityProvider();
@@ -266,7 +277,7 @@ export async function startBusinessIdentity(): Promise<ActionResult<{ status: st
       targetId: org.id,
       detail: `${provider.id}: ${status}. ${note}`,
     });
-    commit();
+    await persistOrg(org);
     revalidatePath("/employer/verification");
     return { status, note };
   });
@@ -275,14 +286,14 @@ export async function startBusinessIdentity(): Promise<ActionResult<{ status: st
 export async function saveAuthority(evidenceNote: string): Promise<ActionResult<{ pathway: string; note: string }>> {
   return run(async () => {
     const ctx = await requireEmployer();
-    const org = liveOrg(ctx.org.id);
+    const org = await liveOrg(ctx.org.id);
     const application = ensureApplication(org);
     const business = application.business;
     const person = application.person;
     if (!business?.confirmed) throw new UserFacingError("This account has no ABN confirmed at signup, so verification cannot continue.");
     if (!person) throw new UserFacingError("Add your personal details before describing your authority.");
     const note = evidenceNote.trim().slice(0, 1000);
-    const held = verifiedOrgForAbn(business.abn, org.id);
+    const held = await verifiedOrgForAbn(business.abn, org.id);
     const pathway = authorityPathway({
       entityType: business.entityType,
       relationship: person.relationship,
@@ -306,7 +317,7 @@ export async function saveAuthority(evidenceNote: string): Promise<ActionResult<
       note: application.authority.note,
     };
     touch(application, 5);
-    commit();
+    await persistOrg(org);
     revalidatePath("/employer/verification");
     return { pathway, note: application.authority.note };
   });
@@ -316,9 +327,9 @@ export async function submitBusinessVerification(): Promise<ActionResult<{ acces
   return run(async () => {
     const ctx = await requireEmployer();
     if (ctx.org.suspendedAt) throw new UserFacingError("This employer account is suspended, so the application cannot be submitted.");
-    const org = liveOrg(ctx.org.id);
+    const org = await liveOrg(ctx.org.id);
     const application = org.verification?.application;
-    const held = application?.business?.abn ? verifiedOrgForAbn(application.business.abn, org.id) : undefined;
+    const held = application?.business?.abn ? await verifiedOrgForAbn(application.business.abn, org.id) : undefined;
     const decision = canSubmitApplication(application, held?.id);
     if (!decision.ok) throw new UserFacingError(decision.error);
     const now = new Date().toISOString();
@@ -332,7 +343,7 @@ export async function submitBusinessVerification(): Promise<ActionResult<{ acces
       existingOrgName: held?.name,
     };
     let accessRequest = false;
-    if (decision.pathway === "existing_org" && held) {
+    if (decision.pathway === "existing_org" && held && dataMode() === "demo") {
       const state = db();
       state.organisationAccessRequests ??= [];
       const open = state.organisationAccessRequests.find(
@@ -380,7 +391,7 @@ export async function submitBusinessVerification(): Promise<ActionResult<{ acces
       targetId: org.id,
       detail: accessRequest ? `Access request for ${held?.name}. Not verified.` : "Queued for manual review. Not verified.",
     });
-    commit();
+    await persistOrg(org);
     revalidatePath("/employer/verification");
     revalidatePath("/admin/businesses");
     return { accessRequest };
@@ -390,6 +401,7 @@ export async function submitBusinessVerification(): Promise<ActionResult<{ acces
 export async function decideOrganisationAccess(requestId: string, decision: "approved" | "rejected", role: (typeof ACCESS_ROLES)[number] = "recruiter"): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("team:manage");
+    if (dataMode() === "supabase") throw new UserFacingError("Access requests are reviewed from the live organisation record.");
     const state = db();
     const request = (state.organisationAccessRequests ?? []).find((item) => item.id === requestId);
     if (!request || request.status !== "pending") throw new UserFacingError("That access request is no longer open.");
@@ -449,7 +461,7 @@ export async function appealVerification(note: string): Promise<ActionResult> {
     const ctx = await requireEmployer();
     const text = note.trim();
     if (text.length < 8) throw new UserFacingError("Describe what should be reviewed again.");
-    const org = liveOrg(ctx.org.id);
+    const org = await liveOrg(ctx.org.id);
     if (!org.suspendedAt && verificationStatus(org) !== "restricted") {
       throw new UserFacingError("An appeal is for a suspended or rejected verification.");
     }
@@ -469,7 +481,7 @@ export async function appealVerification(note: string): Promise<ActionResult> {
       targetId: org.id,
       detail: text.slice(0, 240),
     });
-    commit();
+    await persistOrg(org);
     revalidatePath("/employer/verification");
     return undefined;
   });

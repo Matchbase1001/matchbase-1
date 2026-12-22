@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { DemoState } from "@/server/demo/state";
 import { db } from "@/server/demo/store";
 import { ensureWorkforce } from "@/server/demo/workforce-backfill";
+import { isLivePayrollWorkspace } from "@/server/payroll/live-als";
 import { computeCoverage, internalOption, type InternalOption } from "@/lib/workforce/coverage";
 import { zonedParts } from "@/lib/workforce/intervals";
 import { computeReadiness } from "@/lib/workforce/readiness";
@@ -12,8 +13,31 @@ import { audit, notify } from "./audit";
 import { newId } from "@/server/util/ids";
 
 export function wf(state?: DemoState) {
-  // Defaulting to db() throws StorageError when APP_DATA_MODE=supabase.
-  return ensureWorkforce(state ?? db());
+  // Defaulting to db() throws StorageError when APP_DATA_MODE=supabase
+  // unless a live payroll workspace is active for this request.
+  const next = state ?? db();
+  if (isLivePayrollWorkspace(next)) {
+    next.employees ??= [];
+    next.shiftDemands ??= [];
+    next.shiftAssignments ??= [];
+    next.offers ??= [];
+    next.contracts ??= [];
+    next.onboardingTasks ??= [];
+    next.payrollProfiles ??= [];
+    next.paySchedules ??= [];
+    next.payrollHandoffs ??= [];
+    next.timesheets ??= [];
+    next.payRuns ??= [];
+    next.payslips ??= [];
+    next.abaExports ??= [];
+    next.paymentSubmissions ??= [];
+    next.stpSubmissions ??= [];
+    next.superSandboxSubmissions ??= [];
+    next.employmentInvitations ??= [];
+    next.availabilityRequests ??= [];
+    return next;
+  }
+  return ensureWorkforce(next);
 }
 
 export { findOpenEmployment, consolidateDuplicateEmployees } from "@/server/demo/employee-dedupe";

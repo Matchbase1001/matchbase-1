@@ -4,6 +4,7 @@ import path from "node:path";
 import { env } from "@/config/env";
 import { dataMode } from "@/server/db/mode";
 import { StorageError } from "@/server/db/errors";
+import { livePayrollStore, markLivePayrollDirty } from "@/server/payroll/live-als";
 import { ensureAccessModel } from "./access-backfill";
 import { ensureJobEmploymentTypes, needsJobEmploymentTypes } from "./job-backfill";
 import { ensureOrgVerification, needsOrgVerification } from "./org-backfill";
@@ -108,6 +109,8 @@ function writeNow(state: DemoState) {
 }
 
 export function db(): DemoState {
+  const live = livePayrollStore();
+  if (live) return live;
   assertDemoStoreAllowed("read");
   if (!holder.state) {
     holder.state = load();
@@ -134,6 +137,10 @@ export function db(): DemoState {
 
 /** Call after every mutation. Persists asynchronously (debounced). */
 export function commit(changedJobIds: string[] = []) {
+  if (livePayrollStore()) {
+    markLivePayrollDirty();
+    return;
+  }
   assertDemoStoreAllowed("write");
   holder.revision++;
   for (const jobId of changedJobIds) holder.jobEpochs.set(jobId, (holder.jobEpochs.get(jobId) ?? 0) + 1);

@@ -11,7 +11,8 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/server/auth/session";
 import { chooseWorkplace, isLiveWorkplace, workplaceAvailabilityReady, ACTIVE_WORKPLACE_COOKIE } from "@/lib/workforce/workplace-selection";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
-import { dataMode } from "@/server/db";
+import { dataMode, getHiringRepo, getWorkforceRepo } from "@/server/db";
+import { loadLivePayrollState } from "@/server/payroll/live-workspace";
 import { isBetaMode } from "@/server/beta/mode";
 import { db } from "@/server/demo/store";
 import { listEmploymentsForUser, loadOrganisationBrief, loadOrgWorkforce, type OrganisationBrief } from "@/server/queries/workplace";
@@ -233,9 +234,26 @@ export default async function CandidateEmployeePage({
       orgBrief = await loadOrganisationBrief(employee.orgId);
       if (orgBrief) orgNamesById.set(orgBrief.id, orgBrief.name);
       extraHoursRequests = workforce.extraHoursRequests.filter((r) => r.employeeId === employee!.id);
-      shiftSwapRequests = workforce.shiftSwapRequests.filter((r) => r.fromEmployeeId === employee!.id || r.toEmployeeId === employee!.id);
-      // Hiring offers/contracts, pay runs, onboarding tasks, messaging:
-      // still demo-only adapters — empty lists rather than fictional db() fallback.
+      shiftSwapRequests = workforce.shiftSwapRequests.filter(
+        (r) =>
+          r.fromEmployeeId === employee!.id ||
+          r.toEmployeeId === employee!.id,
+      );
+      const payroll = await loadLivePayrollState([employee.orgId], user);
+      tasks = (payroll.onboardingTasks ?? []).filter((t) => t.employeeId === employee!.id);
+      slips = (payroll.payslips ?? []).filter((p) => p.employeeId === employee!.id);
+      payrollProfile = (payroll.payrollProfiles ?? []).find((p) => p.employeeId === employee!.id && p.orgId === employee!.orgId);
+      schedule = payrollProfile?.payScheduleId ? (payroll.paySchedules ?? []).find((s) => s.id === payrollProfile!.payScheduleId) : (payroll.paySchedules ?? []).find((s) => s.orgId === employee!.orgId);
+      orgRuns = (payroll.payRuns ?? []).filter((r) => r.orgId === employee!.orgId);
+      const repo = getWorkforceRepo();
+      tasks = tasks.length ? tasks : await repo.listOnboardingTasks(employee.orgId, { employeeId: employee.id });
+      payrollProfile = payrollProfile ?? (await repo.getPayrollProfile(employee.orgId, employee.id)) ?? undefined;
+      if (candidate) {
+        const apps = await getHiringRepo().listApplications(employee.orgId, { candidateId: candidate.id });
+        const appIds = new Set(apps.map((a) => a.id));
+        offers = (await repo.listOffers(employee.orgId)).filter((o) => appIds.has(o.applicationId));
+        contracts = (await repo.listContracts(employee.orgId)).filter((c) => offers.some((o) => o.id === c.offerId));
+      }
     }
     for (const e of employments) {
       if (!orgNamesById.has(e.orgId)) {
@@ -1100,7 +1118,7 @@ export default async function CandidateEmployeePage({
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-xs text-muted-foreground">Payroll setup in this demo records status only. Never enter a real TFN, bank account or super member number here.</p>
+                <p className="mt-2 text-xs text-muted-foreground">Payroll setup records status only. Never enter a real TFN, bank account or super member number here.</p>
               </CardContent>
             </Card>
           ) : null}

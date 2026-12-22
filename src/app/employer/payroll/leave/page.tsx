@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { LeaveEmployerActions } from "@/components/workforce/actions";
 import { LeaveIntroBanner, LeaveNewRequestButton } from "@/components/payroll/leave-new-request";
 import { XeroPageHeader, XeroPanel, XeroSearch } from "@/components/payroll/payroll-chrome";
@@ -21,7 +20,7 @@ export default async function PayrollLeavePage({
   const focusLeaveId = highlight || leaveId;
   const tab = tabParam === "history" ? "history" : "current";
   const query = (q ?? "").trim().toLowerCase();
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status !== "ended");
   const now = Date.now();
 

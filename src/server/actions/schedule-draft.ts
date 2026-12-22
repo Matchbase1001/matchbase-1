@@ -8,7 +8,12 @@ import { placementConflict, retimedInterval } from "@/lib/workforce/schedule-pla
 import { requireEmployer } from "@/server/auth/session";
 import { commit } from "@/server/demo/store";
 import { wf, workforceAudit } from "@/server/services/workforce";
-import { run, UserFacingError, type ActionResult } from "./result";
+import { run as runAction, UserFacingError, type ActionResult } from "./result";
+import { withLivePayrollSession } from "@/server/payroll/live-workspace";
+
+async function run<T>(fn: () => Promise<T> | T): Promise<ActionResult<T>> {
+  return runAction(() => withLivePayrollSession(fn));
+}
 
 const now = () => new Date().toISOString();
 

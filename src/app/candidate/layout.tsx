@@ -21,11 +21,14 @@ import { availabilityCompletion, profileCompletion } from "@/lib/beta/completion
 import { accountVerificationTone, type AccountVerificationTone } from "@/lib/profile/verification-centre";
 import { betaNotificationVisible, isBetaMode, syncBetaReminders, verifyHrefBlocked } from "@/server/beta/mode";
 import { hasPremium } from "@/server/premium/access";
+import { perfLog, perfStart } from "@/server/perf-log";
 
 /** The candidate shell reads the session cookie on every request. */
 export const dynamic = "force-dynamic";
 
 export default async function CandidateLayout({ children }: LayoutProps<"/candidate">) {
+  const started = perfStart();
+  try {
   // A candidate record is NOT required for the work portal: imported employees
   // sign in with an employment record only. Pages that need an applicant
   // profile still enforce it themselves.
@@ -33,6 +36,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   if (!session) redirect("/login");
   const user = session.user;
   const mode = dataMode();
+  const employerCtxPromise = getEmployerContext();
 
   let candidateName: string | undefined;
   let candidatePhotoUploadedAt: string | undefined;
@@ -104,10 +108,11 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   } else {
     // Production: notifications + employments via supabase helpers. Messaging /
     // invitations / clarifications stay gated empty until adapters land (no db()).
-    const [allNotifications, employments, candidate] = await Promise.all([
+    const [allNotifications, employments, candidate, conversations] = await Promise.all([
       listNotificationsForUser(user.id),
       listEmploymentsForUser(user.id, { candidateId: user.candidateId }),
       user.candidateId ? loadSupabaseCandidate(user.id, user.candidateId) : Promise.resolve(null),
+      user.candidateId ? listConversations({ candidateId: user.candidateId }) : Promise.resolve([]),
     ]);
     candidateName = candidate?.fullName;
     candidatePhotoUploadedAt = candidate?.photo?.uploadedAt;
@@ -130,9 +135,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
       },
       { jobSearch: 0, myJob: 0 },
     );
-    const unreadChats = candidate
-      ? (await listConversations({ candidateId: candidate.id })).filter((c) => isConversationUnread(c, user.id)).length
-      : 0;
+    const unreadChats = candidate ? conversations.filter((c) => isConversationUnread(c, user.id)).length : 0;
     badges = {
       messages: unreadChats,
       invitations: 0,
@@ -154,7 +157,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
   }
 
   const stageLabel = stage === "working" ? "Employee" : stage === "getting_started" ? "New starter" : "Candidate";
-  const employerCtx = await getEmployerContext();
+  const employerCtx = await employerCtxPromise;
   const entitlements = employerCtx ? orgProductEntitlements(employerCtx.org) : null;
   const canManageTeams =
     !!employerCtx && !!entitlements?.teams && memberHasTeamsManageAccess(employerCtx.access.permissions);
@@ -237,4 +240,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     </div>
     </VerificationToneProvider>
   );
+  } finally {
+    perfLog("layout.candidate", started);
+  }
 }

@@ -1,4 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Search, ShieldCheck, UserRoundSearch } from "lucide-react";
@@ -11,14 +10,16 @@ import { Input, Select } from "@/components/ui/form-controls";
 import { EmptyState, NoAccess, PageHeader, UpgradePrompt } from "@/components/ui/misc";
 import { SectionSubnav } from "@/components/shell/section-subnav";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { hasFeature } from "@/lib/billing/plans";
+import { DEFAULT_PLANS, hasFeature } from "@/lib/billing/plans";
 import { ESSENTIAL_LABELS } from "@/lib/domain/labels";
 import { WEEKDAYS, type EssentialOutcome, type Weekday } from "@/lib/domain/types";
 import { DAY_LABELS } from "@/lib/domain/time";
 import { cn, formatNumber, relativeTime } from "@/lib/utils";
 import { requireEmployer, visibleJobs } from "@/server/auth/session";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
-import { userName } from "@/server/queries/employer";
+import { userName as demoUserName } from "@/server/queries/employer";
+import { listOrgJobs, listOrgMembers } from "@/server/queries/hiring-data";
 import { aliasFor, MARKETPLACE_PAGE_SIZE, searchMarketplace } from "@/server/queries/marketplace";
 
 export const metadata: Metadata = { title: "Talent pool" };
@@ -45,15 +46,16 @@ function talentHref(patch: Record<string, string | undefined>, base: Record<stri
 }
 
 export default async function TalentPoolPage({ searchParams }: PageProps<"/employer/talent-pool">) {
-  if (isLiveData()) return <LiveUnavailable feature="Talent pools" backHref="/employer/dashboard" backLabel="Go back" />;
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const ctx = await requireEmployer();
   if (!ctx.can("marketplace:search")) return <NoAccess description="Your role can't search the talent marketplace." />;
-  const gate = hasFeature(ctx.plan, "marketplace_discovery", db().plans);
+  const gate = hasFeature(ctx.plan, "marketplace_discovery", dataMode() === "supabase" ? DEFAULT_PLANS : db().plans);
   if (!gate.allowed) return <UpgradePrompt feature="Talent marketplace discovery" reason={gate.reason} canManageBilling={ctx.can("billing:manage")} />;
 
-  const state = db();
+  const live = dataMode() === "supabase";
+  const hiring = getHiringRepo();
+  const state = live ? null : db();
   const tab = str("tab") === "invitations" ? "invitations" : "search";
   const day = WEEKDAYS.includes(str("day") as Weekday) ? (str("day") as Weekday) : undefined;
   const minYears = Number(str("minYears")) || undefined;
@@ -72,12 +74,18 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
     pageSize: MARKETPLACE_PAGE_SIZE,
   };
   const result = await searchMarketplace(ctx.org.id, filters);
-  const pools = state.talentPools.filter((p) => p.orgId === ctx.org.id);
-  const openJobs = visibleJobs(ctx)
+  const pools = live ? await hiring.listTalentPools(ctx.org.id) : state!.talentPools.filter((p) => p.orgId === ctx.org.id);
+  const orgJobs = live ? await listOrgJobs(ctx) : visibleJobs(ctx);
+  const openJobs = orgJobs
     .filter((j) => j.status === "open")
     .map((j) => ({ id: j.id, title: j.title }));
-  const invitations = state.candidateInvitations.filter((i) => i.orgId === ctx.org.id);
-  const jobTitles = new Map(state.jobs.map((j) => [j.id, j.title]));
+  const invitations = live ? await hiring.listInvitations({ orgId: ctx.org.id }) : state!.candidateInvitations.filter((i) => i.orgId === ctx.org.id);
+  const jobTitles = new Map((live ? orgJobs : state!.jobs).map((j) => [j.id, j.title]));
+  const members = live ? await listOrgMembers(ctx.org.id) : [];
+  const memberNames = new Map(members.map((m) => [m.id, m.name]));
+  const userName = (userId: string) => memberNames.get(userId) ?? (live ? "Team member" : demoUserName(userId));
+  const applications = live ? await hiring.listApplications(ctx.org.id) : state!.applications;
+  const discoverable = live ? await hiring.listDiscoverableCandidates({ viewerOrgId: ctx.org.id }) : state!.candidates;
   const canInvite = ctx.can("marketplace:invite");
 
   const keep: Record<string, string | undefined> = {
@@ -139,7 +147,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
                 </THead>
                 <TBody>
                   {invitations.map((i) => {
-                    const app = i.status === "accepted" ? state.applications.find((a) => a.candidateId === i.candidateId && a.jobId === i.jobId) : undefined;
+                    const app = i.status === "accepted" ? applications.find((a) => a.candidateId === i.candidateId && a.jobId === i.jobId) : undefined;
                     const s = INVITE_STATUS[i.status];
                     return (
                       <TR key={i.id}>
@@ -262,7 +270,7 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
                     >
                       <span className="truncate">{p.name}</span>
                       <span className="text-xs text-muted-foreground tabular-nums">
-                        {p.candidateIds.filter((id) => state.candidates.some((c) => c.id === id && c.marketplace.discoverable && !c.marketplace.paused)).length}
+                        {p.candidateIds.filter((id) => discoverable.some((c) => c.id === id && c.marketplace.discoverable && !c.marketplace.paused)).length}
                       </span>
                     </Link>
                   </li>

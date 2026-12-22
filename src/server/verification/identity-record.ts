@@ -3,6 +3,7 @@ import { identityOutcome } from "@/lib/profile/identity-outcome";
 import type { Candidate } from "@/lib/domain/types";
 import type { IdentityDocumentKind, ProviderCheckResult } from "@/server/verification/providers";
 import { audit, notify } from "@/server/services/audit";
+import { dataMode } from "@/server/db/mode";
 import { commit } from "@/server/demo/store";
 import { revalidatePath } from "next/cache";
 
@@ -41,7 +42,7 @@ export function applyIdentityResult(candidate: Candidate, providerId: string, re
       href: "/candidate/verify/identity",
     });
   }
-  commit();
+  if (dataMode() !== "supabase") commit();
   revalidatePath("/candidate", "layout");
   revalidatePath("/employer/candidates", "layout");
 }
@@ -64,6 +65,6 @@ export function saveIdentityDraft(
     updatedAt: now,
   };
   candidate.profileUpdatedAt = now;
-  commit();
+  if (dataMode() !== "supabase") commit();
   revalidatePath("/candidate/verify/identity");
 }

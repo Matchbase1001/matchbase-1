@@ -5,21 +5,47 @@ import { decideExternalVerification, employerContactError, isSelfVerification } 
 import { employerNameMatches } from "@/lib/profile/passport";
 import { suggestSkillsFromText } from "@/lib/profile/skill-suggestions";
 import { createVerificationSecret, verificationSecretsMatch } from "@/lib/profile/verification-token";
-import type { ExperienceEntry, VerifierAuthority } from "@/lib/domain/types";
+import type { Candidate, ExperienceEntry, VerifierAuthority } from "@/lib/domain/types";
 import { EMPLOYMENT_VERIFY_PURPOSE, verifyToken } from "@/server/auth/tokens";
 import { getSessionUser, requireCandidate, requireEmployer } from "@/server/auth/session";
 import { externalEmailAvailability } from "@/server/services/external-email";
 import { audit, notify } from "@/server/services/audit";
+import { dataMode, getWorkforceRepo } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
+import { persistCandidate as persistOwnCandidate } from "@/server/profile/save-candidate";
+import { listLiveCandidates, loadLiveCandidate, saveLiveCandidate } from "@/server/queries/live-admin";
 import { deleteStoredDocument, storeQualificationEvidence, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 
-function touch(candidateId: string) {
-  commit();
+async function loadCandidateRecord(candidateId: string) {
+  return dataMode() === "supabase" ? loadLiveCandidate(candidateId) : db().candidates.find((item) => item.id === candidateId);
+}
+
+async function employedHere(orgId: string, candidateId: string) {
+  if (dataMode() === "supabase") {
+    const employees = await getWorkforceRepo().listEmployees(orgId);
+    return employees.find((item) => item.candidateId === candidateId && item.status === "active");
+  }
+  return (db().employees ?? []).find((item) => item.orgId === orgId && item.candidateId === candidateId && item.status === "active");
+}
+
+function refreshCandidate(candidateId: string) {
   revalidatePath("/candidate", "layout");
   revalidatePath("/employer/candidates", "layout");
   revalidatePath(`/employer/candidates/${candidateId}`, "layout");
+}
+
+async function persistOwn(candidate: Candidate) {
+  if (dataMode() === "supabase") await persistOwnCandidate(candidate);
+  else commit();
+  refreshCandidate(candidate.id);
+}
+
+async function persistManaged(candidate: Candidate) {
+  if (dataMode() === "supabase") await saveLiveCandidate(candidate);
+  else commit();
+  refreshCandidate(candidate.id);
 }
 
 function entryOrThrow(entries: ExperienceEntry[], experienceId: string) {
@@ -67,7 +93,7 @@ export async function requestEmploymentVerification(
     if (candidate.userId) {
       notify({ userId: candidate.userId, kind: "system", title: "Employment verification requested", body: `${entry.title} is waiting on the employer. Email is not configured, so use the link in employment verification if you need to pass it on.`, href: `/candidate/verify/employment/${entry.id}` });
     }
-    touch(candidate.id);
+    await persistOwn(candidate);
     return { link: `/verify-employment/${secret.token}`, ...externalEmailAvailability() };
   });
 }
@@ -88,7 +114,7 @@ export async function resendEmploymentVerification(experienceId: string): Promis
     verification.emailDelivery = "not_configured";
     candidate.profileUpdatedAt = now.toISOString();
     audit({ actorId: candidate.userId ?? candidate.id, action: "employment.verification_resent", targetType: "candidate", targetId: candidate.id, detail: entry.id });
-    touch(candidate.id);
+    await persistOwn(candidate);
     return { link: `/verify-employment/${secret.token}`, ...externalEmailAvailability() };
   });
 }
@@ -105,7 +131,7 @@ export async function withdrawEmploymentVerification(experienceId: string): Prom
     if (evidence?.storageKey.startsWith(`${candidate.id}/`)) deleteStoredDocument(evidence.storageKey);
     candidate.profileUpdatedAt = new Date().toISOString();
     audit({ actorId: candidate.userId ?? candidate.id, action: "employment.verification_withdrawn", targetType: "candidate", targetId: candidate.id, detail: entry.id });
-    touch(candidate.id);
+    await persistOwn(candidate);
     return undefined;
   });
 }
@@ -117,7 +143,7 @@ export async function hideEmploymentVerification(experienceId: string, hidden: b
     if (entry.verification?.status !== "verified" && entry.verification?.status !== "partial") throw new UserFacingError("Only a confirmed role can be hidden.");
     entry.verification.hiddenFromShare = hidden;
     candidate.profileUpdatedAt = new Date().toISOString();
-    touch(candidate.id);
+    await persistOwn(candidate);
     return undefined;
   });
 }
@@ -147,7 +173,7 @@ export async function uploadExperienceEvidence(form: FormData): Promise<ActionRe
     entry.source = "evidence_uploaded";
     candidate.profileUpdatedAt = new Date().toISOString();
     audit({ actorId: candidate.userId ?? candidate.id, action: "employment.evidence_uploaded", targetType: "candidate", targetId: candidate.id, detail: `${entry.id} pending review` });
-    touch(candidate.id);
+    await persistOwn(candidate);
     return undefined;
   });
 }
@@ -156,11 +182,10 @@ export async function uploadExperienceEvidence(form: FormData): Promise<ActionRe
 export async function confirmEmployment(candidateId: string, experienceId: string): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("employees:view");
-    const state = db();
-    const candidate = state.candidates.find((item) => item.id === candidateId);
+    const candidate = await loadCandidateRecord(candidateId);
     if (!candidate) throw new UserFacingError("That profile could not be found.");
     if (candidate.userId && candidate.userId === ctx.user.id) throw new UserFacingError("You can't confirm your own employment.");
-    const employee = (state.employees ?? []).find((item) => item.orgId === ctx.org.id && item.candidateId === candidate.id && item.status === "active");
+    const employee = await employedHere(ctx.org.id, candidate.id);
     if (!employee) throw new UserFacingError("You can only confirm someone who is already employed here.");
     const entry = entryOrThrow(candidate.experience, experienceId);
     if (!employerNameMatches(ctx.org.name, entry.employer)) throw new UserFacingError("This role is not recorded at your organisation.");
@@ -185,7 +210,7 @@ export async function confirmEmployment(candidateId: string, experienceId: strin
         href: `/candidate/verify/employment/${entry.id}`,
       });
     }
-    touch(candidate.id);
+    await persistManaged(candidate);
     return undefined;
   });
 }
@@ -194,11 +219,10 @@ export async function confirmEmployment(candidateId: string, experienceId: strin
 export async function offerConfirmedSkills(candidateId: string, experienceId: string, names: string[]): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("employees:view");
-    const state = db();
-    const candidate = state.candidates.find((item) => item.id === candidateId);
+    const candidate = await loadCandidateRecord(candidateId);
     if (!candidate) throw new UserFacingError("That profile could not be found.");
     if (candidate.userId && candidate.userId === ctx.user.id) throw new UserFacingError("You can't confirm your own skills.");
-    const employee = (state.employees ?? []).find((item) => item.orgId === ctx.org.id && item.candidateId === candidate.id && item.status === "active");
+    const employee = await employedHere(ctx.org.id, candidate.id);
     if (!employee) throw new UserFacingError("You can only confirm skills for someone employed here.");
     const entry = entryOrThrow(candidate.experience, experienceId);
     if (!employerNameMatches(ctx.org.name, entry.employer)) throw new UserFacingError("This role is not recorded at your organisation.");
@@ -231,7 +255,7 @@ export async function offerConfirmedSkills(candidateId: string, experienceId: st
         href: "/candidate/profile",
       });
     }
-    touch(candidate.id);
+    await persistManaged(candidate);
     return undefined;
   });
 }
@@ -252,7 +276,7 @@ export async function decideSkillOffer(offerId: string, accept: boolean): Promis
       offer.declinedAt = new Date().toISOString();
     }
     candidate.profileUpdatedAt = new Date().toISOString();
-    touch(candidate.id);
+    await persistOwn(candidate);
     return undefined;
   });
 }
@@ -271,7 +295,7 @@ export async function disputeEmploymentVerification(experienceId: string, note: 
     entry.source = "self_reported";
     candidate.profileUpdatedAt = new Date().toISOString();
     audit({ actorId: candidate.userId ?? candidate.id, action: "employment.verification_disputed", targetType: "candidate", targetId: candidate.id, detail: entry.id });
-    touch(candidate.id);
+    await persistOwn(candidate);
     return undefined;
   });
 }
@@ -280,7 +304,7 @@ export async function reviewEmploymentEvidence(candidateId: string, experienceId
   return run(async () => {
     const session = await getSessionUser();
     if (session?.user.platformRole !== "platform_admin") throw new UserFacingError("Only a Matchbase platform admin can review employment evidence.");
-    const candidate = db().candidates.find((item) => item.id === candidateId);
+    const candidate = await loadCandidateRecord(candidateId);
     if (!candidate) throw new UserFacingError("That profile could not be found.");
     const entry = entryOrThrow(candidate.experience, experienceId);
     if (entry.verification?.method !== "evidence" || entry.verification.status !== "pending" || !entry.verification.evidence) {
@@ -299,7 +323,7 @@ export async function reviewEmploymentEvidence(candidateId: string, experienceId
         href: `/candidate/verify/employment/${entry.id}`,
       });
     }
-    touch(candidate.id);
+    await persistManaged(candidate);
     return undefined;
   });
 }
@@ -315,7 +339,7 @@ interface VerificationPortal {
 
 /** Resolves an external link. An expired open request is closed so it cannot be completed later. */
 export async function loadVerificationPortal(token: string): Promise<VerificationPortal> {
-  const found = findVerification(token);
+  const found = await findVerification(token);
   if (!found) return { state: "invalid" };
   const { candidate, entry } = found;
   const verification = entry.verification;
@@ -325,7 +349,7 @@ export async function loadVerificationPortal(token: string): Promise<Verificatio
     verification.tokenHash = undefined;
     candidate.profileUpdatedAt = new Date().toISOString();
     audit({ actorId: "system", action: "employment.verification_expired", targetType: "candidate", targetId: candidate.id, detail: entry.id });
-    touch(candidate.id);
+    await persistManaged(candidate);
     return { state: "expired" };
   }
   return {
@@ -343,7 +367,7 @@ export async function respondToEmploymentVerification(
   input: { name: string; authority: VerifierAuthority; authorised: boolean; workedThere: boolean; dispute: boolean; title: string; startDate: string; endDate?: string; employmentType?: string },
 ): Promise<ActionResult> {
   return run(async () => {
-    const found = findVerification(token);
+    const found = await findVerification(token);
     if (!found) throw new UserFacingError("This link is invalid or has expired.");
     const { candidate, entry } = found;
     const verification = entry.verification;
@@ -385,7 +409,7 @@ export async function respondToEmploymentVerification(
         href: `/candidate/verify/employment/${entry.id}`,
       });
     }
-    touch(candidate.id);
+    await persistManaged(candidate);
     return undefined;
   });
 }
@@ -419,21 +443,21 @@ export async function updateEmploymentForVerification(
     }
     candidate.profileUpdatedAt = new Date().toISOString();
     audit({ actorId: candidate.userId ?? candidate.id, action: "employment.details_corrected", targetType: "candidate", targetId: candidate.id, detail: reverify ? `${entry.id} confirmation cleared` : entry.id });
-    touch(candidate.id);
+    await persistOwn(candidate);
     return { reverify };
   });
 }
 
-function findVerification(token: string) {
-  const state = db();
+async function findVerification(token: string) {
+  const candidates = dataMode() === "supabase" ? await listLiveCandidates() : db().candidates;
   const legacy = verifyToken(EMPLOYMENT_VERIFY_PURPOSE, token);
   if (legacy) {
     const [candidateId, experienceId, requestId] = legacy.split(":");
-    const candidate = state.candidates.find((item) => item.id === candidateId);
+    const candidate = candidates.find((item) => item.id === candidateId);
     const entry = candidate?.experience.find((item) => item.id === experienceId && item.verification?.requestId === requestId);
     if (candidate && entry) return { candidate, entry };
   }
-  for (const candidate of state.candidates) {
+  for (const candidate of candidates) {
     for (const entry of candidate.experience) {
       const hash = entry.verification?.tokenHash;
       if (hash && verificationSecretsMatch(hash, token)) return { candidate, entry };

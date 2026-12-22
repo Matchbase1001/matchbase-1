@@ -1,4 +1,3 @@
-import { isLiveData, LiveUnavailable } from "@/components/shell/live-unavailable";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -7,11 +6,12 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, EmptyState, PageHeader } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { SOURCE_CHANNEL_LABELS } from "@/lib/domain/labels";
-import type { MatchResult, Requirement } from "@/lib/domain/types";
+import type { Application, MatchResult, Requirement } from "@/lib/domain/types";
 import { formatDate } from "@/lib/utils";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
+import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
-import { getMatch } from "@/server/services/matching";
+import { getMatch, matchApplication } from "@/server/services/matching";
 
 export const metadata: Metadata = { title: "Compare candidates" };
 
@@ -55,12 +55,13 @@ function RequirementRows({ title, reqs, cols }: { title: string; reqs: Requireme
 }
 
 export default async function ComparePage({ searchParams }: PageProps<"/employer/candidates/compare">) {
-  if (isLiveData()) return <LiveUnavailable feature="Candidate comparison" backHref="/employer/candidates" backLabel="Go back" />;
   const ctx = await requireEmployer("applications:view");
   const sp = await searchParams;
   const raw = typeof sp.ids === "string" ? sp.ids : "";
   const ids = [...new Set(raw.split(",").filter(Boolean))].slice(0, 4);
-  const state = db();
+  const live = dataMode() === "supabase";
+  const hiring = getHiringRepo();
+  const state = live ? null : db();
 
   if (ids.length < 2) {
     return (
@@ -79,15 +80,13 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
     );
   }
 
-  const apps = ids.map((id) => {
-    const app = state.applications.find((a) => a.id === id);
+  const apps: Application[] = [];
+  for (const id of ids) {
+    const app = live ? await hiring.getApplication(ctx.org.id, id) : state!.applications.find((a) => a.id === id);
     if (!app) notFound();
-    assertJobAccess(
-      ctx,
-      state.jobs.find((j) => j.id === app.jobId),
-    );
-    return app;
-  });
+    assertJobAccess(ctx, live ? ((await hiring.getJob(ctx.org.id, app.jobId)) ?? undefined) : state!.jobs.find((j) => j.id === app.jobId));
+    apps.push(app);
+  }
   const jobIds = new Set(apps.map((a) => a.jobId));
   if (jobIds.size > 1) {
     return (
@@ -97,12 +96,18 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
       </>
     );
   }
-  const job = state.jobs.find((j) => j.id === apps[0].jobId)!;
-  const cols = apps.map((app) => ({
-    app,
-    cand: state.candidates.find((c) => c.id === app.candidateId)!,
-    match: getMatch(job, app.id)!,
-  }));
+  const job = live ? await hiring.getJob(ctx.org.id, apps[0].jobId) : state!.jobs.find((j) => j.id === apps[0].jobId);
+  if (!job) notFound();
+  const cols = [];
+  for (const app of apps) {
+    const cand = live ? await hiring.getCandidate(app.candidateId) : state!.candidates.find((c) => c.id === app.candidateId);
+    if (!cand) notFound();
+    cols.push({
+      app,
+      cand,
+      match: live ? matchApplication(job, app) : getMatch(job, app.id)!,
+    });
+  }
   const essentials = job.requirements.filter((r) => r.kind === "essential");
   const preferred = job.requirements.filter((r) => r.kind === "preferred").sort((a, b) => b.weight - a.weight);
 

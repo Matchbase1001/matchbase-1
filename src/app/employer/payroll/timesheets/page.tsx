@@ -2,10 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Info, MoreVertical } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
-import { dataMode } from "@/server/db";
-import { db } from "@/server/demo/store";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
-import { wf } from "@/server/services/workforce";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { CreateTimesheetButton } from "@/components/payroll/create-timesheet-dialog";
 import { TimesheetReviewFilters } from "@/components/payroll/timesheet-review-filters";
 import {
@@ -241,9 +239,9 @@ export default async function PayrollTimesheetsPage({
   const workplaces = [...new Set(allRows.map((t) => t.workplaceLabel).filter(Boolean))].sort();
   const roles = [...new Set(allRows.map((t) => t.roleTitle).filter(Boolean))].sort();
 
-  const demo = dataMode() === "demo" ? wf(db()) : null;
-  const schedules = (demo?.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
-  const payRuns = (demo?.payRuns ?? []).filter((p) => p.orgId === ctx.org.id);
+  const payroll = await payrollWorkspace(ctx.org, ctx.user);
+  const schedules = (payroll.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
+  const payRuns = (payroll.payRuns ?? []).filter((p) => p.orgId === ctx.org.id);
   const schedule = schedules[0];
   const period = suggestedPayPeriod(schedule, payRuns, allRows, tz, today);
   const periodSheets = period ? allRows.filter((t) => inPayPeriod(t, period, tz)) : [];

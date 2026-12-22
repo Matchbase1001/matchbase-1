@@ -9,7 +9,7 @@ import { employeeInTeamTab } from "@/lib/workforce/team-list";
 import { isFormerEmployment } from "@/lib/workforce/employment-lifecycle";
 import { employerTeamHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { requireEmployer } from "@/server/auth/session";
-import { dataMode } from "@/server/db";
+import { dataMode, getWorkforceRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { photoSrcByEmployee } from "@/server/queries/employee-photos";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
@@ -27,12 +27,11 @@ export default async function EmployeesPage() {
     former: employees.filter((e) => employeeInTeamTab(e, "former")).length,
   };
   const openOnboardingByEmployee: Record<string, number> = {};
-  if (dataMode() === "demo") {
-    for (const t of wf(db()).onboardingTasks ?? []) {
-      if (t.orgId !== ctx.org.id) continue;
-      if (t.status === "reviewed") continue;
-      openOnboardingByEmployee[t.employeeId] = (openOnboardingByEmployee[t.employeeId] ?? 0) + 1;
-    }
+  const onboardingTasks = dataMode() === "demo" ? (wf(db()).onboardingTasks ?? []) : await getWorkforceRepo().listOnboardingTasks(ctx.org.id);
+  for (const t of onboardingTasks) {
+    if (t.orgId !== ctx.org.id) continue;
+    if (t.status === "reviewed") continue;
+    openOnboardingByEmployee[t.employeeId] = (openOnboardingByEmployee[t.employeeId] ?? 0) + 1;
   }
   const workplaces = ctx.org.workplaces?.length
     ? ctx.org.workplaces.map((w) => ({ id: w.id, label: w.label }))

@@ -40,5 +40,14 @@ export function organisationVerificationFromColumns(row: {
   if (summary.authorityCheck && typeof summary.authorityCheck === "object") {
     verification.authorityCheck = summary.authorityCheck as OrganisationVerification["authorityCheck"];
   }
+  if (summary.application && typeof summary.application === "object") {
+    verification.application = summary.application as OrganisationVerification["application"];
+  }
+  if (Array.isArray(summary.submissions)) verification.submissions = summary.submissions as OrganisationVerification["submissions"];
+  if (typeof summary.domainEmail === "string") verification.domainEmail = summary.domainEmail;
+  if (typeof summary.domainEmailVerifiedAt === "string") verification.domainEmailVerifiedAt = summary.domainEmailVerifiedAt;
+  if (summary.aiAssessment && typeof summary.aiAssessment === "object") {
+    verification.aiAssessment = summary.aiAssessment as OrganisationVerification["aiAssessment"];
+  }
   return verification;
 }

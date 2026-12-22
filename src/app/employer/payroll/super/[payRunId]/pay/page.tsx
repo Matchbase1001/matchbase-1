@@ -3,8 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CalendarDays } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
-import { db } from "@/server/demo/store";
-import { wf } from "@/server/services/workforce";
+import { dataMode } from "@/server/db/mode";
+import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import {
   audPlain,
   batchStatus,
@@ -24,7 +24,7 @@ export default async function SuperMakePaymentPage({
 }) {
   const ctx = await requireEmployer("payroll:view");
   const { payRunId } = await params;
-  const state = wf(db());
+  const state = await payrollWorkspace(ctx.org, ctx.user);
   const run = (state.payRuns ?? []).find((r) => r.id === payRunId && r.orgId === ctx.org.id);
   if (!run || run.totals.superCents <= 0) notFound();
 
@@ -121,6 +121,7 @@ export default async function SuperMakePaymentPage({
           totalCents={batch.amountCents}
           submissionDate={today}
           canSubmit={ctx.can("payroll:approve")}
+          showDemoBank={dataMode() !== "supabase"}
         />
       </div>
     </>
