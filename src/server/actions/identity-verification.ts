@@ -5,9 +5,10 @@ import { z } from "zod";
 import { requireCandidate } from "@/server/auth/session";
 import { env } from "@/config/env";
 import { applyIdentityResult, saveIdentityDraft } from "@/server/verification/identity-record";
+import { refreshDiditSession, resumeDiditSession } from "@/server/verification/didit";
 import { refreshPersonaInquiry, resumePersonaInquiry } from "@/server/verification/persona";
-import { getIdentityProvider, type IdentityDocumentKind } from "@/server/verification/providers";
-import { persistCandidate } from "@/server/profile/save-candidate";
+import { getIdentityProvider, identityProcessorName, type IdentityDocumentKind } from "@/server/verification/providers";
+import { persistIdentityVerification } from "@/server/profile/save-candidate";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const documentKind = z.enum(["passport", "drivers_licence", "government_photo_id"]);
@@ -25,7 +26,7 @@ export async function saveIdentityJourney(input: unknown): Promise<ActionResult>
     if (!parsed.success) throw new UserFacingError("Choose a country before continuing.");
     if (candidate.identityVerification?.status === "verified") return undefined;
     saveIdentityDraft(candidate, parsed.data);
-    await persistCandidate(candidate);
+    await persistIdentityVerification(candidate);
     return undefined;
   });
 }
@@ -41,34 +42,34 @@ export async function beginIdentityVerification(): Promise<ActionResult<{ url: s
     const provider = getIdentityProvider();
     const capabilities = provider.capabilities();
     if (!capabilities.configured) throw new UserFacingError(capabilities.blocker);
-    if (record.status === "processing" && record.providerRef && provider.id === "persona" && env.PERSONA_API_KEY && env.PERSONA_TEMPLATE_ID && env.PERSONA_WEBHOOK_SECRET) {
-      const config = { apiKey: env.PERSONA_API_KEY, templateId: env.PERSONA_TEMPLATE_ID, webhookSecret: env.PERSONA_WEBHOOK_SECRET };
-      const refreshed = await refreshPersonaInquiry(config, record.providerRef);
-      if (refreshed.status === "passed" || refreshed.status === "failed") {
-        applyIdentityResult(candidate, provider.id, refreshed);
-        await persistCandidate(candidate);
-        throw new UserFacingError(refreshed.status === "passed" ? "Persona has already approved this check." : refreshed.status === "failed" ? refreshed.reason : "Persona did not approve this check.");
-      }
-      if (refreshed.status === "pending") {
-        const resumed = await resumePersonaInquiry(config, record.providerRef);
-        if (resumed.status === "pending" && resumed.hostedUrl) return { url: resumed.hostedUrl };
-        throw new UserFacingError(resumed.status === "failed" || resumed.status === "unavailable" ? resumed.reason : "Persona did not return a capture link.");
-      }
-    }
     const headerList = await headers();
     const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
     const proto = headerList.get("x-forwarded-proto") ?? "http";
     const redirectUri = host ? `${proto}://${host}/candidate/verify/identity` : undefined;
-    const started = await provider.startCheck({
+    const launch = {
       userId: user.id,
       fullName: candidate.fullName,
       email: candidate.email,
       country: record.country,
       documentKind: record.documentKind as IdentityDocumentKind,
       redirectUri,
-    });
+    };
+    if (record.status === "processing" && record.providerRef) {
+      const resumed = await resumeProviderCheck(provider.id, record.providerRef, launch);
+      if (resumed.status === "passed" || resumed.status === "failed") {
+        applyIdentityResult(candidate, provider.id, resumed);
+        await persistIdentityVerification(candidate);
+        throw new UserFacingError(resumed.status === "passed" ? `${identityProcessorName(provider.id)} has already approved this check.` : resumed.reason);
+      }
+      if (resumed.status === "pending" && resumed.hostedUrl) return { url: resumed.hostedUrl };
+      if (resumed.status === "unavailable") {
+        throw new UserFacingError(resumed.reason);
+      }
+    }
+    const started = await provider.startCheck(launch);
     if (started.status !== "pending" || !started.hostedUrl) {
       applyIdentityResult(candidate, provider.id, started.status === "pending" ? { status: "unavailable", reason: "The provider did not return a capture link." } : started);
+      await persistIdentityVerification(candidate);
       throw new UserFacingError(started.status === "failed" || started.status === "unavailable" ? started.reason : "The provider did not return a capture link.");
     }
     const now = new Date().toISOString();
@@ -77,11 +78,11 @@ export async function beginIdentityVerification(): Promise<ActionResult<{ url: s
       status: "processing",
       providerId: provider.id,
       providerRef: started.providerRef,
-      note: "Persona has the check. Matchbase is waiting for Persona to approve it.",
+      note: `${identityProcessorName(provider.id)} has the check. Matchbase is waiting for ${identityProcessorName(provider.id)} to approve it.`,
       updatedAt: now,
     };
     candidate.profileUpdatedAt = now;
-    await persistCandidate(candidate);
+    await persistIdentityVerification(candidate);
     return { url: started.hostedUrl };
   });
 }
@@ -92,16 +93,11 @@ export async function refreshIdentityVerification(): Promise<ActionResult<{ stat
     const record = candidate.identityVerification;
     const provider = getIdentityProvider();
     if (!provider.capabilities().configured) throw new UserFacingError(provider.capabilities().blocker);
-    if (!record?.providerRef || provider.id !== "persona" || !env.PERSONA_API_KEY || !env.PERSONA_TEMPLATE_ID || !env.PERSONA_WEBHOOK_SECRET) {
-      throw new UserFacingError("There is no identity check to refresh.");
-    }
-    const result = await refreshPersonaInquiry(
-      { apiKey: env.PERSONA_API_KEY, templateId: env.PERSONA_TEMPLATE_ID, webhookSecret: env.PERSONA_WEBHOOK_SECRET },
-      record.providerRef,
-    );
+    if (!record?.providerRef) throw new UserFacingError("There is no identity check to refresh.");
+    const result = await refreshProviderCheck(provider.id, record.providerRef);
     if (result.referenceId && result.referenceId !== user.id) throw new UserFacingError("This identity check does not belong to your account.");
     applyIdentityResult(candidate, provider.id, result);
-    await persistCandidate(candidate);
+    await persistIdentityVerification(candidate);
     return { status: candidate.identityVerification?.status ?? "unavailable" };
   });
 }
@@ -109,13 +105,52 @@ export async function refreshIdentityVerification(): Promise<ActionResult<{ stat
 export async function cancelIdentityJourney(): Promise<ActionResult> {
   return run(async () => {
     const { candidate } = await requireCandidate();
+    const processor = identityProcessorName(candidate.identityVerification?.providerId);
     if (candidate.identityVerification?.status === "verified") throw new UserFacingError("A verified identity check cannot be cancelled here.");
     if (candidate.identityVerification?.status === "processing") {
-      throw new UserFacingError("Persona already has this check. Wait for the result, or contact support to close it. Cancelling here would not delete it at Persona.");
+      throw new UserFacingError(`${processor} already has this check. Wait for the result, or contact support to close it. Cancelling here would not delete it at ${processor}.`);
     }
     candidate.identityVerification = undefined;
     candidate.profileUpdatedAt = new Date().toISOString();
-    await persistCandidate(candidate);
+    await persistIdentityVerification(candidate);
     return undefined;
   });
+}
+
+async function resumeProviderCheck(
+  providerId: string,
+  providerRef: string,
+  input: { userId: string; fullName: string; email: string; country?: string; documentKind?: IdentityDocumentKind; redirectUri?: string },
+) {
+  if (providerId === "didit" && env.DIDIT_API_KEY && env.DIDIT_WORKFLOW_ID && env.DIDIT_WEBHOOK_SECRET) {
+    return resumeDiditSession(
+      { apiKey: env.DIDIT_API_KEY, workflowId: env.DIDIT_WORKFLOW_ID, webhookSecret: env.DIDIT_WEBHOOK_SECRET },
+      providerRef,
+      input,
+    );
+  }
+  if (providerId === "persona" && env.PERSONA_API_KEY && env.PERSONA_TEMPLATE_ID && env.PERSONA_WEBHOOK_SECRET) {
+    const config = { apiKey: env.PERSONA_API_KEY, templateId: env.PERSONA_TEMPLATE_ID, webhookSecret: env.PERSONA_WEBHOOK_SECRET };
+    const refreshed = await refreshPersonaInquiry(config, providerRef);
+    if (refreshed.status !== "pending") return refreshed;
+    return resumePersonaInquiry(config, providerRef);
+  }
+  return { status: "unavailable" as const, reason: "There is no identity check to resume." };
+}
+
+async function refreshProviderCheck(providerId: string, providerRef: string) {
+  if (providerId === "didit" && env.DIDIT_API_KEY && env.DIDIT_WORKFLOW_ID && env.DIDIT_WEBHOOK_SECRET) {
+    const result = await refreshDiditSession(
+      { apiKey: env.DIDIT_API_KEY, workflowId: env.DIDIT_WORKFLOW_ID, webhookSecret: env.DIDIT_WEBHOOK_SECRET },
+      providerRef,
+    );
+    return { ...result, referenceId: result.vendorData };
+  }
+  if (providerId === "persona" && env.PERSONA_API_KEY && env.PERSONA_TEMPLATE_ID && env.PERSONA_WEBHOOK_SECRET) {
+    return refreshPersonaInquiry(
+      { apiKey: env.PERSONA_API_KEY, templateId: env.PERSONA_TEMPLATE_ID, webhookSecret: env.PERSONA_WEBHOOK_SECRET },
+      providerRef,
+    );
+  }
+  throw new UserFacingError("There is no identity check to refresh.");
 }

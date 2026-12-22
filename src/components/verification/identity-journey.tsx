@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { JourneyFrame } from "@/components/verification/journey-frame";
@@ -12,11 +12,13 @@ import type { Candidate } from "@/lib/domain/types";
 
 const STEPS = ["Introduction", "Country", "Document", "Prepare", "Consent", "Capture", "Result"] as const;
 
-const DOCUMENTS: { id: "passport" | "drivers_licence" | "government_photo_id"; title: string; detail: string }[] = [
-  { id: "passport", title: "Passport", detail: "You will need the photo page. Persona decides whether it accepts this passport. Matchbase has not pre-approved it." },
-  { id: "drivers_licence", title: "Driver's licence", detail: "You will need the card. Persona decides whether it accepts this licence for the country you selected." },
-  { id: "government_photo_id", title: "Other government photo ID", detail: "Only if Persona offers another photo ID for that country. Matchbase will not invent one." },
-];
+function documentsFor(processor: string): { id: "passport" | "drivers_licence" | "government_photo_id"; title: string; detail: string }[] {
+  return [
+    { id: "passport", title: "Passport", detail: `You will need the photo page. ${processor} decides whether it accepts this passport. Matchbase has not pre-approved it.` },
+    { id: "drivers_licence", title: "Driver's licence", detail: `You will need the card. ${processor} decides whether it accepts this licence for the country you selected.` },
+    { id: "government_photo_id", title: "Other government photo ID", detail: `Only if ${processor} offers another photo ID for that country. Matchbase will not invent one.` },
+  ];
+}
 
 export function IdentityJourney({
   record,
@@ -38,6 +40,8 @@ export function IdentityJourney({
   const [documentKind, setDocumentKind] = useState(record?.documentKind ?? "");
   const [consent, setConsent] = useState(Boolean(record?.consentAt));
   const [error, setError] = useState<string | null>(null);
+  const checker = processor === "No identity provider" ? "a contracted identity provider" : processor;
+  const documents = documentsFor(checker);
 
   const save = (next: number, extra?: { consent?: boolean }) => {
     setError(null);
@@ -74,7 +78,7 @@ export function IdentityJourney({
     });
   };
 
-  const refresh = () => {
+  const refresh = (announce = true) => {
     setError(null);
     start(async () => {
       const res = await refreshIdentityVerification();
@@ -82,10 +86,16 @@ export function IdentityJourney({
         setError(res.error);
         return;
       }
-      toast.success("Checked with the identity provider");
+      if (announce) toast.success(`Checked with ${checker}`);
       router.refresh();
     });
   };
+
+  useEffect(() => {
+    if (configured && record?.status === "processing" && record.providerRef) refresh(false);
+    // Check once when the candidate returns from the hosted capture.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const cancel = () => {
     start(async () => {
@@ -118,7 +128,7 @@ export function IdentityJourney({
         <ul className="space-y-2 text-sm">
           <li>Why: so an application is tied to a real person, not only an email address.</li>
           <li>What you need: a government photo ID from the country that issued it, a camera, and permission to use it.</li>
-          <li>Who checks it: {processor}. Matchbase does not run its own document or face check.</li>
+          <li>Who checks it: {checker}. Matchbase does not run its own document or face check.</li>
           <li>What stays private: the identity document and any selfie. Employers see the result, not the images.</li>
         </ul>
       </JourneyFrame>
@@ -149,17 +159,17 @@ export function IdentityJourney({
         onBack={() => setStep(1)}
         onContinue={() => (configured && documentKind ? save(3) : setError(configured ? "Choose the document you intend to use." : blocker))}
         continueDisabled={!configured}
-        help={<p>{configured ? `A preference is not confirmation. ${processor} accepts or rejects the document in its own capture screen.` : "No provider is connected, so no document can be accepted or rejected."}</p>}
+        help={<p>{configured ? `A preference is not confirmation. ${checker} accepts or rejects the document in its own capture screen.` : "No provider is connected, so no document can be accepted or rejected."}</p>}
       >
         {configured ? (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">Document you intend to use</legend>
-            {DOCUMENTS.map((item) => (
+            {documents.map((item) => (
               <label key={item.id} className="flex cursor-pointer gap-3 rounded-lg border border-border p-3 text-sm has-[:checked]:border-primary">
                 <input type="radio" name="document" className="mt-1" checked={documentKind === item.id} onChange={() => setDocumentKind(item.id)} />
                 <span>
                   <span className="font-medium">{item.title}</span>
-                  <span className="mt-1 block text-muted-foreground">{country === "AU" && item.id === "drivers_licence" ? "For Australia, this is the practical alternative to a passport. Persona still has to accept the card." : item.detail}</span>
+                  <span className="mt-1 block text-muted-foreground">{country === "AU" && item.id === "drivers_licence" ? `For Australia, this is the practical alternative to a passport. ${checker} still has to accept the card.` : item.detail}</span>
                 </span>
               </label>
             ))}
@@ -191,16 +201,16 @@ export function IdentityJourney({
 
   if (step === 4) {
     return (
-      <JourneyFrame {...frame} onBack={() => setStep(3)} continueLabel="Agree and continue" continueDisabled={!consent} onContinue={() => (consent ? save(5, { consent: true }) : setError("Consent is required."))} help={<p>You can leave before opening the provider. A draft is kept. Nothing is verified until {processor} approves the check.</p>}>
+      <JourneyFrame {...frame} onBack={() => setStep(3)} continueLabel="Agree and continue" continueDisabled={!consent} onContinue={() => (consent ? save(5, { consent: true }) : setError("Consent is required."))} help={<p>You can leave before opening the provider. A draft is kept. Nothing is verified until {checker} approves the check.</p>}>
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>{processor} collects the document image and, when its flow requires it, a live selfie.</li>
+          <li>{checker} collects the document image and, when its flow requires it, a live selfie.</li>
           <li>Matchbase receives the result, the provider reference, and the country you selected. It does not store the document images.</li>
           <li>Your profile shows “Identity verified” only after an approval. Employers do not see the images.</li>
           <li>The provider retains images under its own policy. Matchbase keeps the result so the badge can be explained later.</li>
         </ul>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-          I agree to {processor} processing this identity check and to Matchbase storing the result.
+          I agree to {checker} processing this identity check and to Matchbase storing the result.
         </label>
       </JourneyFrame>
     );
@@ -208,9 +218,9 @@ export function IdentityJourney({
 
   if (step === 5) {
     return (
-      <JourneyFrame {...frame} onBack={() => setStep(4)} continueLabel={configured ? `Continue in ${processor}` : "Provider required"} continueDisabled={!configured} onContinue={launch}>
+      <JourneyFrame {...frame} onBack={() => setStep(4)} continueLabel={configured ? `Continue in ${checker}` : "Provider required"} continueDisabled={!configured} onContinue={launch}>
         <p className="text-sm">
-          Document photos, selfie comparison and liveness happen in {processor}. Matchbase does not show its own camera. When you continue, this page opens their secure capture. Come back here afterwards to see the result.
+          Document photos, selfie comparison and liveness happen in {checker}. Matchbase does not show its own camera. When you continue, this page opens their secure capture. Come back here afterwards to see the result.
         </p>
       </JourneyFrame>
     );
@@ -218,13 +228,13 @@ export function IdentityJourney({
 
   const verified = record?.status === "verified";
   return (
-    <JourneyFrame {...frame} onBack={verified ? undefined : () => setStep(configured ? 5 : 2)} onContinue={verified || !configured ? undefined : refresh} continueLabel="Check result" onCancel={undefined}>
-      <h2 className="text-lg font-semibold">{verified ? "Your identity has been verified." : record?.status === "processing" ? "Persona is processing the check." : "No verification yet."}</h2>
+    <JourneyFrame {...frame} onBack={verified ? undefined : () => setStep(configured ? 5 : 2)} onContinue={verified || !configured ? undefined : () => refresh()} continueLabel="Check result" onCancel={undefined}>
+      <h2 className="text-lg font-semibold">{verified ? "Your identity has been verified." : record?.status === "processing" ? `${checker} is processing the check.` : "No verification yet."}</h2>
       <p className="text-sm text-muted-foreground">{record?.note || blocker}</p>
       {verified ? <p className="text-sm">Your identity documents and biometric information are not publicly visible. Employers can see that the check passed, and why the badge is there.</p> : null}
       {!verified && configured ? (
-        <Button type="button" variant="secondary" disabled={pending} onClick={refresh}>
-          Check with Persona
+        <Button type="button" variant="secondary" disabled={pending} onClick={() => refresh()}>
+          Check with {checker}
         </Button>
       ) : null}
     </JourneyFrame>

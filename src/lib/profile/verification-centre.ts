@@ -4,7 +4,7 @@ import { verificationSummary } from "@/lib/profile/passport";
 
 /**
  * Identity is a separate category from email confirmation.
- * No provider is connected, so this never reports a pass.
+ * A pass is reported only after a live provider approves the check.
  */
 export const IDENTITY_VERIFICATION = {
   status: "not_available" as const,

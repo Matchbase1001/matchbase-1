@@ -29,6 +29,25 @@ function mapCover(value: unknown): Candidate["cover"] {
   return undefined;
 }
 
+function mapIdentityVerification(value: unknown): Candidate["identityVerification"] {
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as NonNullable<Candidate["identityVerification"]>;
+  if (record.status !== "draft" && record.status !== "unavailable" && record.status !== "processing" && record.status !== "verified" && record.status !== "unsuccessful") {
+    return undefined;
+  }
+  return {
+    status: record.status,
+    country: record.country,
+    documentKind: record.documentKind,
+    providerId: record.providerId,
+    providerRef: record.providerRef,
+    consentAt: record.consentAt,
+    verifiedAt: record.verifiedAt,
+    note: record.note,
+    updatedAt: record.updatedAt || new Date(0).toISOString(),
+  };
+}
+
 function mapSkillOffers(value: unknown): SkillOffer[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.filter((item): item is SkillOffer => Boolean(item && typeof item === "object" && "id" in item && "name" in item));
@@ -182,6 +201,7 @@ export function mapCandidateRow(row: Record<string, unknown>): Candidate {
     },
     applicantOnly: Boolean(camel.applicantOnly),
     isDemo: Boolean(camel.isDemo),
+    identityVerification: mapIdentityVerification(camel.identityVerification),
     cover: mapCover(camel.cover),
     skillOffers: mapSkillOffers(camel.skillOffers),
     profileUpdatedAt: String(camel.profileUpdatedAt ?? new Date(0).toISOString()),
@@ -219,6 +239,7 @@ export function candidateToRow(c: Candidate): Record<string, unknown> {
     notification_prefs: c.notificationPrefs,
     applicant_only: c.applicantOnly,
     is_demo: c.isDemo,
+    ...(c.identityVerification ? { identity_verification: c.identityVerification } : {}),
     cover: c.cover ?? null,
     skill_offers: c.skillOffers ?? [],
     profile_updated_at: c.profileUpdatedAt,

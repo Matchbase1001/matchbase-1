@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Check, ClipboardCheck, Info, Layers, UserRound } from "lucide-react";
 import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
-import { StartVerificationDialog, type VerificationCheck } from "@/components/verification/start-verification-dialog";
+import { EmploymentVerificationLink, StartIdentityVerificationButton } from "@/components/verification/start-verification-dialog";
 import { identityCentreLabel, passportCounts } from "@/lib/profile/verification-centre";
 import { identityIsVerified } from "@/lib/profile/identity-outcome";
 import { cn } from "@/lib/utils";
@@ -40,22 +40,6 @@ export default async function VerifyAccountPage() {
   const identityVerified = identityIsVerified(candidate.identityVerification);
   const complete = identityVerified && employment.employerVerified > 0;
   const identityState: PreviewState = identityVerified ? "done" : identity.label === "In progress" || identity.label === "Processing" ? "progress" : "open";
-  const checks: VerificationCheck[] = [
-    {
-      href: "/candidate/verify/identity",
-      title: "Identity",
-      detail: "A provider confirms you are the person on this profile. Employers see the result, not the document.",
-      status: identity.label,
-      tone: identity.tone,
-    },
-    {
-      href: "/candidate/verify/employment",
-      title: "Employment",
-      detail: "Ask a previous or current employer to confirm one role.",
-      status: employment.employerVerified ? `${employment.employerVerified} employer verified` : "No roles verified",
-      tone: employment.employerVerified ? "positive" : "outline",
-    },
-  ];
   const status = statusLine({
     complete,
     identityVerified,
@@ -95,8 +79,9 @@ export default async function VerifyAccountPage() {
               </span>
             </p>
           </div>
-          <div className="mt-6">
-            <StartVerificationDialog checks={checks} />
+          <div className="mt-6 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+            <StartIdentityVerificationButton verified={identityVerified} inProgress={identityState === "progress"} />
+            <EmploymentVerificationLink verified={employment.employerVerified > 0} />
           </div>
         </div>
         <VerifyPreview
@@ -154,12 +139,14 @@ function PreviewRow({ label, state, status }: { label: string; state: PreviewSta
   return (
     <li className="flex items-center justify-between gap-3">
       <span className="flex items-center gap-2.5 text-sm font-semibold text-navy">
-        {state === "open" ? (
-          <span className="size-4 rounded-full border-2 border-border" />
-        ) : (
+        {state === "done" ? (
           <span className="grid size-4 place-items-center rounded-full bg-positive-fg text-white">
             <Check className="size-2.5" strokeWidth={3} />
           </span>
+        ) : state === "progress" ? (
+          <span className="size-4 rounded-full border-2 border-primary bg-primary-soft" />
+        ) : (
+          <span className="size-4 rounded-full border-2 border-border" />
         )}
         {label}
       </span>

@@ -121,7 +121,7 @@ export function PrivacyPolicy() {
           <li>Stripe, when billing is connected, to take payment;</li>
           <li>the Australian Business Register, to look up an ABN;</li>
           <li>Google and Apple, when you choose those sign-in buttons;</li>
-          <li>Persona, only if identity checking is switched on, for a check the person starts; and</li>
+          <li>Didit, only if identity checking is switched on, for a check the person starts; and</li>
           <li>OpenAI or Anthropic, only if that optional text feature is switched on.</li>
         </ul>
         <h3>4.9 AI and technology providers</h3>
@@ -129,7 +129,7 @@ export function PrivacyPolicy() {
         <h3>4.10 Payment providers</h3>
         <p>Stripe receives the email and the subscription details needed to charge the plan, and shows the card form on Stripe&apos;s page. Stripe&apos;s own privacy policy covers the card data.</p>
         <h3>4.11 Verification providers</h3>
-        <p>The Australian Business Register receives the ABN. Persona, when enabled, receives the check the person starts on Persona&apos;s hosted flow. We store the outcome, not a private copy of the access key.</p>
+        <p>The Australian Business Register receives the ABN. Didit, when enabled, receives the check the person starts on Didit&apos;s hosted flow. We store the outcome, not a private copy of the access key.</p>
         <h3>4.12 Legal and regulatory disclosures</h3>
         <p>We may disclose information if the law requires it, or if a regulator or court with authority asks. Under the Notifiable Data Breaches scheme, if an eligible data breach occurs we will notify the Office of the Australian Information Commissioner and the people affected, as the Privacy Act requires.</p>
         <h3>4.13 Business transfers</h3>
@@ -174,7 +174,7 @@ export function PrivacyPolicy() {
 
         <h2>8. Verification and trust</h2>
         <p>Business verification has two different meanings in the product. An ABN check, when the Register answers, shows that the number is active and what name the Register holds. A later staff review records whether Matchbase accepts that the account may represent that business. Only the second status allows a public job. Neither status is a promise that the business will pay you, hire you, or treat you lawfully.</p>
-        <p>Candidate identity checking is optional and is not required to apply. The in-product identity step for employers currently says it is not available, and the business form can continue without it. If Persona is later switched on, the person starts the check on Persona&apos;s page, and Matchbase stores the result. A passed check is evidence about that check. It is not a guarantee of identity for every purpose, and a missing check does not block an application.</p>
+        <p>Candidate identity checking is optional and is not required to apply. The in-product identity step for employers currently says it is not available, and the business form can continue without it. If Didit is switched on, the person starts the check on Didit&apos;s page, and Matchbase stores the result. A passed check is evidence about that check. It is not a guarantee of identity for every purpose, and a missing check does not block an application.</p>
         <p>Employment confirmation, where you use it, sends a limited question to a person you name. They are asked to confirm the role, not to read the rest of your profile. A reply is a statement from that person. It can be wrong. You can ask us to correct a status that is wrong by emailing {CONTACT} or by editing the underlying profile details.</p>
         <p>Qualifications you add are self-reported unless a source is recorded on the entry. Matchbase does not currently check licences against a government register.</p>
 
@@ -196,7 +196,7 @@ export function PrivacyPolicy() {
 
         <h2>11. International data transfers</h2>
         <p>Matchbase is aimed at people and employers in Australia. The providers in section 4.8 can process information outside Australia. We have not configured the product to guarantee that every copy stays in Australia, and this policy does not claim that.</p>
-        <p>Supabase, Vercel, Stripe, Google, Apple, Resend, Postmark, Persona, OpenAI, and Anthropic are companies that can hold or transmit data in countries other than Australia, depending on the project region and the provider&apos;s own regions. The Australian Business Register is an Australian government service. Before disclosing personal information overseas, Australian Privacy Principle 8 requires reasonable steps so the overseas recipient handles the information in a way that is consistent with the APPs, unless an exception applies. We take those steps through the providers&apos; contracts and by limiting what we send. We only send an ABN to the Register, card data stays with Stripe, and AI providers receive text only when that optional feature is on.</p>
+        <p>Supabase, Vercel, Stripe, Google, Apple, Resend, Postmark, Didit, OpenAI, and Anthropic are companies that can hold or transmit data in countries other than Australia, depending on the project region and the provider&apos;s own regions. The Australian Business Register is an Australian government service. Before disclosing personal information overseas, Australian Privacy Principle 8 requires reasonable steps so the overseas recipient handles the information in a way that is consistent with the APPs, unless an exception applies. We take those steps through the providers&apos; contracts and by limiting what we send. We only send an ABN to the Register, card data stays with Stripe, and AI providers receive text only when that optional feature is on.</p>
         <p>If you want to know which of these providers currently applies to your account, email {CONTACT}. Whether a given provider is connected depends on the live configuration, not on this policy alone.</p>
 
         <h2>12. Data retention and deletion</h2>
@@ -234,7 +234,7 @@ export function PrivacyPolicy() {
         <p>In-app notification settings on your profile control which product notices you see. They do not switch off a message we must send about security or your account.</p>
 
         <h2>16. Third-party websites and integrations</h2>
-        <p>Job ads and messages may contain links to sites we do not run. Those sites have their own privacy policies. Google and Apple sign-in, Stripe Checkout, the Australian Business Register, and Persona&apos;s hosted check, when it is on, are services those organisations control once you are on their page. Payroll and roster tools inside Matchbase are part of Matchbase. We do not currently connect a third-party payroll clearing house as a live lodgement. A calendar file can be downloaded for an interview. We do not sync your calendar for you.</p>
+        <p>Job ads and messages may contain links to sites we do not run. Those sites have their own privacy policies. Google and Apple sign-in, Stripe Checkout, the Australian Business Register, and Didit&apos;s hosted check, when it is on, are services those organisations control once you are on their page. Payroll and roster tools inside Matchbase are part of Matchbase. We do not currently connect a third-party payroll clearing house as a live lodgement. A calendar file can be downloaded for an interview. We do not sync your calendar for you.</p>
 
         <h2>17. Changes to this privacy policy</h2>
         <p>We will update this page when our practices change. The date at the top will change. If a change is significant, for example a new kind of collection or a new computer program that can significantly affect you, we will also put a notice in the product or send it to the email on your account before we rely on the new practice. The updated policy applies from the date on the page unless the notice says a later date.</p>

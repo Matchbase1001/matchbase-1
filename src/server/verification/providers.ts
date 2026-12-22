@@ -1,4 +1,5 @@
 import { env } from "@/config/env";
+import { createDiditProvider } from "@/server/verification/didit";
 import { createPersonaProvider } from "@/server/verification/persona";
 
 /**
@@ -71,7 +72,7 @@ export const manualIdentityProvider: IdentityVerificationProvider = {
       configured: false,
       documents: [],
       mobileCapture: false,
-      missing: ["IDENTITY_PROVIDER", "PERSONA_API_KEY", "PERSONA_TEMPLATE_ID", "PERSONA_WEBHOOK_SECRET"],
+      missing: ["IDENTITY_PROVIDER=didit", "DIDIT_API_KEY", "DIDIT_WORKFLOW_ID", "DIDIT_WEBHOOK_SECRET"],
       blocker:
         "No identity provider is connected. Matchbase does not photograph identity documents or run its own face check. A government photo ID check needs a contracted provider and that provider’s hosted capture. Passport NFC is out of scope. A pending manual review is not a pass.",
     };
@@ -84,32 +85,59 @@ export const manualIdentityProvider: IdentityVerificationProvider = {
   },
 };
 
+export function identityProcessorName(providerId = getIdentityProvider().id): string {
+  if (providerId === "didit") return "Didit";
+  if (providerId === "persona") return "Persona";
+  return "No identity provider";
+}
+
 export function getIdentityProvider(): IdentityVerificationProvider {
-  if (env.IDENTITY_PROVIDER !== "persona") return manualIdentityProvider;
+  if (env.IDENTITY_PROVIDER === "didit") return diditProviderFromEnv();
+  if (env.IDENTITY_PROVIDER === "persona") return personaProviderFromEnv();
+  return manualIdentityProvider;
+}
+
+function diditProviderFromEnv(): IdentityVerificationProvider {
+  const missing = [
+    env.DIDIT_API_KEY ? "" : "DIDIT_API_KEY",
+    env.DIDIT_WORKFLOW_ID ? "" : "DIDIT_WORKFLOW_ID",
+    env.DIDIT_WEBHOOK_SECRET ? "" : "DIDIT_WEBHOOK_SECRET",
+  ].filter(Boolean);
+  if (missing.length || !env.DIDIT_API_KEY || !env.DIDIT_WORKFLOW_ID || !env.DIDIT_WEBHOOK_SECRET) {
+    return incompleteProvider("didit", "Didit", missing);
+  }
+  return createDiditProvider({ apiKey: env.DIDIT_API_KEY, workflowId: env.DIDIT_WORKFLOW_ID, webhookSecret: env.DIDIT_WEBHOOK_SECRET });
+}
+
+function personaProviderFromEnv(): IdentityVerificationProvider {
   const missing = [
     env.PERSONA_API_KEY ? "" : "PERSONA_API_KEY",
     env.PERSONA_TEMPLATE_ID ? "" : "PERSONA_TEMPLATE_ID",
     env.PERSONA_WEBHOOK_SECRET ? "" : "PERSONA_WEBHOOK_SECRET",
   ].filter(Boolean);
   if (missing.length || !env.PERSONA_API_KEY || !env.PERSONA_TEMPLATE_ID || !env.PERSONA_WEBHOOK_SECRET) {
-    return {
-      id: "persona",
-      capabilities: () => ({
-        configured: false,
-        documents: [],
-        mobileCapture: false,
-        missing,
-        blocker: `Persona is selected, but ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not set. Capture cannot start, and this is not a verification.`,
-      }),
-      async startCheck() {
-        return { status: "unavailable", reason: `Persona is selected, but ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not set.` };
-      },
-      async handleCallback() {
-        return { status: "unavailable", reason: "Persona credentials are incomplete, so the callback was ignored." };
-      },
-    };
+    return incompleteProvider("persona", "Persona", missing);
   }
   return createPersonaProvider({ apiKey: env.PERSONA_API_KEY, templateId: env.PERSONA_TEMPLATE_ID, webhookSecret: env.PERSONA_WEBHOOK_SECRET });
+}
+
+function incompleteProvider(id: string, label: string, missing: string[]): IdentityVerificationProvider {
+  return {
+    id,
+    capabilities: () => ({
+      configured: false,
+      documents: [],
+      mobileCapture: false,
+      missing,
+      blocker: `${label} is selected, but ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not set. Capture cannot start, and this is not a verification.`,
+    }),
+    async startCheck() {
+      return { status: "unavailable", reason: `${label} is selected, but ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not set.` };
+    },
+    async handleCallback() {
+      return { status: "unavailable", reason: `${label} credentials are incomplete, so the callback was ignored.` };
+    },
+  };
 }
 
 export function getAuthorityProvider(): AuthorityVerificationProvider {

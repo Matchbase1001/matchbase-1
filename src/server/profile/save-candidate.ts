@@ -6,6 +6,25 @@ import { commit, db } from "@/server/demo/store";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { newId } from "@/server/util/ids";
 
+/**
+ * Writes the identity-check record. Candidates cannot update this column
+ * themselves: a verified badge is stored only after the server accepts a provider result.
+ */
+export async function persistIdentityVerification(candidate: Candidate): Promise<void> {
+  if (dataMode() !== "supabase") {
+    commit();
+    return;
+  }
+  const { error } = await serviceClient()
+    .from("candidates")
+    .update({
+      identity_verification: candidate.identityVerification ?? null,
+      profile_updated_at: candidate.profileUpdatedAt,
+    })
+    .eq("id", candidate.id);
+  if (error) throw new StorageError(`Identity save failed: ${error.message}`, "unavailable", { cause: error });
+}
+
 /** Writes the candidate the action just edited. Practice accounts stay in the local records. */
 export async function persistCandidate(candidate: Candidate): Promise<void> {
   if (dataMode() !== "supabase") {

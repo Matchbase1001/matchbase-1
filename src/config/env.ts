@@ -69,9 +69,9 @@ const schema = z.object({
   VAULT_LIVE_CAPTURE: optionalString,
 
   /**
-   * Identity checks. `none` never passes. `persona` runs only when the API key,
-   * inquiry template, and webhook secret are all set. Document capture stays on
-   * the provider's hosted flow.
+   * Identity checks. `none` never passes. `didit` or `persona` runs only when
+   * that provider's API key, workflow or template, and webhook secret are set.
+   * Document capture stays on the provider's hosted flow.
    */
   /**
    * Server-only bootstrap for the Matchbase Admin Portal account.
@@ -81,7 +81,10 @@ const schema = z.object({
   PORTAL_ADMIN_EMAIL: optionalString,
   PORTAL_ADMIN_PASSWORD: optionalString,
 
-  IDENTITY_PROVIDER: z.enum(["none", "persona"]).default("none"),
+  IDENTITY_PROVIDER: z.enum(["none", "didit", "persona"]).default("none"),
+  DIDIT_API_KEY: optionalString,
+  DIDIT_WORKFLOW_ID: optionalString,
+  DIDIT_WEBHOOK_SECRET: optionalString,
   PERSONA_API_KEY: optionalString,
   PERSONA_TEMPLATE_ID: optionalString,
   PERSONA_WEBHOOK_SECRET: optionalString,
@@ -124,5 +127,7 @@ export const integrations = {
   google: Boolean(raw.GOOGLE_CLIENT_ID && raw.GOOGLE_CLIENT_SECRET),
   xero: Boolean(raw.XERO_CLIENT_ID && raw.XERO_CLIENT_SECRET),
   apple: Boolean(raw.APPLE_CLIENT_ID && raw.APPLE_TEAM_ID && raw.APPLE_KEY_ID && raw.APPLE_PRIVATE_KEY),
-  identity: raw.IDENTITY_PROVIDER === "persona" && Boolean(raw.PERSONA_API_KEY && raw.PERSONA_TEMPLATE_ID && raw.PERSONA_WEBHOOK_SECRET),
+  identity:
+    (raw.IDENTITY_PROVIDER === "didit" && Boolean(raw.DIDIT_API_KEY && raw.DIDIT_WORKFLOW_ID && raw.DIDIT_WEBHOOK_SECRET)) ||
+    (raw.IDENTITY_PROVIDER === "persona" && Boolean(raw.PERSONA_API_KEY && raw.PERSONA_TEMPLATE_ID && raw.PERSONA_WEBHOOK_SECRET)),
 } as const;
