@@ -1,16 +1,21 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { RESET_SITE_KEY } from "@/lib/auth/password-recovery";
-import { requestPasswordReset } from "@/server/actions/password-reset";
+import { requestPasswordReset, type ResetRequestState } from "@/server/actions/password-reset";
 import type { Site } from "@/components/marketing/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
+
 export function ForgotPasswordForm({ site }: { site: Site }) {
   const [state, action, pending] = useActionState(requestPasswordReset, undefined);
-  if (state?.sent) {
+  const [retryFrom, setRetryFrom] = useState<ResetRequestState>(undefined);
+  const sentEmail = state?.sent?.email;
+  const showSent = Boolean(state?.sent) && state !== retryFrom;
+
+  if (showSent && state?.sent) {
     return (
       <div role="status" aria-live="polite" className="space-y-3">
         <p className="text-sm text-muted-foreground">
@@ -25,6 +30,9 @@ export function ForgotPasswordForm({ site }: { site: Site }) {
             </Link>
           </p>
         ) : null}
+        <Button type="button" variant="secondary" className="w-full" onClick={() => setRetryFrom(state)}>
+          Resend link
+        </Button>
       </div>
     );
   }
@@ -49,10 +57,18 @@ export function ForgotPasswordForm({ site }: { site: Site }) {
         </p>
       ) : null}
       <Field label="Email" htmlFor="email" error={state?.fieldErrors?.email}>
-        <Input id="email" name="email" type="email" autoComplete="email" required aria-invalid={!!state?.fieldErrors?.email} />
+        <Input
+          id="email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          defaultValue={sentEmail}
+          aria-invalid={!!state?.fieldErrors?.email}
+        />
       </Field>
       <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Sending…" : "Send reset link"}
+        {pending ? "Sending…" : retryFrom ? "Resend link" : "Send reset link"}
       </Button>
     </form>
   );
