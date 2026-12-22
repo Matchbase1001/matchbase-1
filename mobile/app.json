@@ -26,7 +26,9 @@
       "permissions": [],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.SYSTEM_ALERT_WINDOW"
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "web": {
@@ -51,7 +53,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Matchbase checks that you're at your workplace when you clock in or out. Your location is only read at that moment."
+          "locationWhenInUsePermission": "Matchbase checks that you're at your workplace when you clock in or out. Your location is only read at that moment.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
         }
       ]
     ]
