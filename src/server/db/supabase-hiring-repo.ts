@@ -308,6 +308,19 @@ export function createSupabaseHiringRepo(): HiringRepo {
       if (error) throwFromPostgrest(error, "get candidate by email");
       return data ? mapCandidateRow(data as Record<string, unknown>) : null;
     },
+    async hasApplicationForEmail(jobId, email) {
+      // Service role: a signed-out applicant can't read other applications, so
+      // the same check under their access always came back empty.
+      const sb = serviceClient();
+      const pattern = email.trim().replace(/[\\%_]/g, (ch) => `\\${ch}`);
+      const { data: people, error } = await sb.from("candidates").select("id").ilike("email", pattern).limit(50);
+      if (error) throwFromPostgrest(error, "find candidates by email");
+      const ids = (people ?? []).map((row) => String((row as { id: string }).id));
+      if (!ids.length) return false;
+      const { data: apps, error: appError } = await sb.from("applications").select("id").eq("job_id", jobId).in("candidate_id", ids).limit(1);
+      if (appError) throwFromPostgrest(appError, "find application by email");
+      return (apps ?? []).length > 0;
+    },
     async upsertCandidate(candidate) {
       const sb = await client();
       const { data, error } = await sb.from("candidates").upsert(candidateToRow(candidate), { onConflict: "id" }).select("*").single();

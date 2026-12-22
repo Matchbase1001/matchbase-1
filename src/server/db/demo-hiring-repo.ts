@@ -59,6 +59,12 @@ export function createDemoHiringRepo(): HiringRepo {
       const needle = email.toLowerCase();
       return db().candidates.find((c) => c.email.toLowerCase() === needle) ?? null;
     },
+    async hasApplicationForEmail(jobId, email) {
+      const state = db();
+      const needle = email.trim().toLowerCase();
+      const ids = new Set(state.candidates.filter((c) => c.email.trim().toLowerCase() === needle).map((c) => c.id));
+      return state.applications.some((a) => a.jobId === jobId && ids.has(a.candidateId));
+    },
     async upsertCandidate(candidate) {
       const state = db();
       const idx = state.candidates.findIndex((c) => c.id === candidate.id);

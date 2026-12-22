@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/primitives";
 import { CopyButton } from "@/components/ui/copy-button";
 import { brand } from "@/config/brand";
 import { QuestionFields, type ProfileResumeChoice } from "./question-fields";
+import { HumanCheck } from "./human-check";
 
 /** Must stay under the host's 4.5 MB request limit, with room for the rest of the form. */
 const MAX_RESUME_BYTES = 4 * 1024 * 1024;
@@ -58,6 +59,12 @@ export function HostedApplyForm({
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [pending, start] = useTransition();
+  // Bot checks for the public form: when the form was opened, a field people
+  // never see, and the optional "verify you're human" token.
+  const [openedAt] = useState(() => Date.now());
+  const [trap, setTrap] = useState("");
+  const [humanToken, setHumanToken] = useState("");
+  const [humanReset, setHumanReset] = useState(0);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,10 +85,14 @@ export function HostedApplyForm({
       fd.set("phone", contact.phone);
       if (consent) fd.set("consent", "on");
       if (followUps) fd.set("followUps", "on");
+      fd.set("startedAt", String(openedAt));
+      fd.set("company_website", trap);
+      fd.set("humanToken", humanToken);
     }
     start(async () => {
       const res = mode === "public" ? await submitHostedApplication(fd) : await applyWithProfile(fd);
       if (!res.ok) {
+        if (mode === "public") setHumanReset((n) => n + 1);
         setErrors(res.fieldErrors ?? {});
         setFormError(res.error);
         requestAnimationFrame(() => document.querySelector<HTMLElement>("[role=alert]")?.scrollIntoView({ block: "center", behavior: "smooth" }));
@@ -231,6 +242,14 @@ export function HostedApplyForm({
             <Checkbox className="mt-0.5" checked={followUps} onCheckedChange={(v) => setFollowUps(v === true)} />
             <span>{orgName} may ask me short follow-up questions about this application instead of guessing missing details.</span>
           </label>
+          {/* Left empty by people: it is off screen and skipped by keyboards and screen readers. */}
+          <div aria-hidden="true" className="absolute -left-[10000px] h-px w-px overflow-hidden">
+            <label>
+              Company website
+              <input type="text" name="company_website" tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} />
+            </label>
+          </div>
+          <HumanCheck onToken={setHumanToken} resetSignal={humanReset} />
         </section>
       ) : (
         <p className="text-[13px] text-muted-foreground">

@@ -118,6 +118,7 @@ export async function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: Empl
       total={res.total}
       pageHref={href(basePath, sp, { page: "__PAGE__" })}
       exportHref={ctx.can("export:run") ? href("/employer/export/applications", sp, { job: f.jobId, page: undefined, view: undefined }) : null}
+      scopeJobId={jobId}
     />
   );
 }

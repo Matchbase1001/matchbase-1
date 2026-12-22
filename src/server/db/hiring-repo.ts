@@ -57,6 +57,11 @@ export interface HiringRepo {
   getCandidate(candidateId: string): Promise<Candidate | null>;
   getCandidateByUserId(userId: string): Promise<Candidate | null>;
   getCandidateByEmail(email: string): Promise<Candidate | null>;
+  /**
+   * Whether anyone with this email (any letter case) already applied to the job.
+   * Checked with server access, so it also works for people who are signed out.
+   */
+  hasApplicationForEmail(jobId: string, email: string): Promise<boolean>;
   upsertCandidate(candidate: Candidate): Promise<Candidate>;
   /** Opted-in, not paused, not applicant-only, not hidden from viewerOrgId. */
   listDiscoverableCandidates(opts: ListDiscoverableCandidatesOpts): Promise<Candidate[]>;

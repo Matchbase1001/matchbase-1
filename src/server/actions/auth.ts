@@ -57,6 +57,8 @@ import { sendSignupVerificationEmail, signupVerificationEmailReady } from "@/ser
 import { userClient } from "@/server/supabase/clients";
 import { newId } from "@/server/util/ids";
 import { rateLimit } from "@/server/util/rate-limit";
+import { sharedRateLimit } from "@/server/util/shared-rate-limit";
+import { verifyHumanToken } from "@/server/util/human-check";
 
 /** Post-signup destination from public CTA product intent (preference only). */
 async function employerWelcomeHome(form?: FormData): Promise<string> {
@@ -103,8 +105,7 @@ export async function login(_prev: FormState, form: FormData): Promise<FormState
     password: form.get("password"),
   });
   if (!parsed.success) return { fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])) };
-  const limit = rateLimit(`login:${parsed.data.email}`, 8, 10 * 60_000);
-  if (!limit.ok) return { error: "Too many sign-in attempts. Please wait a few minutes and try again." };
+  if (!(await sharedRateLimit(`login:${parsed.data.email}`, 8, 10 * 60_000))) return { error: "Too many sign-in attempts. Please wait a few minutes and try again." };
 
   const previewDemoPassword = process.env.VERCEL_ENV === "preview" && parsed.data.email.endsWith(".demo");
   if (previewDemoPassword && previewHostsGoogle()) await signOutSupabaseAuth();
@@ -260,9 +261,10 @@ async function takeSignupCode(email: string, code: string): Promise<SignupCodeRe
 
 async function limitSignupCodeRequest(email: string): Promise<string | null> {
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  const byEmail = rateLimit(`signup-code:${email}`, CODE_REQUESTS_PER_EMAIL, CODE_REQUEST_WINDOW_MS);
-  const byIp = rateLimit(`signup-code-ip:${ip}`, CODE_REQUESTS_PER_IP, CODE_REQUEST_WINDOW_MS);
-  if (!byEmail.ok || !byIp.ok) return "Too many verification codes requested. Please wait a few minutes and try again.";
+  // Shared across server copies: each code request sends an email.
+  const byEmail = await sharedRateLimit(`signup-code:${email}`, CODE_REQUESTS_PER_EMAIL, CODE_REQUEST_WINDOW_MS);
+  const byIp = await sharedRateLimit(`signup-code-ip:${ip}`, CODE_REQUESTS_PER_IP, CODE_REQUEST_WINDOW_MS);
+  if (!byEmail || !byIp) return "Too many verification codes requested. Please wait a few minutes and try again.";
   return null;
 }
 
@@ -347,6 +349,11 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
       return { fieldErrors: { email: "An account with this email already exists. Try signing in." }, ...(carried ? { verification: carried } : {}), ...(_prev?.abn ? { abn: _prev.abn } : {}) };
     }
     if (intent === "code") {
+      // Optional "verify you're human" (Cloudflare Turnstile) before an email is sent.
+      const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+      if (!(await verifyHumanToken(String(form.get("humanToken") ?? ""), ip))) {
+        return { error: "Please complete the \"verify you're human\" check, then request the code again.", ...(carried ? { verification: carried } : {}), ...(_prev?.abn ? { abn: _prev.abn } : {}) };
+      }
       let abnView = _prev?.abn;
       if (accountType === "employer" && String(form.get("abn") ?? "").trim()) {
         const checked = await checkAbn({
@@ -363,7 +370,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
       return { verification: delivered.verification, ...(abnView ? { abn: abnView } : {}) };
     }
 
-    if (!rateLimit(`signup-verify:${email}`, 8, CODE_REQUEST_WINDOW_MS).ok) {
+    if (!(await sharedRateLimit(`signup-verify:${email}`, 8, CODE_REQUEST_WINDOW_MS))) {
       return { error: "Too many attempts. Please wait a few minutes and try again.", verification: verificationState(email, _prev), ...(_prev?.abn ? { abn: _prev.abn } : {}) };
     }
     const code = normalizeVerificationCode(String(form.get("verificationCode") ?? ""));
@@ -647,7 +654,7 @@ async function completeSupabaseOAuthSignup(
 
 /** Uses up the emailed code for a typed email. Returns an error state, or null when the code was right. */
 async function checkTypedCode(email: string, form: FormData): Promise<NonNullable<FormState> | null> {
-  if (!rateLimit(`signup-verify:${email}`, 8, CODE_REQUEST_WINDOW_MS).ok) return { error: "Too many attempts. Please wait a few minutes and try again." };
+  if (!(await sharedRateLimit(`signup-verify:${email}`, 8, CODE_REQUEST_WINDOW_MS))) return { error: "Too many attempts. Please wait a few minutes and try again." };
   const code = normalizeVerificationCode(String(form.get("verificationCode") ?? ""));
   const formatError = verificationCodeFormatError(code);
   if (formatError) return { fieldErrors: { verificationCode: formatError } };

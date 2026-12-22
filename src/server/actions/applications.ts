@@ -14,6 +14,8 @@ import { placeApplicantInPeople } from "@/server/services/place-in-people";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { mapLimit } from "@/server/db/paging";
+import { parseApplicationFilters, queryApplications } from "@/server/queries/applications";
+import { loadApplicationsSource } from "@/server/queries/hiring-data";
 
 const STAGES = ["applied", "screening", "clarification", "ready_for_review", "shortlisted", "interview", "offer", "hired", "closed"] as const;
 
@@ -30,6 +32,25 @@ async function loadApp(ctx: EmployerContext, applicationId: string): Promise<{ a
 
 function markReviewed(app: { firstReviewedAt?: string }) {
   app.firstReviewedAt ??= new Date().toISOString();
+}
+
+/** Most applicants one "select all matching" can pick up. */
+const MAX_MATCHING_IDS = 20_000;
+
+/**
+ * Every application matching the applicant list's current filters, so a bulk
+ * action can reach all of them rather than only the 50 on screen. `search` is
+ * the list's address query string; `jobId` is set on a job's own list.
+ */
+export async function listMatchingApplicationIds(search: string, jobId?: string): Promise<ActionResult<{ ids: string[]; total: number }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("applications:move");
+    const sp = Object.fromEntries(new URLSearchParams(search.slice(0, 4000)).entries());
+    const f = parseApplicationFilters(sp, jobId || undefined);
+    const source = dataMode() === "demo" ? undefined : await loadApplicationsSource(ctx, f.jobId);
+    const { allRows, total } = queryApplications(ctx, { ...f, page: 1, pageSize: 1_000_000 }, source);
+    return { ids: allRows.slice(0, MAX_MATCHING_IDS).map((r) => r.id), total };
+  });
 }
 
 export async function moveApplicationStage(applicationIds: string[], stage: PipelineStage, note?: string): Promise<ActionResult<{ moved: number }>> {

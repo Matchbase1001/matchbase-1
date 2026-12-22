@@ -17,6 +17,8 @@ import { answerClarification, declineClarification } from "@/server/services/cla
 import { copyStoredDocument, storeDocument, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
 import { rateLimit } from "@/server/util/rate-limit";
+import { sharedRateLimit } from "@/server/util/shared-rate-limit";
+import { MIN_FORM_FILL_MS, verifyHumanToken } from "@/server/util/human-check";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 export type ApplyResult = ActionResult<{ applicationId: string; statusUrl?: string; questionsAsked: number }> & { fieldErrors?: Record<string, string> };
@@ -105,6 +107,14 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
   const job = advert?.job;
   if (!job) return { ok: false, error: "This job could not be found." };
 
+  // Bot checks. People never see the trap field, and nobody fills in a whole
+  // application in under three seconds. Neither message says which check failed.
+  if (String(form.get("company_website") ?? "").trim()) return { ok: false, error: "We couldn't submit this application. Please try again." };
+  const startedAt = Number(form.get("startedAt"));
+  if (Number.isFinite(startedAt) && startedAt > 0 && Date.now() - startedAt < MIN_FORM_FILL_MS) {
+    return { ok: false, error: "That was quick! Please check your answers, then submit again." };
+  }
+
   const contact = contactSchema.safeParse({
     fullName: form.get("fullName"),
     email: String(form.get("email") ?? "")
@@ -127,12 +137,21 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
   if (Object.keys(fieldErrors).length || !contact.success || !validated.ok) return { ok: false, error: "Please check the highlighted fields.", fieldErrors };
 
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  if (!rateLimit(`apply:${ip}`, 10, 10 * 60_000).ok || !rateLimit(`apply:${contact.data.email}`, 5, 60 * 60_000).ok) {
+  if (!(await verifyHumanToken(String(form.get("humanToken") ?? ""), ip))) {
+    return { ok: false, error: "Please complete the \"verify you're human\" check, then submit again." };
+  }
+  // Counted across every server copy. 20 per connection allows for shared
+  // networks (a uni, a venue) without letting one script flood the job.
+  if (!(await sharedRateLimit(`apply:ip:${ip}`, 20, 10 * 60_000)) || !(await sharedRateLimit(`apply:email:${contact.data.email}`, 5, 60 * 60_000))) {
     return { ok: false, error: "Too many applications from this connection. Please wait a few minutes and try again." };
   }
 
   return wrapErrors(async () => {
     const repo = getHiringRepo();
+    // Before anything is stored: a second try with the same email changes nothing.
+    if (await repo.hasApplicationForEmail(job.id, contact.data.email)) {
+      throw new ApplicationError("You've already applied for this job with this email address.");
+    }
     const orgName = advert?.orgName ?? "employer";
     const documents = await collectDocuments(job, form, validated.value);
     const now = new Date();

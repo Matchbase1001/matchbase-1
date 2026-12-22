@@ -80,12 +80,8 @@ export async function submitApplication(args: {
       return state.candidates.find((c) => c.id === a.candidateId)?.email.toLowerCase() === email;
     });
     if (emailDup) throw new ApplicationError("An application with this email address has already been submitted for this job.");
-  } else {
-    const byEmail = await repo.getCandidateByEmail(email);
-    if (byEmail && byEmail.id !== candidate.id) {
-      const other = existingForJob.find((a) => a.candidateId === byEmail.id);
-      if (other) throw new ApplicationError("An application with this email address has already been submitted for this job.");
-    }
+  } else if (await repo.hasApplicationForEmail(job.id, email)) {
+    throw new ApplicationError("An application with this email address has already been submitted for this job.");
   }
 
   const now = new Date().toISOString();

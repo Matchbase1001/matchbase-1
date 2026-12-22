@@ -31,7 +31,7 @@ import { EssentialBadge, ScoreMeter, StageBadge } from "@/components/matching/st
 import { SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { PipelineStage } from "@/lib/domain/types";
 import { formatDate } from "@/lib/utils";
-import { addToShortlist, bulkRequestMissingInfo, moveApplicationStage } from "@/server/actions/applications";
+import { addToShortlist, bulkRequestMissingInfo, listMatchingApplicationIds, moveApplicationStage } from "@/server/actions/applications";
 import type { ApplicationRow } from "@/server/queries/applications";
 import { MatchbaseAstryxTheme } from "./matchbase-theme";
 
@@ -78,7 +78,12 @@ export interface AstryxApplicationsProps {
   /** Address of a page, with `__PAGE__` where the page number goes. */
   pageHref: string;
   exportHref: string | null;
+  /** Set on a job's own applicant list, so "select all matching" stays in that job. */
+  scopeJobId?: string;
 }
+
+/** Applications sent per request when a bulk action covers more than one page. */
+const BULK_CHUNK = 200;
 
 const MOVE_TARGETS: PipelineStage[] = ["screening", "ready_for_review", "shortlisted", "interview", "offer", "hired", "closed"];
 /** Selector options can't use an empty value, so "any" options use this one. */
@@ -101,13 +106,58 @@ function Applications(props: AstryxApplicationsProps) {
   const [navigating, startNavigation] = useTransition();
   const [pending, startAction] = useTransition();
   const [query, setQuery] = useState(props.query);
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [selectedKeys, setPageSelection] = useState<Set<string>>(new Set());
+  /** Every application matching the filters, once "Select all matching" is used. */
+  const [allMatching, setAllMatching] = useState<string[] | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const setSelectedKeys = (next: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+    setAllMatching(null);
+    setPageSelection(next);
+  };
   const [newListOpen, setNewListOpen] = useState(false);
   const [newListName, setNewListName] = useState("");
 
   const { selectionConfig, selectionState } = useTableSelectionState<AstryxApplicationRow>({ data: rows, idKey: "id", selectedKeys, setSelectedKeys });
   const selectionPlugin = useTableSelection<AstryxApplicationRow>({ ...selectionConfig, getRowLabel: (row) => row.candidateName });
-  const selected = [...selectedKeys];
+  const selected = allMatching ?? [...selectedKeys];
+  const wholePageSelected = rows.length > 0 && rows.every((r) => selectedKeys.has(r.id));
+
+  const selectAllMatching = () =>
+    startAction(async () => {
+      const res = await listMatchingApplicationIds(searchParams.toString(), props.scopeJobId);
+      if (!res.ok || !res.data) {
+        showToast({ body: res.ok ? "Something went wrong." : res.error, type: "error" });
+        return;
+      }
+      setAllMatching(res.data.ids);
+      if (res.data.total > res.data.ids.length) showToast({ body: `Selected the first ${res.data.ids.length.toLocaleString()} of ${res.data.total.toLocaleString()}. Narrow the filters to reach the rest.` });
+    });
+
+  /** Runs a bulk action over the selection in batches, so thousands of applicants never ride on one request. */
+  const actInBatches = (work: (ids: string[]) => Promise<{ ok: boolean; error?: string }>, done: (n: number) => string) =>
+    startAction(async () => {
+      const ids = selected;
+      let finished = 0;
+      setProgress(ids.length > BULK_CHUNK ? { done: 0, total: ids.length } : null);
+      try {
+        for (let i = 0; i < ids.length; i += BULK_CHUNK) {
+          const chunk = ids.slice(i, i + BULK_CHUNK);
+          const res = await work(chunk);
+          if (!res.ok) {
+            showToast({ body: `${res.error ?? "Something went wrong."}${finished ? ` ${finished.toLocaleString()} were already done.` : ""}`, type: "error" });
+            router.refresh();
+            return;
+          }
+          finished += chunk.length;
+          if (ids.length > BULK_CHUNK) setProgress({ done: finished, total: ids.length });
+        }
+        showToast({ body: done(finished) });
+        setSelectedKeys(new Set());
+        router.refresh();
+      } finally {
+        setProgress(null);
+      }
+    });
 
   /** Same rules as the old UrlSelect: change one param, drop the ones it invalidates. */
   const pushParams = (patch: Record<string, string | undefined>, reset: string[] = []) => {
@@ -137,7 +187,7 @@ function Applications(props: AstryxApplicationsProps) {
       label: STAGE_LABELS[s],
       isDisabled: locked,
       description: locked ? "Recruiter only" : undefined,
-      onClick: () => act(() => moveApplicationStage(selected, s), `Moved ${selected.length} to ${STAGE_LABELS[s]}`),
+      onClick: () => actInBatches((ids) => moveApplicationStage(ids, s), (n) => `Moved ${n.toLocaleString()} to ${STAGE_LABELS[s]}`),
     };
   });
   const shortlistItems: DropdownMenuOption[] = [
@@ -326,16 +376,41 @@ function Applications(props: AstryxApplicationsProps) {
                     variant="secondary"
                     icon={<Icon icon={MessageSquareText} size="sm" />}
                     isDisabled={pending}
-                    onClick={() => act(() => bulkRequestMissingInfo(selected), "Clarification requests sent where information was missing")}
+                    onClick={() => actInBatches((ids) => bulkRequestMissingInfo(ids), () => "Clarification requests sent where information was missing")}
                   />
                 ) : null}
                 {selected.length >= 2 && selected.length <= 4 ? (
                   <Button label="Compare" variant="secondary" icon={<Icon icon={Columns3} size="sm" />} as={NextLink} href={`/employer/candidates/compare?ids=${selected.join(",")}`} />
                 ) : null}
-                {perms.export ? <Button label="Export CSV" variant="ghost" icon={<Icon icon={Download} size="sm" />} as="a" href={`/employer/export/applications?ids=${selected.join(",")}`} /> : null}
+                {perms.export ? (
+                  <Button
+                    label="Export CSV"
+                    variant="ghost"
+                    icon={<Icon icon={Download} size="sm" />}
+                    as="a"
+                    href={allMatching && props.exportHref ? props.exportHref : `/employer/export/applications?ids=${selected.join(",")}`}
+                  />
+                ) : null}
               </>
             }
           />
+          {perms.move && wholePageSelected && props.total > rows.length ? (
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              {allMatching ? (
+                <Text>All {allMatching.length.toLocaleString()} matching applicants are selected.</Text>
+              ) : (
+                <>
+                  <Text>All {rows.length} on this page are selected.</Text>
+                  <Button label={`Select all ${props.total.toLocaleString()} matching`} variant="ghost" isDisabled={pending} onClick={selectAllMatching} />
+                </>
+              )}
+            </HStack>
+          ) : null}
+          {progress ? (
+            <Text color="secondary">
+              Working… {progress.done.toLocaleString()} of {progress.total.toLocaleString()} done. Keep this page open.
+            </Text>
+          ) : null}
         </Card>
       ) : null}
 

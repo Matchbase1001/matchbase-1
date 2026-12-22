@@ -10,6 +10,7 @@ import { normalizeVerificationCode, readSignupFields, toFieldErrors, verificatio
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
 import { BusinessFields, useBusinessFields } from "@/components/auth/business-fields";
+import { HumanCheck } from "@/components/apply/human-check";
 /** Each site has its own signup: the employer site creates employer accounts, the main site job-seeker accounts. */
 export function SignupForm({
   accountType: type,
@@ -28,6 +29,7 @@ export function SignupForm({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [terms, setTerms] = useState(false);
   const [verificationCode, setVerificationCode] = useState("");
+  const [humanToken, setHumanToken] = useState("");
   const [clientFieldErrors, setClientFieldErrors] = useState<Record<string, string>>({});
   const [dismissedFields, setDismissedFields] = useState<string[]>([]);
   const [sentAt, setSentAt] = useState<number | undefined>();
@@ -108,6 +110,7 @@ export function SignupForm({
       <input type="hidden" name="accountType" value={type} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
       {productIntent ? <input type="hidden" name="productIntent" value={productIntent} /> : null}
+      <input type="hidden" name="humanToken" value={humanToken} />
       {state?.error ? (
         <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-bg px-3 py-2 text-sm text-danger-fg">
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {state.error}
@@ -168,10 +171,12 @@ export function SignupForm({
             />
           </Field>
           <VerifyCodeButton pending={pending} />
+          <HumanCheck onToken={setHumanToken} />
           <ResendCodeButton resendWait={resendWait} pending={pending} />
         </>
       ) : (
         <div className="space-y-2">
+          <HumanCheck onToken={setHumanToken} />
           <ReceiveCodeButton pending={pending} />
           <p className="text-center text-xs text-muted-foreground">Enter your email, then receive a 6-digit code. Nothing is emailed until you click this.</p>
         </div>
