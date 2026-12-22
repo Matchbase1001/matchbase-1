@@ -3,6 +3,7 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import { Toaster } from "sonner";
 import { brand } from "@/config/brand";
+import { RecoveryCatcher } from "@/components/auth/recovery-catcher";
 import { themeScript } from "@/components/theme";
 import "./globals.css";
 
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">
           Skip to content
         </a>
+        <RecoveryCatcher />
         {children}
         <Toaster position="bottom-right" richColors closeButton toastOptions={{ className: "font-sans" }} />
       </body>

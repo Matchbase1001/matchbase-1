@@ -10,6 +10,7 @@ import { endSession } from "@/server/auth/session";
 import { signupCodeDeliveryAvailable } from "@/server/auth/signup-code";
 import { commit, db } from "@/server/demo/store";
 import { brand } from "@/config/brand";
+import { passwordResetRedirectTo } from "@/lib/auth/password-recovery";
 import { dataMode } from "@/server/db/mode";
 import { userClient } from "@/server/supabase/clients";
 import { audit } from "@/server/services/audit";
@@ -50,14 +51,15 @@ export async function requestPasswordReset(_prev: ResetRequestState, form: FormD
     if (!delivery.ok) return { error: delivery.error };
   }
 
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const headerList = await headers();
+  const ip = headerList.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   if (!rateLimit(`password-reset:${email}`, REQUESTS_PER_EMAIL, REQUEST_WINDOW_MS).ok || !rateLimit(`password-reset-ip:${ip}`, REQUESTS_PER_IP, REQUEST_WINDOW_MS).ok) {
     return { error: "Too many reset links requested. Please wait a few minutes and try again." };
   }
 
   if (live) {
     // Supabase Auth emails the reset link. The answer is the same whether or not the account exists.
-    const { error } = await (await userClient()).auth.resetPasswordForEmail(email, { redirectTo: `${brand.siteUrl}/auth/recovery?site=${site}` });
+    const { error } = await (await userClient()).auth.resetPasswordForEmail(email, { redirectTo: passwordResetRedirectTo(site, headerList, brand.siteUrl) });
     if (error && error.status !== 404) console.error("[password-reset] Supabase reset email failed", error.message);
     return { sent: { email } };
   }

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isHomeRecoveryLanding, recoverySite } from "@/lib/auth/password-recovery";
 import { SESSION_COOKIE } from "@/server/auth/cookie-name";
 import { applyRefreshedCookies, refreshSupabaseSession } from "@/server/supabase/proxy-session";
 import { perfLog, perfStart } from "@/server/perf-log";
@@ -13,6 +14,14 @@ const PROTECTED = /^\/(employer|candidate|admin|admin-portal)(\/|$)/;
 export async function proxy(request: NextRequest) {
   const started = perfStart();
   const path = request.nextUrl.pathname;
+  // A reset email that falls back to the Site URL still carries the one-time code.
+  if ((process.env.APP_DATA_MODE === "supabase" || process.env.VERCEL_ENV === "preview") && isHomeRecoveryLanding(request.nextUrl)) {
+    const recovery = request.nextUrl.clone();
+    recovery.pathname = "/auth/recovery";
+    recovery.searchParams.set("site", recoverySite(recovery.searchParams.get("site")));
+    perfLog(`proxy ${request.method} ${path} recovery`, started);
+    return NextResponse.redirect(recovery);
+  }
   // The Google return carries a one-time code. Refreshing the session here can
   // clear the sign-in cookie before that code is exchanged.
   const refreshed = path === "/auth" || path.startsWith("/auth/") ? [] : await refreshSupabaseSession(request);
