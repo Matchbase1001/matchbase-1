@@ -7,6 +7,7 @@ import { JourneyFrame } from "@/components/verification/journey-frame";
 import { Button } from "@/components/ui/button";
 import { Field, Select } from "@/components/ui/form-controls";
 import { IDENTITY_COUNTRIES } from "@/lib/profile/identity-outcome";
+import { IDENTITY_VERIFICATION_PRICE } from "@/lib/profile/verification-centre";
 import { beginIdentityVerification, cancelIdentityJourney, refreshIdentityVerification, saveIdentityJourney } from "@/server/actions/identity-verification";
 import type { Candidate } from "@/lib/domain/types";
 
@@ -113,7 +114,7 @@ export function IdentityJourney({
   const frame = {
     eyebrow: "Identity",
     title: "Verify your identity",
-    description: "Confirm that you are the person behind your Matchbase profile. A verified identity helps employers feel more confident when reviewing your application.",
+    description: `Identity verification lets employers know you are a real user. It costs ${IDENTITY_VERIFICATION_PRICE.label}.`,
     step,
     stepCount: STEPS.length,
     stepLabel: STEPS[step] ?? "Result",
@@ -126,7 +127,8 @@ export function IdentityJourney({
     return (
       <JourneyFrame {...frame} continueLabel="Get started" onContinue={() => setStep(1)} help={<p>Employers see that your identity was verified. They do not see the document, the photograph, or a biometric template.</p>}>
         <ul className="space-y-2 text-sm">
-          <li>Why: so an application is tied to a real person, not only an email address.</li>
+          <li>Why: so employers know you are a real user.</li>
+          <li>Cost: {IDENTITY_VERIFICATION_PRICE.label}.</li>
           <li>What you need: a government photo ID from the country that issued it, a camera, and permission to use it.</li>
           <li>Who checks it: {checker}. Matchbase does not run its own document or face check.</li>
           <li>What stays private: the identity document and any selfie. Employers see the result, not the images.</li>

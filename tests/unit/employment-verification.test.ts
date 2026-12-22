@@ -35,23 +35,13 @@ describe("external employment verification", () => {
     expect(isSelfVerification(undefined, "user_1")).toBe(false);
   });
 
-  it("treats a missing identity provider as not verified, and fully verified as identity plus one role", () => {
+  it("treats a missing identity provider as not verified, and fully verified as a live identity pass", () => {
     expect(IDENTITY_VERIFICATION.status).toBe("not_available");
     const open = passportCounts({ experience: [] });
     expect(open.identity).toBe("not_available");
     expect(accountVerificationTone({ experience: [] })).toBe("incomplete");
-    const role = {
-      id: "exp_1",
-      title: "Retail Assistant",
-      employer: "Northwind",
-      industry: "Retail",
-      startDate: "2024-01-01",
-      responsibilities: "Register",
-      source: "employer_confirmed" as const,
-      verification: { status: "verified" as const, method: "matchbase_employer" as const },
-    };
-    expect(accountVerificationTone({ experience: [role] })).toBe("partial");
-    expect(accountVerificationTone({ experience: [role], identity: { status: "verified", providerId: "persona", updatedAt: "2026-01-01" } })).toBe("complete");
+    expect(accountVerificationTone({ experience: [], identity: { status: "processing", providerId: "didit", updatedAt: "2026-01-01" } })).toBe("partial");
+    expect(accountVerificationTone({ experience: [], identity: { status: "verified", providerId: "didit", updatedAt: "2026-01-01" } })).toBe("complete");
   });
 
   it("keeps employer contact, the link secret, and the uploaded file off the shared profile", () => {

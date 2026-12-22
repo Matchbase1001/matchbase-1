@@ -6,10 +6,17 @@ import { verificationSummary } from "@/lib/profile/passport";
  * Identity is a separate category from email confirmation.
  * A pass is reported only after a live provider approves the check.
  */
+/** Candidate identity check. Shown on Verify so the fee is visible before the journey starts. */
+export const IDENTITY_VERIFICATION_PRICE = {
+  amount: "2.99",
+  currency: "AUD",
+  label: "$2.99 AUD",
+} as const;
+
 export const IDENTITY_VERIFICATION = {
   status: "not_available" as const,
   label: "Not available",
-  summary: "Confirm that you are the person represented by your Matchbase profile.",
+  summary: "Identity verification lets employers know you are a real user.",
   reason: "No identity provider is connected. Confirming your email, or uploading a photo, does not verify your identity.",
   setup: [
     "Contract a provider that checks a government photo ID.",
@@ -31,17 +38,13 @@ export function identityCentreLabel(record: Candidate["identityVerification"], p
 export type AccountVerificationTone = "incomplete" | "partial" | "complete";
 
 /**
- * Incomplete until a verification step is finished.
- * Partial once identity or an employer-confirmed role is done, but not both.
- * Complete matches Fully verified: identity and one employer-confirmed role.
+ * Incomplete until identity is started.
+ * Partial while the identity check is in progress.
+ * Complete once a live provider has verified identity.
  */
 export function accountVerificationTone(input: Parameters<typeof passportCounts>[0]): AccountVerificationTone {
-  const counts = passportCounts(input);
-  const identityDone = counts.identity === "verified";
-  const employmentDone = counts.employment.employerVerified > 0;
-  const done = [identityDone, employmentDone].filter(Boolean).length;
-  if (done === 2) return "complete";
-  if (done > 0) return "partial";
+  if (identityIsVerified(input.identity)) return "complete";
+  if (input.identity?.status === "processing" || input.identity?.status === "draft") return "partial";
   return "incomplete";
 }
 

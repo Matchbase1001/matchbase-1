@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Check, ClipboardCheck, Info, Layers, UserRound } from "lucide-react";
 import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
-import { EmploymentVerificationLink, StartIdentityVerificationButton } from "@/components/verification/start-verification-dialog";
-import { identityCentreLabel, passportCounts } from "@/lib/profile/verification-centre";
+import { StartIdentityVerificationButton } from "@/components/verification/start-verification-dialog";
+import { IDENTITY_VERIFICATION_PRICE, identityCentreLabel } from "@/lib/profile/verification-centre";
 import { identityIsVerified } from "@/lib/profile/identity-outcome";
 import { cn } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
@@ -13,18 +13,18 @@ export const metadata: Metadata = { title: "Verify my account" };
 const POINTS = [
   {
     icon: UserRound,
-    title: "What gets verified?",
-    body: "Your identity and employment roles can be confirmed and stored on your profile.",
+    title: "What identity verification does",
+    body: "It lets employers know you are a real user. Employers see the result. They do not see your ID or selfie.",
   },
   {
     icon: Layers,
-    title: "How it helps you",
-    body: "Confirmed roles show employers the experience you have actually held.",
+    title: "Cost",
+    body: `Identity verification costs ${IDENTITY_VERIFICATION_PRICE.label}.`,
   },
   {
     icon: ClipboardCheck,
     title: "Important to know",
-    body: "It is not a score and does not rate your performance. Your profile is fully verified when your identity and one role are confirmed.",
+    body: "You can still apply for jobs without completing verification.",
   },
 ];
 
@@ -32,19 +32,11 @@ export default async function VerifyAccountPage() {
   const { candidate } = await requireCandidate();
   const providerReady = getIdentityProvider().capabilities().configured;
   const identity = identityCentreLabel(candidate.identityVerification, providerReady);
-  const counts = passportCounts({
-    experience: candidate.experience,
-    identity: candidate.identityVerification,
-  });
-  const employment = counts.employment;
   const identityVerified = identityIsVerified(candidate.identityVerification);
-  const complete = identityVerified && employment.employerVerified > 0;
   const identityState: PreviewState = identityVerified ? "done" : identity.label === "In progress" || identity.label === "Processing" ? "progress" : "open";
   const status = statusLine({
-    complete,
     identityVerified,
     identityLabel: identity.label,
-    roles: employment.employerVerified,
   });
 
   return (
@@ -56,7 +48,7 @@ export default async function VerifyAccountPage() {
           <p className="text-sm font-medium text-primary">Me</p>
           <h1 className="mt-2 text-4xl font-semibold tracking-tight text-navy">Verify my account</h1>
           <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-muted-foreground">
-            Confirmed information adds trust to your profile and helps employers see the full picture when you apply. You can still apply for jobs without completing verification.
+            Identity verification lets employers know you are a real user. It costs {IDENTITY_VERIFICATION_PRICE.label}. You can still apply for jobs without completing verification.
           </p>
           <ul className="mt-8 space-y-6">
             {POINTS.map((point) => (
@@ -81,13 +73,11 @@ export default async function VerifyAccountPage() {
           </div>
           <div className="mt-6 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
             <StartIdentityVerificationButton verified={identityVerified} inProgress={identityState === "progress"} />
-            <EmploymentVerificationLink verified={employment.employerVerified > 0} />
           </div>
         </div>
         <VerifyPreview
           identity={identityState}
           identityLabel={identityState === "done" ? "Verified" : identityState === "progress" ? (identity.label === "Processing" ? "Processing" : "In progress") : identity.label === "Unsuccessful" ? "Unsuccessful" : "Not verified"}
-          employment={employment.employerVerified > 0 ? "done" : "open"}
         />
       </div>
       </div>
@@ -100,11 +90,9 @@ type PreviewState = "done" | "progress" | "open";
 function VerifyPreview({
   identity,
   identityLabel,
-  employment,
 }: {
   identity: PreviewState;
   identityLabel: string;
-  employment: PreviewState;
 }) {
   return (
     <div className="relative mx-auto w-full max-w-sm px-3 pt-6 @2xl:max-w-none" aria-hidden>
@@ -128,7 +116,6 @@ function VerifyPreview({
         </div>
         <ul className="mt-6 space-y-3.5">
           <PreviewRow label="Identity" state={identity} status={identityLabel} />
-          <PreviewRow label="Employment" state={employment} status={employment === "done" ? "Verified" : "Not verified"} />
         </ul>
       </div>
     </div>
@@ -163,19 +150,14 @@ function PreviewRow({ label, state, status }: { label: string; state: PreviewSta
 }
 
 function statusLine({
-  complete,
   identityVerified,
   identityLabel,
-  roles,
 }: {
-  complete: boolean;
   identityVerified: boolean;
   identityLabel: string;
-  roles: number;
 }) {
-  if (complete) return "Identity and at least one role are confirmed.";
-  const identity =
-    identityVerified ? "Identity is confirmed" : identityLabel === "In progress" || identityLabel === "Processing" ? "Identity is in progress" : identityLabel === "Unsuccessful" ? "The identity check was unsuccessful" : "Identity is not confirmed";
-  const role = roles ? `${roles} ${roles === 1 ? "role is" : "roles are"} confirmed` : "no roles are confirmed";
-  return `${identity}. ${role[0].toUpperCase()}${role.slice(1)}.`;
+  if (identityVerified) return "Identity is confirmed.";
+  if (identityLabel === "In progress" || identityLabel === "Processing") return "Identity is in progress.";
+  if (identityLabel === "Unsuccessful") return "The identity check was unsuccessful.";
+  return "Identity is not confirmed.";
 }

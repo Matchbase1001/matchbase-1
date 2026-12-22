@@ -21,11 +21,3 @@ export function StartIdentityVerificationButton({
     </Button>
   );
 }
-
-export function EmploymentVerificationLink({ verified }: { verified: boolean }) {
-  return (
-    <Button asChild variant="secondary" size="lg" className="rounded-xl">
-      <Link href="/candidate/verify/employment">{verified ? "View employment verification" : "Verify employment"}</Link>
-    </Button>
-  );
-}

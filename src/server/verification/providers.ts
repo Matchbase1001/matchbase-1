@@ -87,7 +87,6 @@ export const manualIdentityProvider: IdentityVerificationProvider = {
 
 export function identityProcessorName(providerId = getIdentityProvider().id): string {
   if (providerId === "didit") return "Didit";
-  if (providerId === "persona") return "Persona";
   return "No identity provider";
 }
 

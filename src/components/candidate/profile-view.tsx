@@ -6,7 +6,6 @@ import { summariseAvailability } from "@/lib/domain/time";
 import { coerceCoverPreset } from "@/lib/profile/covers";
 import { identityIsVerified } from "@/lib/profile/identity-outcome";
 import { profileCompletion, shareableExperience, shareableQualification } from "@/lib/profile/passport";
-import { passportCounts } from "@/lib/profile/verification-centre";
 import { openEmployerChat } from "@/server/actions/chat";
 import { ContactInfo, ContactInfoButton, ContactInfoDetails } from "@/components/candidate/contact-info";
 import { InlineProfileField } from "@/components/candidate/profile-inline";
@@ -131,20 +130,14 @@ export function CandidateProfileView({
     </ProfileHero>
   );
 
-  const counts = editable
-    ? passportCounts({
-        experience: candidate.experience,
-        identity: candidate.identityVerification,
-      })
-    : null;
   const body = (
     <div className="space-y-4">
       {hero}
-      {counts && !hideVerify ? (
+      {editable && !hideVerify ? (
         <Link href="/candidate/verify" className="block rounded-xl border border-border bg-surface p-4 text-sm hover:border-border-strong">
           <p className="font-medium">Verification</p>
           <p className="mt-1 text-muted-foreground">
-            {identityIsVerified(candidate.identityVerification) ? "Identity verified" : "Identity not verified"} · {counts.employment.employerVerified} employer-verified roles
+            {identityIsVerified(candidate.identityVerification) ? "Identity verified" : "Identity not verified"}
           </p>
         </Link>
       ) : null}

@@ -7,10 +7,9 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { SkillPicker } from "@/components/candidate/skill-picker";
 import { canonicalSkill } from "@/lib/domain/skills";
-import { credentialTiming, skillOrigins, VERIFICATION_LABEL, VERIFICATION_TONE, verificationStatus } from "@/lib/profile/passport";
+import { credentialTiming, skillOrigins } from "@/lib/profile/passport";
 import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, uploadQualificationDocument } from "@/server/actions/candidate";
 import type { EducationEntry, ExperienceEntry, QualificationDocument, QualificationFact, SkillOffer } from "@/lib/domain/types";
-import { ExperienceVerification } from "@/components/candidate/experience-verification";
 import { SkillSuggestions } from "@/components/candidate/skill-suggestions";
 import { decideSkillOffer } from "@/server/actions/employment-verification";
 import { Badge } from "@/components/ui/badge";
@@ -229,28 +228,17 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
       ) : items.length ? (
         <ul className="relative">
           {items.map((role) => {
-            const status = verificationStatus(role);
             return (
               <li key={role.id} className="relative border-l border-border pb-6 pl-5 last:pb-0">
                 <span className="absolute top-1.5 -left-[7px] size-3 rounded-full border-2 border-primary bg-surface" aria-hidden />
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-medium">{role.title}</p>
-                  <Badge tone={VERIFICATION_TONE[status]}>{VERIFICATION_LABEL[status]}</Badge>
                 </div>
                 <p className="text-[13px] text-muted-foreground">
                   {role.employer}
                   {role.industry ? ` · ${role.industry}` : ""}
                   {range(role.startDate, role.endDate) ? ` · ${range(role.startDate, role.endDate)}` : ""}
                 </p>
-                {!editable && role.verification?.confirmed && (status === "verified" || status === "partial") ? (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Confirmed{role.verification.confirmed.title ? ` as ${role.verification.confirmed.title}` : ""}
-                    {role.verification.confirmed.startDate ? ` from ${role.verification.confirmed.startDate}` : ""}
-                    {role.verification.verifiedByName ? ` by ${role.verification.verifiedByName}` : ""}
-                    {role.verification.confirmerRole ? ` (${role.verification.confirmerRole})` : ""}
-                    {role.verification.verifiedAt ? ` on ${role.verification.verifiedAt.slice(0, 10)}` : ""}. The candidate&apos;s wording above is unchanged.
-                  </p>
-                ) : null}
                 {role.responsibilities ? <RoleBody text={role.responsibilities} /> : null}
                 {role.achievements ? <p className="mt-1 text-sm">{role.achievements}</p> : null}
                 {role.skills?.length ? (
@@ -262,7 +250,6 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                     ))}
                   </ul>
                 ) : null}
-                {editable ? <ExperienceVerification entry={role} /> : null}
               </li>
             );
           })}
