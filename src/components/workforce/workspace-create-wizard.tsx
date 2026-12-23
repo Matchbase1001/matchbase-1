@@ -48,8 +48,8 @@ export function WorkspaceCreateWizard({ firstWorkspace = false }: { firstWorkspa
 
       {step === 1 ? (
         <div className="mt-4">
-          <Field label="Workspace name" htmlFor="ws-name" required hint="For example, BTS Pop Up Melbourne.">
-            <Input id="ws-name" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="BTS Pop Up Melbourne" />
+          <Field label="Workspace name" htmlFor="ws-name" required>
+            <Input id="ws-name" value={label} onChange={(e) => setLabel(e.target.value)} />
           </Field>
         </div>
       ) : null}
@@ -57,7 +57,7 @@ export function WorkspaceCreateWizard({ firstWorkspace = false }: { firstWorkspa
       {step === 2 ? (
         <div className="mt-4">
           <Field label="Location" htmlFor="ws-location" required hint="City or suburb. Timezone is filled from this on the next step.">
-            <Input id="ws-location" list="ws-locations" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Melbourne, VIC" />
+            <Input id="ws-location" list="ws-locations" value={location} onChange={(e) => setLocation(e.target.value)} />
           </Field>
           <datalist id="ws-locations">
             {suggestions.map((item) => (
