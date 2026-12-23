@@ -120,6 +120,8 @@ export const getSessionUser = requestCache(async (): Promise<{ user: User; activ
 
   const payload = decodeSession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!payload) return null;
+  const { ensurePreviewDemoOverlay } = await import("@/server/demo/preview-overlay");
+  await ensurePreviewDemoOverlay();
   const user = db().users.find((u) => u.id === payload.uid);
   return user ? { user, activeOrgId: payload.org, authTime: payload.at } : null;
   } finally {

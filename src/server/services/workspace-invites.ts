@@ -1,9 +1,30 @@
 import "server-only";
 import type { WorkspaceInvite } from "@/lib/domain/workforce";
+import { decodeWorkspaceInviteToken } from "@/lib/workforce/workspace-invite-token";
 import { dataMode } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
+import { ensurePreviewDemoOverlay } from "@/server/demo/preview-overlay";
 import { serviceClient } from "@/server/supabase/clients";
 import { StorageError } from "@/server/db/errors";
+
+function inviteFromToken(token: string): WorkspaceInvite | null {
+  const payload = decodeWorkspaceInviteToken(token);
+  if (!payload) return null;
+  return {
+    id: `winv_${token.slice(-16)}`,
+    orgId: payload.orgId,
+    workplaceId: payload.workplaceId,
+    token,
+    roleTitle: payload.roleTitle || "Team member",
+    message: payload.message || "",
+    status: "pending",
+    sentBy: payload.sentBy,
+    createdAt: payload.createdAt,
+    version: 1,
+    orgName: payload.orgName,
+    workplaceLabel: payload.workplaceLabel,
+  };
+}
 
 function invitesOf() {
   const state = db();
@@ -55,6 +76,7 @@ function inviteToRow(invite: WorkspaceInvite) {
 
 export async function listWorkspaceInvites(orgId: string, workplaceId?: string): Promise<WorkspaceInvite[]> {
   if (dataMode() === "demo") {
+    await ensurePreviewDemoOverlay();
     return invitesOf().filter((invite) => invite.orgId === orgId && (!workplaceId || invite.workplaceId === workplaceId));
   }
   const sb = serviceClient();
@@ -67,12 +89,13 @@ export async function listWorkspaceInvites(orgId: string, workplaceId?: string):
 
 export async function getWorkspaceInviteByToken(token: string): Promise<WorkspaceInvite | null> {
   if (dataMode() === "demo") {
-    return invitesOf().find((invite) => invite.token === token) ?? null;
+    await ensurePreviewDemoOverlay();
+    return invitesOf().find((invite) => invite.token === token) ?? inviteFromToken(token);
   }
   const sb = serviceClient();
   const { data, error } = await sb.from("workspace_invites").select("*").eq("token", token).maybeSingle();
   if (error) throw new StorageError(`Failed to load workspace invite: ${error.message}`, "unavailable", { cause: error });
-  return data ? rowToInvite(data as Record<string, unknown>) : null;
+  return data ? rowToInvite(data as Record<string, unknown>) : inviteFromToken(token);
 }
 
 export async function saveWorkspaceInvite(invite: WorkspaceInvite): Promise<void> {
@@ -82,6 +105,12 @@ export async function saveWorkspaceInvite(invite: WorkspaceInvite): Promise<void
     if (index >= 0) list[index] = invite;
     else list.unshift(invite);
     commit();
+    const { persistPreviewDemoOverlay } = await import("@/server/demo/preview-overlay");
+    try {
+      await persistPreviewDemoOverlay(db());
+    } catch {
+      throw new StorageError("Could not save the workspace invite.", "unavailable");
+    }
     return;
   }
   const sb = serviceClient();

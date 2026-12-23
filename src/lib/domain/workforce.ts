@@ -262,6 +262,8 @@ export interface WorkspaceInvite {
   joinedAt?: ISODate;
   employmentId?: ID;
   version: number;
+  orgName?: string;
+  workplaceLabel?: string;
 }
 
 export type AvailabilityRequestStatus = "pending" | "completed" | "cancelled";
