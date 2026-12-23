@@ -32,6 +32,12 @@ function upsertById<T extends { id: string }>(current: T[] | undefined, incoming
   return [...map.values()];
 }
 
+function upsertCredentials(current: Credential[] | undefined, incoming: Credential[]): Credential[] {
+  const map = new Map((current ?? []).map((item) => [item.userId, item]));
+  for (const item of incoming) map.set(item.userId, item);
+  return [...map.values()];
+}
+
 export function overlayFromState(state: DemoState): PreviewDemoOverlay {
   const workplacesByOrg: Record<string, Workplace[]> = {};
   for (const org of state.organisations) workplacesByOrg[org.id] = [...(org.workplaces ?? [])];
@@ -123,7 +129,7 @@ function mergeOverlayForPersist(next: PreviewDemoOverlay, previous: PreviewDemoO
     workplacesByOrg,
     workspaceInvites: upsertById(previous.workspaceInvites, next.workspaceInvites),
     users: upsertById(previous.users, next.users),
-    credentials: upsertById(previous.credentials, next.credentials),
+    credentials: upsertCredentials(previous.credentials, next.credentials),
     candidates: upsertById(previous.candidates, next.candidates),
     organisations: upsertById(previous.organisations, next.organisations),
     employees: upsertById(previous.employees, next.employees),
