@@ -19,6 +19,7 @@ import { effectiveInvitationStatus, existingInvitationFor } from "@/server/servi
 import { freshness } from "@/lib/domain/freshness";
 import { ESSENTIAL_LABELS, SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { AvailabilitySlot, WeeklyAvailability } from "@/lib/domain/types";
+import { withCoverLetterQuestions } from "@/lib/forms/questions";
 import { missingKey } from "@/lib/matching/evaluate";
 import { formatMoney } from "@/lib/matching/units";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/utils";
@@ -56,7 +57,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
   const quals = app.facts.qualifications?.value.kind === "qualifications" ? app.facts.qualifications.value.value : [];
   const skills = app.facts.skills?.value.kind === "choices" ? app.facts.skills.value.value : [];
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
-  const questionLabels = new Map(job.questions.map((q) => [q.id, q.label]));
+  const questionLabels = new Map(withCoverLetterQuestions(job.id, job.questions).map((q) => [q.id, q.label]));
   const resume = resumeFor(app, cand);
   // Employment invitations are still recorded by the demo store only.
   const existingInv = dataMode() === "demo" ? existingInvitationFor(db(), ctx.org.id, cand.id) : undefined;

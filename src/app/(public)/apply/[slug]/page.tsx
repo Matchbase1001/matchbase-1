@@ -14,6 +14,7 @@ import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { getPublicJobBySlug } from "@/server/queries/hiring-data";
 import { jobOpenForApplications } from "@/server/services/applications";
+import { withCoverLetterQuestions } from "@/lib/forms/questions";
 
 // Drafts are never public. The link only works after publication.
 async function findJob(slug: string) {
@@ -76,7 +77,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
           jobId={job.id}
           jobTitle={job.title}
           orgName={org.name}
-          questions={job.questions}
+          questions={withCoverLetterQuestions(job.id, job.questions)}
           siteUrl={brand.siteUrl}
           source={typeof sp.source === "string" ? sp.source : undefined}
           signedIn
@@ -98,7 +99,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
           <HostedApplyForm
             slug={job.slug}
             jobId={job.id}
-            questions={job.questions}
+            questions={withCoverLetterQuestions(job.id, job.questions)}
             source={typeof sp.source === "string" ? sp.source : undefined}
             orgName={org.name}
             siteUrl={brand.siteUrl}

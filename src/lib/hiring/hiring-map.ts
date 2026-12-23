@@ -44,6 +44,9 @@ function mapIdentityVerification(value: unknown): Candidate["identityVerificatio
     consentAt: record.consentAt,
     verifiedAt: record.verifiedAt,
     note: record.note,
+    paidAt: record.paidAt,
+    stripeCheckoutSessionId: record.stripeCheckoutSessionId,
+    stripePaymentIntentId: record.stripePaymentIntentId,
     updatedAt: record.updatedAt || new Date(0).toISOString(),
   };
 }

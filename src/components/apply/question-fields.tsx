@@ -4,7 +4,7 @@ import { useRef, type ReactNode } from "react";
 import { Upload } from "lucide-react";
 import type { AnswerValue, ApplicationQuestion, WeeklyAvailability } from "@/lib/domain/types";
 import { emptyAvailability, inputToMinutes } from "@/lib/domain/time";
-import { visibleQuestions } from "@/lib/forms/questions";
+import { isCoverLetterFileQuestion, isResumeFileQuestion, visibleQuestions } from "@/lib/forms/questions";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
 import { Checkbox } from "@/components/ui/primitives";
@@ -23,6 +23,8 @@ export function QuestionFields({
   disabled,
   fileName,
   onFile,
+  coverLetterFileName,
+  onCoverLetterFile,
   savedResume,
   resumeChoice,
   onResumeChoice,
@@ -35,6 +37,8 @@ export function QuestionFields({
   disabled?: boolean;
   fileName?: string;
   onFile?: (file: File | null) => void;
+  coverLetterFileName?: string;
+  onCoverLetterFile?: (file: File | null) => void;
   /** Resume already stored on the signed-in candidate's profile. Null when they have none. Omit on the public form. */
   savedResume?: { fileName: string } | null;
   resumeChoice?: ProfileResumeChoice;
@@ -157,8 +161,24 @@ export function QuestionFields({
             );
           }
           case "file":
+            if (isCoverLetterFileQuestion(q)) {
+              if (!onCoverLetterFile) return null;
+              return (
+                <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={<>PDF or DOCX, up to 4 MB. Stored privately and only shared with this employer. {profileNote}</>}>
+                  <Input
+                    id={id}
+                    type="file"
+                    accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    className="h-auto py-1.5"
+                    disabled={disabled}
+                    onChange={(e) => onCoverLetterFile(e.target.files?.[0] ?? null)}
+                  />
+                  {coverLetterFileName ? <span className="text-xs text-muted-foreground">Selected: {coverLetterFileName}</span> : null}
+                </Field>
+              );
+            }
             if (!onFile) return null;
-            if (onResumeChoice) {
+            if (onResumeChoice && isResumeFileQuestion(q)) {
               return (
                 <Field
                   key={q.id}
@@ -201,7 +221,7 @@ export function QuestionFields({
           case "long_text":
             return (
               <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={fieldHint(q.help, profileNote)}>
-                <Textarea id={id} rows={4} maxLength={4000} value={typeof v === "string" ? v : ""} disabled={disabled} onChange={(e) => set(q.id, e.target.value)} />
+                <Textarea id={id} rows={q.id.endsWith("-cover-letter") || /^cover letter$/i.test(q.label) ? 10 : 4} maxLength={q.id.endsWith("-cover-letter") || /^cover letter$/i.test(q.label) ? 8000 : 4000} value={typeof v === "string" ? v : ""} disabled={disabled} onChange={(e) => set(q.id, e.target.value)} />
               </Field>
             );
           default:

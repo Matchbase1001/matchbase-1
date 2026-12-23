@@ -11,9 +11,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CANDIDATE_STAGE } from "@/lib/domain/labels";
-import { prefillAnswers } from "@/lib/forms/questions";
+import { prefillAnswers, withCoverLetterQuestions } from "@/lib/forms/questions";
 import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
+import { isBetaMode } from "@/server/beta/mode";
 import { hasPremium } from "@/server/premium/access";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
@@ -27,6 +28,7 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
   const { id } = await params;
   const { user, candidate } = await requireCandidate();
   const premium = await hasPremium(user.id);
+  const beta = await isBetaMode();
   const live = dataMode() === "supabase";
   const state = live ? null : db();
   const job = live ? await getHiringRepo().getJobById(id) : state!.jobs.find((j) => j.id === id);
@@ -52,12 +54,16 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
         <div className="min-w-0 space-y-6">
           <JobPublicSummary job={job} orgName={orgName} />
           <TwoWayFit fit={fit} />
-          {premium ? (
+          {beta ? (
+            <Button type="button" variant="secondary" size="sm" disabled>
+              Jobs that match your skillset · Coming soon
+            </Button>
+          ) : premium ? (
             <Button asChild variant="secondary" size="sm">
-              <Link href={`/candidate/premium/match/${job.id}`}>Open match insight</Link>
+              <Link href="/candidate/premium/matches">Jobs that match your skillset</Link>
             </Button>
           ) : (
-            <PremiumGate title="AI match insights" body="Unlock a documented breakdown of how your experience lines up with this job. Your free fit summary above stays available." />
+            <PremiumGate title="Jobs that match your skillset" body="Premium looks at your skills, employment history, and experience, then targets jobs that match them. Your free fit summary above stays available." />
           )}
           {!application && open.open ? (
             <Card id="apply" className="scroll-mt-32">
@@ -70,7 +76,7 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
                   mode="profile"
                   slug={job.slug}
                   jobId={job.id}
-                  questions={job.questions}
+                  questions={withCoverLetterQuestions(job.id, job.questions)}
                   orgName={orgName}
                   siteUrl={brand.siteUrl}
                   initialAnswers={prefillAnswers(job, job.questions, candidate)}

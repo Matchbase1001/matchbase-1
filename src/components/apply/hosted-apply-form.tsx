@@ -53,6 +53,7 @@ export function HostedApplyForm({
   const [consent, setConsent] = useState(false);
   const [followUps, setFollowUps] = useState(true);
   const [file, setFile] = useState<File | null>(null);
+  const [coverLetterFile, setCoverLetterFile] = useState<File | null>(null);
   const [resumeChoice, setResumeChoice] = useState<ProfileResumeChoice>(mode === "profile" && savedResume?.fileName ? "saved" : "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -72,6 +73,7 @@ export function HostedApplyForm({
     } else if (file) {
       fd.set("file", file);
     }
+    if (coverLetterFile) fd.set("coverLetterFile", coverLetterFile);
     if (mode === "public") {
       fd.set("fullName", contact.fullName);
       fd.set("email", contact.email);
@@ -185,8 +187,18 @@ export function HostedApplyForm({
           errors={errors}
           disabled={pending}
           fileName={file?.name}
+          coverLetterFileName={coverLetterFile?.name}
+          onCoverLetterFile={(next) => {
+            if (next && next.size > MAX_RESUME_BYTES) {
+              setErrors((prev) => ({ ...prev, coverLetterFile: "This file is over 4 MB. Please choose a smaller PDF or DOCX." }));
+              setCoverLetterFile(null);
+              return;
+            }
+            setErrors(({ coverLetterFile: _cleared, ...rest }) => rest);
+            setCoverLetterFile(next);
+          }}
           onFile={(next) => {
-            const fileQuestion = questions.find((q) => q.type === "file");
+            const fileQuestion = questions.find((q) => q.type === "file" && !q.id.endsWith("-cover-letter-file"));
             if (next && next.size > MAX_RESUME_BYTES) {
               // Checked here: a bigger file is refused by the host before the server sees it.
               if (fileQuestion) setErrors((prev) => ({ ...prev, [fileQuestion.id]: "This file is over 4 MB. Please choose a smaller PDF or DOCX." }));

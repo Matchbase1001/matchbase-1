@@ -10,76 +10,52 @@ import { cn } from "@/lib/utils";
 
 const SLIDES = [
   {
-    id: "discover",
-    eyebrow: "Skip jobs that were never going to work",
-    title: "Discover jobs",
-    body: "Free search shows you everything. Premium lets you decide what is worth your time. Set pay, industry, arrangement, and how new the ad is, then save that search so you are not rebuilding it after every shift.",
+    id: "matches",
+    eyebrow: "Paid matching from the work you have already done",
+    title: "Jobs that match your skillset",
+    body: "Premium looks at your skills, employment history, and experience, then targets jobs that match them. This is a paid feature.",
     points: [
-      "Each recommendation says why it appeared.",
-      "Dismiss a job once and it stays dismissed.",
-      "Compare the pay the employer published with what you asked for.",
-    ],
-    visual: DiscoverVisual,
-  },
-  {
-    id: "match",
-    eyebrow: "Apply where you can actually compete",
-    title: "See your match",
-    body: "A role can look perfect and still fail an essential you never saw. Premium scores it against your skills, experience, qualifications, location, pay, and preferences before you spend an evening writing.",
-    points: [
-      "The percentage comes from the job and your profile.",
-      "Each part has a short reason, so the gap is obvious.",
-      "A written note cannot change the number.",
+      "Jobs are ranked from your saved skills and roles.",
+      "Each match says why it appeared, and where the gaps are.",
+      "Free job search stays available without Premium.",
     ],
     visual: MatchVisual,
   },
   {
     id: "resume",
-    eyebrow: "A resume for one job, without losing yours",
-    title: "Resume builder",
-    body: "Your profile is already here. Premium turns it into a resume you edit, keep as versions, and copy for a single role. The Pitt Street version never overwrites the one you send everywhere else.",
+    eyebrow: "Read the resume you already uploaded",
+    title: "Resume Builder",
+    body: "AI reads the resume you uploaded and gives advice and critique based on how relevant it is to the job description and the position you are applying for. You can look at that resume in the same area, then edit it yourself in Canva or wherever you usually work.",
     points: [
-      "Start from the profile you already keep.",
-      "Download a PDF when you are ready to send it.",
-      "Write a cover letter beside that copy, for that job.",
+      "The critique uses your uploaded file and the chosen job.",
+      "Your resume stays open beside the advice.",
+      "Matchbase does not rewrite or replace the file.",
     ],
     visual: ResumeVisual,
   },
   {
-    id: "interview",
-    eyebrow: "Say the hard answer before someone asks it",
-    title: "Interview practice",
-    body: "The questions come from that job’s requirements, not a generic list. You write the answer. The feedback is about what you wrote, so you walk in having already handled the part that usually catches people.",
+    id: "letter",
+    eyebrow: "A letter from your resume, for that job",
+    title: "Cover letter generator",
+    body: "Premium generates a cover letter from your resume, with the job description in mind. You can edit it, copy it, and paste it into the application.",
     points: [
-      "Practice the requirements they actually listed.",
-      "Feedback does not judge your personality.",
-      "It does not promise you the role. You just show up ready.",
+      "The letter uses your resume and the job, not invented experience.",
+      "Ask for a shorter, longer, or less robotic version.",
+      "Copy the letter into the application cover letter box.",
+    ],
+    visual: LetterVisual,
+  },
+  {
+    id: "interview",
+    eyebrow: "Practise after you apply",
+    title: "Interview practice",
+    body: "After you apply, you can practise a realistic interview for that job. Every candidate gets 3 free interview practices per day. After that, Matchbase Premium is required.",
+    points: [
+      "Questions come from the job you applied to.",
+      "You can ask for help with an answer.",
+      "3 free practices each day, then Premium.",
     ],
     visual: InterviewVisual,
-  },
-  {
-    id: "career",
-    eyebrow: "See the title after this one",
-    title: "Career path",
-    body: "Premium only shows a next title when your saved roles match a documented path. A retail history can point to store manager or area manager, and each step says why that move is the usual one.",
-    points: [
-      "Paths come from your own titles, not a quiz.",
-      "Every step includes the reason it is a normal move.",
-      "No course and no training provider is sold to you.",
-    ],
-    visual: CareerVisual,
-  },
-  {
-    id: "alerts",
-    eyebrow: "Hear about it while the ad is still open",
-    title: "Job alerts",
-    body: "The roles you want get filled while you are on shift. You choose the industry, title, location, pay, and how often to be told. Pause them the week you are not looking.",
-    points: [
-      "Alerts watch published jobs, not shifts or rosters.",
-      "A job you already dismissed is not sent again.",
-      "You set the rules. Nothing is guessed for you.",
-    ],
-    visual: AlertsVisual,
   },
 ] as const;
 
@@ -138,7 +114,7 @@ export function PremiumIntroDialog({
 
           <div className="border-t border-border px-6 py-4">
             <div className="flex items-center justify-center gap-2">
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="Previous feature" disabled={index === 0} onClick={() => setIndex((current) => Math.max(0, current - 1))}>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Previous feature" onClick={() => setIndex((current) => (current === 0 ? SLIDES.length - 1 : current - 1))}>
                 <ChevronLeft />
               </Button>
               <div className="flex items-center" aria-label="Feature slides">
@@ -160,8 +136,7 @@ export function PremiumIntroDialog({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Next feature"
-                disabled={index === SLIDES.length - 1}
-                onClick={() => setIndex((current) => Math.min(SLIDES.length - 1, current + 1))}
+                onClick={() => setIndex((current) => (current === SLIDES.length - 1 ? 0 : current + 1))}
               >
                 <ChevronRight />
               </Button>
@@ -189,31 +164,6 @@ function Stage({ children }: { children: ReactNode }) {
   );
 }
 
-function DiscoverVisual() {
-  return (
-    <Stage>
-      <div className="w-full max-w-[280px]">
-        <div className="flex h-9 items-center rounded-lg border border-border bg-background px-3 text-xs text-muted-foreground">Search jobs</div>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          <span className="premium-chip rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">Sydney</span>
-          <span className="premium-chip premium-d2 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">$30/hr+</span>
-          <span className="premium-chip premium-d3 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary">Retail</span>
-        </div>
-        <div className="premium-result mt-3 rounded-xl border border-border bg-background px-3 py-2.5">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium">Retail team member</p>
-              <p className="text-[11px] text-muted-foreground">Pitt Street · Full time</p>
-            </div>
-            <span className="text-sm font-semibold text-intelligence-text tabular-nums">92</span>
-          </div>
-          <p className="premium-why mt-2 border-t border-border pt-2 text-[11px] text-primary">Shown because Sydney and pay match</p>
-        </div>
-      </div>
-    </Stage>
-  );
-}
-
 function MatchVisual() {
   return (
     <Stage>
@@ -228,7 +178,7 @@ function MatchVisual() {
         <div className="min-w-0 flex-1 space-y-2.5">
           <Meter label="Skills" detail="Retail, service" className="premium-fill-a" width="w-full" />
           <Meter label="Experience" detail="2 years" className="premium-fill-b" width="w-4/5" />
-          <Meter label="Pay" detail="Meets yours" className="premium-fill-c" width="w-3/5" />
+          <Meter label="Employment" detail="Cafe, retail" className="premium-fill-c" width="w-3/5" />
         </div>
       </div>
     </Stage>
@@ -253,25 +203,22 @@ function ResumeVisual() {
   return (
     <Stage>
       <div className="w-full max-w-[280px] rounded-xl border border-border bg-background px-4 py-3.5 shadow-xs">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold">Jordan Lee</p>
-            <div className="premium-edit relative mt-1 -mx-1 h-5 rounded px-1">
-              <span className="premium-role-a absolute inset-0 flex items-center text-xs font-medium whitespace-nowrap text-muted-foreground">Retail assistant</span>
-              <span className="premium-role-b absolute inset-0 flex items-center text-xs font-medium whitespace-nowrap text-primary">
-                Retail team member
-                <span className="premium-caret ml-0.5 h-3 w-px bg-primary" />
-              </span>
-            </div>
-          </div>
-          <span className="premium-version shrink-0 rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold text-primary">Version 2</span>
-        </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">Sydney · Retail</p>
-        <p className="mt-3 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Experience</p>
-        <p className="mt-1 text-xs font-medium">Northwind · 2023 – now</p>
-        <p className="premium-bullet mt-1 flex items-center text-[11px] text-foreground">
-          <span className="whitespace-nowrap">Opened the Saturday floor</span>
-        </p>
+        <p className="text-sm font-semibold">Uploaded resume</p>
+        <p className="mt-1 text-xs text-muted-foreground">Jonah-Kim-Resume.pdf</p>
+        <p className="mt-3 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Critique</p>
+        <p className="premium-bullet mt-1 text-[11px] text-foreground">Name the Saturday rush the job asks for.</p>
+      </div>
+    </Stage>
+  );
+}
+
+function LetterVisual() {
+  return (
+    <Stage>
+      <div className="w-full max-w-[280px] rounded-xl border border-border bg-background px-4 py-3.5">
+        <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Cover letter</p>
+        <p className="mt-2 text-sm">I have spent three years on busy cafe and retail floors...</p>
+        <p className="mt-3 text-[11px] text-primary">Copy letter</p>
       </div>
     </Stage>
   );
@@ -281,73 +228,14 @@ function InterviewVisual() {
   return (
     <Stage>
       <div className="w-full max-w-[280px]">
-        <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Practice</p>
+        <p className="text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">Question 2 of 5</p>
         <p className="mt-2 rounded-xl border border-border bg-background px-3 py-2 text-sm">Tell us about a busy Saturday.</p>
         <div className="mt-2 rounded-xl bg-primary-soft px-3 py-2">
           <p className="premium-answer text-sm text-primary">I ran the floor through the Saturday rush.</p>
         </div>
         <p className="premium-feedback mt-2 rounded-lg border border-primary/30 bg-background px-2.5 py-1.5 text-[11px]">
-          <span className="font-medium text-primary">Feedback</span>
-          <span className="text-muted-foreground"> · Name the rush, not just the shift</span>
+          <span className="font-medium text-primary">3 free today</span>
         </p>
-      </div>
-    </Stage>
-  );
-}
-
-function CareerVisual() {
-  return (
-    <Stage>
-      <ol className="w-full max-w-[260px] list-none text-sm">
-        <li className="flex gap-3">
-          <span className="mt-1 size-2 shrink-0 rounded-full bg-foreground" />
-          <span>
-            <span className="font-medium">Sales assistant</span>
-            <span className="mt-0.5 block text-[11px] text-muted-foreground">Where you are now</span>
-          </span>
-        </li>
-        <li className="premium-path ml-[3px] h-5 w-px origin-top bg-primary" aria-hidden />
-        <li className="premium-step-2 flex gap-3">
-          <span className="mt-1 size-2 shrink-0 rounded-full bg-primary" />
-          <span>
-            <span className="font-medium text-primary">Team leader</span>
-            <span className="mt-0.5 block text-[11px] text-muted-foreground">Running a shift is the usual step</span>
-          </span>
-        </li>
-        <li className="premium-path-late ml-[3px] h-5 w-px origin-top bg-primary" aria-hidden />
-        <li className="premium-step-3 flex gap-3">
-          <span className="mt-1 size-2 shrink-0 rounded-full bg-primary" />
-          <span>
-            <span className="font-medium text-primary">Store manager</span>
-            <span className="mt-0.5 block text-[11px] text-muted-foreground">One shop, then several</span>
-          </span>
-        </li>
-      </ol>
-    </Stage>
-  );
-}
-
-function AlertsVisual() {
-  return (
-    <Stage>
-      <div className="w-full max-w-[280px]">
-        <div className="mb-2 flex items-center gap-2 text-xs font-medium text-primary">
-          <span className="premium-bell">
-            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 7 3 7H3s3 0 3-7" />
-              <path d="M10 19a2 2 0 0 0 4 0" />
-            </svg>
-          </span>
-          2 new roles
-        </div>
-        <div className="premium-alert rounded-xl border border-border bg-background px-3 py-2.5 shadow-xs">
-          <p className="text-sm font-medium">Retail team member</p>
-          <p className="text-[11px] text-muted-foreground">Pitt Street · A$32/hr · today</p>
-        </div>
-        <div className="premium-alert-late mt-2 rounded-xl border border-border bg-background px-3 py-2.5">
-          <p className="text-sm font-medium">Shift supervisor</p>
-          <p className="text-[11px] text-muted-foreground">Sydney CBD · A$36/hr · today</p>
-        </div>
       </div>
     </Stage>
   );

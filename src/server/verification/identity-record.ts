@@ -23,6 +23,9 @@ export function applyIdentityResult(candidate: Candidate, providerId: string, re
     consentAt: previous?.consentAt,
     verifiedAt: outcome.awardBadge ? now : undefined,
     note: outcome.note,
+    paidAt: previous?.paidAt,
+    stripeCheckoutSessionId: previous?.stripeCheckoutSessionId,
+    stripePaymentIntentId: previous?.stripePaymentIntentId,
     updatedAt: now,
   };
   candidate.profileUpdatedAt = now;
@@ -62,6 +65,9 @@ export function saveIdentityDraft(
     consentAt: input.consent ? now : candidate.identityVerification?.consentAt,
     verifiedAt: undefined,
     note: candidate.identityVerification?.note,
+    paidAt: candidate.identityVerification?.paidAt,
+    stripeCheckoutSessionId: candidate.identityVerification?.stripeCheckoutSessionId,
+    stripePaymentIntentId: candidate.identityVerification?.stripePaymentIntentId,
     updatedAt: now,
   };
   candidate.profileUpdatedAt = now;

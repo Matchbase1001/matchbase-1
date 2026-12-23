@@ -1,35 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { PremiumIntroDialog } from "@/components/premium/premium-intro-dialog";
 
-/** Hiring-only. Hidden on Teams routes that share the candidate header. */
-export function PremiumNavButton({ joined = false, comingSoon = false }: { joined?: boolean; comingSoon?: boolean }) {
+/** Shown on Hiring and Teams candidate pages. Private beta greys the button and does not open Premium. */
+export function PremiumNavButton({ joined = false, paused = false }: { joined?: boolean; paused?: boolean }) {
   const pathname = usePathname();
-  const params = useSearchParams();
   const [open, setOpen] = useState(false);
-  const teams =
-    pathname.startsWith("/candidate/employee") ||
-    (pathname.startsWith("/candidate/messages") && params.get("view") === "team") ||
-    (pathname.startsWith("/candidate/notifications") && params.get("section") === "my_job");
-  if (teams) return null;
   const current = pathname.startsWith("/candidate/premium");
-  if (comingSoon) {
+  if (paused) {
     return (
-      <span className="inline-flex items-center gap-1.5">
-        <span className="text-[10px] font-medium text-muted-foreground">Coming soon</span>
-        <span
-          aria-disabled="true"
-          title="Matchbase Premium is coming soon"
-          className="inline-flex h-8 cursor-not-allowed items-center gap-1.5 rounded-full border border-border bg-surface-subtle px-2.5 text-xs font-semibold text-muted-foreground/60"
-        >
-          <Sparkles className="size-3.5" aria-hidden />
-          <span className="hidden sm:inline">Matchbase Premium</span>
-          <span className="sm:hidden">Premium</span>
-        </span>
-      </span>
+      <button
+        type="button"
+        disabled
+        aria-label="Matchbase Premium, coming soon"
+        title="Matchbase Premium is coming soon"
+        className="inline-flex h-8 cursor-not-allowed items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 text-xs font-semibold text-muted-foreground/50"
+      >
+        <Sparkles className="size-3.5" aria-hidden />
+        <span className="hidden sm:inline">Matchbase Premium</span>
+        <span className="sm:hidden">Premium</span>
+        <span className="hidden text-[10px] font-medium sm:inline">Coming soon</span>
+      </button>
     );
   }
   return (

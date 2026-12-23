@@ -100,8 +100,29 @@ export interface InterviewSession {
   jobId?: string;
   title: string;
   turns: InterviewTurn[];
+  questions?: string[];
+  status?: "active" | "complete";
   createdAt: string;
   updatedAt: string;
+}
+
+export interface InterviewDailyUsage {
+  id: string;
+  candidateId: string;
+  userId: string;
+  day: string;
+  count: number;
+  updatedAt: string;
+}
+
+export interface ResumeCritique {
+  id: string;
+  candidateId: string;
+  userId: string;
+  jobId: string;
+  resumeFileName: string;
+  body: string;
+  createdAt: string;
 }
 
 export interface CareerGoal {

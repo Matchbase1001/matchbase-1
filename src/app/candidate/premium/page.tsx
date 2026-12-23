@@ -9,12 +9,10 @@ import { hasPremium } from "@/server/premium/access";
 export const metadata: Metadata = { title: "Matchbase Premium" };
 
 const SECTIONS = [
-  { id: "discover", title: "Discover opportunities", href: "/candidate/premium/discover", body: "Filter by pay, industry, arrangement, and recency, then save the search. Recommendations say why they appeared and skip jobs you dismiss." },
-  { id: "match", title: "Understand your competitiveness", href: "/candidate/jobs", body: "Each job can show a documented match score across skills, experience, qualifications, location, pay, and preferences. A written explanation is added only when an AI provider is configured, and it cannot change the percentage." },
-  { id: "applications", title: "Resume builder", href: "/candidate/premium/resume", body: "Edit a resume from the profile you already keep, keep versions, and make a separate copy for one job. Your edited resume is never replaced silently." },
-  { id: "interviews", title: "Prepare for interviews", href: "/candidate/premium/interview", body: "Practice questions drawn from the job’s own requirements. Feedback comments on what you wrote. It does not judge personality or promise an outcome." },
-  { id: "career", title: "Develop your career", href: "/candidate/premium/career", body: "See next titles only when your saved roles match a documented pathway. No training provider is recommended." },
-  { id: "alerts", title: "Stay ahead with intelligent alerts", href: "/candidate/premium/alerts", body: "Alerts are for published jobs, not shifts. You choose the industry, title, location, pay, and how often to be notified, and you can pause them." },
+  { id: "matches", title: "Jobs that match your skillset", href: "/candidate/premium/matches", body: "Premium looks at your skills, employment history, and experience, then targets jobs that match them." },
+  { id: "resume", title: "Resume Builder", href: "/candidate/premium/resume", body: "AI reads the resume you uploaded and critiques it against a job description and position. Your resume stays open beside the advice." },
+  { id: "letters", title: "Cover letter generator", href: "/candidate/premium/letters", body: "Generate a cover letter from your resume with the job description in mind, then edit, copy, and paste it into the application." },
+  { id: "interviews", title: "Interview practice", href: "/candidate/interview", body: "After you apply, practise a realistic interview for that job. Every candidate gets 3 free practices per day. After that, Premium is required." },
 ];
 
 export default async function PremiumPage() {
@@ -24,8 +22,8 @@ export default async function PremiumPage() {
     <div className="space-y-12">
       <section className="rounded-2xl border border-border bg-surface px-6 py-10 sm:px-10">
         <p className="flex items-center gap-2 text-sm font-semibold text-primary"><Sparkles className="size-4" aria-hidden /> Matchbase Premium</p>
-        <h1 className="mt-3 max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl">Your next opportunity deserves more.</h1>
-        <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">Unlock smarter job matching, personalised career insights and powerful tools designed to help you stand out, apply with confidence and move your career forward.</p>
+        <h1 className="mt-3 max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl">Apply with a clearer match, a sharper resume, and a practised interview.</h1>
+        <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">Matchbase Premium is a paid toolkit for job seekers and employees. It targets jobs that fit your skillset, critiques the resume you uploaded, writes a cover letter for that job, and opens more interview practice after the daily free limit.</p>
         <div className="mt-6 flex flex-wrap gap-2">
           <Button asChild><Link href={premium ? "/candidate/premium/billing" : "/candidate/premium/checkout"}>{premium ? "Manage Premium" : "Join Premium"}</Link></Button>
           <Button asChild variant="secondary"><Link href="#features">Explore features</Link></Button>
@@ -49,9 +47,8 @@ export default async function PremiumPage() {
       <section className="rounded-xl border border-border bg-surface p-5">
         <h2 className="font-semibold">Free and Premium</h2>
         <ul className="mt-3 space-y-2 text-sm">
-          <li>Free keeps job search, basic recommendations, applications, and your profile.</li>
-          <li>Premium adds the match breakdown, saved advanced searches, resume versions, tailored copies, cover letters, interview practice, career pathways, published-pay comparison, and job alerts.</li>
-          <li>Nothing you can do today on the free plan is removed.</li>
+          <li>Free keeps job search, Find work, applications, your profile, your uploaded resume, and 3 interview practices per day.</li>
+          <li>Premium adds skillset job targeting, Resume Builder critique, cover letter generation, and interview practice after the daily free limit.</li>
         </ul>
       </section>
 

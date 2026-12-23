@@ -30,6 +30,7 @@ const schema = z.object({
   STRIPE_PRICE_BUSINESS: optionalString,
   STRIPE_PRICE_PREMIUM_MONTHLY: optionalString,
   STRIPE_PRICE_PREMIUM_ANNUAL: optionalString,
+  STRIPE_PRICE_IDENTITY: optionalString,
 
   AI_PROVIDER: z.enum(["none", "anthropic", "openai"]).default("none"),
   AI_API_KEY: optionalString,

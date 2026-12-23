@@ -68,7 +68,50 @@ export function buildDefaultQuestions(job: Pick<Job, "id" | "requirements" | "lo
   }
   q("about", { label: "Anything else you'd like us to know?", type: "long_text", required: false });
   q("resume", { label: "Resume (PDF or DOCX, optional)", type: "file", required: false });
+  q("cover-letter", {
+    label: "Cover letter",
+    help: "Paste or type a cover letter, or upload a PDF or DOCX below. You can use either, or both.",
+    type: "long_text",
+    required: false,
+  });
+  q("cover-letter-file", { label: "Cover letter file (PDF or DOCX, optional)", type: "file", required: false });
   return qs.map((x, i) => ({ ...x, order: i }));
+}
+
+export function isCoverLetterFileQuestion(question: { id: string; label: string }): boolean {
+  return question.id.endsWith("-cover-letter-file") || /cover letter file/i.test(question.label);
+}
+
+export function isResumeFileQuestion(question: { id: string; type: string; label: string }): boolean {
+  return question.type === "file" && !isCoverLetterFileQuestion(question);
+}
+
+/** Existing jobs keep their saved questions. Cover letter paste and upload are added when missing. */
+export function withCoverLetterQuestions(jobId: string, questions: ApplicationQuestion[]): ApplicationQuestion[] {
+  const next = [...questions];
+  const hasText = next.some((question) => question.id.endsWith("-cover-letter") || question.id === "cover-letter" || /^cover letter$/i.test(question.label));
+  const hasFile = next.some((question) => isCoverLetterFileQuestion(question));
+  const order = next.reduce((max, question) => Math.max(max, question.order), -1);
+  if (!hasText) {
+    next.push({
+      id: `${jobId}-cover-letter`,
+      label: "Cover letter",
+      help: "Paste or type a cover letter, or upload a PDF or DOCX. You can use either, or both.",
+      type: "long_text",
+      required: false,
+      order: order + 1,
+    });
+  }
+  if (!hasFile) {
+    next.push({
+      id: `${jobId}-cover-letter-file`,
+      label: "Cover letter file (PDF or DOCX, optional)",
+      type: "file",
+      required: false,
+      order: order + 2,
+    });
+  }
+  return next;
 }
 
 export function visibleQuestions(questions: ApplicationQuestion[], answers: Record<string, AnswerValue>): ApplicationQuestion[] {
@@ -107,7 +150,7 @@ export function validateAnswers(questions: ApplicationQuestion[], input: Record<
     switch (q.type) {
       case "short_text":
       case "long_text": {
-        const max = q.type === "short_text" ? 300 : 4000;
+        const max = q.type === "short_text" ? 300 : q.id.endsWith("-cover-letter") || q.id === "cover-letter" ? 8000 : 4000;
         if (typeof v !== "string") errors[q.id] = "Enter text.";
         else if (v.trim().length > max) errors[q.id] = `Keep this under ${max.toLocaleString("en")} characters.`;
         else value[q.id] = v.trim();

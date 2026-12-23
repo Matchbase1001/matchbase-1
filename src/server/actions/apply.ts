@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { AnswerValue, ApplicationDocument, ApplicationSource, Candidate, Job } from "@/lib/domain/types";
 import { emptyAvailability } from "@/lib/domain/time";
-import { answersToFacts, mergeProfileFacts, profileToFacts, validateAnswers, visibleQuestions } from "@/lib/forms/questions";
+import { answersToFacts, isResumeFileQuestion, mergeProfileFacts, profileToFacts, validateAnswers, visibleQuestions, withCoverLetterQuestions } from "@/lib/forms/questions";
 import { APPLICANT_STATUS_PURPOSE, createToken, verifyToken } from "@/server/auth/tokens";
 import { requireCandidate } from "@/server/auth/session";
 import { syncBetaReminders } from "@/server/beta/mode";
@@ -44,12 +44,29 @@ function resumeDocument(fileName: string, stored: { storageKey: string; mimeType
   return { id: newId("doc"), kind: "resume", fileName, uploadedAt: new Date().toISOString(), ...stored };
 }
 
+function coverLetterDocument(fileName: string, stored: { storageKey: string; mimeType: string; sizeBytes: number }): ApplicationDocument {
+  return { id: newId("doc"), kind: "cover_letter", fileName, uploadedAt: new Date().toISOString(), ...stored };
+}
+
+async function collectCoverLetterFile(job: Job, form: FormData): Promise<ApplicationDocument | null> {
+  const file = form.get("coverLetterFile");
+  if (!(file instanceof File) || file.size === 0) return null;
+  try {
+    const stored = await storeDocument(file, { orgId: job.orgId });
+    return coverLetterDocument(stored.fileName, stored);
+  } catch (err) {
+    if (err instanceof UploadError) throw new UserFacingError(err.message);
+    throw err;
+  }
+}
+
 async function collectDocuments(job: Job, form: FormData, answers: Record<string, AnswerValue>, saved?: ApplicationDocument): Promise<ApplicationDocument[]> {
   const open = jobOpenForApplications(job);
   if (!open.open) throw new UserFacingError(open.reason);
   const file = form.get("file");
   const uploaded = file instanceof File && file.size > 0 ? file : null;
-  const fileQ = visibleQuestions(job.questions, answers).find((q) => q.type === "file");
+  const questions = withCoverLetterQuestions(job.id, job.questions);
+  const fileQ = visibleQuestions(questions, answers).find((q) => isResumeFileQuestion(q));
   const rawChoice = form.get("resumeChoice");
   const choice = rawChoice === "saved" || rawChoice === "upload" || rawChoice === "" ? rawChoice : null;
   const couldNotAttach = "Your saved resume couldn't be attached. Upload it again from your profile, or attach a file here.";
@@ -58,13 +75,13 @@ async function collectDocuments(job: Job, form: FormData, answers: Record<string
     if (!saved) throw new UserFacingError(couldNotAttach);
     const copied = await copyStoredDocument(saved.storageKey, { orgId: job.orgId });
     if (!copied) throw new UserFacingError(couldNotAttach);
-    return [resumeDocument(saved.fileName, copied)];
+    return attachCoverLetter(job, form, [resumeDocument(saved.fileName, copied)]);
   }
 
   if (uploaded && fileQ && choice !== "") {
     try {
       const stored = await storeDocument(uploaded, { orgId: job.orgId });
-      return [resumeDocument(stored.fileName, stored)];
+      return attachCoverLetter(job, form, [resumeDocument(stored.fileName, stored)]);
     } catch (err) {
       if (err instanceof UploadError) throw new UserFacingError(err.message);
       throw err;
@@ -74,12 +91,17 @@ async function collectDocuments(job: Job, form: FormData, answers: Record<string
   // Older profile applies omit resumeChoice and still copy the profile resume when no file was posted.
   if (choice === null && saved) {
     const copied = await copyStoredDocument(saved.storageKey, { orgId: job.orgId });
-    if (copied) return [resumeDocument(saved.fileName, copied)];
+    if (copied) return attachCoverLetter(job, form, [resumeDocument(saved.fileName, copied)]);
     if (fileQ?.required) throw new UserFacingError(couldNotAttach);
   }
 
   if (fileQ?.required) throw new UserFacingError("Please attach your resume.");
-  return [];
+  return attachCoverLetter(job, form, []);
+}
+
+async function attachCoverLetter(job: Job, form: FormData, documents: ApplicationDocument[]): Promise<ApplicationDocument[]> {
+  const cover = await collectCoverLetterFile(job, form);
+  return cover ? [...documents, cover] : documents;
 }
 
 function wrapErrors<T>(fn: () => Promise<T>) {
@@ -122,7 +144,7 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }
-  const validated = validateAnswers(job.questions, answers);
+  const validated = validateAnswers(withCoverLetterQuestions(job.id, job.questions), answers);
   if (!validated.ok) Object.assign(fieldErrors, validated.errors);
   if (Object.keys(fieldErrors).length || !contact.success || !validated.ok) return { ok: false, error: "Please check the highlighted fields.", fieldErrors };
 
@@ -136,7 +158,7 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
     const orgName = advert?.orgName ?? "employer";
     const documents = await collectDocuments(job, form, validated.value);
     const now = new Date();
-    const facts = answersToFacts(job, job.questions, validated.value, now);
+    const facts = answersToFacts(job, withCoverLetterQuestions(job.id, job.questions), validated.value, now);
     const followUps = form.get("followUps") === "on";
     const at = now.toISOString();
     const candidate: Candidate = {
@@ -201,12 +223,12 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
   } catch (err) {
     return { ok: false, error: (err as Error).message };
   }
-  const validated = validateAnswers(job.questions, answers);
+  const validated = validateAnswers(withCoverLetterQuestions(job.id, job.questions), answers);
   if (!validated.ok) return { ok: false, error: "Please check the highlighted questions.", fieldErrors: validated.errors };
   return wrapErrors(async () => {
     const documents = await collectDocuments(job, form, validated.value, candidate.resume);
     const now = new Date();
-    const facts = mergeProfileFacts(profileToFacts(candidate), answersToFacts(job, job.questions, validated.value, now, candidate.availability));
+    const facts = mergeProfileFacts(profileToFacts(candidate), answersToFacts(job, withCoverLetterQuestions(job.id, job.questions), validated.value, now, candidate.availability));
     const invitations = await repo.listInvitations({ candidateId: candidate.id });
     const invitation = invitations.find((i) => i.jobId === job.id && (i.status === "pending" || i.status === "info_requested"));
     const result = await submitApplication({

@@ -3,7 +3,13 @@ import { integrations } from "@/config/env";
 import { PREMIUM_AI_MONTHLY_CAP } from "@/lib/premium/pricing";
 import { subscriptionGrantsPremium } from "@/lib/premium/types";
 import { UserFacingError } from "@/server/actions/result";
+import { isBetaMode } from "@/server/beta/mode";
 import { listAiUsage, listInvoices, listSubscriptions, subscriptionForUser } from "@/server/premium/store";
+
+/** Premium and interview practice stay in the product, but private beta does not open them. */
+export async function requirePremiumOpen(): Promise<void> {
+  if (await isBetaMode()) throw new UserFacingError("Matchbase Premium is coming soon.");
+}
 
 export async function hasPremium(userId: string, now = new Date()): Promise<boolean> {
   const sub = await subscriptionForUser(userId);
@@ -11,6 +17,7 @@ export async function hasPremium(userId: string, now = new Date()): Promise<bool
 }
 
 export async function requirePremium(userId: string): Promise<void> {
+  await requirePremiumOpen();
   if (!(await hasPremium(userId))) {
     throw new UserFacingError("Matchbase Premium is required for this. Explore Premium to see what it includes.");
   }
@@ -18,7 +25,7 @@ export async function requirePremium(userId: string): Promise<void> {
 
 export function requireAi(): void {
   if (!integrations.ai) {
-    throw new UserFacingError("Written AI help is not configured. The match score still uses your profile and the job. A model is not inventing it.");
+    throw new UserFacingError("Written AI help is not configured. Matchbase will not invent a critique, cover letter, or interview.");
   }
 }
 

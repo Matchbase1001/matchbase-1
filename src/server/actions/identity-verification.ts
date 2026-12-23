@@ -9,6 +9,7 @@ import { refreshDiditSession, resumeDiditSession } from "@/server/verification/d
 import { refreshPersonaInquiry, resumePersonaInquiry } from "@/server/verification/persona";
 import { getIdentityProvider, identityProcessorName, type IdentityDocumentKind } from "@/server/verification/providers";
 import { persistIdentityVerification } from "@/server/profile/save-candidate";
+import { identityIsPaid, identityPaymentRequired, startIdentityCheckout } from "@/server/billing/identity-checkout";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const documentKind = z.enum(["passport", "drivers_licence", "government_photo_id"]);
@@ -18,6 +19,19 @@ const draftSchema = z.object({
   documentKind: documentKind.optional(),
   consent: z.boolean().optional(),
 });
+
+export async function startIdentityPayment(): Promise<ActionResult<{ url: string }>> {
+  return run(async () => {
+    const { candidate, user } = await requireCandidate();
+    const record = candidate.identityVerification;
+    if (record?.status === "verified") throw new UserFacingError("Your identity is already verified.");
+    if (!record?.country) throw new UserFacingError("Choose the country that issued your identification.");
+    if (!record.documentKind) throw new UserFacingError("Choose the document you intend to use.");
+    if (!record.consentAt) throw new UserFacingError("Consent is required before Matchbase can send you to the identity provider.");
+    if (identityIsPaid(record)) throw new UserFacingError("This identity check is already paid.");
+    return { url: await startIdentityCheckout({ userId: user.id, candidate, email: candidate.email || user.email }) };
+  });
+}
 
 export async function saveIdentityJourney(input: unknown): Promise<ActionResult> {
   return run(async () => {
@@ -39,6 +53,9 @@ export async function beginIdentityVerification(): Promise<ActionResult<{ url: s
     if (!record?.country) throw new UserFacingError("Choose the country that issued your identification.");
     if (!record.documentKind) throw new UserFacingError("Choose the document you intend to use.");
     if (!record.consentAt) throw new UserFacingError("Consent is required before Matchbase can send you to the identity provider.");
+    if (identityPaymentRequired() && !identityIsPaid(record)) {
+      throw new UserFacingError("Pay $2.99 AUD before starting the identity check.");
+    }
     const provider = getIdentityProvider();
     const capabilities = provider.capabilities();
     if (!capabilities.configured) throw new UserFacingError(capabilities.blocker);
@@ -110,7 +127,16 @@ export async function cancelIdentityJourney(): Promise<ActionResult> {
     if (candidate.identityVerification?.status === "processing") {
       throw new UserFacingError(`${processor} already has this check. Wait for the result, or contact support to close it. Cancelling here would not delete it at ${processor}.`);
     }
-    candidate.identityVerification = undefined;
+    const paid = candidate.identityVerification;
+    candidate.identityVerification = paid?.paidAt
+      ? {
+          status: "draft",
+          paidAt: paid.paidAt,
+          stripeCheckoutSessionId: paid.stripeCheckoutSessionId,
+          stripePaymentIntentId: paid.stripePaymentIntentId,
+          updatedAt: new Date().toISOString(),
+        }
+      : undefined;
     candidate.profileUpdatedAt = new Date().toISOString();
     await persistIdentityVerification(candidate);
     return undefined;

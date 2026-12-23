@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import { Check, Minus } from "lucide-react";
 import { brand } from "@/config/brand";
-import { LockNowButton } from "@/components/access/passcode-prompt";
-import { sensitiveAreaBlock } from "@/components/access/sensitive-area-gate";
 import { ChangePlanButton, MockCancelButton, PortalButton } from "@/components/billing/billing-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/misc";
+import { NoAccess, PageHeader } from "@/components/ui/misc";
 import { Progress } from "@/components/ui/primitives";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { FEATURE_LABELS } from "@/lib/billing/plans";
@@ -46,8 +44,9 @@ function UsageRow({ label, used, limit }: { label: string; used: number; limit: 
 
 export default async function BillingPage({ searchParams }: PageProps<"/employer/billing">) {
   const ctx = await requireEmployer();
-  const blocked = await sensitiveAreaBlock(ctx, "billing", "Only people whose permission set includes billing can view plans and invoices. Ask your account owner.");
-  if (blocked) return blocked;
+  if (!ctx.can("billing:manage")) {
+    return <NoAccess description="Only people whose permission set includes billing can view plans and invoices. Ask your account owner." />;
+  }
   const sp = await searchParams;
   const live = dataMode() !== "demo";
   const plans = live ? DEFAULT_PLANS : db().plans;
@@ -87,7 +86,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/employer
 
   return (
     <>
-      <PageHeader eyebrow="Organisation" title="Plans & billing" description="Employers pay for the plan. Candidates never pay to create a profile or apply." actions={<LockNowButton />} />
+      <PageHeader eyebrow="Organisation" title="Plans & billing" description="See the current plan, usage, and invoices. Plan prices are placeholders until commercial pricing is set." />
 
       {sp.checkout === "success" ? (
         <p className="mb-6 text-sm text-muted-foreground">Stripe checkout finished. Your plan updates once Stripe confirms the subscription. Refresh in a moment if it hasn&apos;t changed yet.</p>

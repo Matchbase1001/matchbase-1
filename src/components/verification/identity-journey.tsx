@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Select } from "@/components/ui/form-controls";
 import { IDENTITY_COUNTRIES } from "@/lib/profile/identity-outcome";
 import { IDENTITY_VERIFICATION_PRICE } from "@/lib/profile/verification-centre";
-import { beginIdentityVerification, cancelIdentityJourney, refreshIdentityVerification, saveIdentityJourney } from "@/server/actions/identity-verification";
+import { beginIdentityVerification, cancelIdentityJourney, refreshIdentityVerification, saveIdentityJourney, startIdentityPayment } from "@/server/actions/identity-verification";
 import type { Candidate } from "@/lib/domain/types";
 
 const STEPS = ["Introduction", "Country", "Document", "Prepare", "Consent", "Capture", "Result"] as const;
@@ -27,12 +27,18 @@ export function IdentityJourney({
   blocker,
   missing,
   processor,
+  paymentRequired,
+  paid,
+  checkoutCancelled,
 }: {
   record?: Candidate["identityVerification"];
   configured: boolean;
   blocker: string;
   missing: string[];
   processor: string;
+  paymentRequired: boolean;
+  paid: boolean;
+  checkoutCancelled?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -67,6 +73,15 @@ export function IdentityJourney({
       const saved = await saveIdentityJourney({ country, documentKind: documentKind || undefined, consent: true });
       if (!saved.ok) {
         setError(saved.error);
+        return;
+      }
+      if (paymentRequired && !paid) {
+        const checkout = await startIdentityPayment();
+        if (!checkout.ok || !checkout.data?.url) {
+          setError(checkout.ok ? "Stripe did not return a checkout page." : checkout.error);
+          return;
+        }
+        window.location.assign(checkout.data.url);
         return;
       }
       const res = await beginIdentityVerification();
@@ -128,7 +143,7 @@ export function IdentityJourney({
       <JourneyFrame {...frame} continueLabel="Get started" onContinue={() => setStep(1)} help={<p>Employers see that your identity was verified. They do not see the document, the photograph, or a biometric template.</p>}>
         <ul className="space-y-2 text-sm">
           <li>Why: so employers know you are a real user.</li>
-          <li>Cost: {IDENTITY_VERIFICATION_PRICE.label}.</li>
+          <li>Cost: {IDENTITY_VERIFICATION_PRICE.label}.{paymentRequired ? " Payment is taken in Stripe before the check starts." : ""}</li>
           <li>What you need: a government photo ID from the country that issued it, a camera, and permission to use it.</li>
           <li>Who checks it: {checker}. Matchbase does not run its own document or face check.</li>
           <li>What stays private: the identity document and any selfie. Employers see the result, not the images.</li>
@@ -219,10 +234,21 @@ export function IdentityJourney({
   }
 
   if (step === 5) {
+    const needsPayment = paymentRequired && !paid;
     return (
-      <JourneyFrame {...frame} onBack={() => setStep(4)} continueLabel={configured ? `Continue in ${checker}` : "Provider required"} continueDisabled={!configured} onContinue={launch}>
+      <JourneyFrame
+        {...frame}
+        onBack={() => setStep(4)}
+        continueLabel={!configured ? "Provider required" : needsPayment ? `Pay ${IDENTITY_VERIFICATION_PRICE.label}` : `Continue in ${checker}`}
+        continueDisabled={!configured}
+        onContinue={launch}
+      >
+        {checkoutCancelled ? <p className="text-sm text-warning-fg">Checkout was cancelled. The identity check has not started.</p> : null}
+        {paid && paymentRequired ? <p className="text-sm text-positive-fg">Payment received. Continue to open {checker} for document capture.</p> : null}
         <p className="text-sm">
-          Document photos, selfie comparison and liveness happen in {checker}. Matchbase does not show its own camera. When you continue, this page opens their secure capture. Come back here afterwards to see the result.
+          {needsPayment
+            ? `Identity verification costs ${IDENTITY_VERIFICATION_PRICE.label}. Stripe takes the payment. After it succeeds, continue here to open ${checker} for document capture.`
+            : `Document photos, selfie comparison and liveness happen in ${checker}. Matchbase does not show its own camera. When you continue, this page opens their secure capture. Come back here afterwards to see the result.`}
         </p>
       </JourneyFrame>
     );

@@ -7,8 +7,10 @@ import type {
   CoverLetter,
   InterviewSession,
   JobAlertProfile,
+  InterviewDailyUsage,
   JobSignal,
   MatchNote,
+  ResumeCritique,
   ResumeDocument,
   SavedSearch,
   StripeEventRecord,
@@ -35,6 +37,8 @@ function demo() {
   state.premiumJobSignals ??= [];
   state.premiumAiUsage ??= [];
   state.premiumMatchNotes ??= [];
+  state.premiumInterviewUsage ??= [];
+  state.premiumResumeCritiques ??= [];
   return state;
 }
 
@@ -194,6 +198,34 @@ export async function saveMatchNote(row: MatchNote): Promise<void> {
   await saveRow("premiumMatchNotes", "premium_match_notes", row, noteToRow);
 }
 
+export async function listResumeCritiques(candidateId: string): Promise<ResumeCritique[]> {
+  return listFor("premiumResumeCritiques", "premium_resume_critiques", candidateId, critiqueFromRow);
+}
+
+export async function saveResumeCritique(row: ResumeCritique): Promise<void> {
+  await saveRow("premiumResumeCritiques", "premium_resume_critiques", row, critiqueToRow);
+}
+
+export async function interviewUsageForDay(candidateId: string, day: string): Promise<InterviewDailyUsage | undefined> {
+  if (dataMode() === "demo") return demo().premiumInterviewUsage?.find((row) => row.candidateId === candidateId && row.day === day);
+  const { data, error } = await serviceClient().from("premium_interview_daily_usage").select("*").eq("candidate_id", candidateId).eq("day", day).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? usageDayFromRow(data as Record<string, unknown>) : undefined;
+}
+
+export async function saveInterviewUsage(row: InterviewDailyUsage): Promise<void> {
+  if (dataMode() === "demo") {
+    const rows = demo().premiumInterviewUsage!;
+    const index = rows.findIndex((item) => item.candidateId === row.candidateId && item.day === row.day);
+    if (index >= 0) rows[index] = row;
+    else rows.unshift(row);
+    touch();
+    return;
+  }
+  const { error } = await serviceClient().from("premium_interview_daily_usage").upsert(usageDayToRow(row));
+  if (error) throw new Error(error.message);
+}
+
 export async function listAllAlerts(): Promise<JobAlertProfile[]> {
   if (dataMode() === "demo") return demo().premiumAlertProfiles ?? [];
   const { data, error } = await serviceClient().from("premium_job_alert_profiles").select("*");
@@ -210,7 +242,8 @@ type DemoKey =
   | "premiumAlertProfiles"
   | "premiumJobSignals"
   | "premiumAiUsage"
-  | "premiumMatchNotes";
+  | "premiumMatchNotes"
+  | "premiumResumeCritiques";
 
 async function listFor<T extends { candidateId: string }>(demoKey: DemoKey, table: string, candidateId: string, map: (row: Record<string, unknown>) => T): Promise<T[]> {
   if (dataMode() === "demo") return ((demo()[demoKey] ?? []) as unknown as T[]).filter((row) => row.candidateId === candidateId);
@@ -311,10 +344,10 @@ function letterFromRow(row: Record<string, unknown>): CoverLetter {
   return { ...ownedFrom(row), name: String(row.name), jobId: row.job_id ? String(row.job_id) : undefined, tone: row.tone as CoverLetter["tone"], body: String(row.body), createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
 }
 function interviewToRow(row: InterviewSession) {
-  return { ...owned(row), job_id: row.jobId ?? null, title: row.title, turns: row.turns, created_at: row.createdAt, updated_at: row.updatedAt };
+  return { ...owned(row), job_id: row.jobId ?? null, title: row.title, turns: row.turns, questions: row.questions ?? null, status: row.status ?? "active", created_at: row.createdAt, updated_at: row.updatedAt };
 }
 function interviewFromRow(row: Record<string, unknown>): InterviewSession {
-  return { ...ownedFrom(row), jobId: row.job_id ? String(row.job_id) : undefined, title: String(row.title), turns: row.turns as InterviewSession["turns"], createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
+  return { ...ownedFrom(row), jobId: row.job_id ? String(row.job_id) : undefined, title: String(row.title), turns: row.turns as InterviewSession["turns"], questions: Array.isArray(row.questions) ? (row.questions as string[]) : undefined, status: row.status === "complete" ? "complete" : "active", createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
 }
 function goalToRow(row: CareerGoal) {
   return { ...owned(row), target_title: row.targetTitle, notes: row.notes, updated_at: row.updatedAt };
@@ -351,6 +384,18 @@ function noteToRow(row: MatchNote) {
 }
 function noteFromRow(row: Record<string, unknown>): MatchNote {
   return { id: String(row.id), candidateId: String(row.candidate_id), userId: String(row.user_id), jobId: String(row.job_id), category: String(row.category), note: String(row.note), createdAt: String(row.created_at) };
+}
+function critiqueToRow(row: ResumeCritique) {
+  return { ...owned(row), job_id: row.jobId, resume_file_name: row.resumeFileName, body: row.body, created_at: row.createdAt };
+}
+function critiqueFromRow(row: Record<string, unknown>): ResumeCritique {
+  return { ...ownedFrom(row), jobId: String(row.job_id), resumeFileName: String(row.resume_file_name), body: String(row.body), createdAt: String(row.created_at) };
+}
+function usageDayToRow(row: InterviewDailyUsage) {
+  return { id: row.id, candidate_id: row.candidateId, user_id: row.userId, day: row.day, count: row.count, updated_at: row.updatedAt };
+}
+function usageDayFromRow(row: Record<string, unknown>): InterviewDailyUsage {
+  return { id: String(row.id), candidateId: String(row.candidate_id), userId: String(row.user_id), day: String(row.day), count: Number(row.count), updatedAt: String(row.updated_at) };
 }
 
 function owned(row: { id: string; candidateId: string; userId: string }) {

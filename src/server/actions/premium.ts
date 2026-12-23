@@ -14,16 +14,20 @@ import { UserFacingError, run } from "@/server/actions/result";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { browsableJobs } from "@/server/queries/candidate";
-import { getPublicJobById } from "@/server/queries/hiring-data";
+import { getPublicJobById, loadCandidateApplicationRows } from "@/server/queries/hiring-data";
 import { premiumText } from "@/server/premium/ai";
 import { openPremiumPortal, premiumCheckoutReady, schedulePremiumCancellation, startPremiumCheckout } from "@/server/premium/checkout";
-import { requirePremium } from "@/server/premium/access";
+import { hasPremium, requireAi, requirePremium, requirePremiumOpen } from "@/server/premium/access";
+import { australiaDay, FREE_INTERVIEW_PRACTICES_PER_DAY, remainingFreePractices } from "@/lib/premium/interview-quota";
+import { readCandidateResumeText } from "@/server/premium/resume-file";
 import { renderTextPdf } from "@/server/premium/pdf";
 import {
   careerGoalFor,
   listAlerts,
   listLetters,
+  interviewUsageForDay,
   listMatchNotes,
+  listResumeCritiques,
   listResumes,
   listSearches,
   listSignals,
@@ -32,7 +36,9 @@ import {
   saveCareerGoal,
   saveInterview,
   saveLetter,
+  saveInterviewUsage,
   saveMatchNote,
+  saveResumeCritique,
   saveResume,
   saveSearch,
   saveSignal,
@@ -47,10 +53,12 @@ function refresh() {
   revalidatePath("/candidate/premium");
   revalidatePath("/candidate/jobs");
   revalidatePath("/candidate/settings");
+  revalidatePath("/candidate/interview");
 }
 
 export async function setDemoPremium(enabled: boolean) {
   return run(async () => {
+    await requirePremiumOpen();
     if (env.APP_DATA_MODE !== "demo") throw new UserFacingError("The demo entitlement switch is not available outside demo mode.");
     const { user, candidate } = await requireCandidate();
     const existing = await subscriptionForUser(user.id);
@@ -88,6 +96,7 @@ export async function setDemoPremium(enabled: boolean) {
 
 export async function beginPremiumCheckout(interval: PremiumInterval) {
   return run(async () => {
+    await requirePremiumOpen();
     const { user, candidate } = await requireCandidate();
     if (!premiumCheckoutReady(interval)) throw new UserFacingError("Stripe is not configured for Matchbase Premium, so a card cannot be charged.");
     const url = await startPremiumCheckout({ userId: user.id, candidateId: candidate.id, email: user.email, interval });
@@ -97,6 +106,7 @@ export async function beginPremiumCheckout(interval: PremiumInterval) {
 
 export async function openPremiumBillingPortal() {
   return run(async () => {
+    await requirePremiumOpen();
     const { user } = await requireCandidate();
     return { url: await openPremiumPortal(user.id) };
   });
@@ -104,6 +114,7 @@ export async function openPremiumBillingPortal() {
 
 export async function setPremiumCancellation(cancel: boolean) {
   return run(async () => {
+    await requirePremiumOpen();
     const { user } = await requireCandidate();
     await schedulePremiumCancellation(user.id, cancel);
     refresh();
@@ -264,17 +275,37 @@ export async function saveCoverLetter(input: { id?: string; name: string; body: 
   });
 }
 
-export async function generateCoverLetter(input: { jobId?: string; tone: CoverTone }) {
+export async function generateCoverLetter(input: { jobId?: string; tone: CoverTone; feedback?: "too_long" | "too_robotic" | "too_short"; currentBody?: string; regenerate?: boolean }) {
   return run(async () => {
     const { user, candidate } = await requireCandidate();
     await requirePremium(user.id);
-    const job = input.jobId ? await findJob(input.jobId) : undefined;
+    if (!input.jobId) throw new UserFacingError("Choose the job this cover letter is for.");
+    const resume = await readCandidateResumeText(candidate);
+    if (!resume) throw new UserFacingError("Upload a resume on your profile before generating a cover letter.");
+    if (!resume.text) throw new UserFacingError("The uploaded resume could not be read. Upload a PDF or DOCX with selectable text.");
+    const job = await findJob(input.jobId);
+    const feedbackTask =
+      input.feedback === "too_long"
+        ? "The candidate said the previous letter is too long. Write a shorter version."
+        : input.feedback === "too_short"
+          ? "The candidate said the previous letter is too short. Write a fuller version that still stays concise."
+          : input.feedback === "too_robotic"
+            ? "The candidate said the previous letter sounds too robotic. Rewrite it in a more natural human voice."
+            : input.regenerate
+              ? "Write a new cover letter from scratch."
+              : "Write a cover letter.";
     const body = await premiumText({
       candidateId: candidate.id,
       userId: user.id,
       feature: "cover-letter",
-      task: `Write a ${input.tone} cover letter of at most 220 words. Return the letter only.`,
-      facts: letterFacts(candidate, job, job ? relevantExperience(candidate, `${job.title} ${job.description}`) : []),
+      task: `${feedbackTask} Use the uploaded resume and the job description. Do not invent experience. Return the letter only.`,
+      facts: {
+        resumeFileName: resume.fileName,
+        resumeText: resume.text,
+        previousLetter: input.currentBody?.slice(0, 8000) ?? null,
+        job: jobFacts(job),
+        profile: letterFacts(candidate, job, relevantExperience(candidate, `${job.title} ${job.description}`)),
+      },
     });
     const now = new Date().toISOString();
     const id = newId("plet");
@@ -282,8 +313,8 @@ export async function generateCoverLetter(input: { jobId?: string; tone: CoverTo
       id,
       candidateId: candidate.id,
       userId: user.id,
-      name: job ? `${job.title} letter` : "Cover letter",
-      jobId: job?.id,
+      name: `${job.title} letter`,
+      jobId: job.id,
       tone: input.tone,
       body,
       createdAt: now,
@@ -291,6 +322,36 @@ export async function generateCoverLetter(input: { jobId?: string; tone: CoverTo
     });
     refresh();
     return { id, body };
+  });
+}
+
+export async function critiqueUploadedResume(jobId: string) {
+  return run(async () => {
+    const { user, candidate } = await requireCandidate();
+    await requirePremium(user.id);
+    if (!jobId) throw new UserFacingError("Choose the job this critique is for.");
+    const resume = await readCandidateResumeText(candidate);
+    if (!resume) throw new UserFacingError("Upload a resume on your profile before using Resume Builder.");
+    if (!resume.text) throw new UserFacingError("The uploaded resume could not be read. Upload a PDF or DOCX with selectable text.");
+    const job = await findJob(jobId);
+    const body = await premiumText({
+      candidateId: candidate.id,
+      userId: user.id,
+      feature: "resume-critique",
+      task: "Critique this uploaded resume against the job. Cover relevance to the job description and position, missing skills or experience the job asks for, weak or vague sections, and what to strengthen. Use only the resume and the job. Do not invent employers, dates, qualifications, or results. Do not promise a job or an ATS score. Do not rewrite the resume. Return practical advice the candidate can use when editing the file themselves.",
+      facts: { resumeFileName: resume.fileName, resumeText: resume.text, job: jobFacts(job) },
+    });
+    await saveResumeCritique({
+      id: newId("pcrit"),
+      candidateId: candidate.id,
+      userId: user.id,
+      jobId: job.id,
+      resumeFileName: resume.fileName,
+      body,
+      createdAt: new Date().toISOString(),
+    });
+    refresh();
+    return { body };
   });
 }
 
@@ -329,22 +390,69 @@ export async function addMatchNote(jobId: string, category: string, note: string
   });
 }
 
+export async function interviewQuotaStatus() {
+  const { user, candidate } = await requireCandidate();
+  const day = australiaDay();
+  const used = (await interviewUsageForDay(candidate.id, day))?.count ?? 0;
+  const premium = await hasPremium(user.id);
+  return {
+    used,
+    remaining: remainingFreePractices(used),
+    premium,
+    limit: FREE_INTERVIEW_PRACTICES_PER_DAY,
+  };
+}
+
 export async function startInterview(jobId: string | null) {
   return run(async () => {
+    await requirePremiumOpen();
     const { user, candidate } = await requireCandidate();
-    await requirePremium(user.id);
-    const job = jobId ? await findJob(jobId) : undefined;
-    const questions = interviewQuestions(candidate, job);
+    if (!jobId) throw new UserFacingError("Choose a job you have applied to.");
+    requireAi();
+    const applied = (await loadCandidateApplicationRows(candidate)).some((row) => row.jobId === jobId);
+    if (!applied) throw new UserFacingError("Interview practice is available after you apply to that job.");
+    const premium = await hasPremium(user.id);
+    const day = australiaDay();
+    const usage = await interviewUsageForDay(candidate.id, day);
+    const used = usage?.count ?? 0;
+    if (!premium && used >= FREE_INTERVIEW_PRACTICES_PER_DAY) {
+      throw new UserFacingError("You have used today's 3 free interview practices. Join Matchbase Premium to continue.");
+    }
+    const job = await findJob(jobId);
+    const resume = await readCandidateResumeText(candidate);
+    const raw = await premiumText({
+      candidateId: candidate.id,
+      userId: user.id,
+      feature: "interview",
+      task: "Write exactly 5 interview questions for this job, one per line, numbered 1 to 5. Use a natural interviewer voice. Base them on the job title, description, and requirements. Do not invent candidate experience.",
+      facts: {
+        job: jobFacts(job),
+        profile: { skills: candidate.skills, experience: candidate.experience.map((role) => ({ title: role.title, employer: role.employer })) },
+        resumeText: resume?.text ?? null,
+      },
+    });
+    const questions = parseInterviewQuestions(raw);
+    if (questions.length < 5) throw new UserFacingError("The interview questions could not be prepared. Please try again.");
     const now = new Date().toISOString();
     const id = newId("pint");
     await saveInterview({
       id,
       candidateId: candidate.id,
       userId: user.id,
-      jobId: job?.id,
-      title: job ? job.title : "Practice interview",
-      turns: [{ id: newId("turn"), role: "interviewer", text: questions[0] ?? "Tell me about a piece of work you are proud of, using the situation, what you did, and the result.", at: now }],
+      jobId: job.id,
+      title: job.title,
+      questions,
+      status: "active",
+      turns: [{ id: newId("turn"), role: "interviewer", text: questions[0]!, at: now }],
       createdAt: now,
+      updatedAt: now,
+    });
+    await saveInterviewUsage({
+      id: usage?.id ?? newId("puse"),
+      candidateId: candidate.id,
+      userId: user.id,
+      day,
+      count: used + 1,
       updatedAt: now,
     });
     refresh();
@@ -352,36 +460,70 @@ export async function startInterview(jobId: string | null) {
   });
 }
 
-export async function answerInterview(sessionId: string, answer: string) {
+export async function helpInterviewAnswer(sessionId: string) {
   return run(async () => {
+    await requirePremiumOpen();
     const { user, candidate } = await requireCandidate();
-    await requirePremium(user.id);
     const session = (await listInterviews(candidate.id)).find((row) => row.id === sessionId);
     if (!session || session.userId !== user.id) throw new UserFacingError("That practice session was not found.");
+    await assertInterviewSessionAccess(user.id, candidate.id, session.createdAt);
+    const job = session.jobId ? await findJob(session.jobId) : undefined;
+    const resume = await readCandidateResumeText(candidate);
+    const question = [...session.turns].reverse().find((turn) => turn.role === "interviewer")?.text;
+    const help = await premiumText({
+      candidateId: candidate.id,
+      userId: user.id,
+      feature: "interview",
+      task: "Give a short hint for answering this interview question. Suggest a structure and an angle based only on the candidate's real background. Do not invent experience. Do not write a full script they can paste.",
+      facts: {
+        question,
+        job: job ? jobFacts(job) : null,
+        skills: candidate.skills,
+        experience: candidate.experience.map((role) => ({ title: role.title, employer: role.employer, responsibilities: role.responsibilities })),
+        resumeText: resume?.text ?? null,
+      },
+    });
+    return { help };
+  });
+}
+
+export async function answerInterview(sessionId: string, answer: string) {
+  return run(async () => {
+    await requirePremiumOpen();
+    const { user, candidate } = await requireCandidate();
+    const session = (await listInterviews(candidate.id)).find((row) => row.id === sessionId);
+    if (!session || session.userId !== user.id) throw new UserFacingError("That practice session was not found.");
+    await assertInterviewSessionAccess(user.id, candidate.id, session.createdAt);
+    if (session.status === "complete") throw new UserFacingError("This practice is already finished.");
     const now = new Date().toISOString();
     const job = session.jobId ? await findJob(session.jobId) : undefined;
-    let feedback = "";
-    try {
-      feedback = await premiumText({
+    const questions = session.questions?.length ? session.questions : interviewQuestions(candidate, job);
+    const asked = session.turns.filter((turn) => turn.role === "interviewer").length;
+    const feedback = await premiumText({
+      candidateId: candidate.id,
+      userId: user.id,
+      feature: "interview",
+      task: "Give natural interviewer feedback on this answer. Comment on relevance to the job, structure, and one way to make it clearer. Do not judge personality. Do not predict an interview result. Four short sentences.",
+      facts: { question: session.turns.at(-1)?.text, answer: answer.slice(0, 2000), job: job ? jobFacts(job) : null },
+    });
+    session.turns.push({ id: newId("turn"), role: "candidate", text: answer.slice(0, 2000), at: now, feedback });
+    if (asked >= questions.length) {
+      const wrap = await premiumText({
         candidateId: candidate.id,
         userId: user.id,
         feature: "interview",
-        task: "Comment on relevance, structure, clarity, and a STAR improvement. Do not judge personality. Do not predict an interview result. Four short sentences.",
-        facts: { question: session.turns.at(-1)?.text, answer: answer.slice(0, 2000), jobTitle: job?.title ?? null },
+        task: "Write a short wrap-up of this practice interview. Mention what went well and what to practise next. Do not predict whether they will get the job.",
+        facts: { jobTitle: job?.title ?? session.title, turns: session.turns.map((turn) => ({ role: turn.role, text: turn.text, feedback: turn.feedback ?? null })) },
       });
-    } catch (err) {
-      if (!(err instanceof UserFacingError)) throw err;
-      feedback = err.message;
+      session.turns.push({ id: newId("turn"), role: "interviewer", text: wrap, at: now });
+      session.status = "complete";
+    } else {
+      session.turns.push({ id: newId("turn"), role: "interviewer", text: questions[asked] ?? questions[questions.length - 1]!, at: now });
     }
-    const questions = interviewQuestions(candidate, job);
-    const asked = session.turns.filter((turn) => turn.role === "interviewer").length;
-    const next = questions[asked] ?? "That is the last prepared question. You can review this session later.";
-    session.turns.push({ id: newId("turn"), role: "candidate", text: answer.slice(0, 2000), at: now, feedback });
-    session.turns.push({ id: newId("turn"), role: "interviewer", text: next, at: now });
     session.updatedAt = now;
     await saveInterview(session);
     refresh();
-    return { feedback, next };
+    return { feedback, complete: session.status === "complete" };
   });
 }
 
@@ -507,6 +649,33 @@ async function findJob(jobId: string): Promise<Job> {
   return job;
 }
 
+function jobFacts(job: Job) {
+  return {
+    title: job.title,
+    industry: job.industry,
+    description: job.description.slice(0, 2500),
+    responsibilities: job.responsibilities,
+    requirements: job.requirements.map((requirement) => requirement.label),
+  };
+}
+
+async function assertInterviewSessionAccess(userId: string, candidateId: string, createdAt: string) {
+  if (await hasPremium(userId)) return;
+  const day = australiaDay(new Date(createdAt));
+  if (day !== australiaDay()) {
+    throw new UserFacingError("This free practice is from another day. Join Matchbase Premium to continue interview practice.");
+  }
+  void candidateId;
+}
+
+function parseInterviewQuestions(raw: string): string[] {
+  return raw
+    .split(/\n+/)
+    .map((line) => line.replace(/^\s*\d+[\).\:-]\s*/, "").trim())
+    .filter((line) => line.length > 8)
+    .slice(0, 5);
+}
+
 function letterFacts(candidate: Candidate, job: Job | undefined, relevant: string[]) {
   return {
     name: candidate.preferredName || candidate.fullName,
@@ -542,6 +711,12 @@ export async function premiumPriceSummary() {
 export async function savedResumeCount() {
   const { candidate } = await requireCandidate();
   return (await listResumes(candidate.id)).length;
+}
+
+export async function latestResumeCritique(jobId: string) {
+  const { user, candidate } = await requireCandidate();
+  await requirePremium(user.id);
+  return (await listResumeCritiques(candidate.id)).find((row) => row.jobId === jobId) ?? null;
 }
 
 export async function savedSearchNames() {

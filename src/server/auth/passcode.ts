@@ -10,9 +10,9 @@ import type { Permission } from "./permissions";
 import { AuthorizationError, requireEmployer, type EmployerContext } from "./session";
 
 /**
- * Personal passcodes guard sensitive areas (billing, team, settings) on top of
- * permissions. Passcodes are stored hashed; a correct passcode sets a signed,
- * httpOnly cookie bound to the member that unlocks those areas for 15 minutes.
+ * Personal passcodes guard the team area on top of permissions. Passcodes are
+ * stored hashed; a correct passcode sets a signed, httpOnly cookie bound to the
+ * member that unlocks that area for 15 minutes.
  */
 
 interface UnlockPayload {
@@ -82,7 +82,7 @@ export async function requireUnlocked(ctx: EmployerContext): Promise<void> {
   await setUnlockCookie(ctx.member);
 }
 
-/** Permission check followed by the passcode unlock check, for actions in billing and team. */
+/** Permission check followed by the passcode unlock check, for team actions. */
 export async function requireSensitive(permission: Permission): Promise<EmployerContext> {
   const ctx = await requireEmployer(permission);
   await requireUnlocked(ctx);

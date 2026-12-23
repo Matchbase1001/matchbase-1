@@ -834,6 +834,10 @@ export interface Candidate {
     consentAt?: ISODate;
     verifiedAt?: ISODate;
     note?: string;
+    /** Set only after Stripe confirms the $2.99 AUD identity payment. */
+    paidAt?: ISODate;
+    stripeCheckoutSessionId?: string;
+    stripePaymentIntentId?: string;
     updatedAt: ISODate;
   };
   profileUpdatedAt: ISODate;
@@ -892,7 +896,7 @@ export interface ProfilePhoto {
 
 export interface ApplicationDocument {
   id: ID;
-  kind: "resume" | "certificate" | "other";
+  kind: "resume" | "cover_letter" | "certificate" | "other";
   fileName: string;
   mimeType: string;
   sizeBytes: number;

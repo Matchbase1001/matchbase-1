@@ -196,7 +196,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
             <span className="hidden lg:block" aria-hidden />
             <div className="flex items-center gap-1">
               <Suspense fallback={null}>
-                <PremiumNavButton joined={await hasPremium(user.id)} comingSoon={beta} />
+                <PremiumNavButton joined={await hasPremium(user.id)} paused={beta} />
               </Suspense>
               <ThemeToggle />
               <NotificationsBell items={notifications} inboxHref="/candidate/notifications" />

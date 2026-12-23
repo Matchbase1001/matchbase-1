@@ -163,6 +163,8 @@ export interface DemoState {
   premiumJobSignals?: import("@/lib/premium/types").JobSignal[];
   premiumAiUsage?: import("@/lib/premium/types").AiUsage[];
   premiumMatchNotes?: import("@/lib/premium/types").MatchNote[];
+  premiumInterviewUsage?: import("@/lib/premium/types").InterviewDailyUsage[];
+  premiumResumeCritiques?: import("@/lib/premium/types").ResumeCritique[];
   /** Platform switches. Absent means live mode. Does not store candidate or application data. */
   platform?: { betaMode?: boolean };
 }

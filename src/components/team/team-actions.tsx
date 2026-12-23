@@ -254,7 +254,7 @@ export function InviteMemberDialog({ options, siteUrl }: { options: TeamFormOpti
               <Input id="tm-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
             <AccessFields idPrefix="tm" value={access} onChange={setAccess} options={options} />
-            <Section title="Personal passcode" description="A 4-digit passcode they enter before opening billing, team or settings. Leave blank to let them create their own.">
+            <Section title="Personal passcode" description="A 4-digit passcode they enter before opening team. Leave blank to let them create their own.">
               <div className="flex items-end gap-2">
                 <Field label="Passcode" htmlFor="tm-passcode">
                   <Input id="tm-passcode" inputMode="numeric" autoComplete="off" maxLength={4} className="w-28 font-mono tracking-[0.4em]" value={passcode} onChange={(e) => setPasscode(e.target.value.replace(/\D/g, ""))} />

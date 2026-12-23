@@ -15,7 +15,7 @@ export async function signInAs(browser: Browser, persona: Persona): Promise<Page
   return page;
 }
 
-/** Enters a personal passcode on a protected page (billing or team) and waits for it to open. */
+/** Enters a personal passcode on the team page and waits for it to open. */
 export async function unlock(page: Page, passcode: string) {
   await page.getByLabel("Personal passcode").fill(passcode);
   await page.getByRole("button", { name: "Unlock" }).click();

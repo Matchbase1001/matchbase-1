@@ -6,11 +6,13 @@ import { PageHeader } from "@/components/ui/misc";
 import { MeSectionSubnav } from "@/components/shell/me-section-subnav";
 import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
+import { isBetaMode } from "@/server/beta/mode";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function CandidateSettingsPage() {
   const { candidate, user } = await requireCandidate();
+  const beta = await isBetaMode();
   return (
     <>
       <MeSectionSubnav className="lg:hidden" />
@@ -39,7 +41,13 @@ export default async function CandidateSettingsPage() {
               {user.email}
             </p>
             <p>
-              <Link href="/candidate/premium/billing" className="font-medium text-primary hover:underline">Premium billing</Link>
+              {beta ? (
+                <button type="button" disabled className="cursor-not-allowed font-medium text-muted-foreground/50">
+                  Premium billing · Coming soon
+                </button>
+              ) : (
+                <Link href="/candidate/premium/billing" className="font-medium text-primary hover:underline">Premium billing</Link>
+              )}
             </p>
             <p className="text-[13px] text-muted-foreground">
               Profile details, qualifications, and availability live on{" "}

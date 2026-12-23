@@ -33,7 +33,7 @@ export function PasscodePrompt({
         </CardTitle>
         <CardDescription>
           {hasPasscode
-            ? "Your 4-digit personal passcode keeps billing, team and settings safe even if someone else is using your computer. It stays unlocked for 15 minutes."
+            ? "Your 4-digit personal passcode keeps team access safe even if someone else is using your computer. It stays unlocked for 15 minutes."
             : `You need a 4-digit personal passcode to open ${area}. Confirm it's you${passwordless ? "" : " with your account password"}, then choose a passcode only you know.`}
         </CardDescription>
       </CardHeader>

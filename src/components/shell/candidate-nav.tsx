@@ -17,6 +17,7 @@ import {
   Clock,
   Ellipsis,
   House,
+  MessageCircleQuestion,
   MessagesSquare,
   Settings,
   ShieldCheck,
@@ -33,7 +34,7 @@ import { cn } from "@/lib/utils";
 /**
  * Product vs personal contexts (not three competing tab sets):
  *  - Matchbase Teams → My work: Home · Schedule · Pay · Messages · More
- *  - Matchbase Hiring: Home · Find work · Messages · Me
+ *  - Matchbase Hiring: Home · Find work · Interview practice · Messages · Me
  *  - Teams → Manage team: employer shell (when the person also has management access)
  * Alerts live in the header bell.
  */
@@ -71,6 +72,13 @@ function jobSearchDestinations(badges: { messages: number; invitations: number }
       icon: BriefcaseBusiness,
       prefixes: ["/candidate/jobs", "/candidate/applications", "/candidate/invitations", "/candidate/auto-apply"],
       badge: badges.invitations,
+      disabled: betaMode,
+    },
+    {
+      href: "/candidate/interview",
+      label: "Interview practice",
+      icon: MessageCircleQuestion,
+      prefixes: ["/candidate/interview"],
       disabled: betaMode,
     },
     {
@@ -519,7 +527,7 @@ export function CandidateNav({
             const active = isDestActive(n, pathname, searchParams);
             if (n.disabled) {
               return (
-                <span key={n.href} aria-disabled="true" title="Find work is coming soon" className={cn(tabClass(false), "cursor-not-allowed text-muted-foreground/45 hover:text-muted-foreground/45")}>
+                <span key={n.href} aria-disabled="true" title={`${n.label} is coming soon`} className={cn(tabClass(false), "cursor-not-allowed text-muted-foreground/45 hover:text-muted-foreground/45")}>
                   <n.icon className="size-4" aria-hidden /> {n.label}
                   <span className="text-[10px] font-medium">Coming soon</span>
                 </span>
@@ -539,7 +547,7 @@ export function CandidateNav({
 }
 
 /**
- * Mobile bottom bar: five work destinations in My Job, four in Job Search.
+ * Mobile bottom bar: five work destinations in My Job, five in Job Search.
  * Never mixes Find work with Schedule. Alerts stay in the header bell.
  * Rendered at layout root — NOT inside the header, whose backdrop-filter
  * would otherwise become the containing block and trap the fixed bar.
@@ -559,7 +567,7 @@ export function CandidateBottomBar({ badges, stage = "seeking", betaMode = false
           return (
             <li key={n.href}>
               {n.disabled ? (
-                <span aria-disabled="true" title="Find work is coming soon" className="flex min-h-14 cursor-not-allowed flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium text-muted-foreground/40">
+                <span aria-disabled="true" title={`${n.label} is coming soon`} className="flex min-h-14 cursor-not-allowed flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium text-muted-foreground/40">
                   <n.icon className="size-5" aria-hidden />
                   {n.label}
                   <span className="text-[9px] leading-none font-medium">Coming soon</span>

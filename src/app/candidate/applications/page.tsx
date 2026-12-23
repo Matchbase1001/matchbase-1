@@ -11,6 +11,7 @@ import { SectionSubnav } from "@/components/shell/section-subnav";
 import { CANDIDATE_STAGE } from "@/lib/domain/labels";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
+import { isBetaMode } from "@/server/beta/mode";
 import { hasPremium } from "@/server/premium/access";
 import { loadCandidateApplicationRows } from "@/server/queries/hiring-data";
 
@@ -21,6 +22,7 @@ const INTERVIEW_FORMAT: Record<string, string> = { video: "Video call", phone: "
 export default async function CandidateApplicationsPage() {
   const { user, candidate } = await requireCandidate();
   const premium = await hasPremium(user.id);
+  const beta = await isBetaMode();
   const apps = await loadCandidateApplicationRows(candidate);
 
   return (
@@ -34,9 +36,17 @@ export default async function CandidateApplicationsPage() {
           { href: "/candidate/auto-apply", label: "Application assistant" },
         ]}
       />
-      {premium ? null : (
+      {beta ? (
+        <p className="mb-4 text-sm">
+          <button type="button" disabled className="cursor-not-allowed font-medium text-muted-foreground/50">
+            Cover letter generator · Coming soon
+          </button>
+        </p>
+      ) : premium ? (
+        <p className="mb-4 text-sm"><Link href="/candidate/premium/letters" className="font-medium text-primary hover:underline">Open Cover letter generator</Link></p>
+      ) : (
         <div className="mb-4">
-          <PremiumGate title="Tailored applications" body="Premium can prepare a separate resume and cover letter for a job without changing the application you already sent." />
+          <PremiumGate title="Cover letter generator" body="Premium generates a cover letter from your resume for a job. You can still paste or upload a cover letter when you apply." />
         </div>
       )}
       <PageHeader eyebrow="Job search" title="Track every application" description="Where each one sits. Employers make every decision — nothing is rejected automatically." />

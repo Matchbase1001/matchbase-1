@@ -8,6 +8,17 @@ import { commit, db } from "@/server/demo/store";
 import { newId } from "@/server/util/ids";
 import { audit } from "./audit";
 import { applyPremiumInvoice, applyPremiumSubscription, finishStripeEvent, stripeEventSeen } from "@/server/premium/stripe-sync";
+import { loadOrgSubscription, orgIdForStripeCustomer, saveOrgInvoice, saveOrgSubscription } from "@/server/billing/org-store";
+import { applyIdentityCheckout } from "@/server/billing/identity-checkout";
+import { stripe as stripeClient } from "@/server/services/stripe-client";
+
+export function stripe() {
+  try {
+    return stripeClient();
+  } catch {
+    throw new BillingError("Stripe isn't configured.");
+  }
+}
 
 /**
  * Billing has two adapters:
@@ -17,13 +28,6 @@ import { applyPremiumInvoice, applyPremiumSubscription, finishStripeEvent, strip
  *   simulated and never take payment. Mock billing is refused outside demo mode.
  */
 export class BillingError extends Error {}
-
-let client: Stripe | null = null;
-export function stripe(): Stripe {
-  if (!integrations.stripe) throw new BillingError("Stripe isn't configured.");
-  client ??= new Stripe(env.STRIPE_SECRET_KEY!);
-  return client;
-}
 
 export function billingMode(): "stripe" | "mock" | "unavailable" {
   if (integrations.stripe) return "stripe";
@@ -38,15 +42,15 @@ function planForPrice(priceId: string | undefined): PlanId | null {
   return null;
 }
 
-function subscriptionFor(orgId: string): Subscription {
-  const sub = db().subscriptions.find((s) => s.orgId === orgId);
+async function subscriptionFor(orgId: string): Promise<Subscription> {
+  const sub = await loadOrgSubscription(orgId);
   if (!sub) throw new BillingError("No subscription record for this organisation.");
   return sub;
 }
 
 /** Starts a plan change. Returns a URL to redirect to (Stripe Checkout) or null when applied in mock mode. */
 export async function startPlanChange(args: { orgId: string; userId: string; email: string; planId: PlanId }): Promise<{ url: string | null; simulated: boolean }> {
-  const sub = subscriptionFor(args.orgId);
+  const sub = await subscriptionFor(args.orgId);
   if (args.planId === "enterprise") throw new BillingError("Enterprise plans are arranged with our team. Contact sales.");
   const mode = billingMode();
 
@@ -77,7 +81,7 @@ export async function startPlanChange(args: { orgId: string; userId: string; ema
       });
     }
     audit({ orgId: args.orgId, actorId: args.userId, action: "billing.plan_changed_simulated", targetType: "subscription", targetId: sub.id, detail: `${from} → ${args.planId}` });
-    commit();
+    await saveOrgSubscription(sub);
     return { url: null, simulated: true };
   }
 
@@ -105,20 +109,20 @@ export async function startPlanChange(args: { orgId: string; userId: string; ema
 }
 
 export async function openPortal(orgId: string): Promise<string> {
-  const sub = subscriptionFor(orgId);
+  const sub = await subscriptionFor(orgId);
   if (billingMode() !== "stripe" || !sub.stripeCustomerId) throw new BillingError("There's no Stripe billing account for this organisation yet.");
   const portal = await stripe().billingPortal.sessions.create({ customer: sub.stripeCustomerId, return_url: `${brand.siteUrl}/employer/billing` });
   return portal.url;
 }
 
 /** Mock-mode only: schedule or undo cancellation at the end of the period. */
-export function setMockCancellation(orgId: string, userId: string, cancel: boolean) {
+export async function setMockCancellation(orgId: string, userId: string, cancel: boolean) {
   if (billingMode() !== "mock") throw new BillingError("Manage cancellation in the billing portal.");
-  const sub = subscriptionFor(orgId);
+  const sub = await subscriptionFor(orgId);
   if (sub.planId === "free") throw new BillingError("The Free plan has nothing to cancel.");
   sub.cancelAtPeriodEnd = cancel;
   audit({ orgId, actorId: userId, action: cancel ? "billing.cancel_scheduled_simulated" : "billing.cancel_undone_simulated", targetType: "subscription", targetId: sub.id });
-  commit();
+  await saveOrgSubscription(sub);
 }
 
 // ---------------------------------------------------------------------------
@@ -127,8 +131,8 @@ export function setMockCancellation(orgId: string, userId: string, cancel: boole
 
 const processed: Set<string> = ((globalThis as { __mfStripeEvents?: Set<string> }).__mfStripeEvents ??= new Set());
 
-function applyStripeSubscription(orgId: string, s: Stripe.Subscription) {
-  const sub = subscriptionFor(orgId);
+async function applyStripeSubscription(orgId: string, s: Stripe.Subscription) {
+  const sub = await subscriptionFor(orgId);
   const item = s.items.data[0];
   const plan = planForPrice(item?.price.id);
   sub.provider = "stripe";
@@ -141,14 +145,13 @@ function applyStripeSubscription(orgId: string, s: Stripe.Subscription) {
     sub.currentPeriodEnd = new Date(item.current_period_end * 1000).toISOString();
   }
   sub.planId = sub.status === "canceled" ? "free" : (plan ?? sub.planId);
-  const org = db().organisations.find((o) => o.id === orgId);
-  if (org) org.planId = sub.planId;
+  await saveOrgSubscription(sub);
   audit({ orgId, actorId: "system", action: "billing.subscription_synced", targetType: "subscription", targetId: sub.id, detail: `${s.status} · ${sub.planId}` });
 }
 
-function orgForCustomer(customerId: string | null | undefined): string | null {
+async function orgForCustomer(customerId: string | null | undefined): Promise<string | null> {
   if (!customerId) return null;
-  return db().subscriptions.find((s) => s.stripeCustomerId === customerId)?.orgId ?? null;
+  return orgIdForStripeCustomer(customerId);
 }
 
 export async function handleStripeWebhook(rawBody: string, signature: string | null): Promise<{ status: number; message: string }> {
@@ -163,7 +166,8 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
   if (processed.has(event.id) || (await stripeEventSeen(event.id))) return { status: 200, message: "Already processed" };
 
   switch (event.type) {
-    case "checkout.session.completed": {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded": {
       const session = event.data.object;
       if (session.metadata?.kind === "candidate_premium" && typeof session.subscription === "string") {
         const s = await stripe().subscriptions.retrieve(session.subscription);
@@ -171,10 +175,16 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
         await finishStripeEvent(event.id, event.type);
         break;
       }
+      if (session.metadata?.kind === "candidate_identity") {
+        await applyIdentityCheckout(session);
+        await finishStripeEvent(event.id, event.type);
+        break;
+      }
+      if (event.type === "checkout.session.async_payment_succeeded") break;
       const orgId = session.client_reference_id ?? session.metadata?.orgId;
       if (orgId && session.metadata?.kind !== "candidate_premium" && typeof session.subscription === "string") {
         const s = await stripe().subscriptions.retrieve(session.subscription);
-        applyStripeSubscription(orgId, s);
+        await applyStripeSubscription(orgId, s);
       }
       break;
     }
@@ -187,8 +197,8 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
         await finishStripeEvent(event.id, event.type);
         break;
       }
-      const orgId = s.metadata?.orgId ?? orgForCustomer(typeof s.customer === "string" ? s.customer : s.customer.id);
-      if (orgId) applyStripeSubscription(orgId, s);
+      const orgId = s.metadata?.orgId ?? (await orgForCustomer(typeof s.customer === "string" ? s.customer : s.customer.id));
+      if (orgId) await applyStripeSubscription(orgId, s);
       break;
     }
     case "invoice.paid":
@@ -198,25 +208,22 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
         await finishStripeEvent(event.id, event.type);
         break;
       }
-      const orgId = orgForCustomer(typeof inv.customer === "string" ? inv.customer : inv.customer?.id);
+      const orgId = await orgForCustomer(typeof inv.customer === "string" ? inv.customer : inv.customer?.id);
       if (orgId) {
-        const invoices = db().invoices;
-        const existing = invoices.find((x) => x.id === inv.id);
-        const record = {
+        await saveOrgInvoice({
           id: inv.id ?? newId("inv"),
           orgId,
           amount: (event.type === "invoice.paid" ? inv.amount_paid : inv.amount_due) / 100,
           currency: inv.currency.toUpperCase(),
-          status: event.type === "invoice.paid" ? ("paid" as const) : ("open" as const),
+          status: event.type === "invoice.paid" ? "paid" : "open",
           periodLabel: new Date(inv.created * 1000).toLocaleDateString("en", { month: "long", year: "numeric" }),
           issuedAt: new Date(inv.created * 1000).toISOString(),
-          provider: "stripe" as const,
-        };
-        if (existing) Object.assign(existing, record);
-        else invoices.unshift(record);
+          provider: "stripe",
+        });
         if (event.type === "invoice.payment_failed") {
-          const sub = subscriptionFor(orgId);
+          const sub = await subscriptionFor(orgId);
           sub.status = "past_due";
+          await saveOrgSubscription(sub);
         }
       }
       break;
@@ -225,6 +232,7 @@ export async function handleStripeWebhook(rawBody: string, signature: string | n
       break;
   }
   processed.add(event.id);
+  await finishStripeEvent(event.id, event.type);
   if (dataMode() === "demo") commit();
   return { status: 200, message: "ok" };
 }

@@ -35,8 +35,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/employer
             <CardTitle>Personal passcode</CardTitle>
             <CardDescription>
               {member.passcodeHash
-                ? `You set your passcode${member.passcodeUpdatedAt ? ` on ${formatDate(member.passcodeUpdatedAt)}` : ""}. You'll be asked for it before opening billing, team or settings. Change it here${passwordless ? "" : " with your account password"}.`
-                : "You don't have a passcode yet. Create one to open billing, team or settings."}
+                ? `You set your passcode${member.passcodeUpdatedAt ? ` on ${formatDate(member.passcodeUpdatedAt)}` : ""}. You'll be asked for it before opening team. Change it here${passwordless ? "" : " with your account password"}.`
+                : "You don't have a passcode yet. Create one to open team."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">

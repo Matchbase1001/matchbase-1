@@ -13,6 +13,7 @@ export const metadata: Metadata = { title: "Profile" };
 export default async function ProfilePage() {
   const { user, candidate } = await requireCandidate();
   const premium = await hasPremium(user.id);
+  const beta = await isBetaMode();
   return (
     <>
       <MeSectionSubnav className="lg:hidden" />
@@ -21,16 +22,21 @@ export default async function ProfilePage() {
         email={candidate.email}
         photoUrl={candidate.photo ? `/candidate/profile/photo?v=${encodeURIComponent(candidate.photo.uploadedAt)}` : undefined}
         coverImageUrl={candidate.cover?.kind === "upload" ? `/candidate/profile/cover?v=${encodeURIComponent(candidate.cover.uploadedAt)}` : undefined}
-        hideVerify={await isBetaMode()}
+        hideVerify={beta}
         editable
         availabilityHref="/candidate/availability"
         preferencesHref="/candidate/preferences"
       />
       <div className="mt-4 space-y-4">
-        {premium ? (
-          <a href="/candidate/premium/resume" className="text-sm font-medium text-primary hover:underline">Open resume builder</a>
+        {beta ? (
+          <button type="button" disabled className="inline-flex cursor-not-allowed items-center gap-2 text-sm font-medium text-muted-foreground/50">
+            Resume Builder
+            <span className="text-[10px] font-medium">Coming soon</span>
+          </button>
+        ) : premium ? (
+          <a href="/candidate/premium/resume" className="text-sm font-medium text-primary hover:underline">Open Resume Builder</a>
         ) : (
-          <PremiumGate title="AI Resume Builder" body="Build extra resume versions from this profile. The file upload below stays free." />
+          <PremiumGate title="Resume Builder" body="Premium critiques the resume you upload here against a job. The file upload below stays free." />
         )}
         <ResumeUpload
           current={
