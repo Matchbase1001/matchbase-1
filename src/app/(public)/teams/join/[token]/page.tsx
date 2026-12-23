@@ -47,9 +47,10 @@ export default async function WorkspaceJoinPage({ params }: { params: Promise<{ 
         workspaceName={invite.workplaceLabel ?? workplace?.label ?? "this workspace"}
         roleTitle={invite.roleTitle}
         message={invite.message}
-        status={alreadyJoined ? "joined" : declinedCookie ? "declined" : status}
+        status={declinedCookie && status !== "joined" ? "declined" : status}
         signedIn={Boolean(session)}
         alreadyAccepted={acceptedCookie}
+        alreadyMember={alreadyJoined}
       />
     </div>
   );

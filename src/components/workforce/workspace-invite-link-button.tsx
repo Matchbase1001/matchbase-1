@@ -37,12 +37,13 @@ export function WorkspaceInviteLinkButton({ workplaceId }: { workplaceId: string
               return;
             }
             const next = `${window.location.origin}${res.data!.path}`;
+            setCopied(false);
             setUrl(next);
             await copy(next);
           })
         }
       >
-        <Link2 aria-hidden /> {pending ? "Creating link…" : "Copy invite link"}
+        <Link2 aria-hidden /> {pending ? "Generating link…" : "Generate invite link"}
       </Button>
       {url ? (
         <div className="flex min-w-0 items-center gap-2">

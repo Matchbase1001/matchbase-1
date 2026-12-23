@@ -242,8 +242,8 @@ export interface EmploymentInvitation {
 export type WorkspaceInviteStatus = "pending" | "accepted" | "declined" | "joined" | "withdrawn" | "expired";
 
 /**
- * Shareable Matchbase Teams invite for one workspace.
- * Opening the link grants nothing. Accept records intent; Join creates employment.
+ * One-time Matchbase Teams invite for one workspace.
+ * Opening the link grants nothing. Accept records intent; Join creates employment and uses up the link.
  */
 export interface WorkspaceInvite {
   id: ID;

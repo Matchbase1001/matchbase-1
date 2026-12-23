@@ -15,6 +15,7 @@ export function WorkspaceInvitePublic({
   status,
   signedIn,
   alreadyAccepted,
+  alreadyMember,
 }: {
   token: string;
   companyName: string;
@@ -24,6 +25,7 @@ export function WorkspaceInvitePublic({
   status: string;
   signedIn: boolean;
   alreadyAccepted: boolean;
+  alreadyMember: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -33,13 +35,16 @@ export function WorkspaceInvitePublic({
   if (status === "declined") {
     return <p className="text-sm text-muted-foreground">You declined this invitation. Nothing was added to your account.</p>;
   }
-  if (status === "joined") {
+  if (alreadyMember) {
     return (
       <div className="space-y-3">
         <p className="text-sm">You have joined {workspaceName}.</p>
         <Button onClick={() => router.push("/candidate/employee")}>Open Matchbase Teams</Button>
       </div>
     );
+  }
+  if (status === "joined") {
+    return <p className="text-sm text-muted-foreground">This invitation has already been used. Ask the employer for a new link.</p>;
   }
   if (status !== "pending" && status !== "accepted") {
     return <p className="text-sm text-muted-foreground">This invitation is {status}.</p>;

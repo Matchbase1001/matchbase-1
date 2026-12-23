@@ -12,11 +12,10 @@ import { seedOnboarding, wf } from "@/server/services/workforce";
 import {
   effectiveWorkspaceInviteStatus,
   getWorkspaceInviteByToken,
-  listWorkspaceInvites,
   saveWorkspaceInvite,
 } from "@/server/services/workspace-invites";
 import { newId } from "@/server/util/ids";
-import { encodeWorkspaceInviteToken } from "@/lib/workforce/workspace-invite-token";
+import { newWorkspaceInviteToken } from "@/lib/workforce/workspace-invite-token";
 import { loadManageWorkspace } from "@/server/queries/manage-workspace";
 import { ensurePreviewDemoOverlay, persistPreviewDemoOverlay } from "@/server/demo/preview-overlay";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -56,25 +55,9 @@ export async function createWorkspaceInviteLink(
       }
     }
 
-    const existing = (await listWorkspaceInvites(ctx.org.id, workplace.id)).find(
-      (invite) => effectiveWorkspaceInviteStatus(invite) === "pending",
-    );
-    if (existing) {
-      return { token: existing.token, path: `/teams/join/${existing.token}` };
-    }
-
     const createdAt = now();
-    const token = encodeWorkspaceInviteToken({
-      v: 1,
-      orgId: ctx.org.id,
-      orgName: ctx.org.name,
-      workplaceId: workplace.id,
-      workplaceLabel: workplace.label,
-      roleTitle: parsed.data.roleTitle,
-      message: parsed.data.message,
-      sentBy: ctx.user.id,
-      createdAt,
-    });
+    let token = newWorkspaceInviteToken();
+    while (await getWorkspaceInviteByToken(token)) token = newWorkspaceInviteToken();
     const invite = {
       id: newId("winv"),
       orgId: ctx.org.id,
@@ -100,6 +83,7 @@ export async function markWorkspaceInviteAccepted(token: string): Promise<Action
     const invite = await getWorkspaceInviteByToken(token);
     if (!invite) throw new UserFacingError("This invitation isn't valid.");
     const status = effectiveWorkspaceInviteStatus(invite);
+    if (status === "joined") throw new UserFacingError("This invitation has already been used.");
     if (status === "declined" || status === "withdrawn" || status === "expired") {
       throw new UserFacingError(`This invitation is ${status}.`);
     }
@@ -120,6 +104,7 @@ export async function declineWorkspaceInvite(token: string): Promise<ActionResul
     const invite = await getWorkspaceInviteByToken(token);
     if (!invite) throw new UserFacingError("This invitation isn't valid.");
     const status = effectiveWorkspaceInviteStatus(invite);
+    if (status === "joined") throw new UserFacingError("This invitation has already been used.");
     if (status !== "pending" && status !== "accepted") throw new UserFacingError(`This invitation is ${status}.`);
     const jar = await cookies();
     jar.set(DECLINE_COOKIE, token, { path: "/", maxAge: 60 * 60 * 24, sameSite: "lax", httpOnly: true });
@@ -136,6 +121,7 @@ export async function joinWorkspaceInvite(token: string): Promise<ActionResult<{
     const invite = await getWorkspaceInviteByToken(token);
     if (!invite) throw new UserFacingError("This invitation isn't valid.");
     const status = effectiveWorkspaceInviteStatus(invite);
+    if (status === "joined") throw new UserFacingError("This invitation has already been used.");
     if (status !== "pending" && status !== "accepted") throw new UserFacingError(`This invitation is ${status}.`);
 
     const jar = await cookies();
@@ -158,6 +144,7 @@ export async function joinWorkspaceInvite(token: string): Promise<ActionResult<{
       sourceInvitationId: invite.id,
     });
 
+    invite.status = "joined";
     invite.joinedAt = now();
     invite.acceptedAt ??= now();
     invite.acceptedUserId = session.user.id;
