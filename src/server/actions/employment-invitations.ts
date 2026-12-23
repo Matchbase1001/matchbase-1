@@ -9,7 +9,7 @@ import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { isDiscoverableBy } from "@/server/queries/marketplace";
 import { notify } from "@/server/services/audit";
-import { findOpenEmployment, seedOnboarding, wf, workforceAudit } from "@/server/services/workforce";
+import { findOpenEmploymentInWorkspace, seedOnboarding, wf, workforceAudit } from "@/server/services/workforce";
 import type { EmploymentInvitation, Employee, InvitationDeliveryStatus } from "@/lib/domain/workforce";
 import { INVITATION_RESEND_MIN_INTERVAL_MS } from "@/lib/workforce/invitation-delivery";
 
@@ -51,6 +51,7 @@ function attemptInvitationDelivery(inv: EmploymentInvitation): {
 const sendSchema = z.object({
   candidateId: z.string().min(1),
   jobId: z.string().optional(),
+  workplaceId: z.string().optional(),
   roleTitle: z.string().trim().min(2).max(120),
   message: z.string().trim().max(1000).default(""),
   /** Omit or null = invitation does not expire. */
@@ -98,14 +99,22 @@ export async function sendEmploymentInvitation(
         inv.status = "expired";
       }
     }
-    const pending = state.employmentInvitations.find((i) => i.orgId === ctx.org.id && i.candidateId === candidate.id && i.status === "pending");
-    if (pending) throw new UserFacingError("This candidate already has a pending invitation from your company. Withdraw it before sending another.");
-    const existingEmployee = findOpenEmployment(state, ctx.org.id, {
-      candidateId: candidate.id,
-      userId: candidate.userId,
-      email: candidate.email,
-    });
-    if (existingEmployee) throw new UserFacingError(`${candidate.fullName} is already on your team (${existingEmployee.status}). See People for their record.`);
+    const workplaceId = parsed.data.workplaceId || ctx.org.workplaces?.[0]?.id;
+    if (!workplaceId || !(ctx.org.workplaces ?? []).some((item) => item.id === workplaceId)) {
+      throw new UserFacingError("Create a workspace before inviting a successful applicant to your team.");
+    }
+    const pending = state.employmentInvitations.find(
+      (i) => i.orgId === ctx.org.id && i.candidateId === candidate.id && (i.workplaceId ?? workplaceId) === workplaceId && i.status === "pending",
+    );
+    if (pending) throw new UserFacingError("This candidate already has a pending invitation for this workspace. Withdraw it before sending another.");
+    const existingEmployee = (state.employees ?? []).find(
+      (employee) =>
+        employee.orgId === ctx.org.id &&
+        employee.status !== "ended" &&
+        (!employee.workplaceIds.length || employee.workplaceIds.includes(workplaceId)) &&
+        (employee.candidateId === candidate.id || employee.userId === candidate.userId || employee.email.toLowerCase() === candidate.email.toLowerCase()),
+    );
+    if (existingEmployee) throw new UserFacingError(`${candidate.fullName} is already in this workspace (${existingEmployee.status}). See People for their record.`);
     const job = parsed.data.jobId ? assertJobAccess(ctx, state.jobs.find((j) => j.id === parsed.data.jobId)) : undefined;
     if (ctx.access.assignedJobsOnly && !job) {
       throw new UserFacingError("Choose a job you are assigned to before sending this invitation.");
@@ -116,6 +125,7 @@ export async function sendEmploymentInvitation(
       orgId: ctx.org.id,
       candidateId: candidate.id,
       jobId: job?.id,
+      workplaceId,
       roleTitle: parsed.data.roleTitle,
       message: parsed.data.message,
       status: "pending",
@@ -272,7 +282,7 @@ export async function respondEmploymentInvitation(invitationId: string, accept: 
     // (offer, manual add by email, or prior invite) — never a duplicate card.
     let employee =
       (state.employees ?? []).find((e) => e.sourceInvitationId === inv.id) ??
-      findOpenEmployment(state, inv.orgId, {
+      findOpenEmploymentInWorkspace(state, inv.orgId, inv.workplaceId, {
         candidateId: candidate.id,
         userId: candidate.userId ?? user.id,
         email: candidate.email,
@@ -281,6 +291,9 @@ export async function respondEmploymentInvitation(invitationId: string, accept: 
       employee.candidateId ??= candidate.id;
       employee.userId ??= candidate.userId ?? user.id;
       employee.sourceInvitationId ??= inv.id;
+      if (inv.workplaceId && !employee.workplaceIds.includes(inv.workplaceId)) {
+        employee.workplaceIds = [...employee.workplaceIds, inv.workplaceId];
+      }
       employee.updatedAt = now();
       employee.version++;
     } else {
@@ -288,7 +301,7 @@ export async function respondEmploymentInvitation(invitationId: string, accept: 
       const created: Employee = {
         id: newId("emp"), orgId: inv.orgId, userId: candidate.userId ?? user.id, candidateId: candidate.id, sourceInvitationId: inv.id,
         fullName: candidate.fullName, email: candidate.email,
-        workplaceIds: org?.workplaces?.[0] ? [org.workplaces[0].id] : [],
+        workplaceIds: inv.workplaceId ? [inv.workplaceId] : org?.workplaces?.[0] ? [org.workplaces[0].id] : [],
         roleTitle: inv.roleTitle,
         skills: [...candidate.skills], qualifications: candidate.qualifications.map((q) => ({ ...q })),
         employmentTypes: job?.employmentTypes?.length ? [...job.employmentTypes] : candidate.preferences.employmentTypes.length ? [...candidate.preferences.employmentTypes] : ["casual"],

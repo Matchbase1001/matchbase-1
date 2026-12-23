@@ -83,6 +83,10 @@ export interface OrganisationClaim {
 export interface Workplace {
   id: ID;
   label: string;
+  /** City or suburb shown on the workspace. Older records may only have a label. */
+  location?: string;
+  timezone?: string;
+  industry?: "retail" | "hospitality" | "restaurants" | "other";
 }
 
 /**
@@ -314,6 +318,12 @@ export interface OrganisationSettings {
    * Commercial Hiring-only / Teams-only SKUs are unresolved — see docs/PRODUCT_ROUTE_MAP.md.
    */
   enabledProducts?: { hiring?: boolean; teams?: boolean };
+  /**
+   * Company-wide payroll runs one pay cycle across workspaces.
+   * Workspace payroll keeps people, timesheets, and pay runs inside the selected workspace.
+   * Unset means company-wide.
+   */
+  payrollScope?: "company" | "workspace";
 }
 
 export type PermissionLevel = "standard" | "enhanced" | "full";

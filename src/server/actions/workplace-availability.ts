@@ -25,8 +25,9 @@ export async function rememberActiveWorkplace(employmentId: string): Promise<Act
   return run(async () => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in to choose a workplace.");
-    const state = wf(db());
-    const employee = (state.employees ?? []).find((item) => item.id === employmentId);
+    const { listEmploymentsForUser } = await import("@/server/queries/workplace");
+    const mine = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
+    const employee = mine.find((item) => item.id === employmentId);
     if (!employee || !ownsEmployment(employee, session.user.id, session.user.candidateId)) {
       throw new UserFacingError("That workplace is not on your account.");
     }

@@ -3,6 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import { organisationVerificationFromColumns } from "@/lib/abn/columns";
 import type { Candidate, ConsentEvent, OrgMember, Organisation, PermissionSet, Subscription, User } from "@/lib/domain/types";
 import { mapCandidateRow } from "@/lib/hiring/hiring-map";
+import { mapWorkplaceRow } from "@/lib/workforce/workplace-map";
 import { DEFAULT_PIPELINE } from "@/lib/domain/labels";
 import { acceptedPlatformRole } from "@/server/auth/supabase-oauth";
 import { userClient } from "@/server/supabase/clients";
@@ -200,7 +201,7 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
       sb.from("organisations").select("*").in("id", orgIds),
       sb.from("permission_sets").select("*").in("org_id", orgIds),
       sb.from("subscriptions").select("*").in("org_id", orgIds),
-      sb.from("org_workplaces").select("id, org_id, label").in("org_id", orgIds),
+      sb.from("org_workplaces").select("id, org_id, label, location, timezone, industry").in("org_id", orgIds),
     ]);
 
   if (orgError) throw new StorageError(`Failed to load organisations: ${orgError.message}`, "unavailable", { cause: orgError });
@@ -214,11 +215,12 @@ export async function loadSupabaseEmployerMemberships(userId: string): Promise<{
     subscriptionsByOrg.set(sub.orgId, sub);
   }
 
-  const workplacesByOrg = new Map<string, { id: string; label: string }[]>();
+  const workplacesByOrg = new Map<string, Organisation["workplaces"]>();
   for (const row of workplaces ?? []) {
-    const orgId = String((row as { org_id: string }).org_id);
+    const raw = row as Record<string, unknown>;
+    const orgId = String(raw.org_id);
     const list = workplacesByOrg.get(orgId) ?? [];
-    list.push({ id: String((row as { id: string }).id), label: String((row as { label: string }).label) });
+    list.push(mapWorkplaceRow(raw));
     workplacesByOrg.set(orgId, list);
   }
 

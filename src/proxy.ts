@@ -20,7 +20,9 @@ export async function proxy(request: NextRequest) {
     url.searchParams.set("next", path + request.nextUrl.search);
     return applyRefreshedCookies(NextResponse.redirect(url), refreshed);
   }
-  return applyRefreshedCookies(NextResponse.next({ request }), refreshed);
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-pathname", path);
+  return applyRefreshedCookies(NextResponse.next({ request: { headers: requestHeaders } }), refreshed);
 }
 
 export const config = {

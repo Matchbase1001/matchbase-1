@@ -39,20 +39,31 @@ function fmtPayDate(raw: string): string {
 export default async function PayrollEmployeesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; q?: string }>;
+  searchParams: Promise<{ tab?: string; q?: string; workspace?: string }>;
 }) {
   const ctx = await requireEmployer();
   if (!ctx.can("payroll:view") && !ctx.can("employees:view")) {
     throw new AuthorizationError("Your access doesn't include viewing employees.");
   }
-  const { tab: tabParam, q } = await searchParams;
+  const { tab: tabParam, q, workspace: workspaceParam } = await searchParams;
   const tab: EmployeePayrollTab = TABS.some((t) => t.id === tabParam) ? (tabParam as EmployeePayrollTab) : "current";
   const state = wf(db());
   const schedules = state.paySchedules ?? [];
   const runs = (state.payRuns ?? []).filter((r) => r.orgId === ctx.org.id);
   const query = (q ?? "").trim().toLowerCase();
 
-  const all = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id);
+  const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+  const { payrollEmployeesForScope } = await import("@/lib/workforce/manage-workspace");
+  const manage = await loadManageWorkspace(ctx.org);
+  const scoped = payrollEmployeesForScope(
+    (state.employees ?? []).filter((e) => e.orgId === ctx.org.id),
+    manage.payrollScope,
+    manage.workplace?.id,
+  );
+  const all =
+    manage.payrollScope === "company" && workspaceParam
+      ? scoped.filter((employee) => !employee.workplaceIds.length || employee.workplaceIds.includes(workspaceParam))
+      : scoped;
   const rows = all
     .filter((e) => employeePayrollTab(e) === tab)
     .filter((e) => !query || e.fullName.toLowerCase().includes(query) || e.email.toLowerCase().includes(query))
@@ -79,7 +90,23 @@ export default async function PayrollEmployeesPage({
 
       <XeroPanel>
         <div className="flex flex-wrap items-center gap-3 border-b border-[#dfe1e6] p-4 dark:border-border">
-          <XeroSearch action="/employer/payroll/employees" defaultValue={q ?? ""} hidden={{ tab }} />
+          <XeroSearch action="/employer/payroll/employees" defaultValue={q ?? ""} hidden={{ tab, ...(workspaceParam ? { workspace: workspaceParam } : {}) }} />
+          {manage.payrollScope === "company" && (ctx.org.workplaces?.length ?? 0) > 1 ? (
+            <div className="flex flex-wrap gap-2 text-[13px]">
+              <Link href={`/employer/payroll/employees?tab=${tab}${qSuffix}`} className={!workspaceParam ? "font-medium text-[#0052cc]" : "text-[#6b7785] hover:underline"}>
+                All workspaces
+              </Link>
+              {(ctx.org.workplaces ?? []).map((workplace) => (
+                <Link
+                  key={workplace.id}
+                  href={`/employer/payroll/employees?tab=${tab}${qSuffix}&workspace=${encodeURIComponent(workplace.id)}`}
+                  className={workspaceParam === workplace.id ? "font-medium text-[#0052cc]" : "text-[#6b7785] hover:underline"}
+                >
+                  {workplace.label}
+                </Link>
+              ))}
+            </div>
+          ) : null}
           <XeroGhostButton href="/employer/payroll/employees/new?mode=invite">Invite to Matchbase</XeroGhostButton>
           <XeroGhostButton href="/employer/payroll/settings">Update pay rates</XeroGhostButton>
         </div>

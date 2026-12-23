@@ -205,7 +205,11 @@ export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoS
   const resetTeamLayout = state.teamDemoRevision !== TEAM_DEMO_REVISION;
 
   for (const org of state.organisations) {
-    const workplaceId = org.workplaces?.[0]?.id ?? `wp_${org.id}`;
+    // Demo staff belong to established demo companies. A fresh employer, including
+    // Hybe, keeps an empty directory until people are invited or added.
+    if (org.id !== "org_northwind" && org.id !== "org_harbourline") continue;
+    if (!org.workplaces?.length) continue;
+    const workplaceId = org.workplaces[0]!.id;
     for (const row of DEMO_TEAM) {
       // Northwind keeps stable roster IDs; every other org gets org-scoped copies for My Team.
       const empId = org.id === "org_northwind" ? row.id : `${row.id}__${org.id}`;

@@ -298,7 +298,10 @@ export default async function CandidateEmployeePage({
     for (const e of employments) {
       if (!orgNamesById.has(e.orgId)) {
         const brief = await loadOrganisationBrief(e.orgId);
-        if (brief) orgNamesById.set(brief.id, brief.name);
+        if (brief) {
+          orgNamesById.set(brief.id, brief.name);
+          if (!orgBrief) orgBrief = brief;
+        }
       }
     }
   }
@@ -312,8 +315,12 @@ export default async function CandidateEmployeePage({
   const nextConfirmed = upcoming.find((a) => a.status === "confirmed") ?? upcoming.find((a) => a.status === "accepted" || a.status === "proposed");
   const nextShift = nextConfirmed;
   const nextDemand = nextShift ? demandById.get(nextShift.shiftId) : undefined;
-  const shiftTz = nextDemand?.timezone ?? orgBrief?.settings.timezone ?? "Australia/Sydney";
+  const employeeWorkplace = employee
+    ? orgBrief?.workplaces.find((workplace) => employee.workplaceIds.includes(workplace.id))
+    : undefined;
+  const shiftTz = nextDemand?.timezone ?? employeeWorkplace?.timezone ?? orgBrief?.settings.timezone ?? "Australia/Sydney";
   const orgName = employee ? orgNamesById.get(employee.orgId) ?? orgBrief?.name ?? "Employer" : "";
+  const workplaceName = employeeWorkplace?.label ?? orgName;
   const empQuery = employee ? `employment=${employee.id}&` : "";
   const onboardingOpen = tasks.filter((t) => t.status === "not_started" || t.status === "needs_changes");
   const gettingStarted = !!employee && isGettingStartedEmployment(employee.status);
@@ -349,6 +356,7 @@ export default async function CandidateEmployeePage({
   const clockTz =
     nextDemand?.timezone ??
     (nextShift ? demandById.get(nextShift.shiftId)?.timezone : undefined) ??
+    employeeWorkplace?.timezone ??
     orgBrief?.settings.timezone ??
     "Australia/Sydney";
   const rosteredUpcoming = assignments
@@ -415,7 +423,7 @@ export default async function CandidateEmployeePage({
     const org = demoState?.organisations.find((entry) => entry.id === item.orgId);
     const location =
       org?.workplaces?.find((workplace) => item.workplaceIds.includes(workplace.id))?.label ??
-      (orgBrief?.id === item.orgId ? orgBrief.workplaces.find((workplace) => item.workplaceIds.includes(workplace.id))?.label : undefined);
+      orgBrief?.workplaces.find((workplace) => item.workplaceIds.includes(workplace.id))?.label;
     return {
       employmentId: item.id,
       orgName: orgNamesById.get(item.orgId) ?? "Employer",
@@ -431,7 +439,11 @@ export default async function CandidateEmployeePage({
     .filter((item) => item.id !== employee?.id && item.availability && isLiveWorkplace(item.status))
     .map((item) => ({
       employmentId: item.id,
-      label: `${orgNamesById.get(item.orgId) ?? "Workplace"} · ${item.roleTitle}`,
+      label: `${
+        orgBrief?.workplaces.find((workplace) => item.workplaceIds.includes(workplace.id))?.label ??
+        orgNamesById.get(item.orgId) ??
+        "Workplace"
+      } · ${item.roleTitle}`,
       availability: item.availability!,
     }));
   if (mustSetup && employee) {
@@ -440,7 +452,7 @@ export default async function CandidateEmployeePage({
         <WorkplaceSwitcher currentId={employee.id} workplaces={liveCards} />
         <WorkplaceAvailabilitySetup
           employmentId={employee.id}
-          orgName={orgNamesById.get(employee.orgId) ?? "your workplace"}
+          orgName={workplaceName}
           roleTitle={employee.roleTitle}
           required
           hiring={candidate?.availability}
@@ -489,12 +501,17 @@ export default async function CandidateEmployeePage({
             <ul className="space-y-1 text-sm">
               {employments.map((e) => {
                 const name = orgNamesById.get(e.orgId) ?? "Employer";
+                const place =
+                  orgBrief?.workplaces.find((workplace) => e.workplaceIds.includes(workplace.id))?.label ??
+                  demoState?.organisations
+                    .find((org) => org.id === e.orgId)
+                    ?.workplaces?.find((workplace) => e.workplaceIds.includes(workplace.id))?.label;
                 return (
                   <li key={e.id}>
                     <a className="underline" href={`/candidate/employee?employment=${e.id}&view=${view}`}>
                       {formatEmploymentPickerLabel({
                         roleTitle: e.roleTitle,
-                        orgName: name,
+                        orgName: place ? `${place} · ${name}` : name,
                         status: e.status,
                         startDate: e.startDate,
                         endDate: e.endDate,
@@ -1153,7 +1170,7 @@ export default async function CandidateEmployeePage({
       {view === "availability" && employee ? (
         <WorkplaceAvailabilitySetup
           employmentId={employee.id}
-          orgName={orgName}
+          orgName={workplaceName}
           roleTitle={employee.roleTitle}
           required={false}
           hiring={candidate?.availability}

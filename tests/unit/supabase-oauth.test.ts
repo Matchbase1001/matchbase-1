@@ -171,7 +171,7 @@ describe("Supabase Google OAuth policy", () => {
   });
 
   it("routes by existing records and drops external or signup return paths", () => {
-    expect(homeAfterGoogle({ hasOrg: true, hasCandidate: true, hasEmployment: false, portalHome: null })).toBe("/app/hiring");
+    expect(homeAfterGoogle({ hasOrg: true, hasCandidate: true, hasEmployment: false, portalHome: null })).toBe("/app/teams");
     expect(homeAfterGoogle({ hasOrg: false, hasCandidate: true, hasEmployment: true, portalHome: null })).toBe("/candidate/dashboard");
     expect(homeAfterGoogle({ hasOrg: false, hasCandidate: false, hasEmployment: true, portalHome: null })).toBe("/app/teams");
     expect(homeAfterGoogle({ platformRole: "portal_admin", hasOrg: true, hasCandidate: false, hasEmployment: false, portalHome: "/admin-portal" })).toBe("/admin-portal");

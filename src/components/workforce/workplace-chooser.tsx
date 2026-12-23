@@ -40,8 +40,8 @@ export function WorkplaceChooser({ workplaces }: { workplaces: WorkplaceCard[] }
     <div className="mx-auto max-w-lg space-y-4">
       <div>
         <p className="text-sm font-semibold text-primary">Matchbase Teams</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-navy">Where would you like to work today?</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Each workplace keeps its own schedule, messages, and roster. Your Hiring profile stays separate.</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight text-navy">Which store or job do you want to open?</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Each workspace keeps its own schedule, availability, messages, and requests. Hiring stays on the same account.</p>
       </div>
       <div className="space-y-2" role="listbox" aria-label="Workplaces">
         {workplaces.map((place) => {
@@ -62,9 +62,9 @@ export function WorkplaceChooser({ workplaces }: { workplaces: WorkplaceCard[] }
                 {place.orgName.slice(0, 1)}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block font-semibold text-navy">{place.orgName}</span>
+                <span className="block font-semibold text-navy">{place.location || place.orgName}</span>
                 <span className="block text-sm text-foreground">{place.roleTitle}</span>
-                {place.location ? <span className="block text-sm text-muted-foreground">{place.location}</span> : null}
+                <span className="block text-sm text-muted-foreground">{place.orgName}</span>
                 <span className="mt-1 block text-xs font-medium text-muted-foreground">{place.statusLabel}</span>
               </span>
               {on ? <Check className="size-4 text-primary" aria-hidden /> : null}

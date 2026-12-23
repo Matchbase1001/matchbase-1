@@ -15,6 +15,9 @@ import { requireEmployer } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { listNotificationsForUser, loadOrgWorkforce, type OrgWorkforceBundle } from "@/server/queries/workplace";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
+import { filterEmployeesForWorkspace } from "@/lib/workforce/manage-workspace";
+import { WorkspaceCreateWizard } from "@/components/workforce/workspace-create-wizard";
 
 export const metadata: Metadata = { title: "Teams · Home" };
 
@@ -51,8 +54,23 @@ export default async function TeamsHomePage() {
   }
 
   const mode = dataMode();
-  const workforce = await loadOrgWorkforce(ctx.org.id);
-  const tz = ctx.org.settings?.timezone || "Australia/Sydney";
+  const manage = await loadManageWorkspace(ctx.org);
+  if (manage.needsCreate) return <WorkspaceCreateWizard firstWorkspace />;
+  const loaded = await loadOrgWorkforce(ctx.org.id);
+  const scopedEmployees = filterEmployeesForWorkspace(loaded.employees, manage.workplace?.id);
+  const scopedIds = new Set(scopedEmployees.map((employee) => employee.id));
+  const workforce = {
+    ...loaded,
+    employees: scopedEmployees,
+    shiftDemands: loaded.shiftDemands.filter((shift) => !manage.workplace || shift.workplaceId === manage.workplace.id),
+    shiftAssignments: loaded.shiftAssignments.filter((assignment) => scopedIds.has(assignment.employeeId)),
+    timesheets: loaded.timesheets.filter((sheet) => scopedIds.has(sheet.employeeId)),
+    extraHoursRequests: loaded.extraHoursRequests.filter((request) => scopedIds.has(request.employeeId)),
+    shiftSwapRequests: loaded.shiftSwapRequests.filter((request) => scopedIds.has(request.fromEmployeeId) || Boolean(request.toEmployeeId && scopedIds.has(request.toEmployeeId))),
+    attendanceCorrections: loaded.attendanceCorrections.filter((request) => scopedIds.has(request.employeeId)),
+    attendanceEvents: loaded.attendanceEvents.filter((event) => scopedIds.has(event.employeeId)),
+  };
+  const tz = manage.workplace?.timezone || ctx.org.settings?.timezone || "Australia/Sydney";
   const now = new Date();
   const today = dayKey(now, tz);
   const scheduleHref = employerScheduleHref({ week: weekMondayParam(now.toISOString(), tz) });

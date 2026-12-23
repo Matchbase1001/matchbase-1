@@ -304,12 +304,12 @@ export function homeFor(user: User): string {
     if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
     if (user.platformRole === "platform_admin") return "/admin";
     if (user.candidateId) return "/candidate/dashboard";
-    return "/app/hiring";
+    return "/app/teams";
   }
   if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
   if (user.platformRole === "platform_admin") return "/admin";
-  // Members enter via authenticated product entry so entitlements can choose Hiring vs Teams.
-  if (db().members.some((m) => m.userId === user.id)) return "/app/hiring";
+  // Members enter Matchbase Teams first so the workspace is chosen before Hiring.
+  if (db().members.some((m) => m.userId === user.id)) return "/app/teams";
   // Candidates always open Matchbase Hiring, even when they already belong to a team.
   if (user.candidateId) return "/candidate/dashboard";
   if ((db().employees ?? []).some((e) => e.userId === user.id && e.status === "active")) return "/app/teams";
@@ -321,7 +321,7 @@ export async function homeForAsync(user: User): Promise<string> {
   if (dataMode() !== "supabase") return homeFor(user);
   if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
   if (user.platformRole === "platform_admin") return "/admin";
-  if (await supabaseUserHasOrgMembership(user.id)) return "/app/hiring";
+  if (await supabaseUserHasOrgMembership(user.id)) return "/app/teams";
   if (user.candidateId) return "/candidate/dashboard";
   if (await supabaseUserHasEmployment(user.id)) return "/app/teams";
   return "/signup";

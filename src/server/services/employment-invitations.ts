@@ -14,8 +14,17 @@ export function invitationsOf(state: DemoState): EmploymentInvitation[] {
 }
 
 /** The employer's current invitation to this candidate (pending first, then most recent), for status display. */
-export function existingInvitationFor(state: DemoState, orgId: string, candidateId: string): EmploymentInvitation | undefined {
-  const list = invitationsOf(state).filter((i) => i.orgId === orgId && i.candidateId === candidateId);
+export function existingInvitationFor(
+  state: DemoState,
+  orgId: string,
+  candidateId: string,
+  workplaceId?: string,
+): EmploymentInvitation | undefined {
+  const list = invitationsOf(state).filter((i) => {
+    if (i.orgId !== orgId || i.candidateId !== candidateId) return false;
+    if (!workplaceId) return true;
+    return !i.workplaceId || i.workplaceId === workplaceId;
+  });
   return list.find((i) => effectiveInvitationStatus(i) === "pending") ?? list.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }
 

@@ -184,7 +184,7 @@ export async function loadOrgWorkplaces(
     return (org?.workplaces ?? []).map((w) => ({ id: w.id, label: w.label }));
   }
   const sb = await userClient();
-  const { data, error } = await sb.from("org_workplaces").select("id, label").eq("org_id", orgId);
+  const { data, error } = await sb.from("org_workplaces").select("id, label, location, timezone, industry").eq("org_id", orgId);
   if (error) {
     // Some schemas embed workplaces on organisations; fall back empty rather than invent.
     const { data: org } = await sb.from("organisations").select("workplaces").eq("id", orgId).maybeSingle();

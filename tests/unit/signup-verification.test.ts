@@ -191,7 +191,7 @@ describe("signup action", () => {
 
     const confirmed = await signup(wrong, form({ intent: "confirm", verificationCode: code }));
     expect(confirmed?.emailVerified).toBe(true);
-    await expect(signup(confirmed, form({ intent: "create" }))).rejects.toThrow("/app/hiring?welcome=1");
+    await expect(signup(confirmed, form({ intent: "create" }))).rejects.toThrow("/app/teams?welcome=1");
 
     const user = db().users.find((u) => u.email === email);
     const credential = db().credentials.find((c) => c.userId === user?.id);
@@ -231,7 +231,7 @@ describe("signup action", () => {
     __resetSignupCodesForTests();
     const confirmed = await signup(issued, form({ email: resent, intent: "confirm", verificationCode: code }));
     expect(confirmed?.emailVerified).toBe(true);
-    await expect(signup(confirmed, form({ email: resent, intent: "create" }))).rejects.toThrow("/app/hiring?welcome=1");
+    await expect(signup(confirmed, form({ email: resent, intent: "create" }))).rejects.toThrow("/app/teams?welcome=1");
     const user = db().users.find((u) => u.email === resent);
     if (user) db().users.splice(db().users.indexOf(user), 1);
   });

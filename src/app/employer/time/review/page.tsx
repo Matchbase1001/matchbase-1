@@ -18,7 +18,11 @@ export default async function TimeReviewPage() {
   }
   const workforce = await loadOrgWorkforce(ctx.org.id);
   const workplaces = ctx.org.workplaces ?? [];
-  const inScope = (employee: Employee) => employeeInLocation(employee, ctx.access.locations, workplaces);
+  const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+  const { employeeInManageWorkspace } = await import("@/lib/workforce/manage-workspace");
+  const manage = await loadManageWorkspace(ctx.org);
+  const inScope = (employee: Employee) =>
+    employeeInLocation(employee, ctx.access.locations, workplaces) && employeeInManageWorkspace(employee, manage.workplace?.id);
   const visibleEmployees = workforce.employees.filter((employee) => inScope(employee));
   const visibleIds = new Set(visibleEmployees.map((employee) => employee.id));
   const mine = visibleEmployees.find((employee) => employee.userId === ctx.user.id);

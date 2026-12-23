@@ -9,18 +9,24 @@ import { employeeInTeamTab } from "@/lib/workforce/team-list";
 import { isFormerEmployment } from "@/lib/workforce/employment-lifecycle";
 import { employerTeamHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { requireEmployer } from "@/server/auth/session";
+import { redirect } from "next/navigation";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { photoSrcByEmployee } from "@/server/queries/employee-photos";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
+import { filterEmployeesForWorkspace } from "@/lib/workforce/manage-workspace";
+import { WorkspaceInviteLinkButton } from "@/components/workforce/workspace-invite-link-button";
 import { wf } from "@/server/services/workforce";
 
 export const metadata: Metadata = { title: "My Team" };
 
 export default async function EmployeesPage() {
   const ctx = await requireEmployer("employees:view");
+  const manage = await loadManageWorkspace(ctx.org);
+  if (manage.needsCreate) redirect("/employer/teams");
   const workforce = await loadOrgWorkforce(ctx.org.id);
-  const employees = workforce.employees;
+  const employees = filterEmployeesForWorkspace(workforce.employees, manage.workplace?.id);
   const counts = {
     active: employees.filter((e) => employeeInTeamTab(e, "active")).length,
     onboarding: employees.filter((e) => employeeInTeamTab(e, "onboarding")).length,
@@ -34,9 +40,7 @@ export default async function EmployeesPage() {
       openOnboardingByEmployee[t.employeeId] = (openOnboardingByEmployee[t.employeeId] ?? 0) + 1;
     }
   }
-  const workplaces = ctx.org.workplaces?.length
-    ? ctx.org.workplaces.map((w) => ({ id: w.id, label: w.label }))
-    : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
+  const workplaces = manage.workplace ? [{ id: manage.workplace.id, label: manage.workplace.label }] : [];
   const canFlags = {
     manageAccess: ctx.can("employees:manage_access") || ctx.can("team:manage"),
     offboard: ctx.can("employees:offboard"),
@@ -54,8 +58,17 @@ export default async function EmployeesPage() {
       <PageHeader
         eyebrow="Workplace"
         title="My Team"
-        description="Active, onboarding, and former employees — manage your team or guide offboarding from here."
-        actions={canFlags.import ? <EmployeeCsvImportButton canImport /> : undefined}
+        description={
+          manage.workplace
+            ? `${manage.workplace.label} — active, onboarding, and former employees in this workspace.`
+            : "Active, onboarding, and former employees — manage your team or guide offboarding from here."
+        }
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {manage.workplace ? <WorkspaceInviteLinkButton workplaceId={manage.workplace.id} /> : null}
+            {canFlags.import ? <EmployeeCsvImportButton canImport /> : null}
+          </div>
+        }
       />
 
       {employees.length ? (

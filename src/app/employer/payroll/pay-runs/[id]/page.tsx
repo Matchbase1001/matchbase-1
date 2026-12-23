@@ -22,6 +22,10 @@ export default async function PayRunDetailPage({ params }: { params: Promise<{ i
   const state = wf(db());
   const run = (state.payRuns ?? []).find((p) => p.id === id && p.orgId === ctx.org.id);
   if (!run) notFound();
+  const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+  const { payRunInPayrollScope } = await import("@/lib/workforce/manage-workspace");
+  const manage = await loadManageWorkspace(ctx.org);
+  if (!payRunInPayrollScope(run, state.employees ?? [], manage.payrollScope, manage.workplace?.id)) notFound();
 
   const employees = state.employees ?? [];
   const nameOf = (employeeId: string) => employees.find((e) => e.id === employeeId)?.fullName ?? "Employee";

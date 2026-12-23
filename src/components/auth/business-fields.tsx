@@ -150,18 +150,6 @@ export function BusinessFields({
           ))}
         </Select>
       </Field>
-      <Field label="Workplace or store (optional)" htmlFor="workplace" error={fe.workplace} hint="For example, Sydney CBD store. It's kept separate from your business details.">
-        <Input
-          id="workplace"
-          name="workplace"
-          value={biz.workplace}
-          onChange={(e) => {
-            biz.setWorkplace(e.target.value);
-            dismiss("workplace");
-          }}
-          aria-invalid={!!fe.workplace}
-        />
-      </Field>
       {biz.freshView ? (
         <>
           <input type="hidden" name="abnDecision" value={biz.choice.decision} />

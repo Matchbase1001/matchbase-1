@@ -25,6 +25,9 @@ export function chooseWorkplace(
     const found = mine.find((employment) => employment.id === requestedId);
     if (found) return { employee: found, needsChoice: false, live };
   }
+  // More than one live membership: ask which store/job to enter. A remembered
+  // employment is only a hint for the chooser, not a skip.
+  if (live.length > 1) return { employee: null, needsChoice: true, live };
   const remembered = rememberedId ? live.find((employment) => employment.id === rememberedId) : undefined;
   if (remembered) return { employee: remembered, needsChoice: false, live };
   if (live.length === 1) return { employee: live[0]!, needsChoice: false, live };

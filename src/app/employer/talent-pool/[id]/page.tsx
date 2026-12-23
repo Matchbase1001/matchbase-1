@@ -18,6 +18,7 @@ import { requireEmployer, visibleJobs } from "@/server/auth/session";
 import { db } from "@/server/demo/store";
 import { isDiscoverableBy, recordProfileView, toPreview } from "@/server/queries/marketplace";
 import { evaluateOptions } from "@/server/services/matching";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
 
 export const metadata: Metadata = { title: "Candidate preview" };
 
@@ -26,6 +27,7 @@ export default async function TalentPreviewPage({ params, searchParams }: PagePr
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const ctx = await requireEmployer();
+  const manage = await loadManageWorkspace(ctx.org);
   if (!ctx.can("marketplace:search")) return <NoAccess description="Your role can't search the talent marketplace." />;
   const gate = hasFeature(ctx.plan, "marketplace_discovery", db().plans);
   if (!gate.allowed) return <UpgradePrompt feature="Talent marketplace discovery" reason={gate.reason} canManageBilling={ctx.can("billing:manage")} />;
@@ -78,7 +80,7 @@ export default async function TalentPreviewPage({ params, searchParams }: PagePr
   const openJobs = visibleJobs(ctx)
     .filter((j) => j.status === "open")
     .map((j) => ({ id: j.id, title: j.title }));
-  const existingInv = existingInvitationFor(state, ctx.org.id, c.id);
+  const existingInv = existingInvitationFor(state, ctx.org.id, c.id, manage.workplace?.id);
   const existingProp = existingInv ? { id: existingInv.id, status: effectiveInvitationStatus(existingInv), roleTitle: existingInv.roleTitle } : null;
 
   return (
@@ -98,7 +100,17 @@ export default async function TalentPreviewPage({ params, searchParams }: PagePr
             <ButtonBack href={backHref} />
             <PoolMenu candidateId={c.id} pools={pools.map((tp) => ({ id: tp.id, name: tp.name, has: tp.candidateIds.includes(c.id) }))} />
             {ctx.can("marketplace:invite") ? <InviteDialog candidateId={c.id} alias={p.alias} jobs={openJobs} orgName={ctx.org.name} preferredJobId={job?.id} /> : null}
-            {ctx.can("marketplace:invite") ? <InviteToCompany candidateId={c.id} candidateName={p.alias} companyName={ctx.org.name} jobs={openJobs} existing={existingProp} /> : null}
+            {ctx.can("marketplace:invite") ? (
+              <InviteToCompany
+                candidateId={c.id}
+                candidateName={p.alias}
+                companyName={ctx.org.name}
+                jobs={openJobs}
+                existing={existingProp}
+                workplaces={(ctx.org.workplaces ?? []).map((item) => ({ id: item.id, label: item.label }))}
+                selectedWorkplaceId={manage.workplace?.id}
+              />
+            ) : null}
           </>
         }
       />

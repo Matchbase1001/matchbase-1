@@ -140,6 +140,8 @@ export interface DemoState {
   autoApplyQueue?: import("@/lib/domain/workforce").AutoApplyQueueItem[];
   /** Employer invitations to join a company (acceptance creates the employment). */
   employmentInvitations?: import("@/lib/domain/workforce").EmploymentInvitation[];
+  /** Shareable Teams workspace invite links. */
+  workspaceInvites?: import("@/lib/domain/workforce").WorkspaceInvite[];
   /** Per-employment availability requests. One pending request per employment. */
   availabilityRequests?: import("@/lib/domain/workforce").AvailabilityRequest[];
   /** Employee CSV import batches with per-row results. */

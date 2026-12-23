@@ -1,119 +1,150 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/form-controls";
-import { createOrgWorkplace, updateOrgWorkplace } from "@/server/actions/settings";
+import { Field, Input, Select } from "@/components/ui/form-controls";
+import type { Workplace } from "@/lib/domain/types";
+import { AUSTRALIAN_REGIONS } from "@/lib/jobs/details";
+import { WORKPLACE_INDUSTRIES } from "@/lib/workforce/industry-awards";
+import { timezoneForLocation, workplaceIsComplete } from "@/lib/workforce/manage-workspace";
+import { updateTeamsWorkspace } from "@/server/actions/workspaces";
 
-export function WorkplaceLocationsCard({
-  workplaces,
-}: {
-  workplaces: { id: string; label: string }[];
-}) {
+const TIMEZONES = ["Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Adelaide", "Australia/Perth", "Australia/Hobart", "Australia/Darwin"];
+
+export function WorkplaceLocationsCard({ workplaces }: { workplaces: Workplace[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [label, setLabel] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editLabel, setEditLabel] = useState("");
+  const [label, setLabel] = useState("");
+  const [location, setLocation] = useState("");
+  const [timezone, setTimezone] = useState("Australia/Sydney");
+  const [industry, setIndustry] = useState<Workplace["industry"]>("retail");
+
+  const startEdit = (workplace: Workplace) => {
+    setEditingId(workplace.id);
+    setLabel(workplace.label);
+    setLocation(workplace.location ?? "");
+    setTimezone(workplace.timezone || timezoneForLocation(workplace.location ?? ""));
+    setIndustry(workplace.industry ?? "retail");
+  };
 
   return (
     <Card id="locations">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <MapPin className="size-4 text-primary" aria-hidden /> Store locations
+          <MapPin className="size-4 text-primary" aria-hidden /> Workspaces
         </CardTitle>
         <CardDescription className="mt-1">
-          Create branches or stores, then assign people in My Team and filter Schedule by location.
+          Each workspace is one store or site. Older label-only locations keep working and can be completed here.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {workplaces.length ? (
           <ul className="divide-y divide-border rounded-lg border border-border">
-            {workplaces.map((w) => (
-              <li key={w.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-                {editingId === w.id ? (
-                  <>
-                    <Input
-                      aria-label={`Rename ${w.label}`}
-                      value={editLabel}
-                      onChange={(e) => setEditLabel(e.target.value)}
-                      className="max-w-xs flex-1"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={pending}
-                      onClick={() =>
-                        start(async () => {
-                          const res = await updateOrgWorkplace({ id: w.id, label: editLabel });
-                          if (res.ok) {
-                            toast.success("Location updated");
-                            setEditingId(null);
-                            router.refresh();
-                          } else toast.error(res.error);
-                        })
-                      }
-                    >
-                      Save
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setEditingId(null)}>
-                      Cancel
-                    </Button>
-                  </>
+            {workplaces.map((workplace) => (
+              <li key={workplace.id} className="space-y-3 px-3 py-2.5">
+                {editingId === workplace.id ? (
+                  <div className="grid gap-3">
+                    <Field label="Name" htmlFor={`wp-name-${workplace.id}`} required>
+                      <Input id={`wp-name-${workplace.id}`} value={label} onChange={(e) => setLabel(e.target.value)} />
+                    </Field>
+                    <Field label="Location" htmlFor={`wp-location-${workplace.id}`} required>
+                      <Input
+                        id={`wp-location-${workplace.id}`}
+                        list="wp-locations"
+                        value={location}
+                        onChange={(e) => {
+                          setLocation(e.target.value);
+                          setTimezone(timezoneForLocation(e.target.value));
+                        }}
+                      />
+                    </Field>
+                    <datalist id="wp-locations">
+                      {AUSTRALIAN_REGIONS.map((region) => (
+                        <option key={region.label} value={region.label} />
+                      ))}
+                    </datalist>
+                    <Field label="Timezone" htmlFor={`wp-tz-${workplace.id}`} required>
+                      <Select id={`wp-tz-${workplace.id}`} value={timezone} onChange={(e) => setTimezone(e.target.value)}>
+                        {TIMEZONES.map((tz) => (
+                          <option key={tz} value={tz}>
+                            {tz.replace("Australia/", "")}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="Industry" htmlFor={`wp-industry-${workplace.id}`} required>
+                      <Select
+                        id={`wp-industry-${workplace.id}`}
+                        value={industry ?? "retail"}
+                        onChange={(e) => setIndustry(e.target.value as Workplace["industry"])}
+                      >
+                        {WORKPLACE_INDUSTRIES.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={pending}
+                        onClick={() =>
+                          start(async () => {
+                            const res = await updateTeamsWorkspace({
+                              id: workplace.id,
+                              label,
+                              location,
+                              timezone,
+                              industry: industry ?? "retail",
+                            });
+                            if (res.ok) {
+                              toast.success("Workspace updated");
+                              setEditingId(null);
+                              router.refresh();
+                            } else toast.error(res.error);
+                          })
+                        }
+                      >
+                        Save
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setEditingId(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
                 ) : (
-                  <>
-                    <span className="min-w-0 flex-1 font-medium">{w.label}</span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setEditingId(w.id);
-                        setEditLabel(w.label);
-                      }}
-                    >
-                      Rename
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium">{workplace.label}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {workplaceIsComplete(workplace)
+                          ? `${workplace.location} · ${workplace.timezone?.replace("Australia/", "")} · ${workplace.industry}`
+                          : "Needs location, timezone, and industry"}
+                      </p>
+                    </div>
+                    <Button type="button" size="sm" variant="secondary" onClick={() => startEdit(workplace)}>
+                      {workplaceIsComplete(workplace) ? "Edit" : "Complete"}
                     </Button>
-                  </>
+                  </div>
                 )}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No locations yet. Add your first store or branch below.</p>
+          <p className="text-sm text-muted-foreground">No workspaces yet. Create the first store or site in Matchbase Teams.</p>
         )}
 
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            start(async () => {
-              const res = await createOrgWorkplace({ label });
-              if (res.ok) {
-                toast.success(`Added ${res.data?.workplace.label ?? "location"}`);
-                setLabel("");
-                router.refresh();
-              } else toast.error(res.error);
-            });
-          }}
-        >
-          <Field label="New location name" htmlFor="wp-new" className="min-w-[14rem] flex-1">
-            <Input
-              id="wp-new"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. Parramatta"
-              required
-            />
-          </Field>
-          <Button type="submit" disabled={pending || !label.trim()}>
-            {pending ? "Adding…" : "Add location"}
-          </Button>
-        </form>
+        <Button asChild>
+          <Link href="/employer/workspaces/new">Create a workspace</Link>
+        </Button>
       </CardContent>
     </Card>
   );

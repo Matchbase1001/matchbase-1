@@ -27,10 +27,13 @@ export async function TeamSection({
   employeeId,
   preferOpenUserId,
   layout = "embedded",
+  workplaceId,
 }: {
   userId: string;
   orgId?: string;
   conversationId?: string;
+  /** Limit people and rooms to one Teams workspace. */
+  workplaceId?: string;
   /** Open or highlight a DM with this employee's userId when possible. */
   employeeId?: string;
   /**
@@ -118,7 +121,14 @@ export async function TeamSection({
   for (const orgId of orgIds) {
     if (!canUseTeamChatOnSnapshot(snap, orgId, userId)) continue;
     const orgName = await loadOrgName(orgId);
+    const allowedUsers = new Set(
+      snap.employees
+        .filter((employee) => employee.orgId === orgId && (!workplaceId || !employee.workplaceIds.length || employee.workplaceIds.includes(workplaceId)))
+        .map((employee) => employee.userId)
+        .filter(Boolean),
+    );
     for (const p of messageableTeamOnSnapshot(snap, orgId, userId)) {
+      if (workplaceId && p.id !== userId && !allowedUsers.has(p.id)) continue;
       people.push({ orgId, orgName, userId: p.id, name: p.name, role: p.role, hasLogin: p.hasLogin, reachable: true });
     }
     const wpIds = new Set<string>();
@@ -127,6 +137,7 @@ export async function TeamSection({
     }
     const isMember = snap.members.some((m) => m.orgId === orgId && m.userId === userId);
     for (const w of await loadOrgWorkplaces(orgId)) {
+      if (workplaceId && w.id !== workplaceId) continue;
       if (wpIds.has(w.id) || isMember) workplaces.push({ orgId, orgName, workplaceId: w.id, label: w.label });
     }
   }

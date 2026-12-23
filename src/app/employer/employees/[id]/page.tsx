@@ -17,6 +17,8 @@ import { employeePhotoSrcs } from "@/lib/workforce/employee-photo";
 import { resolveTeamDetailTab, visibleTeamDetailTabs, type TeamDetailTabId } from "@/lib/workforce/team-list";
 import { getActivePayrollProvider } from "@/lib/payroll/provider";
 import { requireEmployer } from "@/server/auth/session";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
+import { employeeInManageWorkspace } from "@/lib/workforce/manage-workspace";
 import { db } from "@/server/demo/store";
 import { wf } from "@/server/services/workforce";
 
@@ -43,6 +45,8 @@ export default async function TeamMemberPage({
   const state = wf(db());
   const employee = (state.employees ?? []).find((e) => e.id === id && e.orgId === ctx.org.id);
   if (!employee) notFound();
+  const manage = await loadManageWorkspace(ctx.org);
+  if (!employeeInManageWorkspace(employee, manage.workplace?.id)) notFound();
 
   const workplaces = ctx.org.workplaces?.length ? ctx.org.workplaces : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
 

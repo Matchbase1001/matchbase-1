@@ -16,7 +16,7 @@ export function wf(state?: DemoState) {
   return ensureWorkforce(state ?? db());
 }
 
-export { findOpenEmployment, consolidateDuplicateEmployees } from "@/server/demo/employee-dedupe";
+export { findOpenEmployment, findOpenEmploymentInWorkspace, consolidateDuplicateEmployees } from "@/server/demo/employee-dedupe";
 
 export function contentHash(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");

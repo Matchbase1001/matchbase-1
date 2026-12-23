@@ -29,6 +29,7 @@ import { db } from "@/server/demo/store";
 import { clarificationAllowance } from "@/server/services/clarifications";
 import { getMatch } from "@/server/services/matching";
 import { userName } from "@/server/queries/employer";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
 import { resumeFor } from "@/server/queries/resume";
 
 export async function generateMetadata({ params }: PageProps<"/employer/candidates/[id]">): Promise<Metadata> {
@@ -40,6 +41,7 @@ export async function generateMetadata({ params }: PageProps<"/employer/candidat
 export default async function CandidateReviewPage({ params }: PageProps<"/employer/candidates/[id]">) {
   const { id } = await params;
   const ctx = await requireEmployer("applications:view");
+  const manage = await loadManageWorkspace(ctx.org);
   const state = db();
   const app = state.applications.find((a) => a.id === id);
   if (!app) notFound();
@@ -64,7 +66,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
   const questionLabels = new Map(job.questions.map((q) => [q.id, q.label]));
   const resume = resumeFor(app, cand);
-  const existingInv = existingInvitationFor(state, ctx.org.id, cand.id);
+  const existingInv = existingInvitationFor(state, ctx.org.id, cand.id, manage.workplace?.id);
   const existingProp = existingInv ? { id: existingInv.id, status: effectiveInvitationStatus(existingInv), roleTitle: existingInv.roleTitle } : null;
   const canIssueOffers = ctx.can("offers:issue");
   const offers = canIssueOffers ? (await getWorkforceRepo().listOffers(ctx.org.id, { applicationId: app.id })).sort((a, b) => b.revision - a.revision) : [];
@@ -116,7 +118,15 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
               }
               preview={resume && !resume.stored ? <ResumePreview candidate={cand} /> : undefined}
             />
-            <InviteToCompany candidateId={cand.id} candidateName={cand.fullName} companyName={ctx.org.name} jobs={[{ id: job.id, title: job.title }]} existing={existingProp} />
+            <InviteToCompany
+              candidateId={cand.id}
+              candidateName={cand.fullName}
+              companyName={ctx.org.name}
+              jobs={[{ id: job.id, title: job.title }]}
+              existing={existingProp}
+              workplaces={(ctx.org.workplaces ?? []).map((item) => ({ id: item.id, label: item.label }))}
+              selectedWorkplaceId={manage.workplace?.id}
+            />
             <StageControl
               applicationId={app.id}
               stage={app.stage}

@@ -321,14 +321,14 @@ describe("employer signup with an ABN", () => {
   it("shows the record on Continue and stores the confirmed details separately", async () => {
     const { issued, result, org } = await create({ organisation: "Officeworks", abn: "51 000 000 761", workplace: "Sydney CBD store" }, (s) => ({ abnDecision: "confirm", abnName: s?.abn?.match.matched ?? "" }));
     expect(issued?.abn).toMatchObject({ result: "active", match: { kind: "likely", matched: "OFFICEWORKS LTD" }, record: { legalName: "OFFICEWORKS LTD" } });
-    expect(String(result)).toContain("/app/hiring?welcome=1");
+    expect(String(result)).toContain("/app/teams?welcome=1");
     expect(org).toMatchObject({
       name: "Officeworks",
       legalName: "OFFICEWORKS LTD",
       abn: undefined,
       verification: { status: "abn_validated", source: "abr", checkedAbn: ABN.officeworks },
     });
-    expect(org?.workplaces?.map((w) => w.label)).toEqual(["Sydney CBD store"]);
+    expect(org?.workplaces ?? []).toEqual([]);
     expect(db().auditLogs.some((a) => a.targetId === org?.id && a.action === "organisation.abn_checked")).toBe(true);
     expect(db().organisationClaims?.some((c) => c.workspaceOrgId === org?.id && c.status === "pending" && c.checkedAbn === ABN.officeworks)).toBe(true);
   });
