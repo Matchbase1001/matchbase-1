@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export interface WorkspaceInviteTokenPayload {
   v: 1;
@@ -18,6 +18,14 @@ function secret() {
 
 function sign(body: string) {
   return createHmac("sha256", secret()).update(body).digest("base64url");
+}
+
+export function newWorkspaceInviteToken(): string {
+  let token = "";
+  while (token.length < 10) {
+    token += randomBytes(8).toString("base64url").replace(/[^A-Za-z0-9]/g, "");
+  }
+  return token.slice(0, 10);
 }
 
 export function encodeWorkspaceInviteToken(payload: WorkspaceInviteTokenPayload): string {

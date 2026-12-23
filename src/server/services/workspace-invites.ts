@@ -119,6 +119,7 @@ export async function saveWorkspaceInvite(invite: WorkspaceInvite): Promise<void
 }
 
 export function effectiveWorkspaceInviteStatus(invite: WorkspaceInvite, atIso = new Date().toISOString()): WorkspaceInvite["status"] {
+  if (invite.status === "joined" || invite.joinedAt || invite.employmentId) return "joined";
   if ((invite.status === "pending" || invite.status === "accepted") && invite.expiresAt && invite.expiresAt <= atIso) return "expired";
   return invite.status;
 }
