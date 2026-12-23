@@ -1,6 +1,7 @@
 import "server-only";
 import { brand } from "@/config/brand";
 import { env, integrations } from "@/config/env";
+import { matchbaseEmailHeaderHtml } from "@/server/services/email-brand";
 
 /** Company mailbox verification mail is sent from. */
 export const SIGNUP_FROM_ADDRESS = "admin@matchbase.com.au";
@@ -51,9 +52,7 @@ function signupVerificationHtml(code: string): string {
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #e6ebf0;border-radius:16px;padding:32px 28px;">
             <tr>
               <td>
-                <p style="margin:0 0 24px;font-size:22px;font-weight:700;letter-spacing:-0.03em;">
-                  <span style="color:#102033;">match</span><span style="color:#0B57DE;">base</span>
-                </p>
+                ${matchbaseEmailHeaderHtml()}
                 <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;">Verify your Matchbase account</h1>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:#3d4b5c;">You're creating a Matchbase account. Enter this code on the verification screen to finish signing up.</p>
                 <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px;">

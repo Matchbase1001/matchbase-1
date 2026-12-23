@@ -1,6 +1,7 @@
 import "server-only";
 import { brand } from "@/config/brand";
 import { env } from "@/config/env";
+import { matchbaseEmailHeaderHtml } from "@/server/services/email-brand";
 import { SIGNUP_FROM_ADDRESS, signupVerificationEmailReady } from "@/server/services/signup-email";
 
 const USER_ERROR = "We couldn't send the reset email. Please try again in a moment.";
@@ -28,7 +29,7 @@ function passwordResetText(href: string): string {
   ].join("\n");
 }
 
-function passwordResetHtml(href: string): string {
+export function passwordResetHtml(href: string): string {
   return `<!doctype html>
 <html>
   <body style="margin:0;padding:0;background:#f4f6f8;font-family:Arial,Helvetica,sans-serif;color:#102033;">
@@ -38,9 +39,7 @@ function passwordResetHtml(href: string): string {
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #e6ebf0;border-radius:16px;padding:32px 28px;">
             <tr>
               <td>
-                <p style="margin:0 0 24px;font-size:22px;font-weight:700;letter-spacing:-0.03em;">
-                  <span style="color:#102033;">match</span><span style="color:#0B57DE;">base</span>
-                </p>
+                ${matchbaseEmailHeaderHtml()}
                 <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3;">Reset your Matchbase password</h1>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.5;color:#3d4b5c;">Open the button below to choose a new password. This link works once and lasts 30 minutes.</p>
                 <p style="margin:0 0 24px;">
