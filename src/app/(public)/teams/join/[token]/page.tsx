@@ -43,8 +43,8 @@ export default async function WorkspaceJoinPage({ params }: { params: Promise<{ 
     <div className="rounded-xl border border-border bg-surface p-6">
       <WorkspaceInvitePublic
         token={token}
-        companyName={org?.name ?? "Company"}
-        workspaceName={workplace?.label ?? "this workspace"}
+        companyName={invite.orgName ?? org?.name ?? "Company"}
+        workspaceName={invite.workplaceLabel ?? workplace?.label ?? "this workspace"}
         roleTitle={invite.roleTitle}
         message={invite.message}
         status={alreadyJoined ? "joined" : declinedCookie ? "declined" : status}

@@ -12,6 +12,7 @@ import { commit, db } from "@/server/demo/store";
 import { audit } from "@/server/services/audit";
 import { userClient } from "@/server/supabase/clients";
 import { newId } from "@/server/util/ids";
+import { ensurePreviewDemoOverlay, persistPreviewDemoOverlay } from "@/server/demo/preview-overlay";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const INDUSTRY_IDS = WORKPLACE_INDUSTRIES.map((item) => item.id) as ["retail", "hospitality", "restaurants", "other"];
@@ -50,6 +51,7 @@ export async function selectManageWorkspace(workplaceId: string): Promise<Action
 
 export async function createTeamsWorkspace(input: z.infer<typeof WorkspaceInput>): Promise<ActionResult<{ workplace: Workplace }>> {
   return run(async () => {
+    await ensurePreviewDemoOverlay();
     const ctx = await requireEmployer();
     if (!ctx.can("settings:manage") && !ctx.can("employees:edit") && ctx.member.role !== "owner" && ctx.member.role !== "admin") {
       throw new UserFacingError("Your role cannot create a workspace.");
@@ -72,6 +74,11 @@ export async function createTeamsWorkspace(input: z.infer<typeof WorkspaceInput>
       if (!org.settings.workplaceIndustryId) org.settings.workplaceIndustryId = workplace.industry;
       audit({ orgId: org.id, actorId: ctx.user.id, action: "org.workplace_created", targetType: "organisation", targetId: org.id, detail: workplace.label });
       commit();
+      try {
+        await persistPreviewDemoOverlay(db());
+      } catch {
+        throw new UserFacingError("Could not save the workspace. Try again.");
+      }
     } else {
       const sb = await userClient();
       const { data: existing } = await sb.from("org_workplaces").select("id, label").eq("org_id", ctx.org.id);

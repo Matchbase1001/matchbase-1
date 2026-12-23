@@ -16,6 +16,9 @@ import {
   saveWorkspaceInvite,
 } from "@/server/services/workspace-invites";
 import { newId } from "@/server/util/ids";
+import { encodeWorkspaceInviteToken } from "@/lib/workforce/workspace-invite-token";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
+import { ensurePreviewDemoOverlay, persistPreviewDemoOverlay } from "@/server/demo/preview-overlay";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const ACCEPT_COOKIE = "mf-workspace-invite-accept";
@@ -32,14 +35,26 @@ export async function createWorkspaceInviteLink(
   input: z.infer<typeof createSchema>,
 ): Promise<ActionResult<{ token: string; path: string }>> {
   return run(async () => {
+    await ensurePreviewDemoOverlay();
     const ctx = await requireEmployer();
     if (!ctx.can("employees:edit") && !ctx.can("marketplace:invite") && !ctx.can("offers:issue")) {
       throw new UserFacingError("Your role cannot invite people into this workspace.");
     }
     const parsed = createSchema.safeParse(input);
     if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the invite details.");
-    const workplace = (ctx.org.workplaces ?? []).find((item) => item.id === parsed.data.workplaceId);
+    const manage = await loadManageWorkspace(ctx.org);
+    const workplace =
+      (ctx.org.workplaces ?? []).find((item) => item.id === parsed.data.workplaceId) ??
+      manage.workplace ??
+      ctx.org.workplaces?.[0];
     if (!workplace) throw new UserFacingError("Create a workspace before inviting people to your team.");
+    if (dataMode() === "demo") {
+      try {
+        await persistPreviewDemoOverlay(db());
+      } catch {
+        throw new UserFacingError("Could not save the invite link. Try again.");
+      }
+    }
 
     const existing = (await listWorkspaceInvites(ctx.org.id, workplace.id)).find(
       (invite) => effectiveWorkspaceInviteStatus(invite) === "pending",
@@ -48,17 +63,31 @@ export async function createWorkspaceInviteLink(
       return { token: existing.token, path: `/teams/join/${existing.token}` };
     }
 
+    const createdAt = now();
+    const token = encodeWorkspaceInviteToken({
+      v: 1,
+      orgId: ctx.org.id,
+      orgName: ctx.org.name,
+      workplaceId: workplace.id,
+      workplaceLabel: workplace.label,
+      roleTitle: parsed.data.roleTitle,
+      message: parsed.data.message,
+      sentBy: ctx.user.id,
+      createdAt,
+    });
     const invite = {
       id: newId("winv"),
       orgId: ctx.org.id,
       workplaceId: workplace.id,
-      token: newId("tok").replace("tok_", ""),
+      token,
       roleTitle: parsed.data.roleTitle,
       message: parsed.data.message,
       status: "pending" as const,
       sentBy: ctx.user.id,
-      createdAt: now(),
+      createdAt,
       version: 1,
+      orgName: ctx.org.name,
+      workplaceLabel: workplace.label,
     };
     await saveWorkspaceInvite(invite);
     revalidatePath("/employer/employees");
@@ -101,6 +130,7 @@ export async function declineWorkspaceInvite(token: string): Promise<ActionResul
 
 export async function joinWorkspaceInvite(token: string): Promise<ActionResult<{ employmentId: string }>> {
   return run(async () => {
+    await ensurePreviewDemoOverlay();
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Create an account or sign in before joining.");
     const invite = await getWorkspaceInviteByToken(token);
@@ -134,6 +164,13 @@ export async function joinWorkspaceInvite(token: string): Promise<ActionResult<{
     invite.employmentId = employment.id;
     invite.version++;
     await saveWorkspaceInvite(invite);
+    if (dataMode() === "demo") {
+      try {
+        await persistPreviewDemoOverlay(db());
+      } catch {
+        throw new UserFacingError("Could not finish joining this workspace. Try again.");
+      }
+    }
     jar.delete(ACCEPT_COOKIE);
     jar.delete(DECLINE_COOKIE);
     jar.set(ACTIVE_WORKPLACE_COOKIE, employment.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });

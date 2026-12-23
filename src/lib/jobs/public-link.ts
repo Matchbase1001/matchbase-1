@@ -20,6 +20,6 @@ export function applicationReturnPath(next: unknown): string | null {
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || path.includes("..")) return null;
   if (/^\/candidate\/jobs\/[A-Za-z0-9_-]+$/.test(path)) return path;
   if (/^\/apply\/[a-z0-9-]+$/.test(path)) return path;
-  if (/^\/teams\/join\/[A-Za-z0-9_-]+$/.test(path)) return path;
+  if (/^\/teams\/join\/[A-Za-z0-9._-]+$/.test(path)) return path;
   return null;
 }

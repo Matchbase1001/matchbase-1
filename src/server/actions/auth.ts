@@ -426,6 +426,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
   }
 
   const { user, orgId } = createAccount({ ...v, passwordHash: hashPassword(v.password), business });
+  await persistPreviewAccounts();
   await clearSignupEmailVerified(v.email);
   await startSession(user.id, orgId);
   redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
@@ -543,6 +544,7 @@ async function completeOAuthSignup(accountType: "employer" | "candidate", _prev:
   }
 
   const { user, orgId } = createAccount({ ...v, email, business, identity: { provider: pending.provider, subject: pending.subject } });
+  await persistPreviewAccounts();
   audit({ orgId, actorId: user.id, action: "auth.signup_oauth", targetType: "user", targetId: user.id, detail: `Signed up with ${pending.provider}` });
   commit();
   await clearPendingSignup();
@@ -824,6 +826,18 @@ function createAccount(v: NewAccount): { user: User; orgId?: string } {
   }
   commit();
   return { user, orgId };
+}
+
+async function persistPreviewAccounts() {
+  const { ensurePreviewDemoOverlay, persistPreviewDemoOverlay } = await import("@/server/demo/preview-overlay");
+  const { dataMode } = await import("@/server/db");
+  if (dataMode() !== "demo") return;
+  await ensurePreviewDemoOverlay();
+  try {
+    await persistPreviewDemoOverlay(db());
+  } catch {
+    throw new Error("Could not save the new account for this preview.");
+  }
 }
 
 export async function currentUserHome(): Promise<string | null> {

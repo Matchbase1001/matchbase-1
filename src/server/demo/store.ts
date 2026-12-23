@@ -12,6 +12,7 @@ import { ensureWorkforce, needsWorkforce } from "./workforce-backfill";
 import { ensurePortalAdmin } from "@/server/auth/portal-admin";
 import { DEMO_MEMBER_PROFILES, ensureDemoPortalUser, seedDemoState } from "./seed";
 import { DEMO_STATE_VERSION, type DemoState } from "./state";
+import { cachedPreviewDemoOverlay, mergePreviewDemoOverlay } from "./preview-overlay";
 
 /**
  * In-memory demo database persisted to a local JSON file.
@@ -129,6 +130,7 @@ export function db(): DemoState {
     if (ensurePortalAdmin(holder.state) === "created") commit();
     if (ensureDemoPortalUser(holder.state)) commit();
   }
+  mergePreviewDemoOverlay(holder.state, cachedPreviewDemoOverlay());
   return holder.state;
 }
 
