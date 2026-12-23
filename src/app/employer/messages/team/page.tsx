@@ -3,6 +3,7 @@ import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workfo
 import { TeamSection } from "@/components/workforce/team-section";
 import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
 import { requireEmployer } from "@/server/auth/session";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
 import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
 
 export const metadata: Metadata = { title: "Team messages" };
@@ -20,6 +21,7 @@ export default async function EmployerTeamMessagesPage({
   // Any org member can open team chat; the service re-checks active
   // employment/membership per conversation on every action.
   const ctx = await requireEmployer();
+  const manage = await loadManageWorkspace(ctx.org);
   const sp = await searchParams;
   const wantsEnquiry = !!(sp.about && sp.aboutId);
   const enquiry = wantsEnquiry
@@ -53,6 +55,7 @@ export default async function EmployerTeamMessagesPage({
           orgId={ctx.org.id}
           conversationId={sp.conversationId}
           employeeId={employeeId}
+          workplaceId={manage.workplace?.id}
           preferOpenUserId={preferOpenUserId}
           layout="page"
         />

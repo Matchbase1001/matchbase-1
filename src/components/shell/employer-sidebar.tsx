@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { LogoMark } from "@/components/brand/logo";
 import { ProductIdentity, SwitchProductControl } from "@/components/shell/product-switcher";
+import { WorkspaceSwitcher } from "@/components/shell/workspace-switcher";
 import { Tooltip } from "@/components/ui/primitives";
 import type { ProductId } from "@/lib/products/types";
 import { PRODUCT_LABELS, PRODUCT_PREF_KEY } from "@/lib/products/types";
@@ -230,6 +231,8 @@ export function EmployerSidebar({
   userId,
   badges = {},
   availableProducts = ["hiring", "teams"],
+  workplaces = [],
+  selectedWorkspaceId,
 }: {
   locked: NavKey[];
   hidden: NavKey[];
@@ -238,12 +241,16 @@ export function EmployerSidebar({
   userId: string;
   badges?: Partial<Record<BadgeKey, number>>;
   availableProducts?: readonly ProductId[];
+  workplaces?: { id: string; label: string }[];
+  selectedWorkspaceId?: string;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const collapsed = useSyncExternalStore(subscribe, getCollapsed, () => false);
   const available = availableProducts.length ? availableProducts : (["hiring"] as ProductId[]);
   const product = useProduct(pathname, searchParams.toString(), available);
+  const teamsReady = workplaces.length > 0;
+  const productItems = product === "teams" && !teamsReady ? [] : ITEMS[product];
 
   return (
     <aside
@@ -267,7 +274,8 @@ export function EmployerSidebar({
         )}
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 py-3">
-        <NavList items={ITEMS[product]} hidden={hidden} locked={locked} badges={badges} collapsed={collapsed} pathname={pathname} />
+        {product === "teams" ? <WorkspaceSwitcher workplaces={workplaces} selectedId={selectedWorkspaceId} collapsed={collapsed} /> : null}
+        <NavList items={productItems} hidden={hidden} locked={locked} badges={badges} collapsed={collapsed} pathname={pathname} />
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Shared</p>
         <NavList items={SHARED} hidden={hidden} locked={locked} badges={badges} collapsed={collapsed} pathname={pathname} />
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Organisation</p>
@@ -297,24 +305,35 @@ export function EmployerMobileNav({
   userId,
   badges = {},
   availableProducts = ["hiring", "teams"],
+  workplaces = [],
+  selectedWorkspaceId,
 }: {
   hidden: NavKey[];
   userId: string;
   badges?: Partial<Record<BadgeKey, number>>;
   availableProducts?: readonly ProductId[];
+  workplaces?: { id: string; label: string }[];
+  selectedWorkspaceId?: string;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const available = availableProducts.length ? availableProducts : (["hiring"] as ProductId[]);
   const product = useProduct(pathname, searchParams.toString(), available);
+  const teamsReady = workplaces.length > 0;
+  const productItems = product === "teams" && !teamsReady ? [] : ITEMS[product];
   return (
     <nav aria-label={`${PRODUCT_LABELS[product]} navigation`} className="min-w-0 border-b border-border bg-surface px-3 py-2 lg:hidden">
       <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
         <ProductIdentity current={product} tone="surface" />
         <SwitchProductControl current={product} available={available} userId={userId} tone="surface" />
       </div>
+      {product === "teams" ? (
+        <div className="mb-2">
+          <WorkspaceSwitcher workplaces={workplaces} selectedId={selectedWorkspaceId} />
+        </div>
+      ) : null}
       <div className="flex min-w-0 gap-1 overflow-x-auto">
-        {[...ITEMS[product], ...SHARED, ...ADMIN]
+        {[...productItems, ...SHARED, ...ADMIN]
           .filter((i) => !hidden.includes(i.key))
           .map((i) => {
             const href = hrefFor(i);

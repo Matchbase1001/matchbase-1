@@ -107,8 +107,10 @@ export default async function RosterPage({
   const tz = ctx.org.settings?.timezone || "Australia/Sydney";
   const weekMonday = sp.week || (sp.date ? weekMondayParam(`${sp.date}T12:00:00Z`, tz) : weekMondayParam(new Date().toISOString(), tz));
   const weekEnd = addDaysToDate(weekMonday, 6);
-  const workplaces = ctx.org.workplaces?.length ? ctx.org.workplaces : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
-  const workplaceId = sp.workplaceId;
+  const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+  const manage = await loadManageWorkspace(ctx.org);
+  const workplaces = manage.workplace ? [manage.workplace] : [];
+  const workplaceId = manage.workplace?.id ?? sp.workplaceId;
   const gapsOnly = sp.gaps === "1";
   const focusShiftId = sp.shiftId;
   const selectedDay = sp.date && sp.date >= weekMonday && sp.date <= weekEnd ? sp.date : weekMonday;

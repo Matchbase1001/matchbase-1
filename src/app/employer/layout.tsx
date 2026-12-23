@@ -12,6 +12,10 @@ import { memberHasTeamsManageAccess, orgProductEntitlements, productsAvailableTo
 import { hasWorkPortalMembership, TEAMS_MY_WORK_HOME } from "@/lib/products/routing";
 import type { ProductId } from "@/lib/products/types";
 import { canSeeJob, requireEmployer } from "@/server/auth/session";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
+import { isTeamsManagePath } from "@/lib/products/routing";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { dataMode } from "@/server/db";
 import { DEMO_IDS } from "@/server/demo/seed";
 import { db } from "@/server/demo/store";
@@ -37,6 +41,18 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   try {
   const ctx = await requireEmployer();
   const mode = dataMode();
+  const manage = await loadManageWorkspace(ctx.org);
+  const headerList = await headers();
+  const pathname = headerList.get("x-pathname") ?? "";
+  if (
+    manage.needsCreate &&
+    pathname &&
+    isTeamsManagePath(pathname) &&
+    pathname !== "/employer/teams" &&
+    !pathname.startsWith("/employer/workspaces")
+  ) {
+    redirect("/employer/teams");
+  }
   const locked: NavKey[] = [];
   if (!ctx.hasFeature("marketplace_discovery")) locked.push("talent-pool");
   const hidden: NavKey[] = [];
@@ -149,6 +165,8 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
           userId={ctx.user.id}
           badges={badges}
           availableProducts={availableProducts.length ? availableProducts : entitlements.hiring ? ["hiring"] : entitlements.teams ? ["teams"] : ["hiring"]}
+          workplaces={(ctx.org.workplaces ?? []).map((item) => ({ id: item.id, label: item.label }))}
+          selectedWorkspaceId={manage.workplace?.id}
         />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -187,6 +205,8 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
             userId={ctx.user.id}
             badges={badges}
             availableProducts={availableProducts.length ? availableProducts : entitlements.hiring ? ["hiring"] : entitlements.teams ? ["teams"] : ["hiring"]}
+            workplaces={(ctx.org.workplaces ?? []).map((item) => ({ id: item.id, label: item.label }))}
+            selectedWorkspaceId={manage.workplace?.id}
           />
         </Suspense>
         <main id="main" className="relative mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 pb-20 sm:px-6 lg:px-8">

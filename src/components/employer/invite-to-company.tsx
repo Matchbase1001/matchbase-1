@@ -29,17 +29,22 @@ export function InviteToCompany({
   companyName,
   jobs,
   existing,
+  workplaces = [],
+  selectedWorkplaceId,
 }: {
   candidateId: string;
   candidateName: string;
   companyName: string;
   jobs: { id: string; title: string }[];
   existing?: ExistingInvitationProp | null;
+  workplaces?: { id: string; label: string }[];
+  selectedWorkplaceId?: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
   const [jobId, setJobId] = useState("");
+  const [workplaceId, setWorkplaceId] = useState(selectedWorkplaceId || workplaces[0]?.id || "");
   const [roleTitle, setRoleTitle] = useState("");
   const [message, setMessage] = useState("");
   const [includeExpiry, setIncludeExpiry] = useState(false);
@@ -67,6 +72,14 @@ export function InviteToCompany({
     );
   }
 
+  if (!workplaces.length) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Create a workspace before inviting a successful applicant to your team.
+      </p>
+    );
+  }
+
   if (!open) {
     return (
       <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
@@ -83,6 +96,7 @@ export function InviteToCompany({
           const res = await sendEmploymentInvitation({
             candidateId,
             jobId: jobId || undefined,
+            workplaceId,
             roleTitle: roleTitle || jobs.find((j) => j.id === jobId)?.title || "Team member",
             message,
             expiresInDays: includeExpiry ? days : null,
@@ -112,6 +126,25 @@ export function InviteToCompany({
       }}
     >
       <p className="text-sm font-medium">Invite to {companyName}</p>
+      {workplaces.length > 1 ? (
+        <Field label="Workspace" htmlFor="inv-workspace" required>
+          <select
+            id="inv-workspace"
+            className="h-9 w-full rounded-md border border-border bg-surface px-2 text-sm"
+            value={workplaceId}
+            onChange={(e) => setWorkplaceId(e.target.value)}
+            required
+          >
+            {workplaces.map((workplace) => (
+              <option key={workplace.id} value={workplace.id}>
+                {workplace.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : (
+        <p className="text-xs text-muted-foreground">Joins {workplaces[0]?.label}.</p>
+      )}
       <Field label="Position (optional job)" htmlFor="inv-job">
         <select
           id="inv-job"

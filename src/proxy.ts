@@ -32,8 +32,10 @@ export async function proxy(request: NextRequest) {
     perfLog(`proxy ${request.method} ${path} redirect`, started);
     return applyRefreshedCookies(NextResponse.redirect(url), refreshed);
   }
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-pathname", path);
   perfLog(`proxy ${request.method} ${path}`, started);
-  return applyRefreshedCookies(NextResponse.next({ request }), refreshed);
+  return applyRefreshedCookies(NextResponse.next({ request: { headers: requestHeaders } }), refreshed);
 }
 
 export const config = {

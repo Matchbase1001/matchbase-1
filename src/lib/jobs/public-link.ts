@@ -25,5 +25,6 @@ export function applicationReturnPath(next: unknown): string | null {
   if (/^\/apply\/[a-z0-9-]+$/.test(path)) return path;
   // The phone app's sign-up hands the new session back through this page.
   if (path === MOBILE_FINISH_PATH) return path;
+  if (/^\/teams\/join\/[A-Za-z0-9._-]+$/.test(path)) return path;
   return null;
 }

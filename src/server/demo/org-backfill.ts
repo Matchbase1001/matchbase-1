@@ -8,18 +8,18 @@ export const DEMO_BUSINESS_DETAILS: Record<string, { abn?: string; legalName: st
     abn: "51000000680",
     legalName: "Northwind Collective Pty Ltd",
     workplaces: [
-      { id: "wp_northwind_sydney", label: "Sydney CBD" },
-      { id: "wp_northwind_parramatta", label: "Parramatta" },
+      { id: "wp_northwind_sydney", label: "Sydney CBD", location: "Sydney, NSW", timezone: "Australia/Sydney", industry: "retail" },
+      { id: "wp_northwind_parramatta", label: "Parramatta", location: "Parramatta, NSW", timezone: "Australia/Sydney", industry: "retail" },
     ],
   },
-  org_harbourline: { abn: "62000000481", legalName: "Harbourline Health Limited", workplaces: [{ id: "wp_harbourline_melbourne", label: "Melbourne clinic" }] },
+  org_harbourline: { abn: "62000000481", legalName: "Harbourline Health Limited", workplaces: [{ id: "wp_harbourline_melbourne", label: "Melbourne clinic", location: "Melbourne, VIC", timezone: "Australia/Melbourne", industry: "other" }] },
   org_kestrel: { legalName: "Kestrel Logistics Ltd", workplaces: [] },
   org_brightpath: { legalName: "Brightpath Learning Inc.", workplaces: [] },
   org_atlas: { legalName: "Atlas Fieldworks LLC", workplaces: [] },
   org_hybe: {
     abn: "17697291642",
     legalName: "DOWN UNDER KOREA PTY LTD",
-    workplaces: [{ id: "wp_hybe_sydney", label: "Sydney HQ" }],
+    workplaces: [],
   },
 };
 
@@ -53,11 +53,23 @@ function hybeNeedsSignupRecord(org: Organisation) {
  */
 export function ensureOrgVerification(state: DemoState, now: Date = new Date()): DemoState {
   for (const org of state.organisations) {
+    const details = DEMO_BUSINESS_DETAILS[org.id];
+    if (details?.workplaces.length && org.workplaces?.length) {
+      for (const workplace of org.workplaces) {
+        const seed = details.workplaces.find((item) => item.id === workplace.id);
+        if (!seed) continue;
+        workplace.location ??= seed.location;
+        workplace.timezone ??= seed.timezone;
+        workplace.industry ??= seed.industry;
+      }
+    }
     if (org.id === FRESH_EMPLOYER_ORG) {
-      const details = DEMO_BUSINESS_DETAILS[org.id];
       if (details) {
         if (!org.legalName || org.legalName === REPLACED_HYBE_LEGAL_NAME) org.legalName = details.legalName;
-        org.workplaces ??= details.workplaces;
+        // Fresh employer accounts start with no workspace so Teams asks them to create one.
+        if (!org.workplaces?.length || org.workplaces.every((workplace) => workplace.id === "wp_hybe_sydney")) {
+          org.workplaces = [];
+        }
       }
       if (hybeNeedsSignupRecord(org) && details?.abn) {
         delete org.abn;
@@ -97,11 +109,11 @@ export function ensureOrgVerification(state: DemoState, now: Date = new Date()):
       continue;
     }
     if (org.verification) continue;
-    const details = org.isDemo ? DEMO_BUSINESS_DETAILS[org.id] : undefined;
-    if (details) {
-      org.abn ??= details.abn;
-      org.legalName ??= details.legalName;
-      org.workplaces ??= details.workplaces;
+    const seed = org.isDemo ? DEMO_BUSINESS_DETAILS[org.id] : undefined;
+    if (seed) {
+      org.abn ??= seed.abn;
+      org.legalName ??= seed.legalName;
+      org.workplaces ??= seed.workplaces;
       org.verification = { status: "business_verified", source: "manual", checkedAt: org.createdAt, reason: HAND_VERIFIED_REASON };
     } else {
       org.workplaces ??= [];

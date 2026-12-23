@@ -7,6 +7,8 @@ import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { XeroPageHeader, XeroPanel } from "@/components/payroll/payroll-chrome";
 import { PayrollOrganisationSettingsForm } from "@/components/payroll/payroll-organisation-settings-form";
 import { WorkplaceAwardForm } from "@/components/payroll/workplace-award-form";
+import { PayrollScopeForm } from "@/components/payroll/payroll-scope-form";
+import { payrollScopeOf } from "@/lib/workforce/manage-workspace";
 import { PayFrequenciesPanel } from "@/components/payroll/pay-frequency-form";
 import { resolveWorkplaceIndustry } from "@/lib/workforce/industry-awards";
 import {
@@ -83,6 +85,7 @@ export default async function PayrollSettingsPage({
 
       {tab === "organisation" ? (
         <div className="space-y-4">
+          <PayrollScopeForm scope={payrollScopeOf(ctx.org.settings)} canManage={canManage} />
           <WorkplaceAwardForm
             industryId={resolveWorkplaceIndustry(ctx.org)?.id ?? null}
             unpaidMealMinutes={ctx.org.settings.unpaidMealMinutes ?? null}

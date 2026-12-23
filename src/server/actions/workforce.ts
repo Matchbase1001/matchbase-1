@@ -21,7 +21,7 @@ async function run<T>(fn: () => Promise<T> | T): Promise<ActionResult<T>> {
 }
 import {
   contentHash,
-  findOpenEmployment,
+  findOpenEmploymentInWorkspace,
   internalOptions,
   ONBOARDING_TASK_DEFS,
   outbox,
@@ -1373,9 +1373,13 @@ export async function createManualEmployee(input: z.infer<typeof manualEmployeeS
     state.employees ??= [];
     state.payrollProfiles ??= [];
     state.onboardingTasks ??= [];
-    const emailMatch = findOpenEmployment(state, ctx.org.id, { email: v.email });
+    const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+    const manage = await loadManageWorkspace(ctx.org);
+    const workplaceId = manage.workplace?.id;
+    if (!workplaceId) throw new UserFacingError("Create a workspace before adding someone to the team.");
+    const emailMatch = findOpenEmploymentInWorkspace(state, ctx.org.id, workplaceId, { email: v.email });
     if (emailMatch) {
-      throw new UserFacingError(`${emailMatch.fullName} is already on your team with this email (${emailMatch.status}). Open their profile instead of adding again.`);
+      throw new UserFacingError(`${emailMatch.fullName} is already in this workspace with this email (${emailMatch.status}). Open their profile instead of adding again.`);
     }
     const emailNorm = v.email.trim().toLowerCase();
     const linkedCandidate = state.candidates.find((c) => (c.email ?? "").trim().toLowerCase() === emailNorm);
@@ -1401,7 +1405,7 @@ export async function createManualEmployee(input: z.infer<typeof manualEmployeeS
         phone: v.emergencyPhone || undefined,
         email: v.emergencyEmail || undefined,
       },
-      workplaceIds: ctx.org.workplaces?.[0] ? [ctx.org.workplaces[0].id] : [],
+      workplaceIds: [workplaceId],
       roleTitle: v.jobTitle || "Team member",
       skills: [],
       qualifications: [],
@@ -2857,11 +2861,21 @@ export async function createSyntheticPayRun(
     if (!selectablePayRunPacks().some((p) => p.id === pack.id)) {
       throw new UserFacingError(`Rule pack “${pack.id}” is not selectable for pay runs.`);
     }
+    const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+    const { payrollEmployeesForScope } = await import("@/lib/workforce/manage-workspace");
+    const manage = await loadManageWorkspace(ctx.org);
+    const payrollPeople = payrollEmployeesForScope(
+      (state.employees ?? []).filter((employee) => employee.orgId === ctx.org.id),
+      manage.payrollScope,
+      manage.workplace?.id,
+    );
+    const payrollIds = new Set(payrollPeople.map((employee) => employee.id));
     const approved = state.timesheets!.filter((t) => {
       if (t.orgId !== ctx.org.id || t.status !== "approved" || t.consumedByPayRunId) return false;
       // A run being recalculated may reclaim its OWN reserved inputs; nobody else's.
       if (t.reservedByPayRunId && t.reservedByPayRunId !== input.replaceRunId) return false;
       if (input.employeeIds?.length && !input.employeeIds.includes(t.employeeId)) return false;
+      if (manage.payrollScope === "workspace" && !payrollIds.has(t.employeeId)) return false;
       // Period membership is by the WORK DATE in the timesheet's timezone, never the UTC date.
       const workDate = zonedParts(t.startsAt, t.timezone).date;
       return workDate >= periodStart && workDate <= periodEnd;
@@ -2872,7 +2886,9 @@ export async function createSyntheticPayRun(
     // Salaried eligibility comes from employment + explicit payArrangement — not from timesheets.
     // Repo active employees are the source of truth for the org payroll roster.
     const exclusions: { employeeId: string; fullName: string; reason: string }[] = [];
-    const orgEmployees = await getWorkforceRepo().listActiveEmployeesForPayroll(ctx.org.id);
+    const orgEmployees = (await getWorkforceRepo().listActiveEmployeesForPayroll(ctx.org.id)).filter(
+      (employee) => manage.payrollScope !== "workspace" || payrollIds.has(employee.id),
+    );
     for (const emp of orgEmployees) {
       if (input.employeeIds?.length && !input.employeeIds.includes(emp.id)) continue;
       if (byEmployee.has(emp.id)) continue;
@@ -2992,6 +3008,7 @@ export async function createSyntheticPayRun(
     state.payRuns!.unshift({
       id: runId,
       orgId: ctx.org.id,
+      workplaceId: manage.payrollScope === "workspace" ? manage.workplace?.id : undefined,
       payScheduleId: schedule?.id,
       unscheduled: input.unscheduled || undefined,
       periodStartsAt: `${periodStart}T00:00:00.000Z`,

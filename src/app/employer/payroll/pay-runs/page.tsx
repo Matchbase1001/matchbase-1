@@ -63,9 +63,17 @@ export default async function PayEmployeesPage({
   const state = await payrollWorkspace(ctx.org, ctx.user);
   const tz = ctx.org.settings.timezone || "Australia/Sydney";
   const schedules = (state.paySchedules ?? []).filter((s) => s.orgId === ctx.org.id);
-  const timesheets = (state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id);
+  const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+  const { payrollEmployeesForScope, payRunInPayrollScope } = await import("@/lib/workforce/manage-workspace");
+  const manage = await loadManageWorkspace(ctx.org);
+  const orgEmployees = (state.employees ?? []).filter((employee) => employee.orgId === ctx.org.id);
+  const payrollPeople = payrollEmployeesForScope(orgEmployees, manage.payrollScope, manage.workplace?.id);
+  const payrollIds = new Set(payrollPeople.map((employee) => employee.id));
+  const timesheets = (state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id && (manage.payrollScope === "company" || payrollIds.has(t.employeeId)));
   const pendingTs = timesheets.filter((t) => timesheetFilter(t) === "pending").length;
-  const allRuns = (state.payRuns ?? []).filter((p) => p.orgId === ctx.org.id);
+  const allRuns = (state.payRuns ?? []).filter(
+    (p) => p.orgId === ctx.org.id && payRunInPayrollScope(p, orgEmployees, manage.payrollScope, manage.workplace?.id),
+  );
   const today = zonedParts(new Date().toISOString(), tz).date;
   const picker = buildPayRunPicker(schedules, allRuns, timesheets, tz, today);
   const requestedStart = dateParam(periodStart);

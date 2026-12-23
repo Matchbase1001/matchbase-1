@@ -83,6 +83,10 @@ export interface OrganisationClaim {
 export interface Workplace {
   id: ID;
   label: string;
+  /** City or suburb shown on the workspace. Older records may only have a label. */
+  location?: string;
+  timezone?: string;
+  industry?: "retail" | "hospitality" | "restaurants" | "other";
   /** Centre of the clock-in area. Clocking is only allowed within geofenceRadiusM of it. */
   latitude?: number;
   longitude?: number;
@@ -90,13 +94,20 @@ export interface Workplace {
 }
 
 /** Columns read for a workplace, and how a row becomes a Workplace. */
-export const WORKPLACE_COLUMNS = "id, label, latitude, longitude, geofence_radius_m";
+export const WORKPLACE_COLUMNS = "id, label, location, timezone, industry, latitude, longitude, geofence_radius_m";
 
 export function workplaceFromRow(row: Record<string, unknown>): Workplace {
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+  const industry = row.industry;
   return {
     id: String(row.id),
     label: String(row.label ?? ""),
+    location: row.location ? String(row.location) : undefined,
+    timezone: row.timezone ? String(row.timezone) : undefined,
+    industry:
+      industry === "retail" || industry === "hospitality" || industry === "restaurants" || industry === "other"
+        ? industry
+        : undefined,
     latitude: num(row.latitude),
     longitude: num(row.longitude),
     geofenceRadiusM: num(row.geofence_radius_m),
@@ -325,6 +336,12 @@ export interface OrganisationSettings {
    * Commercial Hiring-only / Teams-only SKUs are unresolved — see docs/PRODUCT_ROUTE_MAP.md.
    */
   enabledProducts?: { hiring?: boolean; teams?: boolean };
+  /**
+   * Company-wide payroll runs one pay cycle across workspaces.
+   * Workspace payroll keeps people, timesheets, and pay runs inside the selected workspace.
+   * Unset means company-wide.
+   */
+  payrollScope?: "company" | "workspace";
 }
 
 export type PermissionLevel = "standard" | "enhanced" | "full";

@@ -220,6 +220,8 @@ export interface EmploymentInvitation {
   candidateId: ID;
   /** Optional position this invitation relates to. */
   jobId?: ID;
+  /** Workspace the person joins. Required for new invites. */
+  workplaceId?: ID;
   roleTitle: string;
   message: string;
   status: EmploymentInvitationStatus;
@@ -234,6 +236,31 @@ export interface EmploymentInvitation {
   deliveryStatus?: InvitationDeliveryStatus;
   lastDeliveryAttemptAt?: ISODate;
   deliveryError?: string;
+  version: number;
+}
+
+export type WorkspaceInviteStatus = "pending" | "accepted" | "declined" | "joined" | "withdrawn" | "expired";
+
+/**
+ * Shareable Matchbase Teams invite for one workspace.
+ * Opening the link grants nothing. Accept records intent; Join creates employment.
+ */
+export interface WorkspaceInvite {
+  id: ID;
+  orgId: ID;
+  workplaceId: ID;
+  token: string;
+  roleTitle: string;
+  message: string;
+  status: WorkspaceInviteStatus;
+  sentBy: ID;
+  createdAt: ISODate;
+  expiresAt?: ISODate;
+  acceptedAt?: ISODate;
+  acceptedUserId?: ID;
+  declinedAt?: ISODate;
+  joinedAt?: ISODate;
+  employmentId?: ID;
   version: number;
 }
 
@@ -857,6 +884,8 @@ export interface SuperPaymentState {
 export interface PayRun {
   id: ID;
   orgId: ID;
+  /** Set when payroll is run per workspace. Company-wide runs omit this. */
+  workplaceId?: ID;
   payScheduleId?: ID;
   /** Extra run for a calendar period. It does not move the next regular payday. */
   unscheduled?: boolean;

@@ -41,12 +41,11 @@ export default async function AppTeamsEntryPage() {
   const employments = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
   const hasMyWork = hasWorkPortalMembership(employments.map((e) => e.status)) && entitlementsTeams;
 
-  if (hasMyWork && availableManage) {
-    if (responsibilityPref === "manage") redirect(TEAMS_MANAGE_HOME);
-    redirect(TEAMS_MY_WORK_HOME);
+  if (availableManage) {
+    if (hasMyWork && responsibilityPref === "my_work") redirect(TEAMS_MY_WORK_HOME);
+    redirect(TEAMS_MANAGE_HOME);
   }
   if (hasMyWork) redirect(TEAMS_MY_WORK_HOME);
-  if (availableManage) redirect(TEAMS_MANAGE_HOME);
 
   if (session.user.candidateId) redirect(TEAMS_LOCKED_HREF);
   redirect("/login");

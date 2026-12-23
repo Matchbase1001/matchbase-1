@@ -71,6 +71,10 @@ export default async function PayrollEmployeeProfilePage({
   const state = await payrollWorkspace(ctx.org, ctx.user);
   const employee = (state.employees ?? []).find((e) => e.id === id && e.orgId === ctx.org.id);
   if (!employee) notFound();
+  const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+  const { payrollEmployeesForScope } = await import("@/lib/workforce/manage-workspace");
+  const manage = await loadManageWorkspace(ctx.org);
+  if (!payrollEmployeesForScope([employee], manage.payrollScope, manage.workplace?.id).length) notFound();
 
   const canPayroll = ctx.can("payroll:view") || ctx.can("payroll:manage_data");
   const leave = employee.leave ?? [];

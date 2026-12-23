@@ -18,9 +18,6 @@ import { isSolePortalEmail } from "@/server/auth/supabase-oauth";
 import { loadSupabaseCandidate, loadSupabaseEmployerMemberships, loadSupabaseSessionUser, signOutSupabaseAuth, supabaseUserHasEmployment, supabaseUserHasOrgMembership } from "./supabase-context";
 import { perfLog, perfStart } from "@/server/perf-log";
 import { requestCache } from "@/server/request-cache";
-import { orgProductEntitlements, productsAvailableToMember, resolvePreferredProduct } from "@/lib/products/access";
-import { PRODUCT_PREF_KEY } from "@/lib/products/types";
-import { HIRING_IMPLEMENTATION_HOME, PRODUCT_HOME } from "@/lib/products/routing";
 
 /**
  * Session handling:
@@ -335,12 +332,12 @@ export function homeFor(user: User): string {
     if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
     if (user.platformRole === "platform_admin") return "/admin";
     if (user.candidateId) return "/candidate/dashboard";
-    return "/app/hiring";
+    return "/app/teams";
   }
   if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
   if (user.platformRole === "platform_admin") return "/admin";
-  // Members enter via authenticated product entry so entitlements can choose Hiring vs Teams.
-  if (db().members.some((m) => m.userId === user.id)) return "/app/hiring";
+  // Members enter Matchbase Teams first so the workspace is chosen before Hiring.
+  if (db().members.some((m) => m.userId === user.id)) return "/app/teams";
   // Candidates always open Matchbase Hiring, even when they already belong to a team.
   if (user.candidateId) return "/candidate/dashboard";
   if ((db().employees ?? []).some((e) => e.userId === user.id && e.status === "active")) return "/app/teams";
@@ -352,19 +349,7 @@ export async function homeForAsync(user: User): Promise<string> {
   if (dataMode() !== "supabase") return homeFor(user);
   if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
   if (user.platformRole === "platform_admin") return "/admin";
-  if (await supabaseUserHasOrgMembership(user.id)) {
-    // Same destination /app/hiring would choose, without the extra redirect hop.
-    const ctx = await getEmployerContext();
-    if (!ctx) return "/app/hiring";
-    const entitlements = orgProductEntitlements(ctx.org);
-    const available = productsAvailableToMember({ entitlements, permissions: ctx.access.permissions });
-    const preferred = resolvePreferredProduct(available, (await cookies()).get(PRODUCT_PREF_KEY)?.value);
-    if (!available.includes("hiring")) {
-      if (preferred === "teams" || available.includes("teams")) return PRODUCT_HOME.teams;
-      return "/employer/settings";
-    }
-    return HIRING_IMPLEMENTATION_HOME;
-  }
+  if (await supabaseUserHasOrgMembership(user.id)) return "/app/teams";
   if (user.candidateId) return "/candidate/dashboard";
   if (await supabaseUserHasEmployment(user.id)) return "/app/teams";
   return "/signup";

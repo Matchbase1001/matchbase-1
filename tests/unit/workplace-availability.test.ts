@@ -62,7 +62,8 @@ describe("workplace selection", () => {
     expect(chooseWorkplace(one).needsChoice).toBe(false);
     const two = [employment({ id: "a", status: "active" }), employment({ id: "b", status: "onboarding" })];
     expect(chooseWorkplace(two).needsChoice).toBe(true);
-    expect(chooseWorkplace(two, undefined, "b").employee?.id).toBe("b");
+    expect(chooseWorkplace(two, undefined, "b").needsChoice).toBe(true);
+    expect(chooseWorkplace(two, "b").employee?.id).toBe("b");
     expect(chooseWorkplace(two, "ended-id").needsChoice).toBe(true);
   });
 
@@ -90,9 +91,29 @@ describe("independent workplace availability", () => {
   });
 
   function jonasWorkplace() {
-    const employee = state().employees!.find((item) => item.userId === "usr_sam" && item.orgId === "org_northwind" && item.status !== "ended" && item.status !== "inactive");
-    if (!employee) throw new Error("expected Jonah's Northwind employment in the demo store");
-    return employee;
+    const existing = state().employees!.find((item) => item.userId === "usr_sam" && item.orgId === "org_northwind" && item.status !== "ended" && item.status !== "inactive");
+    if (existing) return existing;
+    const created: Employee = {
+      id: "emp_sam_northwind_avail",
+      orgId: "org_northwind",
+      userId: "usr_sam",
+      candidateId: "cand_sam",
+      fullName: "Jonah Kim",
+      email: "jonah.kim@example.demo",
+      workplaceIds: ["wp_northwind_sydney"],
+      roleTitle: "Retail Team Member",
+      skills: [],
+      qualifications: [],
+      employmentTypes: ["casual"],
+      startDate: "2026-01-01",
+      status: "active",
+      leave: [],
+      version: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    state().employees!.push(created);
+    return created;
   }
 
   it("keeps a copied workplace schedule independent from Hiring and from a second workplace", async () => {

@@ -1,0 +1,265 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
+import { z } from "zod";
+import type { Employee } from "@/lib/domain/workforce";
+import { ACTIVE_WORKPLACE_COOKIE } from "@/lib/workforce/workplace-selection";
+import { getSessionUser, requireEmployer } from "@/server/auth/session";
+import { dataMode, getHiringRepo, getWorkforceRepo } from "@/server/db";
+import { db } from "@/server/demo/store";
+import { seedOnboarding, wf } from "@/server/services/workforce";
+import {
+  effectiveWorkspaceInviteStatus,
+  getWorkspaceInviteByToken,
+  listWorkspaceInvites,
+  saveWorkspaceInvite,
+} from "@/server/services/workspace-invites";
+import { newId } from "@/server/util/ids";
+import { run, UserFacingError, type ActionResult } from "./result";
+
+const ACCEPT_COOKIE = "mf-workspace-invite-accept";
+const DECLINE_COOKIE = "mf-workspace-invite-decline";
+const now = () => new Date().toISOString();
+
+const createSchema = z.object({
+  workplaceId: z.string().min(1),
+  roleTitle: z.string().trim().min(2).max(120).default("Team member"),
+  message: z.string().trim().max(1000).default(""),
+});
+
+export async function createWorkspaceInviteLink(
+  input: z.infer<typeof createSchema>,
+): Promise<ActionResult<{ token: string; path: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer();
+    if (!ctx.can("employees:edit") && !ctx.can("marketplace:invite") && !ctx.can("offers:issue")) {
+      throw new UserFacingError("Your role cannot invite people into this workspace.");
+    }
+    const parsed = createSchema.safeParse(input);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the invite details.");
+    const workplace = (ctx.org.workplaces ?? []).find((item) => item.id === parsed.data.workplaceId);
+    if (!workplace) throw new UserFacingError("Create a workspace before inviting people to your team.");
+
+    const existing = (await listWorkspaceInvites(ctx.org.id, workplace.id)).find(
+      (invite) => effectiveWorkspaceInviteStatus(invite) === "pending",
+    );
+    if (existing) {
+      return { token: existing.token, path: `/teams/join/${existing.token}` };
+    }
+
+    const invite = {
+      id: newId("winv"),
+      orgId: ctx.org.id,
+      workplaceId: workplace.id,
+      token: newId("tok").replace("tok_", ""),
+      roleTitle: parsed.data.roleTitle,
+      message: parsed.data.message,
+      status: "pending" as const,
+      sentBy: ctx.user.id,
+      createdAt: now(),
+      version: 1,
+    };
+    await saveWorkspaceInvite(invite);
+    revalidatePath("/employer/employees");
+    return { token: invite.token, path: `/teams/join/${invite.token}` };
+  });
+}
+
+export async function markWorkspaceInviteAccepted(token: string): Promise<ActionResult> {
+  return run(async () => {
+    const invite = await getWorkspaceInviteByToken(token);
+    if (!invite) throw new UserFacingError("This invitation isn't valid.");
+    const status = effectiveWorkspaceInviteStatus(invite);
+    if (status === "declined" || status === "withdrawn" || status === "expired") {
+      throw new UserFacingError(`This invitation is ${status}.`);
+    }
+    const session = await getSessionUser();
+    invite.acceptedAt = now();
+    invite.acceptedUserId = session?.user.id;
+    invite.version++;
+    await saveWorkspaceInvite(invite);
+    const jar = await cookies();
+    jar.set(ACCEPT_COOKIE, token, { path: "/", maxAge: 60 * 60 * 24, sameSite: "lax", httpOnly: true });
+    jar.delete(DECLINE_COOKIE);
+    return undefined;
+  });
+}
+
+export async function declineWorkspaceInvite(token: string): Promise<ActionResult> {
+  return run(async () => {
+    const invite = await getWorkspaceInviteByToken(token);
+    if (!invite) throw new UserFacingError("This invitation isn't valid.");
+    const status = effectiveWorkspaceInviteStatus(invite);
+    if (status !== "pending" && status !== "accepted") throw new UserFacingError(`This invitation is ${status}.`);
+    const jar = await cookies();
+    jar.set(DECLINE_COOKIE, token, { path: "/", maxAge: 60 * 60 * 24, sameSite: "lax", httpOnly: true });
+    jar.delete(ACCEPT_COOKIE);
+    return undefined;
+  });
+}
+
+export async function joinWorkspaceInvite(token: string): Promise<ActionResult<{ employmentId: string }>> {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Create an account or sign in before joining.");
+    const invite = await getWorkspaceInviteByToken(token);
+    if (!invite) throw new UserFacingError("This invitation isn't valid.");
+    const status = effectiveWorkspaceInviteStatus(invite);
+    if (status !== "pending" && status !== "accepted") throw new UserFacingError(`This invitation is ${status}.`);
+
+    const jar = await cookies();
+    const acceptedHere = jar.get(ACCEPT_COOKIE)?.value === token;
+    if (!acceptedHere) throw new UserFacingError("Accept the invitation before joining.");
+
+    const candidate =
+      session.user.candidateId
+        ? await getHiringRepo().getCandidate(session.user.candidateId)
+        : await getHiringRepo().getCandidateByUserId(session.user.id);
+
+    const employment = await createWorkspaceEmployment({
+      orgId: invite.orgId,
+      workplaceId: invite.workplaceId,
+      userId: session.user.id,
+      candidateId: candidate?.id ?? session.user.candidateId,
+      fullName: candidate?.fullName ?? session.user.name,
+      email: candidate?.email ?? session.user.email,
+      roleTitle: invite.roleTitle,
+      sourceInvitationId: invite.id,
+    });
+
+    invite.joinedAt = now();
+    invite.acceptedAt ??= now();
+    invite.acceptedUserId = session.user.id;
+    invite.employmentId = employment.id;
+    invite.version++;
+    await saveWorkspaceInvite(invite);
+    jar.delete(ACCEPT_COOKIE);
+    jar.delete(DECLINE_COOKIE);
+    jar.set(ACTIVE_WORKPLACE_COOKIE, employment.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/employees");
+    return { employmentId: employment.id };
+  });
+}
+
+export async function workspaceInviteAcceptedCookie(token: string): Promise<boolean> {
+  const jar = await cookies();
+  return jar.get(ACCEPT_COOKIE)?.value === token;
+}
+
+export async function workspaceInviteDeclinedCookie(token: string): Promise<boolean> {
+  const jar = await cookies();
+  return jar.get(DECLINE_COOKIE)?.value === token;
+}
+
+async function createWorkspaceEmployment(input: {
+  orgId: string;
+  workplaceId: string;
+  userId: string;
+  candidateId?: string;
+  fullName: string;
+  email: string;
+  roleTitle: string;
+  sourceInvitationId: string;
+}): Promise<Employee> {
+  if (dataMode() === "demo") {
+    const state = wf(db());
+    const existing = (state.employees ?? []).find(
+      (employee) =>
+        employee.orgId === input.orgId &&
+        employee.status !== "ended" &&
+        employee.workplaceIds.includes(input.workplaceId) &&
+        (employee.userId === input.userId || (input.candidateId && employee.candidateId === input.candidateId) || employee.email.toLowerCase() === input.email.toLowerCase()),
+    );
+    if (existing) return existing;
+    const created: Employee = {
+      id: newId("emp"),
+      orgId: input.orgId,
+      userId: input.userId,
+      candidateId: input.candidateId,
+      sourceInvitationId: input.sourceInvitationId,
+      fullName: input.fullName,
+      email: input.email,
+      workplaceIds: [input.workplaceId],
+      roleTitle: input.roleTitle,
+      skills: [],
+      qualifications: [],
+      employmentTypes: ["casual"],
+      startDate: now().slice(0, 10),
+      status: "onboarding",
+      leave: [],
+      version: 1,
+      createdAt: now(),
+      updatedAt: now(),
+    };
+    state.employees ??= [];
+    state.employees.unshift(created);
+    seedOnboarding(state, created, "created from workspace invite");
+    const { commit } = await import("@/server/demo/store");
+    commit();
+    return created;
+  }
+
+  const repo = getWorkforceRepo();
+  const employees = await repo.listEmployees(input.orgId);
+  const existing = employees.find(
+    (employee) =>
+      employee.status !== "ended" &&
+      employee.workplaceIds.includes(input.workplaceId) &&
+      (employee.userId === input.userId || (input.candidateId && employee.candidateId === input.candidateId) || employee.email.toLowerCase() === input.email.toLowerCase()),
+  );
+  if (existing) return existing;
+  const created: Employee = {
+    id: newId("emp"),
+    orgId: input.orgId,
+    userId: input.userId,
+    candidateId: input.candidateId,
+    sourceInvitationId: input.sourceInvitationId,
+    fullName: input.fullName,
+    email: input.email,
+    workplaceIds: [input.workplaceId],
+    roleTitle: input.roleTitle,
+    skills: [],
+    qualifications: [],
+    employmentTypes: ["casual"],
+    startDate: now().slice(0, 10),
+    status: "onboarding",
+    leave: [],
+    version: 1,
+    createdAt: now(),
+    updatedAt: now(),
+  };
+  await repo.upsertEmployee(created);
+  const at = now();
+  for (const [kind, label] of [
+    ["identity_contact", "Legal identity and contact details"],
+    ["emergency_contact", "Emergency contact"],
+    ["work_rights", "Work-rights evidence"],
+    ["credentials", "Role-required credentials"],
+    ["employment_terms", "Employment terms confirmed"],
+    ["payroll_setup", "Payroll setup (status only in demo)"],
+  ] as const) {
+    await repo.upsertOnboardingTask({
+      id: newId("tsk"),
+      orgId: created.orgId,
+      employeeId: created.id,
+      kind,
+      label,
+      status: "not_started",
+      provenance: "created from workspace invite",
+      updatedAt: at,
+    });
+  }
+  await repo.upsertPayrollProfile({
+    id: newId("ppr"),
+    orgId: created.orgId,
+    employeeId: created.id,
+    taxDeclarationStatus: "missing",
+    bankStatus: "missing",
+    superStatus: "missing",
+    updatedAt: at,
+    version: 1,
+  });
+  return created;
+}

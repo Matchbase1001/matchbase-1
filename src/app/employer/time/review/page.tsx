@@ -34,7 +34,12 @@ export default async function TimeReviewPage({ searchParams }: { searchParams: P
   const window = await loadTimeWindow(ctx.org.id, fromIso, toIso);
 
   const workplaces = ctx.org.workplaces ?? [];
-  const visible = window.employees.filter((e) => employeeInLocation(e, ctx.access.locations, workplaces));
+  const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+  const { employeeInManageWorkspace } = await import("@/lib/workforce/manage-workspace");
+  const manage = await loadManageWorkspace(ctx.org);
+  const visible = window.employees.filter(
+    (e) => employeeInLocation(e, ctx.access.locations, workplaces) && employeeInManageWorkspace(e, manage.workplace?.id),
+  );
   const byId = new Map(visible.map((e) => [e.id, e]));
   const correctionFor = new Set(window.pendingCorrections.map((c) => c.relatedTimesheetId).filter(Boolean) as string[]);
   const eventsByEmployee = new Map<string, typeof window.attendanceEvents>();

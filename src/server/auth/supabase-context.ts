@@ -215,7 +215,8 @@ export const loadSupabaseEmployerMemberships = requestCache(async (userId: strin
 
   const workplacesByOrg = new Map<string, Workplace[]>();
   for (const row of workplaces ?? []) {
-    const orgId = String((row as { org_id: string }).org_id);
+    const raw = row as Record<string, unknown>;
+    const orgId = String(raw.org_id);
     const list = workplacesByOrg.get(orgId) ?? [];
     list.push(workplaceFromRow(row as Record<string, unknown>));
     workplacesByOrg.set(orgId, list);

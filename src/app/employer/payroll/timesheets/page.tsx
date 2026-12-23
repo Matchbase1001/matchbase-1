@@ -159,10 +159,19 @@ export default async function PayrollTimesheetsPage({
   const ctx = await requireEmployer("timesheets:approve");
   const sp = await searchParams;
   const query = parseTimesheetReviewQuery(sp);
+  const { loadManageWorkspace } = await import("@/server/queries/manage-workspace");
+  const { payrollEmployeesForScope } = await import("@/lib/workforce/manage-workspace");
+  const manage = await loadManageWorkspace(ctx.org);
   const workforce = await loadOrgWorkforce(ctx.org.id);
-  const tz = ctx.org.settings.timezone || "Australia/Sydney";
-  const employees = workforce.employees.filter((e) => e.status !== "ended");
-  const allRows = workforce.timesheets;
+  const tz = manage.workplace?.timezone || ctx.org.settings.timezone || "Australia/Sydney";
+  const workspaceFilter = typeof sp.workspace === "string" ? sp.workspace : undefined;
+  const scoped = payrollEmployeesForScope(workforce.employees, manage.payrollScope, manage.workplace?.id);
+  const employees = (manage.payrollScope === "company" && workspaceFilter
+    ? scoped.filter((employee) => !employee.workplaceIds.length || employee.workplaceIds.includes(workspaceFilter))
+    : scoped
+  ).filter((e) => e.status !== "ended");
+  const employeeIds = new Set(employees.map((e) => e.id));
+  const allRows = workforce.timesheets.filter((sheet) => employeeIds.has(sheet.employeeId));
 
   const nameFor = (id: string) =>
     employees.find((e) => e.id === id)?.fullName ??
@@ -262,6 +271,22 @@ export default async function PayrollTimesheetsPage({
           />
         }
       />
+      {manage.payrollScope === "company" && (ctx.org.workplaces?.length ?? 0) > 1 ? (
+        <div className="mb-3 flex flex-wrap gap-2 text-[13px]">
+          <Link href="/employer/payroll/timesheets" className={!workspaceFilter ? "font-medium text-[#0052cc]" : "text-[#6b7785] hover:underline"}>
+            All workspaces
+          </Link>
+          {(ctx.org.workplaces ?? []).map((workplace) => (
+            <Link
+              key={workplace.id}
+              href={`/employer/payroll/timesheets?workspace=${encodeURIComponent(workplace.id)}`}
+              className={workspaceFilter === workplace.id ? "font-medium text-[#0052cc]" : "text-[#6b7785] hover:underline"}
+            >
+              {workplace.label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
 
       <div className="-mx-4 bg-[#f4f5f7] px-4 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 dark:bg-transparent">
       <PayrollFlowBanner

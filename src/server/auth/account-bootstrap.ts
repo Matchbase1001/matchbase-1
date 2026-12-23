@@ -161,18 +161,6 @@ export async function bootstrapSupabaseAccount(input: BootstrapAccountInput): Pr
       throw new StorageError(`Failed to create organisation: ${orgErr.message}`, "unavailable", { cause: orgErr });
     }
 
-    if (input.workplace) {
-      const wpId = newId("wp");
-      const { error: wpErr } = await service.from("org_workplaces").insert({
-        id: wpId,
-        org_id: orgId,
-        label: input.workplace,
-      });
-      if (wpErr) {
-        throw new StorageError(`Failed to create workplace: ${wpErr.message}`, "unavailable", { cause: wpErr });
-      }
-    }
-
     const memberId = newId("mem");
     const { error: memErr } = await service.from("org_members").insert({
       id: memberId,

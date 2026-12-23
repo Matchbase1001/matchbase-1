@@ -23,7 +23,6 @@ test("employer signup requires Verify ABN match, then demo email code, then crea
   await page.locator("#abn").fill("51 000 000 761");
   await page.getByRole("checkbox", { name: "We trade under a different name" }).check();
   await page.locator("#tradingName").fill("Officeworks Sydney");
-  await page.locator("#workplace").fill("Newtown store");
   await page.getByRole("button", { name: "Verify ABN" }).click();
 
   await expect(panel.getByRole("heading", { name: "Is this your organisation?" })).toBeVisible();
@@ -41,7 +40,7 @@ test("employer signup requires Verify ABN match, then demo email code, then crea
   const code = (await page.locator("[role=status] .font-mono").textContent())!.trim();
   await page.locator("#verificationCode").fill(code);
   await create.click();
-  await page.waitForURL(/\/employer\/dashboard/);
+  await page.waitForURL(/\/(app\/teams|employer\/workspaces\/new|employer\/teams)/);
 
   await page.goto("/employer/jobs/new");
   await page.locator("#title").fill("Weekend Store Assistant");

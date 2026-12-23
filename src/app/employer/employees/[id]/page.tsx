@@ -11,6 +11,8 @@ import { requireEmployer } from "@/server/auth/session";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { payrollWorkspace } from "@/server/payroll/live-workspace";
 import { photoSrcByEmployee } from "@/server/queries/employee-photos";
+import { loadManageWorkspace } from "@/server/queries/manage-workspace";
+import { employeeInManageWorkspace } from "@/lib/workforce/manage-workspace";
 
 export const metadata: Metadata = { title: "Team member · My Team" };
 
@@ -36,6 +38,8 @@ export default async function TeamMemberPage({ params, searchParams }: { params:
     state.shiftDemands = workforce.shiftDemands;
     state.shiftAssignments = workforce.shiftAssignments;
   }
+  const manage = await loadManageWorkspace(ctx.org);
+  if (!employeeInManageWorkspace(employee, manage.workplace?.id)) notFound();
 
   const workplaces = ctx.org.workplaces?.length ? ctx.org.workplaces : [{ id: "wp_main", label: ctx.org.headquarters || ctx.org.name }];
 

@@ -37,6 +37,46 @@ export function findOpenEmployment(
   return matchOpenTeamMember(state.employees ?? [], orgId, identity);
 }
 
+/** Open employment for this person in one workspace. Unassigned legacy cards can be placed here. */
+export function findOpenEmploymentInWorkspace(
+  state: DemoState,
+  orgId: string,
+  workplaceId: string | undefined,
+  identity: { candidateId?: string; userId?: string; email?: string },
+): Employee | undefined {
+  const open = (state.employees ?? []).filter((employee) => employee.orgId === orgId && employee.status !== "ended");
+  const inWorkspace = workplaceId
+    ? open.filter((employee) => !employee.workplaceIds.length || employee.workplaceIds.includes(workplaceId))
+    : open;
+  return matchOpenTeamMember(inWorkspace, orgId, identity);
+}
+
+/** Same person can hold one open card per workspace. Unassigned legacy cards still collapse. */
+function workplacesOverlap(a: Employee, b: Employee): boolean {
+  if (!a.workplaceIds.length || !b.workplaceIds.length) return true;
+  return a.workplaceIds.some((id) => b.workplaceIds.includes(id));
+}
+
+function workspaceClusters(group: Employee[]): Employee[][] {
+  const remaining = [...group];
+  const clusters: Employee[][] = [];
+  while (remaining.length) {
+    const cluster = [remaining.shift()!];
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (let i = remaining.length - 1; i >= 0; i--) {
+        if (cluster.some((item) => workplacesOverlap(item, remaining[i]!))) {
+          cluster.push(remaining.splice(i, 1)[0]!);
+          grew = true;
+        }
+      }
+    }
+    clusters.push(cluster);
+  }
+  return clusters;
+}
+
 function employmentRichness(e: Employee): number {
   let n = 0;
   if (e.candidateId) n += 8;
@@ -57,6 +97,9 @@ function absorbEmployee(state: DemoState, keeper: Employee, dup: Employee) {
   keeper.sourceApplicationId ??= dup.sourceApplicationId;
   if (!keeper.hourlyRateCents && dup.hourlyRateCents) keeper.hourlyRateCents = dup.hourlyRateCents;
   if (!keeper.availability && dup.availability) keeper.availability = dup.availability;
+  if (dup.workplaceIds.length) {
+    keeper.workplaceIds = [...new Set([...keeper.workplaceIds, ...dup.workplaceIds])];
+  }
   keeper.updatedAt = new Date().toISOString();
   keeper.version++;
 
@@ -121,15 +164,18 @@ export function consolidateDuplicateEmployees(state: DemoState): number {
   const removeIds = new Set<string>();
   for (const group of groups.values()) {
     if (group.length < 2) continue;
-    const ranked = [...group].sort((a, b) => {
-      const rich = employmentRichness(b) - employmentRichness(a);
-      if (rich) return rich;
-      return a.createdAt.localeCompare(b.createdAt);
-    });
-    const keeper = ranked[0]!;
-    for (const dup of ranked.slice(1)) {
-      absorbEmployee(state, keeper, dup);
-      removeIds.add(dup.id);
+    for (const cluster of workspaceClusters(group)) {
+      if (cluster.length < 2) continue;
+      const ranked = [...cluster].sort((a, b) => {
+        const rich = employmentRichness(b) - employmentRichness(a);
+        if (rich) return rich;
+        return a.createdAt.localeCompare(b.createdAt);
+      });
+      const keeper = ranked[0]!;
+      for (const dup of ranked.slice(1)) {
+        absorbEmployee(state, keeper, dup);
+        removeIds.add(dup.id);
+      }
     }
   }
   if (!removeIds.size) return 0;

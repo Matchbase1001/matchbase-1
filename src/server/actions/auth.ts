@@ -65,8 +65,8 @@ async function employerWelcomeHome(form?: FormData): Promise<string> {
   const fromForm = parseProductIntent(typeof form?.get("productIntent") === "string" ? String(form.get("productIntent")) : undefined);
   const jar = await cookies();
   const intent = fromForm ?? parseProductIntent(jar.get(PRODUCT_INTENT_KEY)?.value);
-  if (intent === "teams") return `${PRODUCT_HOME.teams}?welcome=1`;
-  return `${PRODUCT_HOME.hiring}?welcome=1`;
+  if (intent === "hiring") return `${PRODUCT_HOME.hiring}?welcome=1`;
+  return `${PRODUCT_HOME.teams}?welcome=1`;
 }
 
 export type FormState =
@@ -202,7 +202,7 @@ export async function switchOrganisation(form: FormData) {
   const orgId = String(form.get("orgId"));
   if (!ctx || !ctx.memberships.some((m) => m.org.id === orgId)) throw new Error("You are not a member of that organisation.");
   await startSession(ctx.user.id, orgId, { keepAuthTime: true });
-  redirect("/employer/dashboard");
+  redirect("/employer/teams");
 }
 
 const CODE_REQUESTS_PER_EMAIL = 5;
@@ -761,7 +761,7 @@ function createAccount(v: NewAccount): { user: User; orgId?: string } {
       abn: undefined,
       legalName: business?.legalName,
       tradingName: v.tradingName,
-      workplaces: v.workplace ? [{ id: newId("wp"), label: v.workplace }] : [],
+      workplaces: [],
       verification: business?.verification,
     };
     state.organisations.push(org);

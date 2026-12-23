@@ -1,5 +1,5 @@
 import "server-only";
-import type { Organisation, User } from "@/lib/domain/types";
+import { WORKPLACE_COLUMNS, workplaceFromRow, type Organisation, type User } from "@/lib/domain/types";
 import type {
   AbaExport,
   Employee,
@@ -331,6 +331,7 @@ function invitationFromRow(row: Record<string, unknown>): EmploymentInvitation {
     orgId: String(row.org_id),
     candidateId: String(row.candidate_id),
     jobId: row.job_id ? String(row.job_id) : undefined,
+    workplaceId: row.workplace_id ? String(row.workplace_id) : undefined,
     roleTitle: String(row.role_title ?? ""),
     message: String(row.message ?? ""),
     status: (row.status as EmploymentInvitation["status"]) ?? "pending",
@@ -360,9 +361,10 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
   const sb = serviceClient();
 
   for (const orgId of orgIds) {
-    const [{ data: orgRow, error: orgError }, { data: memberRows }, employees, timesheets, profiles, schedules, runs, slips, abas, invitations, tasks, payments, stps] = await Promise.all([
+    const [{ data: orgRow, error: orgError }, { data: memberRows }, { data: workplaceRows, error: workplaceError }, employees, timesheets, profiles, schedules, runs, slips, abas, invitations, tasks, payments, stps] = await Promise.all([
       sb.from("organisations").select("*").eq("id", orgId).maybeSingle(),
       sb.from("org_members").select("*").eq("org_id", orgId),
+      sb.from("org_workplaces").select(WORKPLACE_COLUMNS).eq("org_id", orgId),
       selectOrg("employees", orgId),
       selectOrg("timesheets", orgId),
       selectOrg("payroll_profiles", orgId),
@@ -376,7 +378,12 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
       selectOrg("stp_submissions", orgId),
     ]);
     if (orgError) throw new StorageError(`Could not load organisation: ${orgError.message}`, "unavailable", { cause: orgError });
-    if (orgRow) state.organisations.push(mapOrganisation(orgRow as Record<string, unknown>));
+    if (workplaceError) throw new StorageError(`Could not load workplaces: ${workplaceError.message}`, "unavailable", { cause: workplaceError });
+    if (orgRow) {
+      const org = mapOrganisation(orgRow as Record<string, unknown>);
+      org.workplaces = (workplaceRows ?? []).map((row) => workplaceFromRow(row as Record<string, unknown>));
+      state.organisations.push(org);
+    }
 
     for (const row of memberRows ?? []) {
       const member = asRecord(row);
@@ -616,6 +623,7 @@ export async function persistLivePayrollState(state: DemoState, orgIds: string[]
       org_id: inv.orgId,
       candidate_id: inv.candidateId,
       job_id: inv.jobId ?? null,
+      workplace_id: inv.workplaceId ?? null,
       role_title: inv.roleTitle,
       message: inv.message,
       status: inv.status,
