@@ -15,6 +15,28 @@ export interface MyShift {
   paidMinutes: number;
   unpaidBreakMinutes: number;
   paidBreakMinutes: number;
+  canCancel: boolean;
+  waitingForApproval: boolean;
+}
+
+export interface PickupShift {
+  shiftId: string;
+  employmentId: string;
+  orgName: string;
+  workplaceLabel: string;
+  roleTitle: string;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  paidMinutes: number;
+  weekPaidMinutesAfter: number;
+  needsApproval: boolean;
+}
+
+export const PICKUP_KEY = ["employee", "pickup"] as const;
+
+export function usePickupShifts() {
+  return useQuery({ queryKey: PICKUP_KEY, queryFn: () => api.get<{ shifts: PickupShift[]; approvalHours: number }>("/employee/pickup") });
 }
 
 export interface UnavailableEntry {

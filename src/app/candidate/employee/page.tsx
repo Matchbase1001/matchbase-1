@@ -25,6 +25,8 @@ import { RequestTrackerList } from "@/components/workforce/request-tracker-list"
 import { assembleRequestTracker, presentExtraHoursRequest, presentLeaveRequest, presentSwapRequest } from "@/lib/workforce/request-tracker";
 import { WorkplaceAvailabilitySetup } from "@/components/workforce/workplace-availability-setup";
 import { UnavailableDatesEditor } from "@/components/workforce/unavailable-dates-editor";
+import { CancelMyShiftButton, PickupShiftsList } from "@/components/workforce/shift-cancel-pickup";
+import { listPickupShifts } from "@/server/actions/workforce";
 import { WorkplaceChooser, WorkplaceSwitcher, type WorkplaceCard } from "@/components/workforce/workplace-chooser";
 import { TeamSection } from "@/components/workforce/team-section";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
@@ -66,6 +68,7 @@ export const metadata: Metadata = { title: "My Job" };
 const VIEWS = [
   { id: "overview", label: "Home" },
   { id: "schedule", label: "Schedule" },
+  { id: "pickup", label: "Pick up shifts" },
   { id: "pay", label: "Pay" },
   { id: "more", label: "More" },
   { id: "time", label: "Time" },
@@ -271,6 +274,8 @@ export default async function CandidateEmployeePage({
   const employmentEnded = !!employee && isFormerEmployment(employee.status);
   const employmentLive = !!employee && !employmentEnded;
   const nowMs = Date.now();
+  const pickupResult = view === "pickup" && employee ? await listPickupShifts() : null;
+  const pickup = pickupResult?.ok ? pickupResult.data : undefined;
   const upcoming = assignments.filter((a) => a.status !== "declined" && new Date(a.endsAt).getTime() > nowMs).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const nextConfirmed = upcoming.find((a) => a.status === "confirmed") ?? upcoming.find((a) => a.status === "accepted" || a.status === "proposed");
   const nextShift = nextConfirmed;
@@ -804,6 +809,11 @@ export default async function CandidateEmployeePage({
         <Card className="mb-4">
           <CardHeader>
             <CardTitle>Schedule</CardTitle>
+            {employmentLive ? (
+              <Link href={`/candidate/employee?${empQuery}view=pickup`} className="text-sm font-medium text-primary hover:underline">
+                Pick up shifts →
+              </Link>
+            ) : null}
           </CardHeader>
           <CardContent>
             <p className="mb-2 text-xs text-muted-foreground">
@@ -870,6 +880,9 @@ export default async function CandidateEmployeePage({
                         </span>
                         {a.status === "proposed" && employmentLive ? <AssignmentRespondButtons assignmentId={a.id} /> : null}
                         {a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}
+                        {employmentLive && d?.status === "published" && (a.status === "proposed" || a.status === "accepted" || a.status === "confirmed") && new Date(a.startsAt).getTime() - nowMs >= 24 * 3_600_000 ? (
+                          <CancelMyShiftButton assignmentId={a.id} label={`${fmtShift(a.startsAt, tz)} – ${fmtTime(a.endsAt, tz)}`} />
+                        ) : null}
                         {canSwap ? <ScheduleRequestSwapButton assignmentId={a.id} eligible={eligible} /> : null}
                       </li>
                     );
@@ -878,6 +891,20 @@ export default async function CandidateEmployeePage({
             ) : (
               <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>
             )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {view === "pickup" && employee ? (
+        <Card className="mb-4">
+          <CardHeader>
+            <CardTitle>Pick up shifts</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="mb-3 text-xs text-muted-foreground">
+              Shifts a teammate can&apos;t work, that you&apos;re free for. First to pick one up gets it. Going over {pickup?.approvalHours ?? 38} hours in a week needs your manager&apos;s approval.
+            </p>
+            <PickupShiftsList items={(pickup?.shifts ?? []).filter((x) => x.employmentId === employee.id)} approvalHours={pickup?.approvalHours ?? 38} />
           </CardContent>
         </Card>
       ) : null}
@@ -950,6 +977,7 @@ export default async function CandidateEmployeePage({
             {employmentLive ? (
               <WorkspaceLink href={`/candidate/employee?${empQuery}view=requests`} label="Requests" detail="Leave, absences, and extra hours" icon={ClipboardList} disabled={beta} />
             ) : null}
+            {employmentLive ? <WorkspaceLink href={`/candidate/employee?${empQuery}view=pickup`} label="Pick up shifts" detail="Extra shifts a teammate can't work" icon={CalendarClock} /> : null}
             <WorkspaceLink href={`/candidate/employee?${empQuery}view=time`} label="Time & attendance" detail="Clock, punches, planned vs actual" icon={Clock} />
             <WorkspaceLink href={`/candidate/employee?${empQuery}view=timesheets`} label="Timesheets" detail={employmentEnded ? "Historical hours" : "Hours from roster and exceptions"} icon={Clock} />
             {employmentLive ? <WorkspaceLink href={`/candidate/employee?${empQuery}view=availability`} label="Availability" detail="What managers use when rostering" icon={CalendarClock} /> : null}

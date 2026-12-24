@@ -2,6 +2,9 @@ import "server-only";
 import { z } from "zod";
 import {
   applyAutoRoster,
+  cancelMyShift,
+  listPickupShifts,
+  pickUpShift,
   myUpcomingShifts,
   previewAutoRoster,
   publishRosterWeek,
@@ -59,6 +62,15 @@ export const rosterRoutes = [
     const body = await parseBody(c.req, respondSchema);
     unwrap(await respondAssignment(c.params.id!, body.accept));
     return { ok: true };
+  }),
+  route("POST", "/employee/shifts/:id/cancel", async (c) => {
+    const body = await parseBody(c.req, z.object({ reason: z.string().max(200).optional() }));
+    return unwrap(await cancelMyShift({ assignmentId: c.params.id!, reason: body.reason }));
+  }),
+  route("GET", "/employee/pickup", async () => unwrap(await listPickupShifts())),
+  route("POST", "/employee/pickup/:shiftId", async (c) => {
+    const body = await parseBody(c.req, z.object({ employmentId: z.string().min(1).max(80).optional() }));
+    return unwrap(await pickUpShift({ shiftId: c.params.shiftId!, employmentId: body.employmentId }));
   }),
   route("GET", "/employee/unavailable", async () => unwrap(await myUnavailableDates())),
   route("PUT", "/employee/unavailable", async (c) => {

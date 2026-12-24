@@ -18,6 +18,7 @@ import {
   assignInternal,
   cancelPayRun,
   confirmAssignment,
+  declineAcceptedAssignment,
   convertRequestToJob,
   createRecruitmentRequest,
   createShift,
@@ -358,6 +359,11 @@ export function AssignButton({
 
 export function ConfirmAssignmentButton({ assignmentId, version }: { assignmentId: string; version: number }) {
   return <ActButton label="Confirm cover" successMessage="Cover confirmed — the gap is now reduced" action={() => confirmAssignment(assignmentId, version)} />;
+}
+
+/** Employer: say no to a shift someone accepted or picked up. It reopens for pick up. */
+export function DeclineAcceptedButton({ assignmentId, version }: { assignmentId: string; version: number }) {
+  return <ActButton label="Decline" variant="ghost" successMessage="Declined — the shift is open for pick up again" action={() => declineAcceptedAssignment({ assignmentId, expectedVersion: version })} />;
 }
 
 export function AssignmentRespondButtons({ assignmentId }: { assignmentId: string }) {

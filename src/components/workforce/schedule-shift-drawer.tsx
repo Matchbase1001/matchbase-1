@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent } from "@/components/ui/overlay";
 import {
   AssignButton,
-  ConfirmAssignmentButton,
+  ConfirmAssignmentButton, DeclineAcceptedButton,
   CoverPlanPanel,
   EditShiftForm,
   ShiftActions,
@@ -162,7 +162,13 @@ export function ScheduleShiftDrawer({
                       <span className="text-muted-foreground">
                         {fmt(a.startsAt, shift.timezone)} – {fmt(a.endsAt, shift.timezone)}
                       </span>
-                      {canEdit && a.status === "accepted" ? <ConfirmAssignmentButton assignmentId={a.id} version={a.version} /> : null}
+                      {canEdit && a.status === "accepted" ? (
+                        <>
+                          <span className="text-xs text-warning-fg">Waiting for your approval</span>
+                          <ConfirmAssignmentButton assignmentId={a.id} version={a.version} />
+                          <DeclineAcceptedButton assignmentId={a.id} version={a.version} />
+                        </>
+                      ) : null}
                       {a.status === "proposed" ? <span className="text-muted-foreground">waiting for response</span> : null}
                       {a.userId ? (
                         <Link href={employerTeamMessagesHref({ employeeId: a.employeeId })} className="text-primary hover:underline">

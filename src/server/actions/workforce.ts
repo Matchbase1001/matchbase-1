@@ -57,7 +57,7 @@ import { deriveTaxScale, isValidTfn, taxWithholdingLabel, tfnDigits, type StudyL
 import { resolveRulePack, selectablePayRunPacks } from "@/lib/payroll/rule-packs/registry";
 import { packForcesSyntheticPayRun, type PayEmploymentCategory } from "@/lib/payroll/rule-packs/types";
 import { buildCoverPlans, intervalsBeyondBaseline, type PlannerPerson } from "@/lib/workforce/planner";
-import { strictDatedCoverage } from "@/lib/workforce/coverage";
+import { computeCoverage, strictDatedCoverage } from "@/lib/workforce/coverage";
 import { addDaysToDate, zonedParts, zonedTimeToUtc } from "@/lib/workforce/intervals";
 import { unavailabilityConflict } from "@/lib/workforce/schedule-placement";
 import { isSalariedArrangement, resolvePayArrangement } from "@/lib/workforce/payable-time";
@@ -4413,7 +4413,8 @@ async function autoRosterInputs(ctx: { org: Organisation }, weekMonday: string, 
       availability: e.availability,
       leave: e.leave,
       minWeeklyHours: weeklyMinimumHours(e),
-      maxWeeklyHours: e.maxWeeklyHours,
+      // Over 38 hours needs the employer's say, so the auto-roster stops at 38 unless a higher maximum is set.
+      maxWeeklyHours: e.maxWeeklyHours ?? 38,
     })),
     existing,
     unpaidMinutesFor,
@@ -4618,6 +4619,10 @@ export async function myUpcomingShifts(): Promise<
       paidMinutes: number;
       unpaidBreakMinutes: number;
       paidBreakMinutes: number;
+      /** True until 24 hours before the start. */
+      canCancel: boolean;
+      /** Picked up or accepted, waiting for the employer. */
+      waitingForApproval: boolean;
     }[];
   }>
 > {
@@ -4654,10 +4659,316 @@ export async function myUpcomingShifts(): Promise<
           paidMinutes: totals.paidWorkMinutes,
           unpaidBreakMinutes: totals.unpaidBreakMinutes,
           paidBreakMinutes: totals.paidBreakMinutes,
+          canCancel: t - Date.now() >= 24 * 3_600_000,
+          waitingForApproval: a.status === "accepted",
         });
       }
     }
     shifts.sort((x, y) => x.startsAt.localeCompare(y.startsAt));
     return { shifts };
+  });
+}
+
+/* ───────────────── Cancel a shift · pick up shifts · over 38 hours ───────────────── */
+
+/** Staff can cancel a published shift up to this many hours before it starts. */
+const CANCEL_CUTOFF_HOURS = 24;
+/** Picking up a shift that takes the week past this many paid hours needs the employer's approval. */
+const WEEKLY_APPROVAL_HOURS = 38;
+const LIVE_STATUSES = new Set(["proposed", "accepted", "confirmed"]);
+
+function ownsEmployee(e: Employee, session: { user: { id: string; candidateId?: string } }) {
+  return e.userId === session.user.id || Boolean(session.user.candidateId && e.candidateId === session.user.candidateId);
+}
+
+/** Paid minutes this person already has in the local week of `iso` (unpaid meals taken out). */
+async function weekPaidMinutes(state: ReturnType<typeof wf>, employeeId: string, iso: string, timeZone: string) {
+  const { breakTotals } = await import("@/lib/workforce/break-totals");
+  const monday = weekMondayParam(iso, timeZone);
+  let total = 0;
+  for (const a of state.shiftAssignments ?? []) {
+    if (a.employeeId !== employeeId || !LIVE_STATUSES.has(a.status)) continue;
+    const shift = state.shiftDemands?.find((s) => s.id === a.shiftId);
+    if (!shift || shift.status === "cancelled") continue;
+    if (weekMondayParam(a.startsAt, timeZone) !== monday) continue;
+    total += breakTotals(a.plannedBreaks ?? [], a.startsAt, a.endsAt).paidWorkMinutes;
+  }
+  return total;
+}
+
+/** The longest stretch of a published, future shift that still needs someone. */
+function openStretch(state: ReturnType<typeof wf>, shift: ShiftDemand, byShift?: Map<string, ShiftAssignment[]>) {
+  if (shift.status !== "published" || new Date(shift.startsAt).getTime() <= Date.now()) return null;
+  const live = (byShift ? byShift.get(shift.id) ?? [] : (state.shiftAssignments ?? []).filter((a) => a.shiftId === shift.id)).filter((a) => LIVE_STATUSES.has(a.status));
+  const { gaps } = computeCoverage(shift, live);
+  if (!gaps.length) return null;
+  return [...gaps].sort((x, y) => new Date(y.endsAt).getTime() - new Date(y.startsAt).getTime() - (new Date(x.endsAt).getTime() - new Date(x.startsAt).getTime()))[0]!;
+}
+
+/** Whether this person can pick up this stretch, and whether it needs approval. */
+async function pickupCheck(state: ReturnType<typeof wf>, employee: Employee, shift: ShiftDemand, stretch: { startsAt: string; endsAt: string }) {
+  const { freeWindows } = await import("@/lib/workforce/auto-roster");
+  const { breakTotals } = await import("@/lib/workforce/break-totals");
+  if (employee.orgId !== shift.orgId) return { ok: false as const, reason: "Not your workplace." };
+  if (employee.status !== "active" && employee.status !== "onboarding") return { ok: false as const, reason: "Your employment isn't active." };
+  if (employee.workplaceIds.length && !employee.workplaceIds.includes(shift.workplaceId)) return { ok: false as const, reason: "This shift is at another workspace." };
+  const mine = (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id && LIVE_STATUSES.has(a.status));
+  if (mine.some((a) => a.shiftId === shift.id)) return { ok: false as const, reason: "You're already on this shift." };
+  if (mine.some((a) => a.startsAt < stretch.endsAt && stretch.startsAt < a.endsAt && state.shiftDemands?.find((s) => s.id === a.shiftId)?.status !== "cancelled")) {
+    return { ok: false as const, reason: "You already work at that time." };
+  }
+  const tz = shift.timezone || "Australia/Sydney";
+  const s = zonedParts(stretch.startsAt, tz);
+  const e = zonedParts(stretch.endsAt, tz);
+  const endMin = e.date === s.date ? e.minutes : 1440;
+  const weekday = (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const)[s.weekday]!;
+  const free = freeWindows(
+    { id: employee.id, name: employee.fullName, status: employee.status, startDate: employee.startDate, endDate: employee.endDate, workplaceIds: employee.workplaceIds, availability: employee.availability, leave: employee.leave },
+    s.date,
+    weekday,
+    s.minutes,
+    endMin,
+    tz,
+  );
+  if (!(free.length === 1 && free[0]![0] === s.minutes && free[0]![1] === endMin)) return { ok: false as const, reason: "You marked yourself unavailable then." };
+  const planned = await personBreakPlan(
+    state.organisations.find((o) => o.id === shift.orgId)!,
+    shift.workplaceId,
+    employee,
+    stretch.startsAt,
+    stretch.endsAt,
+    tz,
+  );
+  const paid = breakTotals(planned.plannedBreaks, stretch.startsAt, stretch.endsAt).paidWorkMinutes;
+  const before = await weekPaidMinutes(state, employee.id, stretch.startsAt, tz);
+  const after = before + paid;
+  if (employee.maxWeeklyHours != null && after > employee.maxWeeklyHours * 60) {
+    return { ok: false as const, reason: `This would take you past your ${employee.maxWeeklyHours}h weekly maximum.` };
+  }
+  return { ok: true as const, planned, paid, weekAfter: after, needsApproval: after > WEEKLY_APPROVAL_HOURS * 60 };
+}
+
+/** Tell everyone who could take an open shift that it's available. */
+async function announceOpenShift(state: ReturnType<typeof wf>, shift: ShiftDemand, exceptEmployeeId?: string) {
+  const stretch = openStretch(state, shift);
+  if (!stretch) return 0;
+  const tz = shift.timezone || "Australia/Sydney";
+  let sent = 0;
+  for (const emp of state.employees ?? []) {
+    if (emp.orgId !== shift.orgId || emp.id === exceptEmployeeId) continue;
+    const check = await pickupCheck(state, emp, shift, stretch);
+    if (!check.ok) continue;
+    await emitEmployeeNotification(emp, {
+      kind: "roster",
+      title: `Shift available to pick up: ${new Date(stretch.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: tz })}`,
+      body: `${shift.workplaceLabel} · ${shift.roleTitle} · ${new Date(stretch.startsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz })}–${new Date(stretch.endsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz })}. First to pick it up gets it.`,
+      href: `/candidate/employee?employment=${emp.id}&view=pickup`,
+      section: "my_job",
+      actionRequired: false,
+      sourceKey: `roster:pickup:${shift.id}`,
+      idempotencyKey: recipientIdempotencyKey(`roster.pickup_open:${shift.id}@r${shift.revision}:${stretch.startsAt}`, emp.userId ?? emp.id),
+    });
+    sent++;
+  }
+  return sent;
+}
+
+/** Staff: cancel a published shift you can't work, up to 24 hours before it starts. It opens for pick up. */
+export async function cancelMyShift(input: { assignmentId: string; reason?: string }): Promise<ActionResult<{ notified: number }>> {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf();
+    const a = (state.shiftAssignments ?? []).find((x) => x.id === input.assignmentId);
+    if (!a) throw new UserFacingError("Shift not found.");
+    const employee = (state.employees ?? []).find((e) => e.id === a.employeeId);
+    if (!employee || !ownsEmployee(employee, session)) throw new UserFacingError("This shift is not yours.");
+    if (!LIVE_STATUSES.has(a.status)) throw new UserFacingError("This shift is already cancelled or declined.");
+    const shift = state.shiftDemands?.find((s) => s.id === a.shiftId);
+    if (!shift || shift.status !== "published") throw new UserFacingError("Only published shifts can be cancelled here.");
+    const hoursLeft = (new Date(a.startsAt).getTime() - Date.now()) / 3_600_000;
+    if (hoursLeft < CANCEL_CUTOFF_HOURS) {
+      throw new UserFacingError(`Shifts can only be cancelled up to ${CANCEL_CUTOFF_HOURS} hours before they start. Please contact your manager.`);
+    }
+    const reason = String(input.reason ?? "").trim().slice(0, 200);
+    a.status = "withdrawn";
+    a.version++;
+    a.updatedAt = now();
+    shift.revision++;
+    shift.updatedAt = now();
+    for (const t of state.timesheets ?? []) {
+      if (t.assignmentId !== a.id || t.source !== "roster" || t.consumedByPayRunId || t.reservedByPayRunId || t.status === "returned") continue;
+      t.status = "returned";
+      t.returnReason = "Shift cancelled by the employee";
+      t.updatedAt = now();
+      t.version++;
+    }
+    workforceAudit(a.orgId, session.user.id, "roster.shift_cancelled_by_employee", a.id, `${a.startsAt}–${a.endsAt}${reason ? ` · ${reason}` : ""}`);
+    const tz = shift.timezone || "Australia/Sydney";
+    notifyOrgMembers(
+      a.orgId,
+      {
+        kind: "shift",
+        section: "workplace",
+        title: `${employee.fullName} can't work a shift`,
+        body: `${shift.roleTitle} · ${new Date(a.startsAt).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz })}${reason ? ` · "${reason}"` : ""}. It's now open for staff to pick up.`,
+        href: employerScheduleHref({ shiftId: shift.id, week: weekMondayParam(shift.startsAt, tz) }),
+        actionRequired: false,
+      },
+      { exceptUserId: session.user.id },
+    );
+    const notified = await announceOpenShift(state, shift, employee.id);
+    commit();
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/roster");
+    return { notified };
+  });
+}
+
+export interface PickupShiftItem {
+  shiftId: string;
+  employmentId: string;
+  orgName: string;
+  workplaceLabel: string;
+  roleTitle: string;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  paidMinutes: number;
+  /** Paid hours this week if picked up. */
+  weekPaidMinutesAfter: number;
+  needsApproval: boolean;
+}
+
+/** Staff: open shifts you could pick up. */
+export async function listPickupShifts(): Promise<ActionResult<{ shifts: PickupShiftItem[]; approvalHours: number }>> {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf();
+    const mine = (state.employees ?? []).filter((e) => ownsEmployee(e, session) && (e.status === "active" || e.status === "onboarding"));
+    const out: PickupShiftItem[] = [];
+    const byShift = new Map<string, ShiftAssignment[]>();
+    for (const a of state.shiftAssignments ?? []) byShift.set(a.shiftId, [...(byShift.get(a.shiftId) ?? []), a]);
+    const nowMs = Date.now();
+    for (const emp of mine) {
+      const org = state.organisations.find((o) => o.id === emp.orgId);
+      for (const shift of state.shiftDemands ?? []) {
+        if (shift.orgId !== emp.orgId || shift.status !== "published" || new Date(shift.startsAt).getTime() <= nowMs) continue;
+        const stretch = openStretch(state, shift, byShift);
+        if (!stretch) continue;
+        const check = await pickupCheck(state, emp, shift, stretch);
+        if (!check.ok) continue;
+        out.push({
+          shiftId: shift.id,
+          employmentId: emp.id,
+          orgName: org?.name ?? "Employer",
+          workplaceLabel: shift.workplaceLabel,
+          roleTitle: shift.roleTitle,
+          startsAt: stretch.startsAt,
+          endsAt: stretch.endsAt,
+          timezone: shift.timezone,
+          paidMinutes: check.paid,
+          weekPaidMinutesAfter: check.weekAfter,
+          needsApproval: check.needsApproval,
+        });
+      }
+    }
+    out.sort((x, y) => x.startsAt.localeCompare(y.startsAt));
+    return { shifts: out, approvalHours: WEEKLY_APPROVAL_HOURS };
+  });
+}
+
+/** Staff: pick up an open shift. Over 38 hours that week, it waits for the employer's approval. */
+export async function pickUpShift(input: { shiftId: string; employmentId?: string }): Promise<ActionResult<{ status: "confirmed" | "accepted"; needsApproval: boolean }>> {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf();
+    const shift = state.shiftDemands?.find((s) => s.id === input.shiftId);
+    if (!shift) throw new UserFacingError("Shift not found.");
+    const employee = (state.employees ?? []).find(
+      (e) => e.orgId === shift.orgId && ownsEmployee(e, session) && (!input.employmentId || e.id === input.employmentId) && e.status !== "ended" && e.status !== "inactive",
+    );
+    if (!employee) throw new UserFacingError("This shift isn't at your workplace.");
+    const stretch = openStretch(state, shift);
+    if (!stretch) throw new UserFacingError("Someone already picked up this shift.");
+    const check = await pickupCheck(state, employee, shift, stretch);
+    if (!check.ok) throw new UserFacingError(check.reason);
+    const status = check.needsApproval ? "accepted" : "confirmed";
+    const assignment: ShiftAssignment = {
+      id: newId("asn"),
+      orgId: shift.orgId,
+      shiftId: shift.id,
+      employeeId: employee.id,
+      startsAt: stretch.startsAt,
+      endsAt: stretch.endsAt,
+      status,
+      version: 1,
+      ...check.planned,
+      createdAt: now(),
+      updatedAt: now(),
+    };
+    state.shiftAssignments!.unshift(assignment);
+    shift.revision++;
+    shift.updatedAt = now();
+    if (status === "confirmed") syncTimesheetFromConfirmedAssignment(state, assignment, shift, session.user.id);
+    workforceAudit(shift.orgId, session.user.id, check.needsApproval ? "roster.pickup_needs_approval" : "roster.shift_picked_up", shift.id, `${employee.fullName} ${stretch.startsAt}–${stretch.endsAt}`);
+    const tz = shift.timezone || "Australia/Sydney";
+    const hours = (check.weekAfter / 60).toFixed(1).replace(/\.0$/, "");
+    notifyOrgMembers(
+      shift.orgId,
+      {
+        kind: "shift",
+        section: "workplace",
+        title: check.needsApproval ? `Approve extra hours: ${employee.fullName} (${hours}h this week)` : `${employee.fullName} picked up a shift`,
+        body: `${shift.roleTitle} · ${new Date(stretch.startsAt).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz })}${
+          check.needsApproval ? `. This takes them over ${WEEKLY_APPROVAL_HOURS} hours this week, so it needs your approval.` : "."
+        }`,
+        href: employerScheduleHref({ shiftId: shift.id, assignmentId: assignment.id, week: weekMondayParam(shift.startsAt, tz) }),
+        actionRequired: check.needsApproval,
+      },
+      { exceptUserId: session.user.id },
+    );
+    commit();
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/roster");
+    return { status, needsApproval: check.needsApproval };
+  });
+}
+
+/** Employer: decline a shift someone accepted or picked up (e.g. extra hours you don't approve). It reopens for pick up. */
+export async function declineAcceptedAssignment(input: { assignmentId: string; expectedVersion: number }): Promise<ActionResult<{ notified: number }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("roster:edit");
+    const state = wf();
+    const a = (state.shiftAssignments ?? []).find((x) => x.id === input.assignmentId && x.orgId === ctx.org.id);
+    if (!a) throw new UserFacingError("Assignment not found in this organisation.");
+    if (a.version !== input.expectedVersion) throw new UserFacingError("This changed since you looked. Reload and try again.");
+    if (a.status !== "accepted") throw new UserFacingError("Only shifts waiting for your approval can be declined here.");
+    const shift = findShift(ctx.org.id, a.shiftId);
+    const employee = findEmployee(ctx.org.id, a.employeeId);
+    a.status = "withdrawn";
+    a.version++;
+    a.updatedAt = now();
+    if (shift) {
+      shift.revision++;
+      shift.updatedAt = now();
+    }
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.accepted_declined_by_employer", a.id, `${employee?.fullName ?? a.employeeId}`);
+    if (employee) {
+      notifyEmployee(employee, {
+        kind: "shift",
+        title: "Shift not approved",
+        body: `${shift?.roleTitle ?? "Shift"} · ${a.startsAt.slice(0, 16).replace("T", " ")} — your manager didn't approve this shift.`,
+        href: employeeScheduleHref({ employment: employee.id }),
+        section: "my_job",
+      });
+    }
+    const notified = shift ? await announceOpenShift(state, shift, a.employeeId) : 0;
+    commit();
+    revalidatePath("/employer/roster");
+    revalidatePath("/candidate/employee");
+    return { notified };
   });
 }
