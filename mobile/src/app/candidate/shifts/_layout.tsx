@@ -5,7 +5,7 @@ export default function ShiftsStack() {
   const options = useStackOptions();
   return (
     <Stack screenOptions={options}>
-      <Stack.Screen name="index" options={{ title: "Shifts" }} />
+      <Stack.Screen name="index" options={{ title: "Work" }} />
     </Stack>
   );
 }

@@ -111,9 +111,9 @@ function StaffingEditor({ data }: { data: StaffingPlanResponse }) {
                       {day.needs.map((n, i) => (
                         <Card key={i}>
                           <VStack gap={space.xs}>
-                            <Stepper label="From" compact value={n.start} onChange={(v) => setDay(d.key, (x) => ({ ...x, needs: x.needs.map((y, j) => (j === i ? { ...y, start: v } : y)) }))} min={day.open!} max={day.close! - 30} step={30} format={clock} />
-                            <Stepper label="To" compact value={n.end} onChange={(v) => setDay(d.key, (x) => ({ ...x, needs: x.needs.map((y, j) => (j === i ? { ...y, end: v } : y)) }))} min={day.open! + 30} max={day.close!} step={30} format={endLabel} />
-                            <Stepper label="People" compact value={n.people} onChange={(v) => setDay(d.key, (x) => ({ ...x, needs: x.needs.map((y, j) => (j === i ? { ...y, people: v } : y)) }))} min={1} max={200} step={1} />
+                            <Stepper label="From" value={n.start} onChange={(v) => setDay(d.key, (x) => ({ ...x, needs: x.needs.map((y, j) => (j === i ? { ...y, start: v } : y)) }))} min={day.open!} max={day.close! - 30} step={30} format={clock} />
+                            <Stepper label="To" value={n.end} onChange={(v) => setDay(d.key, (x) => ({ ...x, needs: x.needs.map((y, j) => (j === i ? { ...y, end: v } : y)) }))} min={day.open! + 30} max={day.close!} step={30} format={endLabel} />
+                            <Stepper label="People" value={n.people} onChange={(v) => setDay(d.key, (x) => ({ ...x, needs: x.needs.map((y, j) => (j === i ? { ...y, people: v } : y)) }))} min={1} max={200} step={1} />
                             <Button label="Remove time" size="small" variant="destructive" icon={Trash2} disabled={!canEdit} onPress={() => setDay(d.key, (x) => ({ ...x, needs: x.needs.filter((_, j) => j !== i) }))} />
                           </VStack>
                         </Card>

@@ -21,8 +21,9 @@ export default function CandidateTabs() {
         name="inbox"
         options={{ title: "Inbox", tabBarIcon: tabIcon(Inbox), tabBarBadge: waiting || undefined, tabBarAccessibilityLabel: waiting ? `Inbox, ${waiting} waiting for you` : "Inbox" }}
       />
-      <Tabs.Screen name="clock" options={{ title: "Clock", tabBarIcon: tabIcon(Clock), href: onTeam ? undefined : null }} />
-      <Tabs.Screen name="shifts" options={{ title: "Shifts", tabBarIcon: tabIcon(CalendarDays), href: onTeam ? undefined : null }} />
+      {/* Clock lives inside the Work tab; its own route stays for links and notifications. */}
+      <Tabs.Screen name="clock" options={{ title: "Clock", tabBarIcon: tabIcon(Clock), href: null }} />
+      <Tabs.Screen name="shifts" options={{ title: "Work", tabBarIcon: tabIcon(CalendarDays), href: onTeam ? undefined : null }} />
       <Tabs.Screen name="availability" options={{ title: "Availability", tabBarIcon: tabIcon(CalendarClock) }} />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: tabIcon(UserRound) }} />
     </Tabs>

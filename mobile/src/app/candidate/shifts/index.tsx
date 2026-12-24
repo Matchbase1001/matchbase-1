@@ -3,6 +3,8 @@ import { CalendarDays, CalendarX2, Check, Trash2, X } from "lucide-react-native"
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { api, errorMessage } from "@/api/client";
+import { useClockStatus } from "@/api/clock";
+import { ClockContent } from "@/app/candidate/clock";
 import {
   clock,
   dateLabel,
@@ -19,25 +21,27 @@ import {
 import { Badge, Banner, Button, Card, Chip, ChipBar, ErrorState, HStack, Screen, SegmentedControl, Section, SkeletonList, Stepper, SwitchRow, Text, TextField, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
 
-type Tab = "shifts" | "unavailable";
+type Tab = "clock" | "shifts" | "unavailable";
 
 export default function ShiftsScreen() {
-  const [tab, setTab] = useState<Tab>("shifts");
+  const [tab, setTab] = useState<Tab>("clock");
   const shifts = useMyShifts();
   const unavailable = useUnavailable();
+  const clockStatus = useClockStatus();
   return (
-    <Screen onRefresh={() => Promise.all([shifts.refetch(), unavailable.refetch()])}>
+    <Screen onRefresh={() => Promise.all([shifts.refetch(), unavailable.refetch(), clockStatus.refetch()])}>
       <VStack gap={space.lg}>
         <SegmentedControl<Tab>
-          accessibilityLabel="Shifts or dates you can't work"
+          accessibilityLabel="Clock, shifts or dates you can't work"
           value={tab}
           onChange={setTab}
           segments={[
+            { value: "clock", label: "Clock" },
             { value: "shifts", label: "My shifts" },
             { value: "unavailable", label: "Can't work" },
           ]}
         />
-        {tab === "shifts" ? <ShiftList query={shifts} /> : <UnavailableList query={unavailable} />}
+        {tab === "clock" ? <ClockContent /> : tab === "shifts" ? <ShiftList query={shifts} /> : <UnavailableList query={unavailable} />}
       </VStack>
     </Screen>
   );

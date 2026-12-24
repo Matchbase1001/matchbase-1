@@ -38,37 +38,30 @@ async function currentPosition(): Promise<{ location?: { latitude: number; longi
 
 export default function ClockScreen() {
   const query = useClockStatus();
-  if (query.isPending) {
-    return (
-      <Screen>
-        <SkeletonList rows={2} />
-      </Screen>
-    );
-  }
-  if (query.isError) {
-    return (
-      <Screen>
-        <ErrorState error={query.error} onRetry={() => query.refetch()} />
-      </Screen>
-    );
-  }
-  const list = query.data.employments;
   return (
     <Screen onRefresh={() => query.refetch()}>
-      {list.length === 0 ? (
-        <Banner
-          icon={Clock}
-          title="You're not on a team yet"
-          body="When an employer adds you with this email, your clock appears here. Pull down to check again."
-        />
-      ) : (
-        <VStack gap={space.lg}>
-          {list.map((e) => (
-            <EmploymentClock key={e.employmentId} employment={e} />
-          ))}
-        </VStack>
-      )}
+      <ClockContent />
     </Screen>
+  );
+}
+
+/** Clock in and out for each workplace. Shared by the Clock screen and the Work tab. */
+export function ClockContent() {
+  const query = useClockStatus();
+  if (query.isPending) return <SkeletonList rows={2} />;
+  if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  const list = query.data.employments;
+  if (list.length === 0) {
+    return (
+      <Banner icon={Clock} title="You're not on a team yet" body="When an employer adds you with this email, your clock appears here. Pull down to check again." />
+    );
+  }
+  return (
+    <VStack gap={space.lg}>
+      {list.map((e) => (
+        <EmploymentClock key={e.employmentId} employment={e} />
+      ))}
+    </VStack>
   );
 }
 
