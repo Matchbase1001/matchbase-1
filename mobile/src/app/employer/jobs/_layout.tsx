@@ -7,6 +7,7 @@ export default function JobsStack() {
   return (
     <Stack screenOptions={options}>
       <Stack.Screen name="index" options={{ title: "Jobs" }} />
+      <Stack.Screen name="new" options={{ ...detailOptions, title: "New job" }} />
       <Stack.Screen name="[jobId]/index" options={{ ...detailOptions, title: "Job" }} />
       <Stack.Screen name="[jobId]/applications" options={{ ...detailOptions, title: "Applications" }} />
       <Stack.Screen name="application/[id]/index" options={{ ...detailOptions, title: "Candidate" }} />

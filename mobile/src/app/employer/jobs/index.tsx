@@ -1,14 +1,13 @@
 import type { EmployerJobSummary } from "@contracts";
 import { router, Stack } from "expo-router";
-import { Briefcase } from "lucide-react-native";
+import { Briefcase, Plus } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { useEmployerJobs } from "@/api/queries";
-import { Badge, Chip, ChipBar, EmptyState, ErrorState, HStack, SkeletonList, Text, useRefresh } from "@/components/ui";
+import { Badge, Button, Chip, ChipBar, EmptyState, ErrorState, HStack, SkeletonList, Text, useRefresh } from "@/components/ui";
 import { pluralise } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { useDebounced } from "@/lib/hooks";
-import { openWeb } from "@/lib/web";
 import { radius, space, useTheme } from "@/theme";
 
 type Status = EmployerJobSummary["status"] | "all";
@@ -36,11 +35,14 @@ export default function Jobs() {
         keyExtractor={(j) => j.id}
         refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} tintColor={colors.muted} />}
         ListHeaderComponent={
+          <View style={{ gap: space.md }}>
+          <Button label="New job" icon={Plus} variant="secondary" onPress={() => router.push("/employer/jobs/new")} />
           <ChipBar>
             {(["open", "paused", "draft", "closed", "all"] as Status[]).map((s) => (
               <Chip key={s} label={s === "all" ? "All" : STATUS_LABEL[s]} selected={status === s} onPress={() => setStatus(s)} />
             ))}
           </ChipBar>
+          </View>
         }
         renderItem={({ item }) => <JobRow job={item} />}
         ListEmptyComponent={
@@ -49,7 +51,7 @@ export default function Jobs() {
           ) : query.isError ? (
             <ErrorState error={query.error} onRetry={() => query.refetch()} />
           ) : (
-            <EmptyState icon={Briefcase} title="No jobs here" body="Jobs are created and edited on the web dashboard." actionLabel="Open web dashboard" onAction={() => openWeb("/employer/jobs")} />
+            <EmptyState icon={Briefcase} title="No jobs here" body="Create a job here, or on the website for detailed requirements and questions." actionLabel="Create a job" onAction={() => router.push("/employer/jobs/new")} />
           )
         }
       />
