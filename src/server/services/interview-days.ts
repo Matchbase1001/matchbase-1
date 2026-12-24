@@ -2,6 +2,7 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { env } from "@/config/env";
 import type { InterviewDay } from "@/lib/interviews/booking";
+import { DEFAULT_AUTOPILOT, type AutopilotSettings } from "@/lib/interviews/autopilot";
 import { dataMode } from "@/server/db";
 import { commit, db } from "@/server/demo/store";
 import { serviceClient } from "@/server/supabase/clients";
@@ -88,4 +89,33 @@ export async function orgNameForBooking(orgId: string): Promise<string> {
   if (dataMode() === "demo") return db().organisations.find((o) => o.id === orgId)?.name ?? "Employer";
   const { data } = await serviceClient().from("organisations").select("name").eq("id", orgId).maybeSingle();
   return data?.name ? String(data.name) : "Employer";
+}
+
+// Autopilot settings --------------------------------------------------------
+
+
+export async function loadAutopilot(orgId: string, jobId: string): Promise<AutopilotSettings> {
+  if (dataMode() === "demo") return { ...DEFAULT_AUTOPILOT, ...((db() as { autopilot?: Record<string, AutopilotSettings> }).autopilot?.[jobId] ?? {}) };
+  const { data } = await serviceClient().from("job_autopilot").select("data").eq("org_id", orgId).eq("job_id", jobId).maybeSingle();
+  return { ...DEFAULT_AUTOPILOT, ...((data?.data as Partial<AutopilotSettings>) ?? {}) };
+}
+
+export async function saveAutopilot(orgId: string, jobId: string, s: AutopilotSettings): Promise<void> {
+  if (dataMode() === "demo") {
+    const st = db() as { autopilot?: Record<string, AutopilotSettings> };
+    st.autopilot = { ...(st.autopilot ?? {}), [jobId]: s };
+    commit();
+    return;
+  }
+  const { error } = await serviceClient().from("job_autopilot").upsert({ job_id: jobId, org_id: orgId, data: s, updated_at: new Date().toISOString() }, { onConflict: "job_id" });
+  if (error) throw new Error(`Couldn't save Autopilot: ${error.message}`);
+}
+
+/** Seats left across a job's interview days from now on (read with server access). */
+export async function freeSeats(orgId: string, jobId: string, booked: Map<string, number>): Promise<number> {
+  const { slotsOf } = await import("@/lib/interviews/booking");
+  const soon = Date.now() + 60 * 60_000;
+  let free = 0;
+  for (const d of await listInterviewDays(orgId, jobId)) for (const s of slotsOf(d)) if (Date.parse(s.startsAt) > soon) free += Math.max(0, d.capacity - (booked.get(s.startsAt) ?? 0));
+  return free;
 }

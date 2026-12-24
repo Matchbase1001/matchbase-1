@@ -14,10 +14,11 @@ import { ApplicationError, jobOpenForApplications, submitApplication } from "@/s
 import { answerClarification, declineClarification } from "@/server/services/clarifications";
 import { copyStoredDocument, storeDocument, UploadError } from "@/server/services/storage";
 import { newId } from "@/server/util/ids";
+import { instantShortlist } from "@/server/services/autopilot-instant";
 import { rateLimit } from "@/server/util/rate-limit";
 import { run, UserFacingError, type ActionResult } from "./result";
 
-export type ApplyResult = ActionResult<{ applicationId: string; statusUrl?: string; questionsAsked: number }> & { fieldErrors?: Record<string, string> };
+export type ApplyResult = ActionResult<{ applicationId: string; statusUrl?: string; questionsAsked: number; bookingPath?: string }> & { fieldErrors?: Record<string, string> };
 
 function parseAnswers(raw: FormDataEntryValue | null): Record<string, unknown> {
   if (typeof raw !== "string" || raw.length > 200_000) throw new UserFacingError("The form couldn't be read. Please try again.");
@@ -140,7 +141,8 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
     if (dataMode() === "demo" && candidate.userId) await syncBetaReminders(candidate.userId, candidate);
     if (dataMode() === "demo") commit();
     revalidatePath("/candidate", "layout");
-    return { applicationId: result.application.id, questionsAsked: result.clarifications.length };
+    const bookingPath = (await instantShortlist(job, result.application)) ?? undefined;
+    return { applicationId: result.application.id, questionsAsked: result.clarifications.length, bookingPath };
   });
 }
 

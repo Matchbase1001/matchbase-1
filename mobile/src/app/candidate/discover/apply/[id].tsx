@@ -1,3 +1,5 @@
+import { Alert } from "react-native";
+import { openWeb } from "@/lib/web";
 import type { ApplyResponse } from "@contracts";
 import type { AnswerValue } from "@domain/types";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -33,8 +35,16 @@ export default function Apply() {
       return api.post<ApplyResponse>(`/candidate/jobs/${encodeURIComponent(id)}/apply`, { answers: visible });
     },
     onSuccess: async (res) => {
-      toast.success(res.questionsAsked ? `Application sent. ${pluralise(res.questionsAsked, "follow-up question")} may arrive in your Inbox.` : "Application sent.");
       await queryClient.invalidateQueries({ queryKey: keys.candidate.all });
+      if (res.bookingPath) {
+        const path = res.bookingPath;
+        Alert.alert("You're shortlisted!", "You meet everything this employer is looking for. Pick an interview time now while places are free.", [
+          { text: "Later", style: "cancel", onPress: () => router.back() },
+          { text: "Book my interview", onPress: () => void openWeb(path).finally(() => router.back()) },
+        ]);
+        return;
+      }
+      toast.success(res.questionsAsked ? `Application sent. ${pluralise(res.questionsAsked, "follow-up question")} may arrive in your Inbox.` : "Application sent.");
       router.back();
     },
     onError: (err) => {

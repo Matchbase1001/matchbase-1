@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AutopilotCard } from "@/components/interviews/autopilot-card";
 import { InterviewDaysPanel } from "@/components/interviews/interview-days-panel";
 import Link from "next/link";
 import QRCode from "qrcode";
@@ -293,6 +294,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
         closesIn={progress.closesIn}
       />
 
+      <AutopilotCard jobId={job.id} canManage={ctx.can("interviews:manage")} />
       <InterviewDaysPanel jobId={job.id} canManage={ctx.can("interviews:manage")} />
 
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">

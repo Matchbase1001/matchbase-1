@@ -16,7 +16,7 @@ import { HumanCheck } from "./human-check";
 /** Must stay under the host's 4.5 MB request limit, with room for the rest of the form. */
 const MAX_RESUME_BYTES = 4 * 1024 * 1024;
 
-type Done = { statusUrl?: string; questionsAsked: number };
+type Done = { statusUrl?: string; questionsAsked: number; bookingPath?: string };
 
 function blankAnswer(value: AnswerValue | undefined) {
   return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
@@ -101,7 +101,7 @@ export function HostedApplyForm({
       setErrors({});
       setFormError(null);
       onSuccess?.();
-      setDone({ statusUrl: res.data?.statusUrl, questionsAsked: res.data?.questionsAsked ?? 0 });
+      setDone({ statusUrl: res.data?.statusUrl, questionsAsked: res.data?.questionsAsked ?? 0, bookingPath: res.data?.bookingPath });
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
   };
@@ -141,6 +141,15 @@ export function HostedApplyForm({
           {orgName} has received your application. A person at {orgName} reviews applications; nothing is decided automatically.
           {done.questionsAsked ? ` They have ${done.questionsAsked === 1 ? "one quick question" : `${done.questionsAsked} quick questions`} to complete your application.` : ""}
         </p>
+        {done.bookingPath ? (
+          <div className="space-y-2 rounded-lg border border-primary/30 bg-primary-soft p-4">
+            <p className="font-semibold">You&apos;re shortlisted for an interview</p>
+            <p className="text-sm">You meet everything {orgName} is looking for. Pick an interview time now while places are free.</p>
+            <Button asChild>
+              <Link href={done.bookingPath}>Book my interview</Link>
+            </Button>
+          </div>
+        ) : null}
         {done.statusUrl ? (
           <div className="space-y-2 rounded-lg border border-border bg-surface p-4">
             <p className="text-sm font-medium">Your private status link</p>

@@ -259,6 +259,8 @@ export interface ApplyRequest {
 export interface ApplyResponse {
   applicationId: string;
   questionsAsked: number;
+  /** Set when Autopilot shortlisted them: their private interview-booking page. */
+  bookingPath?: string;
 }
 
 export interface CandidateDashboard {
