@@ -130,6 +130,11 @@ function ChipCard({
   const body = (
     <>
       <span className="font-medium text-foreground">{chip.timeLabel}</span>
+      <span className="block tabular-nums text-muted-foreground" data-testid="chip-paid-hours">
+        {chip.paidLabel}
+        {chip.unpaidBreakMinutes ? ` · ${chip.unpaidBreakMinutes}m unpaid` : ""}
+        {chip.paidBreakMinutes ? ` · ${chip.paidBreakMinutes}m paid break` : ""}
+      </span>
       <span className="mt-0.5 block truncate text-muted-foreground">
         {chip.roleAbbrev}
         {chip.siteAbbrev ? ` · ${chip.siteAbbrev}` : ""}

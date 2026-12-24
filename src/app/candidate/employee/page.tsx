@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { breakTotals, formatBreakTotals } from "@/lib/workforce/break-totals";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { ArrowLeft, ArrowRight, Banknote, CalendarClock, ClipboardList, Clock, MapPin, MessageSquare, Settings, UserRound } from "lucide-react";
@@ -837,13 +838,7 @@ export default async function CandidateEmployeePage({
                     const d = demandById.get(a.shiftId);
                     const ownBreaks = a.plannedBreaks?.length ? a.plannedBreaks : [];
                     const breakText = ownBreaks.length
-                      ? ownBreaks
-                          .map((b) => {
-                            const minutes = Math.max(0, Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000));
-                            const kind = b.kind === "meal" ? "meal" : b.kind === "rest" ? "rest" : "break";
-                            return `${minutes} min ${b.paid ? "paid" : "unpaid"} ${kind}`;
-                          })
-                          .join(" + ")
+                      ? formatBreakTotals(breakTotals(ownBreaks, a.startsAt, a.endsAt))
                       : a.breakPlanNote
                         ? a.breakPlanNote
                         : "";

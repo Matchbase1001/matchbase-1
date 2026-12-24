@@ -1,7 +1,8 @@
+import { breakTotals, hoursLabel } from "@/lib/workforce/break-totals";
 import { formatEmploymentTypes } from "@/lib/domain/labels";
 import type { WeeklyAvailability } from "@/lib/domain/types";
 import type { AssignmentStatus, Employee, ShiftAssignment, ShiftDemand, ShiftStatus } from "@/lib/domain/workforce";
-import { addDaysToDate, intervalMs, zonedParts } from "@/lib/workforce/intervals";
+import { addDaysToDate, zonedParts } from "@/lib/workforce/intervals";
 import { rateOnDate, type RateCatalogueEntry } from "@/lib/workforce/pay-rate";
 
 export type ScheduleChipStatus = AssignmentStatus | ShiftStatus | "unfilled";
@@ -22,6 +23,11 @@ export type ScheduleChip = {
   hasGap: boolean;
   startsAt: string;
   endsAt: string;
+  /** Paid hours for this stretch: span less unpaid breaks. */
+  paidLabel: string;
+  /** Planned unpaid and paid break minutes. */
+  unpaidBreakMinutes: number;
+  paidBreakMinutes: number;
 };
 
 export type ScheduleEmployeeRow = {
@@ -75,6 +81,7 @@ function toChip(opts: {
   const { shift, day, assignment, hasGap } = opts;
   const startsAt = assignment?.startsAt ?? shift.startsAt;
   const endsAt = assignment?.endsAt ?? shift.endsAt;
+  const totals = breakTotals(assignment ? assignment.plannedBreaks ?? [] : shift.breaks ?? [], startsAt, endsAt);
   return {
     shiftId: shift.id,
     assignmentId: assignment?.id,
@@ -90,6 +97,9 @@ function toChip(opts: {
     hasGap,
     startsAt,
     endsAt,
+    paidLabel: `${hoursLabel(totals.paidWorkMinutes)} paid`,
+    unpaidBreakMinutes: totals.unpaidBreakMinutes,
+    paidBreakMinutes: totals.paidBreakMinutes,
   };
 }
 
@@ -220,7 +230,7 @@ export function buildScheduleWeekModel(input: {
     if (day < input.weekMonday || day > weekEnd) continue;
     // Estimate from proposed/accepted/confirmed — still contingent until confirmed for gaps,
     // but useful for planned labor display. Don't invent rates.
-    const minutes = Math.round(intervalMs({ startsAt: a.startsAt, endsAt: a.endsAt }) / 60_000);
+    const minutes = breakTotals(a.plannedBreaks ?? [], a.startsAt, a.endsAt).paidWorkMinutes;
     const employee = employeeById.get(a.employeeId);
     const dated = employee
       ? rateOnDate({

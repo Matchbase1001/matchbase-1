@@ -1,5 +1,6 @@
 "use client";
 
+import { breakTotals, formatBreakTotals } from "@/lib/workforce/break-totals";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -132,20 +133,11 @@ export function ScheduleShiftDrawer({
 
             {shift.breaks.length || shift.breakPlanNote ? (
               <div>
-                <p className="mb-1 text-sm font-semibold">Planned breaks</p>
-                {shift.breakPlanNote ? <p className="mb-1 text-sm text-muted-foreground">{shift.breakPlanNote}</p> : null}
-                {shift.breaks.length ? (
-                  <ul className="space-y-1 text-sm text-muted-foreground">
-                    {shift.breaks.map((b, i) => (
-                      <li key={`${b.startsAt}-${i}`}>
-                        {fmt(b.startsAt, shift.timezone)} – {fmt(b.endsAt, shift.timezone)}
-                        {b.kind === "meal" ? " · meal" : b.kind === "rest" ? " · rest" : ""}
-                        {b.paid ? " · paid" : " · unpaid"}
-                        {" · planned, not recorded as taken"}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                <p className="mb-1 text-sm font-semibold">Breaks</p>
+                <p className="text-sm tabular-nums" data-testid="shift-break-totals">
+                  {formatBreakTotals(breakTotals(shift.breaks, shift.startsAt, shift.endsAt))}
+                </p>
+                {shift.breakPlanNote ? <p className="mt-1 text-xs text-muted-foreground">{shift.breakPlanNote}</p> : null}
               </div>
             ) : null}
 
@@ -178,11 +170,8 @@ export function ScheduleShiftDrawer({
                         </Link>
                       ) : null}
                       {a.plannedBreaks?.length ? (
-                        <span className="basis-full text-muted-foreground">
-                          {a.plannedBreaks
-                            .map((b) => `${Math.round((new Date(b.endsAt).getTime() - new Date(b.startsAt).getTime()) / 60_000)} min ${b.paid ? "paid" : "unpaid"} ${b.kind === "meal" ? "meal" : "rest"}`)
-                            .join(" + ")}
-                          {" · planned, not recorded as taken"}
+                        <span className="basis-full tabular-nums text-muted-foreground">
+                          {formatBreakTotals(breakTotals(a.plannedBreaks, a.startsAt, a.endsAt))}
                         </span>
                       ) : a.breakPlanNote ? (
                         <span className="basis-full text-muted-foreground">{a.breakPlanNote}</span>

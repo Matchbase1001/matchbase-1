@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form-controls";
 import { breakConfirmationOnDate, type BreakPlanningChange, type BreakPlanningConfirmation } from "@/lib/workforce/break-planning-view";
 import { planAwardBreaks } from "@/lib/workforce/award-breaks";
+import { hoursLabel } from "@/lib/workforce/break-totals";
 import { workplaceIndustryById } from "@/lib/workforce/industry-awards";
 import { Switch } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -182,7 +183,7 @@ export function CreateShiftSheet({
       workplaceIndustry: industry,
       unpaidMealMinutes: breakRules?.unpaidMealMinutes,
     });
-    return { plan, startMinutes, industry, multiple: assignees.length > 1, shiftMinutes: endMinutes - startMinutes };
+    return { plan, industry, multiple: assignees.length > 1, shiftMinutes: endMinutes - startMinutes };
   }, [allDay, arrangementChanges, assignees, breakRules, date, employeeId, from, instrumentConfirmation, teamMembers, to]);
   const repeatWeek = useMemo(() => (date ? weekDates(date) : []), [date]);
   const repeatDays = repeatWeek.filter((day) => selectedDates.includes(day));
@@ -786,32 +787,15 @@ function groupLabel(group: DraftPersonGroup) {
   return PERSON_GROUPS.find((item) => item.id === group)?.label ?? "Not confirmed";
 }
 
-function clockLabel(totalMinutes: number) {
-  const m = ((totalMinutes % 1440) + 1440) % 1440;
-  const h = Math.floor(m / 60);
-  const mm = m % 60;
-  const suffix = h < 12 ? "am" : "pm";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(mm).padStart(2, "0")}${suffix}`;
-}
-
-function hoursLabel(minutes: number) {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
-}
-
 /** Live break plan for the hours entered, from the workplace's industry award. */
 function BreakPreview({
   plan,
-  startMinutes,
   industry,
   multiple,
   shiftMinutes,
 }: {
   shiftMinutes: number;
   plan: ReturnType<typeof planAwardBreaks>;
-  startMinutes: number;
   industry: ReturnType<typeof workplaceIndustryById>;
   multiple: boolean;
 }) {
@@ -838,30 +822,23 @@ function BreakPreview({
   return (
     <div className="rounded-md border border-border bg-surface-subtle p-3 text-sm" data-testid="break-preview">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="font-medium text-foreground">Breaks · added automatically</p>
+        <p className="font-medium text-foreground">Breaks each day · added automatically</p>
         <p className="text-xs text-muted-foreground">{plan.awardLabel}</p>
       </div>
-      {plan.breaks.length ? (
-        <ul className="mt-2 space-y-1">
-          {plan.breaks.map((b) => (
-            <li key={`${b.kind}-${b.startOffsetMinutes}`} className="flex flex-wrap gap-x-2 tabular-nums">
-              <span className="w-36 shrink-0">
-                {clockLabel(startMinutes + b.startOffsetMinutes)} – {clockLabel(startMinutes + b.startOffsetMinutes + b.durationMinutes)}
-              </span>
-              <span>
-                {b.durationMinutes} min {b.kind === "meal" ? "meal break" : "rest break"} ·{" "}
-                <span className={b.paid ? "text-foreground" : "font-medium text-foreground"}>{b.paid ? "paid" : "unpaid"}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-1 text-muted-foreground">No break needed for a shift this short.</p>
-      )}
-      <p className="mt-2 text-muted-foreground">
-        Paid hours: <span className="font-semibold tabular-nums text-foreground">{hoursLabel(shiftMinutes - plan.unpaidMinutes)}</span>
-        {plan.unpaidMinutes ? ` (${plan.unpaidMinutes} min unpaid meal taken out)` : ""}
-      </p>
+      <dl className="mt-2 grid grid-cols-3 gap-2 tabular-nums">
+        <div className="rounded-md bg-surface px-2 py-1.5">
+          <dt className="text-xs text-muted-foreground">Unpaid break</dt>
+          <dd className="font-semibold text-foreground">{plan.unpaidMinutes} min</dd>
+        </div>
+        <div className="rounded-md bg-surface px-2 py-1.5">
+          <dt className="text-xs text-muted-foreground">Paid break</dt>
+          <dd className="font-semibold text-foreground">{plan.paidMinutes} min</dd>
+        </div>
+        <div className="rounded-md bg-surface px-2 py-1.5">
+          <dt className="text-xs text-muted-foreground">Paid hours</dt>
+          <dd className="font-semibold text-foreground">{hoursLabel(shiftMinutes - plan.unpaidMinutes)}</dd>
+        </div>
+      </dl>
       {multiple ? (
         <p className="mt-2 text-xs text-muted-foreground">Anyone with their own confirmed award arrangement gets their own plan when the shift is saved.</p>
       ) : null}
