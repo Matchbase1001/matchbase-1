@@ -13,6 +13,24 @@ import { IssueOfferForm, OfferEmployerActions } from "@/components/workforce/act
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ScreeningBriefCard } from "@/components/matching/screening-brief-card";
+import { screeningBrief } from "@/lib/matching/screening-brief";
+import { integrations } from "@/config/env";
+import { loadOrgWorkforce } from "@/server/queries/workplace";
+import { reliabilityFor } from "@/lib/workforce/reliability";
+
+/** Has this applicant worked here before? Their reliability on past shifts. */
+async function returningStaff(orgId: string, candidateId: string): Promise<string | null> {
+  try {
+    const w = await loadOrgWorkforce(orgId);
+    const e = w.employees.find((x) => x.candidateId === candidateId);
+    if (!e) return null;
+    const r = reliabilityFor({ employeeId: e.id, assignments: w.shiftAssignments, attendance: w.attendanceEvents, timesheets: w.timesheets });
+    return `Worked here before${e.status === "ended" ? " (finished)" : ""} · reliability ${r.label}`;
+  } catch {
+    return null;
+  }
+}
 import { PageHeader } from "@/components/ui/misc";
 import { InviteToCompany } from "@/components/employer/invite-to-company";
 import { effectiveInvitationStatus, existingInvitationFor } from "@/server/services/employment-invitations";
@@ -137,6 +155,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
 
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="space-y-6">
+          <ScreeningBriefCard applicationId={app.id} brief={screeningBrief(match)} aiAvailable={integrations.ai} returning={await returningStaff(ctx.org.id, cand.id)} />
           <ClarificationRequester
             applicationId={app.id}
             candidateFirstName={cand.preferredName || cand.fullName.split(" ")[0]}

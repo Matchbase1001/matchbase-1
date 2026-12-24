@@ -72,6 +72,25 @@ function Detail({ a, refetch }: { a: EmployerApplicationDetail; refetch: () => P
           </Text>
         </HStack>
         <Text variant="subhead">{a.match.summary}</Text>
+        {a.match.brief ? (
+          <Card>
+            <VStack gap={space.sm}>
+              <Text variant="subhead" weight="600">
+                Screening brief
+              </Text>
+              <Text variant="footnote">{a.match.brief.why[0]}</Text>
+              <Text variant="footnote" color="muted">
+                {a.match.brief.why[1]}
+              </Text>
+              <Text variant="footnote" weight="600">
+                Ask in the interview
+              </Text>
+              {a.match.brief.questions.map((q, i) => (
+                <Text key={q} variant="footnote">{`${i + 1}. ${q}`}</Text>
+              ))}
+            </VStack>
+          </Card>
+        ) : null}
         {a.match.compromises.length ? (
           <VStack gap={2}>
             {a.match.compromises.map((c, i) => (

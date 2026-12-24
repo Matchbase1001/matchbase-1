@@ -50,7 +50,7 @@ export default function TeamsPeople() {
               <ListRow
                 key={p.id}
                 title={p.name}
-                subtitle={`${p.roleTitle} · ${p.typeLabel}${range} · ${hoursLabel(p.weekPaidMinutes)} this week${p.status === "onboarding" ? " · new starter" : ""}${p.hasLogin ? "" : " · not signed up yet"}`}
+                subtitle={`${p.roleTitle} · ${p.typeLabel}${range} · ${hoursLabel(p.weekPaidMinutes)} this week${p.status === "onboarding" ? " · new starter" : ""}${p.hasLogin ? "" : " · not signed up yet"}${p.reliability?.score != null ? ` · reliability ${p.reliability.score}` : ""}`}
                 icon={UserRound}
                 onPress={() => router.push(`/teams/people/${p.id}`)}
               />

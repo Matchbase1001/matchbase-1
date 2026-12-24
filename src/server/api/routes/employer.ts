@@ -1,4 +1,5 @@
 import "server-only";
+import { screeningBrief } from "@/lib/matching/screening-brief";
 import { z } from "zod";
 import type { EvidenceSource } from "@/lib/domain/types";
 import type {
@@ -283,6 +284,7 @@ async function applicationDetail(c: ApiContext): Promise<EmployerApplicationDeta
       preferenceScore: match.preferenceScore,
       preferenceCoverage: match.preferenceCoverage,
       summary: match.summary,
+      brief: screeningBrief(match),
       compromises: match.compromises,
       requirementsVersion: match.requirementsVersion,
       criteria: match.criteria.map((cr) => ({

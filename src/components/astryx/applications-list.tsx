@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import NextLink from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CircleAlert, CircleDashed, Columns3, Download, Flag, LayoutGrid, ListPlus, MessageSquareText, MoveRight, Rows3 } from "lucide-react";
+import { CircleAlert, CircleDashed, Columns3, Download, Flag, LayoutGrid, ListPlus, MessageSquareText, MoveRight, Rows3, CalendarPlus } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -32,6 +32,7 @@ import { SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { PipelineStage } from "@/lib/domain/types";
 import { formatDate } from "@/lib/utils";
 import { addToShortlist, bulkRequestMissingInfo, listMatchingApplicationIds, moveApplicationStage } from "@/server/actions/applications";
+import { inviteToBookInterview } from "@/server/actions/interview-booking";
 import type { ApplicationRow } from "@/server/queries/applications";
 import { MatchbaseAstryxTheme } from "./matchbase-theme";
 
@@ -225,6 +226,7 @@ function Applications(props: AstryxApplicationsProps) {
                 <HStack gap={1} vAlign="center" wrap="wrap">
                   {r.markedForReview ? <Badge variant="blue" icon={<Icon icon={Flag} size="sm" />} label="Marked for review" /> : null}
                   {r.verifiedEmployment > 0 ? <Badge variant="success" label={`${r.verifiedEmployment} employer verified`} /> : null}
+              {r.rosterFit != null && r.rosterFit >= 50 ? <Badge variant="info" label={`Roster fit ${r.rosterFit}%`} /> : null}
                 </HStack>
               ) : null}
             </VStack>
@@ -377,6 +379,15 @@ function Applications(props: AstryxApplicationsProps) {
                     icon={<Icon icon={MessageSquareText} size="sm" />}
                     isDisabled={pending}
                     onClick={() => actInBatches((ids) => bulkRequestMissingInfo(ids), () => "Clarification requests sent where information was missing")}
+                  />
+                ) : null}
+                {perms.move ? (
+                  <Button
+                    label="Invite to book interview"
+                    variant="secondary"
+                    icon={<Icon icon={CalendarPlus} size="sm" />}
+                    isDisabled={pending}
+                    onClick={() => actInBatches((ids) => inviteToBookInterview({ applicationIds: ids }), (n) => `Sent ${n.toLocaleString()} interview booking link${n === 1 ? "" : "s"}`)}
                   />
                 ) : null}
                 {selected.length >= 2 && selected.length <= 4 ? (

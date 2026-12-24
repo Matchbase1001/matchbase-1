@@ -1,4 +1,6 @@
 import "server-only";
+import { hardBlocks, rosterFit, type HardBlock } from "@/lib/matching/roster-fit";
+import type { WeeklyAvailability } from "@/lib/domain/types";
 import type { Application, ApplicationSource, Candidate, ClarificationRequest, EssentialOutcome, ImportJob, Job, PipelineStage, Shortlist } from "@/lib/domain/types";
 import { freshness } from "@/lib/domain/freshness";
 import { shareableVerification } from "@/lib/profile/passport";
@@ -19,12 +21,15 @@ export interface ApplicationFilters {
   shortlistId?: string;
   /** Full pre-interview role-fit pool for one job (not capped; paginated by pageSize). */
   pool?: "ready";
-  sort: "score" | "recent" | "name" | "missing";
+  sort: "score" | "recent" | "name" | "missing" | "roster";
   page: number;
   pageSize: number;
 }
 
 export interface ApplicationRow {
+  /** 0–100 share of the workplace's hardest-to-fill time this applicant is available for (null with no staffing plan). */
+  rosterFit?: number | null;
+  rosterLabel?: string;
   id: string;
   candidateId: string;
   candidateName: string;
@@ -70,7 +75,7 @@ export function parseApplicationFilters(sp: Record<string, string | string[] | u
     minScore: s("min") ? Math.max(0, Math.min(100, Number(s("min")) || 0)) : undefined,
     shortlistId: s("shortlist"),
     pool: s("pool") === "ready" ? "ready" : undefined,
-    sort: sort === "recent" || sort === "name" || sort === "missing" ? sort : "score",
+    sort: sort === "recent" || sort === "name" || sort === "missing" || sort === "roster" ? sort : "score",
     page: Math.max(1, Number(s("page")) || 1),
     pageSize: 50,
   };
@@ -85,6 +90,8 @@ export interface ApplicationsSource {
   clarifications: ClarificationRequest[];
   shortlists: Shortlist[];
   importJobs: ImportJob[];
+  /** Team availability per workplace, for roster fit. */
+  teamAvailability?: { workplaceIds: string[]; availability?: WeeklyAvailability | null }[];
 }
 
 /** Pass `source` (loaded with the signed-in user's access) on the live site; without it the demo store is read. */
@@ -100,6 +107,20 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters, s
   const pendingByApp = new Map<string, number>();
   for (const c of state.clarifications) if (c.status === "pending" && jobIds.has(c.jobId)) pendingByApp.set(c.applicationId, (pendingByApp.get(c.applicationId) ?? 0) + 1);
   const matchesByJob = new Map(scoped.map((j) => [j.id, source ? new Map(source.applications.filter((a) => a.jobId === j.id).map((a) => [a.id, matchApplication(j, a)])) : getJobMatches(j)]));
+  // Roster fit: the job's workplace (by name in its location, else the only/first plan) and that team's availability.
+  const plans = ctx.org.settings?.staffingPlans ?? {};
+  const places = ctx.org.workplaces ?? [];
+  const team = source ? (source.teamAvailability ?? []) : ((db() as { employees?: { orgId: string; status: string; workplaceIds: string[]; availability?: WeeklyAvailability | null }[] }).employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status === "active");
+  const blockCache = new Map<string, HardBlock[]>();
+  const blocksFor = (job: Job): HardBlock[] => {
+    if (!blockCache.has(job.id)) {
+      const label = `${job.title} ${(job as { locationLabel?: string }).locationLabel ?? ""}`.toLowerCase();
+      const place = places.find((w) => plans[w.id] && label.includes(w.label.toLowerCase())) ?? places.find((w) => plans[w.id]);
+      const plan = place ? plans[place.id] : undefined;
+      blockCache.set(job.id, plan && place ? hardBlocks(plan, team.filter((e) => e.workplaceIds.includes(place.id)).map((e) => e.availability)) : []);
+    }
+    return blockCache.get(job.id)!;
+  };
   const readyRank = new Map<string, number>();
   if (f.pool === "ready") {
     for (const job of scoped) {
@@ -150,7 +171,10 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters, s
     if (restOk) facets.stage[a.stage]++;
     if (!stageOk || !restOk) continue;
     const avFact = a.facts.availability;
+    const fit = rosterFit(avFact?.value.kind === "availability" ? avFact.value.value : null, blocksFor(job));
     rows.push({
+      rosterFit: fit.fit,
+      rosterLabel: fit.label,
       id: a.id,
       candidateId: c.id,
       candidateName: c.fullName,
@@ -186,6 +210,9 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters, s
         return x.candidateName.localeCompare(y.candidateName);
       case "missing":
         return y.missingCount - x.missingCount || ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential];
+      case "roster":
+        // Must-haves first, then who covers the hardest-to-fill times, then score.
+        return ESSENTIAL_ORDER[x.essential] - ESSENTIAL_ORDER[y.essential] || (y.rosterFit ?? -1) - (x.rosterFit ?? -1) || (y.score ?? -1) - (x.score ?? -1) || x.id.localeCompare(y.id);
       default: {
         if (f.pool === "ready") return (readyRank.get(x.id) ?? 0) - (readyRank.get(y.id) ?? 0);
         // Equal scores: more complete answers first, then whoever applied first.

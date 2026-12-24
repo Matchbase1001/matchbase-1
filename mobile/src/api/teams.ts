@@ -77,6 +77,7 @@ export interface TeamsPersonRow {
   minWeeklyHours: number | null;
   maxWeeklyHours: number | null;
   weekPaidMinutes: number;
+  reliability?: { score: number | null; label: string };
   hasLogin: boolean;
 }
 
@@ -94,6 +95,7 @@ export interface TeamsPerson {
   maxWeeklyHours: number | null;
   hourlyRateCents?: number | null;
   canEditRate?: boolean;
+  reliability?: { score: number | null; label: string; shifts: number; noShows: number; late: number; lateDrops: number };
   hasLogin: boolean;
   fromApplication: boolean;
   availability: { days: Record<string, { status: string; blocks: { start: number; end: number | null }[] }> } | null;

@@ -9,6 +9,7 @@ import { router } from "expo-router";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 import { api } from "@/api/client";
+import { openWeb } from "@/lib/web";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
@@ -56,7 +57,9 @@ export function usePushNotifications(signedIn: boolean, mode: "candidate" | "emp
     if (!signedIn || !mode) return;
     const sub = Notifications.addNotificationResponseReceivedListener((r) => {
       const href = (r.notification.request.content.data as { href?: string } | undefined)?.href;
-      router.push(appPathFor(href, mode) as never);
+      // Interview booking links open the booking page.
+      if (href?.startsWith("/book/")) void openWeb(href);
+      else router.push(appPathFor(href, mode) as never);
     });
     return () => sub.remove();
   }, [signedIn, mode]);

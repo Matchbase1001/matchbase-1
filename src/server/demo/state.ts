@@ -109,6 +109,8 @@ export interface DemoState {
   shiftSwapRequests?: import("@/lib/domain/workforce").ShiftSwapRequest[];
   /** Expo push tokens for the phone app, by user. */
   pushTokens?: { token: string; userId: string; platform: string; updatedAt: string }[];
+  /** Interview days employers open for self-booking. */
+  interviewDays?: import("@/lib/interviews/booking").InterviewDay[];
   extraHoursRequests?: import("@/lib/domain/workforce").ExtraHoursRequest[];
   recruitmentRequests?: RecruitmentRequest[];
   offers?: Offer[];

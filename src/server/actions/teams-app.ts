@@ -13,6 +13,7 @@ import { computeCoverage } from "@/lib/workforce/coverage";
 import { addDaysToDate, zonedParts } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { mondayOf, weeksOfHours } from "@/lib/workforce/my-hours";
+import { reliabilityFor } from "@/lib/workforce/reliability";
 import { estimateLabourCost, rulesForIndustry } from "@/lib/workforce/labour-cost";
 import { expiringCredentials, expiryText, reminderBucket, type ExpiringCredential } from "@/lib/workforce/credential-expiry";
 import { emitNotification } from "@/server/services/notifications";
@@ -224,6 +225,7 @@ export async function teamsPeople(input: { workplaceId?: string }) {
     const state = wf();
     const tz = chosen?.timezone ?? ctx.org.settings.timezone ?? "Australia/Sydney";
     const monday = weekMondayParam(new Date().toISOString(), tz);
+    const attendance = await getWorkforceRepo().listAttendanceEvents(ctx.org.id).catch(() => []);
     const people = (state.employees ?? [])
       .filter((e) => e.orgId === ctx.org.id && e.status !== "ended" && (!chosen || atPlace(e, chosen.id)))
       .map((e) => {
@@ -244,6 +246,7 @@ export async function teamsPeople(input: { workplaceId?: string }) {
           maxWeeklyHours: e.maxWeeklyHours ?? null,
           weekPaidMinutes: week,
           hasLogin: Boolean(e.userId),
+          reliability: reliabilityFor({ employeeId: e.id, assignments: state.shiftAssignments ?? [], attendance, timesheets: state.timesheets ?? [] }),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -283,6 +286,7 @@ export async function teamsPerson(input: { employeeId: string }) {
       startDate: e.startDate,
       minWeeklyHours: e.conditions?.contractedMinHoursPerWeek ?? null,
       maxWeeklyHours: e.maxWeeklyHours ?? null,
+      reliability: reliabilityFor({ employeeId: e.id, assignments: state.shiftAssignments ?? [], attendance: await getWorkforceRepo().listAttendanceEvents(ctx.org.id).catch(() => []), timesheets: state.timesheets ?? [] }),
       /** Base hourly rate in cents; only for managers who can see payroll. */
       hourlyRateCents: ctx.can("payroll:view") ? (e.hourlyRateCents ?? null) : undefined,
       canEditRate: ctx.can("payroll:manage_data"),

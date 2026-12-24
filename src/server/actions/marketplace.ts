@@ -5,6 +5,7 @@ import { z } from "zod";
 import { canActAsVerifiedOrganisation, PUBLISH_BLOCKED_MESSAGE } from "@/lib/abn/legitimacy";
 import { assertJobAccess, requireEmployer, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getHiringRepo } from "@/server/db";
+import { db } from "@/server/demo/store";
 import { isDiscoverableBy } from "@/server/queries/marketplace";
 import { audit, notify } from "@/server/services/audit";
 import { newId } from "@/server/util/ids";
@@ -125,5 +126,23 @@ export async function removeFromTalentPool(candidateId: string, poolId: string):
     await hiring.upsertTalentPool(pool);
     revalidatePath("/employer/talent-pool");
     return undefined;
+  });
+}
+
+/** Invite everyone in a saved pool who is still open to offers to one job. Skips anyone already invited or who has applied. */
+export async function invitePoolToJob(poolId: string, jobId: string, message: string): Promise<ActionResult<{ invited: number; skipped: number }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("marketplace:invite");
+    const pools = dataMode() === "demo" ? db().talentPools : await getHiringRepo().listTalentPools(ctx.org.id);
+    const pool = pools.find((p) => p.id === poolId && p.orgId === ctx.org.id);
+    if (!pool) throw new UserFacingError("Pool not found.");
+    let invited = 0;
+    let skipped = 0;
+    for (const candidateId of pool.candidateIds.slice(0, 500)) {
+      const res = await inviteCandidate(candidateId, jobId, message);
+      if (res.ok) invited++;
+      else skipped++;
+    }
+    return { invited, skipped };
   });
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { InterviewDaysPanel } from "@/components/interviews/interview-days-panel";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { ArrowRight, Check, CircleCheck, CircleDashed, Inbox, Minus, Sparkles, Users } from "lucide-react";
@@ -291,6 +292,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
         hired={progress.counts.hired}
         closesIn={progress.closesIn}
       />
+
+      <InterviewDaysPanel jobId={job.id} canManage={ctx.can("interviews:manage")} />
 
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <Card>

@@ -90,6 +90,7 @@ export async function ApplicationsView({ ctx, sp, basePath, jobId }: { ctx: Empl
         { value: "score", label: "Best match" },
         { value: "recent", label: "Most recent" },
         { value: "missing", label: "Most missing info" },
+        { value: "roster", label: "Best for the roster" },
         { value: "name", label: "Name" },
       ],
     },

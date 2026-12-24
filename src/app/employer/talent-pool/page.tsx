@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Search, ShieldCheck, UserRoundSearch } from "lucide-react";
 import { InviteDialog, PoolMenu } from "@/components/talent/talent-actions";
+import { InvitePool } from "@/components/talent/invite-pool";
 import { PreviewCard } from "@/components/talent/preview-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -277,6 +278,10 @@ export default async function TalentPoolPage({ searchParams }: PageProps<"/emplo
                 ))}
               </ul>
             </div>
+
+            {filters.pool && ctx.can("marketplace:invite") ? (
+              <InvitePool poolId={filters.pool} poolName={pools.find((p) => p.id === filters.pool)?.name ?? "this"} jobs={openJobs.map((j) => ({ id: j.id, title: j.title }))} />
+            ) : null}
 
             <p className="flex gap-2 rounded-lg bg-intelligence-soft/50 p-3 text-xs text-intelligence-text">
               <ShieldCheck className="size-4 shrink-0" aria-hidden />

@@ -88,6 +88,16 @@ function PersonView({ p }: { p: TeamsPerson }) {
           <ListRow title={p.email} subtitle="Email" icon={Mail} onPress={() => void Linking.openURL(`mailto:${p.email}`)} />
         </Section>
 
+        {p.reliability ? (
+          <Section title="Reliability" footer="Last 90 days: turning up, clocking in on time, and not dropping shifts within 24 hours of the start.">
+            <Card>
+              <Text variant="headline">{p.reliability.score != null ? `${p.reliability.score}/100` : "New"}</Text>
+              <Text variant="footnote" color="muted">
+                {p.reliability.label}
+              </Text>
+            </Card>
+          </Section>
+        ) : null}
         {p.canEdit ? (
           <Section title="Type and hours" footer="The auto-roster gives at least the minimum when the roster needs it, and never goes over the maximum.">
             <Card>
@@ -156,24 +166,26 @@ function PersonView({ p }: { p: TeamsPerson }) {
         <Section title="Usually available">
           <Card>
             <VStack gap={2}>
-              {p.availability
-                ? DAYS.map(([k, label]) => {
-                    const d = p.availability!.days[k];
-                    const text =
-                      !d || d.status === "unknown"
-                        ? "Not given"
-                        : d.status === "unavailable"
-                          ? "Not available"
-                          : d.blocks.length
-                            ? d.blocks.map((b) => `${clock(b.start)}–${b.end == null ? "late" : clock(b.end)}`).join(", ")
-                            : "Any time";
-                    return (
-                      <Text key={k} variant="subhead">
-                        {label}: <Text color="muted">{text}</Text>
-                      </Text>
-                    );
-                  })
-                : <Text color="muted">Not given yet.</Text>}
+              {p.availability ? (
+                DAYS.map(([k, label]) => {
+                  const d = p.availability!.days[k];
+                  const text =
+                    !d || d.status === "unknown"
+                      ? "Not given"
+                      : d.status === "unavailable"
+                        ? "Not available"
+                        : d.blocks.length
+                          ? d.blocks.map((b) => `${clock(b.start)}–${b.end == null ? "late" : clock(b.end)}`).join(", ")
+                          : "Any time";
+                  return (
+                    <Text key={k} variant="subhead">
+                      {label}: <Text color="muted">{text}</Text>
+                    </Text>
+                  );
+                })
+              ) : (
+                <Text color="muted">Not given yet.</Text>
+              )}
             </VStack>
           </Card>
         </Section>

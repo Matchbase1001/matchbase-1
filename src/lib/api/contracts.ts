@@ -479,7 +479,7 @@ export interface EmployerJobDetail {
   };
 }
 
-export type ApplicationSort = "score" | "recent" | "name" | "missing";
+export type ApplicationSort = "score" | "recent" | "name" | "missing" | "roster";
 
 export interface ApplicationListItem {
   id: string;
@@ -542,6 +542,8 @@ export interface EmployerApplicationDetail {
     preferenceScore: number | null;
     preferenceCoverage: number;
     summary: string;
+    /** Why they rank here (two lines) and three interview questions, from the job's requirements only. */
+    brief?: { why: [string, string]; questions: string[] };
     compromises: string[];
     criteria: CriterionDetail[];
     requirementsVersion: number;
