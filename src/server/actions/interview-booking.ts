@@ -4,11 +4,11 @@ import { revalidatePath } from "next/cache";
 import { brand } from "@/config/brand";
 import { slotsOf, validateDay, type InterviewDay, type Slot } from "@/lib/interviews/booking";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
-import { dataMode, getHiringRepo } from "@/server/db";
+import { createSupabaseHiringRepo, dataMode, getHiringRepo } from "@/server/db";
+import type { HiringRepo } from "@/server/db/hiring-repo";
 import { commit } from "@/server/demo/store";
-import { loadOrgName } from "@/server/queries/messaging-auth";
 import { moveStage } from "@/server/services/clarifications";
-import { bookingToken, deleteInterviewDay, listInterviewDays, readBookingToken, saveInterviewDay, sendPlainEmail } from "@/server/services/interview-days";
+import { bookingToken, deleteInterviewDay, orgNameForBooking, listInterviewDays, readBookingToken, saveInterviewDay, sendPlainEmail } from "@/server/services/interview-days";
 import { emitNotification, recordAuditEvent } from "@/server/services/notifications";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -21,9 +21,16 @@ async function jobFor(jobId: string) {
   return { ctx, job };
 }
 
+/**
+ * The booking page is opened by applicants who may not be signed in. The
+ * signed link is the proof of who they are, so after it is checked the page
+ * reads and writes with the server's access, limited to that one application.
+ */
+const linkRepo = (): HiringRepo => (dataMode() === "demo" ? getHiringRepo() : createSupabaseHiringRepo({ useServiceRole: true }));
+
 /** How many are booked in each slot (by start time) for a job. */
-async function bookedCounts(orgId: string, jobId: string): Promise<Map<string, number>> {
-  const all = await getHiringRepo().listInterviews(orgId, { status: ["proposed", "confirmed", "reschedule_requested"] });
+async function bookedCounts(orgId: string, jobId: string, repo: HiringRepo = getHiringRepo()): Promise<Map<string, number>> {
+  const all = await repo.listInterviews(orgId, { status: ["proposed", "confirmed", "reschedule_requested"] });
   const m = new Map<string, number>();
   for (const i of all) if (i.jobId === jobId) m.set(i.scheduledAt, (m.get(i.scheduledAt) ?? 0) + 1);
   return m;
@@ -88,11 +95,11 @@ export async function inviteToBookInterview(input: { applicationIds: string[] })
       emailed = 0,
       skipped = 0;
     const daysByJob = new Map<string, InterviewDay[]>();
-    for (const id of input.applicationIds.slice(0, 500)) {
+    const one = async (id: string) => {
       const app = await repo.getApplication(ctx.org.id, id);
       if (!app || app.stage === "closed" || app.stage === "hired") {
         skipped++;
-        continue;
+        return;
       }
       if (!daysByJob.has(app.jobId)) daysByJob.set(app.jobId, await listInterviewDays(ctx.org.id, app.jobId));
       if (!daysByJob.get(app.jobId)!.length) throw new UserFacingError("Add an interview day to this job first (on the job's page), then invite people to book.");
@@ -119,7 +126,10 @@ export async function inviteToBookInterview(input: { applicationIds: string[] })
         await repo.upsertApplication(app);
       }
       invited++;
-    }
+    };
+    // Ten at a time: each invite is a notification, a phone push and an email.
+    const ids = input.applicationIds.slice(0, 500);
+    for (let i = 0; i < ids.length; i += 10) await Promise.all(ids.slice(i, i + 10).map(one));
     await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "interview.book_invited", targetType: "organisation", targetId: ctx.org.id, idempotencyKey: `audit:interview.book_invited:${newId("a")}` });
     if (dataMode() === "demo") commit();
     revalidatePath("/employer/interviews");
@@ -133,12 +143,12 @@ export async function bookingView(token: string) {
   return run(async () => {
     const t = readBookingToken(token);
     if (!t) throw new UserFacingError("This booking link has expired or isn't valid. Ask the employer for a new one.");
-    const repo = getHiringRepo();
+    const repo = linkRepo();
     const app = await repo.getApplication(t.orgId, t.applicationId);
     if (!app) throw new UserFacingError("This application is no longer open.");
     const job = await repo.getJob(t.orgId, app.jobId);
     const days = await listInterviewDays(t.orgId, app.jobId);
-    const booked = await bookedCounts(t.orgId, app.jobId);
+    const booked = await bookedCounts(t.orgId, app.jobId, repo);
     const mine = (await repo.listInterviews(t.orgId, { applicationId: app.id })).find((i) => LIVE_INTERVIEW.has(i.status));
     const now = Date.now() + 60 * 60_000;
     const slots: (Slot & { left: number; format: string; place: string; timezone: string })[] = [];
@@ -150,7 +160,7 @@ export async function bookingView(token: string) {
       }
     slots.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     return {
-      orgName: await loadOrgName(t.orgId),
+      orgName: await orgNameForBooking(t.orgId),
       jobTitle: job?.title ?? "Interview",
       closed: app.stage === "closed" || app.stage === "hired",
       booked: mine ? { startsAt: mine.scheduledAt, format: mine.format, place: mine.locationOrLink, timezone: mine.timezone } : null,
@@ -163,13 +173,13 @@ export async function bookInterview(input: { token: string; startsAt: string }) 
   return run(async () => {
     const t = readBookingToken(input.token);
     if (!t) throw new UserFacingError("This booking link has expired or isn't valid.");
-    const repo = getHiringRepo();
+    const repo = linkRepo();
     const app = await repo.getApplication(t.orgId, t.applicationId);
     if (!app || app.stage === "closed" || app.stage === "hired") throw new UserFacingError("This application is no longer open.");
     const days = await listInterviewDays(t.orgId, app.jobId);
     const found = days.flatMap((d) => slotsOf(d).map((s) => ({ s, d }))).find((x) => x.s.startsAt === input.startsAt);
     if (!found || Date.parse(found.s.startsAt) < Date.now()) throw new UserFacingError("That time isn't available any more. Pick another.");
-    const count = async () => (await bookedCounts(t.orgId, app.jobId)).get(found.s.startsAt) ?? 0;
+    const count = async () => (await bookedCounts(t.orgId, app.jobId, repo)).get(found.s.startsAt) ?? 0;
     if ((await count()) >= found.d.capacity) throw new UserFacingError("Someone just took the last place at that time. Pick another.");
     const existing = (await repo.listInterviews(t.orgId, { applicationId: app.id })).filter((i) => LIVE_INTERVIEW.has(i.status));
     const now = new Date().toISOString();

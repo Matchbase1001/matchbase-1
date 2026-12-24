@@ -37,7 +37,7 @@ function throwFromPostgrest(err: { message?: string; code?: string } | null, act
   mapUnavailable(err, action);
 }
 
-async function client(): Promise<SupabaseClient> {
+async function userScopedClient(): Promise<SupabaseClient> {
   try {
     return await userClient();
   } catch (err) {
@@ -234,7 +234,13 @@ async function hydrateTalentPool(sb: SupabaseClient, row: Record<string, unknown
   );
 }
 
-export function createSupabaseHiringRepo(): HiringRepo {
+/**
+ * useServiceRole: read and write with the server's own access instead of the
+ * signed-in person's. Only for flows that have already proved who the caller
+ * is some other way (a signed interview-booking link).
+ */
+export function createSupabaseHiringRepo(opts: { useServiceRole?: boolean } = {}): HiringRepo {
+  const client = opts.useServiceRole ? async (): Promise<SupabaseClient> => serviceClient() : userScopedClient;
   return {
     async getJob(orgId, jobId) {
       const sb = await client();

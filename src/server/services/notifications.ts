@@ -206,7 +206,14 @@ async function processOneOutboxEvent(
       // Also to their phone, once, when the notification is new.
       if (inserted.created) {
         const { pushToUser } = await import("./push");
-        await pushToUser(event.userId, { title: event.title, body: event.body, href: event.href });
+        const msg = { title: event.title, body: event.body, href: event.href };
+        // Send after the response so fan-outs to hundreds of staff don't wait on the push service.
+        try {
+          const { after } = await import("next/server");
+          after(() => pushToUser(event.userId, msg));
+        } catch {
+          await pushToUser(event.userId, msg);
+        }
       }
     }
 

@@ -82,3 +82,10 @@ export async function sendPlainEmail(to: string, subject: string, text: string):
     return false;
   }
 }
+
+/** Employer name for the booking page (read with the server's access; the page may be opened signed out). */
+export async function orgNameForBooking(orgId: string): Promise<string> {
+  if (dataMode() === "demo") return db().organisations.find((o) => o.id === orgId)?.name ?? "Employer";
+  const { data } = await serviceClient().from("organisations").select("name").eq("id", orgId).maybeSingle();
+  return data?.name ? String(data.name) : "Employer";
+}
