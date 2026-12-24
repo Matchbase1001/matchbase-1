@@ -40,7 +40,7 @@ export default function TeamsHome() {
             </Section>
             <Section title="This week">
               <ListRow
-                title={`${d.week?.shifts ?? 0} shifts`}
+                title={`${d.week?.shifts ?? 0} shift${d.week?.shifts === 1 ? "" : "s"}`}
                 subtitle={[
                   d.week?.drafts ? `${d.week.drafts} not published yet` : null,
                   d.week?.openShifts ? `${d.week.openShifts} still need someone` : null,
@@ -52,7 +52,7 @@ export default function TeamsHome() {
               />
               <ListRow
                 title={`${(d.approvals?.shifts ?? 0) + (d.approvals?.leave ?? 0) + (d.approvals?.timesheets ?? 0)} waiting for you`}
-                subtitle={`${d.approvals?.shifts ?? 0} shifts · ${d.approvals?.leave ?? 0} leave · ${d.approvals?.timesheets ?? 0} timesheets`}
+                subtitle={`${d.approvals?.shifts ?? 0} shift${d.approvals?.shifts === 1 ? "" : "s"} · ${d.approvals?.leave ?? 0} leave · ${d.approvals?.timesheets ?? 0} timesheet${d.approvals?.timesheets === 1 ? "" : "s"}`}
                 icon={CheckCheck}
                 onPress={() => router.push("/teams/approvals")}
               />
