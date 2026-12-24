@@ -1,13 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { UserRound } from "lucide-react";
 import { brand } from "@/config/brand";
 import { ApplyAccountPrompt } from "@/components/apply/apply-account-prompt";
 import { BetaApply } from "@/components/apply/beta-apply";
 import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
 import { JobPublicSummary } from "@/components/jobs/job-public-summary";
-import { Button } from "@/components/ui/button";
 import { isBetaMode } from "@/server/beta/mode";
 import { getSessionUser } from "@/server/auth/session";
 import { dataMode, getHiringRepo } from "@/server/db";
@@ -36,7 +33,6 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
   const session = await getSessionUser();
   const isCandidate = !!session?.user.candidateId;
   const beta = await isBetaMode();
-  const returnPath = `/apply/${job.slug}`;
   const candidateId = session?.user.candidateId;
   let alreadyApplied = false;
   let profileResume: { fileName: string } | undefined;
@@ -85,14 +81,6 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
         />
       ) : (
         <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary-soft p-3 text-sm">
-            <span className="flex items-center gap-2">
-              <UserRound className="size-4 text-primary" aria-hidden /> You&apos;re signed in. Apply with your saved profile instead of retyping it.
-            </span>
-            <Button asChild size="sm">
-              <Link href={returnPath}>Apply with my profile</Link>
-            </Button>
-          </div>
           <h2 className="mb-1 text-lg font-semibold">Apply for this role</h2>
           <p className="mb-6 text-sm text-muted-foreground">Your saved profile is sent with this application. You do not need to finish every profile section first.</p>
           <HostedApplyForm

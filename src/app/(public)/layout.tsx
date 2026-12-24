@@ -1,16 +1,24 @@
 import Link from "next/link";
 import { brand } from "@/config/brand";
 import { PublicSignInLink } from "@/components/apply/public-sign-in";
+import { getSessionUser } from "@/server/auth/session";
 import { Logo } from "@/components/brand/logo";
 
 /** Minimal chrome for account-less pages (hosted application forms, applicant status links). */
-export default function PublicLayout({ children }: LayoutProps<"/">) {
+export default async function PublicLayout({ children }: LayoutProps<"/">) {
+  const session = await getSessionUser().catch(() => null);
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3 sm:px-6">
           <Logo />
-          <PublicSignInLink />
+          {session ? (
+            <Link href={session.user.candidateId ? "/candidate/applications" : "/employer/dashboard"} className="text-sm text-muted-foreground hover:text-foreground">
+              {session.user.candidateId ? "My applications" : "Dashboard"}
+            </Link>
+          ) : (
+            <PublicSignInLink />
+          )}
         </div>
       </header>
       <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6 sm:py-10">

@@ -16,10 +16,13 @@ export function ApplyAccountPrompt({ jobTitle, slug }: { jobTitle: string; slug:
         Apply now
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-sm" title="Create an account" description={`Please create an account to apply to ${jobTitle}.`}>
+        <DialogContent className="max-w-sm" title="Create an account" description={`Create a free Matchbase account to apply to ${jobTitle}. It takes a minute, and you can track your application and book your interview.`}>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
               Discard
+            </Button>
+            <Button asChild variant="secondary">
+              <Link href={`/login?next=${encodeURIComponent(`/apply/${slug}`)}`}>I have an account</Link>
             </Button>
             <Button asChild>
               <Link href={signup}>Create account</Link>
