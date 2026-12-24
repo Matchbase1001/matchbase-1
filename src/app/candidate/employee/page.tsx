@@ -27,6 +27,7 @@ import { WorkplaceAvailabilitySetup } from "@/components/workforce/workplace-ava
 import { UnavailableDatesEditor } from "@/components/workforce/unavailable-dates-editor";
 import { CancelMyShiftButton, PickupShiftsList } from "@/components/workforce/shift-cancel-pickup";
 import { listPickupShifts } from "@/server/actions/workforce";
+import { shiftRulesOf } from "@/lib/workforce/auto-roster";
 import { WorkplaceChooser, WorkplaceSwitcher, type WorkplaceCard } from "@/components/workforce/workplace-chooser";
 import { TeamSection } from "@/components/workforce/team-section";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
@@ -882,7 +883,7 @@ export default async function CandidateEmployeePage({
                         </span>
                         {a.status === "proposed" && employmentLive ? <AssignmentRespondButtons assignmentId={a.id} /> : null}
                         {a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}
-                        {employmentLive && d?.status === "published" && (a.status === "accepted" || a.status === "confirmed") && new Date(a.startsAt).getTime() - nowMs >= 24 * 3_600_000 ? (
+                        {employmentLive && d?.status === "published" && (a.status === "accepted" || a.status === "confirmed") && new Date(a.startsAt).getTime() - nowMs >= shiftRulesOf(orgBrief?.settings.staffingPlans?.[d.workplaceId]).cancelCutoffHours * 3_600_000 ? (
                           <CancelMyShiftButton assignmentId={a.id} label={`${fmtShift(a.startsAt, tz)} – ${fmtTime(a.endsAt, tz)}`} />
                         ) : null}
                         {canSwap ? <ScheduleRequestSwapButton assignmentId={a.id} eligible={eligible} /> : null}
@@ -905,6 +906,7 @@ export default async function CandidateEmployeePage({
           <CardContent>
             <p className="mb-3 text-xs text-muted-foreground">
               Shifts a teammate can&apos;t work, that you&apos;re free for. First to pick one up gets it. Going over {pickup?.approvalHours ?? 38} hours in a week needs your manager&apos;s approval.
+              {" "}You can cancel your own shifts up to {shiftRulesOf(orgBrief?.settings.staffingPlans?.[employee.workplaceIds[0] ?? ""]).cancelCutoffHours} hours before they start.
             </p>
             <PickupShiftsList items={(pickup?.shifts ?? []).filter((x) => x.employmentId === employee.id)} approvalHours={pickup?.approvalHours ?? 38} />
           </CardContent>

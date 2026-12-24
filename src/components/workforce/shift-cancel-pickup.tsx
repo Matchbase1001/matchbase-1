@@ -86,7 +86,7 @@ export function PickupShiftsList({ items, approvalHours }: { items: PickupShiftI
               {item.roleTitle} · {item.workplaceLabel} · {hoursLabel(item.paidMinutes)} paid · {hoursLabel(item.weekPaidMinutesAfter)} this week if you take it
             </p>
           </div>
-          {item.needsApproval ? <Badge tone="warning">Over {approvalHours}h: manager approval</Badge> : null}
+          {item.needsApproval ? <Badge tone="warning">Over {item.approvalHours ?? approvalHours}h: manager approval</Badge> : null}
           <Button
             size="sm"
             disabled={pending}
@@ -95,7 +95,7 @@ export function PickupShiftsList({ items, approvalHours }: { items: PickupShiftI
               start(async () => {
                 const res = await pickUpShift({ shiftId: item.shiftId, employmentId: item.employmentId });
                 if (res.ok) {
-                  toast.success(res.data?.needsApproval ? "Requested. Your manager needs to approve it because it takes you over 38 hours." : "Shift picked up. It's on your schedule.");
+                  toast.success(res.data?.needsApproval ? `Requested. Your manager needs to approve it because it takes you over ${item.approvalHours}h this week.` : "Shift picked up. It's on your schedule.");
                   router.refresh();
                 } else {
                   toast.error(res.error);

@@ -27,6 +27,16 @@ export type { StaffingDay, StaffingNeed, StaffingPlan };
 
 export const DEFAULT_MIN_SHIFT_MINUTES = 180;
 export const DEFAULT_MAX_SHIFT_MINUTES = 480;
+export const DEFAULT_CANCEL_CUTOFF_HOURS = 24;
+export const DEFAULT_WEEKLY_APPROVAL_HOURS = 38;
+
+/** Cancel cutoff and weekly approval line for a workplace, with the defaults filled in. */
+export function shiftRulesOf(plan: Pick<StaffingPlan, "cancelCutoffHours" | "weeklyApprovalHours"> | null | undefined) {
+  return {
+    cancelCutoffHours: plan?.cancelCutoffHours ?? DEFAULT_CANCEL_CUTOFF_HOURS,
+    weeklyApprovalHours: plan?.weeklyApprovalHours ?? DEFAULT_WEEKLY_APPROVAL_HOURS,
+  };
+}
 
 export function emptyStaffingPlan(): StaffingPlan {
   const days = {} as Record<Weekday, StaffingDay>;
@@ -47,6 +57,12 @@ export function sanitizeStaffingPlan(input: unknown): StaffingPlan | string {
   if (plan.minShiftMinutes < 60 || plan.minShiftMinutes > 720) return "The shortest shift must be between 1 and 12 hours.";
   if (plan.maxShiftMinutes < plan.minShiftMinutes || plan.maxShiftMinutes > 840) return "The longest shift must be at least the shortest shift and no more than 14 hours.";
   plan.roleTitle = typeof raw.roleTitle === "string" && raw.roleTitle.trim() ? raw.roleTitle.trim().slice(0, 80) : "Team member";
+  const cutoff = raw.cancelCutoffHours == null ? DEFAULT_CANCEL_CUTOFF_HOURS : Number(raw.cancelCutoffHours);
+  const approval = raw.weeklyApprovalHours == null ? DEFAULT_WEEKLY_APPROVAL_HOURS : Number(raw.weeklyApprovalHours);
+  if (!Number.isFinite(cutoff) || cutoff < 0 || cutoff > 168) return "Staff can cancel from 0 to 168 hours (7 days) before a shift.";
+  if (!Number.isFinite(approval) || approval < 1 || approval > 80) return "The approval line must be between 1 and 80 hours a week.";
+  plan.cancelCutoffHours = Math.round(cutoff * 2) / 2;
+  plan.weeklyApprovalHours = Math.round(approval * 2) / 2;
   for (const d of AUTO_ROSTER_WEEKDAYS) {
     const day = raw.days?.[d];
     if (!day) continue;

@@ -368,6 +368,10 @@ export interface StaffingPlan {
   maxShiftMinutes: number;
   /** Title put on auto-rostered shifts. */
   roleTitle: string;
+  /** Staff can cancel a published shift up to this many hours before it starts. Default 24. */
+  cancelCutoffHours?: number;
+  /** Paid hours a week above which picking up a shift needs approval, and the auto-roster stops. Default 38. */
+  weeklyApprovalHours?: number;
   updatedAt?: string;
 }
 

@@ -138,7 +138,7 @@ function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) {
                 />
               ) : s.status !== "proposed" ? (
                 <Text variant="footnote" color="muted">
-                  Less than 24 hours to go. To cancel, contact your manager.
+                  Too close to the start to cancel here. Contact your manager.
                 </Text>
               ) : null}
             </VStack>
@@ -155,7 +155,7 @@ function PickupList({ query }: { query: ReturnType<typeof usePickupShifts> }) {
   const take = useMutation({
     mutationFn: (p: PickupShift) => api.post<{ status: string; needsApproval: boolean }>(`/employee/pickup/${encodeURIComponent(p.shiftId)}`, { employmentId: p.employmentId }),
     onSuccess: (r) => {
-      toast.success(r.needsApproval ? "Requested. Your manager needs to approve it (over 38 hours)." : "Shift picked up. It's in your shifts.");
+      toast.success(r.needsApproval ? "Requested. Your manager needs to approve it because of your weekly hours." : "Shift picked up. It's in your shifts.");
       void qc.invalidateQueries({ queryKey: PICKUP_KEY });
       void qc.invalidateQueries({ queryKey: SHIFTS_KEY });
     },
@@ -181,7 +181,7 @@ function PickupList({ query }: { query: ReturnType<typeof usePickupShifts> }) {
             <VStack gap={space.xs}>
               <HStack gap={space.sm} style={{ alignItems: "center", justifyContent: "space-between" }}>
                 <Text variant="headline">{day}</Text>
-                {p.needsApproval ? <Badge label={`Over ${query.data.approvalHours}h: needs approval`} tone="warning" /> : null}
+                {p.needsApproval ? <Badge label={`Over ${p.approvalHours}h: needs approval`} tone="warning" /> : null}
               </HStack>
               <Text variant="title3">
                 {fmt(p.startsAt)} – {fmt(p.endsAt)}

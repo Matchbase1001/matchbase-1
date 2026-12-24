@@ -298,6 +298,10 @@ function NeedsEditor({ plan, onSave, pending }: { plan: StaffingPlan; onSave: (n
   const problems = useMemo(() => {
     const out: string[] = [];
     if (draft.maxShiftMinutes < draft.minShiftMinutes) out.push("The longest shift must be at least the shortest shift.");
+    const cutoff = draft.cancelCutoffHours ?? 24;
+    const approval = draft.weeklyApprovalHours ?? 38;
+    if (!(cutoff >= 0 && cutoff <= 168)) out.push("Staff can cancel from 0 to 168 hours before a shift.");
+    if (!(approval >= 1 && approval <= 80)) out.push("The approval line must be between 1 and 80 hours a week.");
     for (const d of AUTO_ROSTER_WEEKDAYS) {
       const day = draft.days[d];
       if (day.open == null || day.close == null) continue;
@@ -349,6 +353,35 @@ function NeedsEditor({ plan, onSave, pending }: { plan: StaffingPlan; onSave: (n
           <Input value={draft.roleTitle} maxLength={80} onChange={(e) => setDraft((p) => ({ ...p, roleTitle: e.target.value }))} />
         </label>
         <p className="text-xs text-muted-foreground sm:col-span-3">Defaults are 3 to 8 hours. Change them to suit your workplace.</p>
+      </div>
+
+      <div className="grid gap-3 rounded-md border border-border p-3 sm:grid-cols-2">
+        <label className="space-y-1.5 text-sm">
+          <span className="font-medium">Staff can cancel up to (hours before the shift)</span>
+          <Input
+            type="number"
+            min={0}
+            max={168}
+            step={1}
+            value={draft.cancelCutoffHours ?? 24}
+            onChange={(e) => setDraft((p) => ({ ...p, cancelCutoffHours: Number(e.target.value) }))}
+          />
+        </label>
+        <label className="space-y-1.5 text-sm">
+          <span className="font-medium">Needs your approval over (paid hours a week)</span>
+          <Input
+            type="number"
+            min={1}
+            max={80}
+            step={0.5}
+            value={draft.weeklyApprovalHours ?? 38}
+            onChange={(e) => setDraft((p) => ({ ...p, weeklyApprovalHours: Number(e.target.value) }))}
+          />
+        </label>
+        <p className="text-xs text-muted-foreground sm:col-span-2">
+          Defaults are 24 hours and 38 hours. Picking up a shift that goes past the approval line waits for you to confirm it, and the auto-roster
+          stops there unless someone&apos;s maximum is set higher.
+        </p>
       </div>
 
       {AUTO_ROSTER_WEEKDAYS.map((d) => {

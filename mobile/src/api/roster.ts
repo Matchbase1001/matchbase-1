@@ -31,6 +31,7 @@ export interface PickupShift {
   paidMinutes: number;
   weekPaidMinutesAfter: number;
   needsApproval: boolean;
+  approvalHours: number;
 }
 
 export const PICKUP_KEY = ["employee", "pickup"] as const;
@@ -80,6 +81,8 @@ export interface StaffingPlan {
   minShiftMinutes: number;
   maxShiftMinutes: number;
   roleTitle: string;
+  cancelCutoffHours?: number;
+  weeklyApprovalHours?: number;
   updatedAt?: string;
 }
 export interface StaffingPlanResponse {

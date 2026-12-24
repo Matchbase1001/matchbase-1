@@ -91,6 +91,31 @@ function StaffingEditor({ data }: { data: StaffingPlanResponse }) {
           </Card>
         </Section>
 
+        <Section title="Cancelling and extra hours" footer="Defaults are 24 hours and 38 hours. Picking up past the approval line waits for you to confirm it.">
+          <Card>
+            <VStack gap={space.sm}>
+              <Stepper
+                label="Staff can cancel up to"
+                value={plan.cancelCutoffHours ?? 24}
+                onChange={(v) => setPlan({ ...plan, cancelCutoffHours: v })}
+                min={0}
+                max={168}
+                step={1}
+                format={(h) => `${h}h before`}
+              />
+              <Stepper
+                label="Approval needed over"
+                value={plan.weeklyApprovalHours ?? 38}
+                onChange={(v) => setPlan({ ...plan, weeklyApprovalHours: v })}
+                min={1}
+                max={80}
+                step={1}
+                format={(h) => `${h}h a week`}
+              />
+            </VStack>
+          </Card>
+        </Section>
+
         {DAYS.map((d) => {
           const day = plan.days[d.key];
           const open = day.open != null && day.close != null;

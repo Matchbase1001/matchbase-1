@@ -4389,6 +4389,8 @@ async function autoRosterInputs(ctx: { org: Organisation }, weekMonday: string, 
   const { planIndustryBreaks } = await import("@/lib/workforce/award-breaks");
   const place = rosterWorkplace(ctx.org, workplaceId);
   const plan = ctx.org.settings.staffingPlans?.[place.id] ?? emptyStaffingPlan();
+  const { shiftRulesOf } = await import("@/lib/workforce/auto-roster");
+  const approvalHours = shiftRulesOf(plan).weeklyApprovalHours;
   const state = wf();
   const shifts = new Map((state.shiftDemands ?? []).filter((s) => s.orgId === ctx.org.id && s.status !== "cancelled").map((s) => [s.id, s]));
   const existing = (state.shiftAssignments ?? [])
@@ -4413,8 +4415,8 @@ async function autoRosterInputs(ctx: { org: Organisation }, weekMonday: string, 
       availability: e.availability,
       leave: e.leave,
       minWeeklyHours: weeklyMinimumHours(e),
-      // Over 38 hours needs the employer's say, so the auto-roster stops at 38 unless a higher maximum is set.
-      maxWeeklyHours: e.maxWeeklyHours ?? 38,
+      // Past the approval line (38 hours unless changed) needs the employer's say, so the auto-roster stops there unless a higher maximum is set.
+      maxWeeklyHours: e.maxWeeklyHours ?? approvalHours,
     })),
     existing,
     unpaidMinutesFor,
@@ -4659,7 +4661,7 @@ export async function myUpcomingShifts(): Promise<
           paidMinutes: totals.paidWorkMinutes,
           unpaidBreakMinutes: totals.unpaidBreakMinutes,
           paidBreakMinutes: totals.paidBreakMinutes,
-          canCancel: t - Date.now() >= 24 * 3_600_000,
+          canCancel: t - Date.now() >= (await shiftRulesFor(state, shift.orgId, shift.workplaceId)).cancelCutoffHours * 3_600_000,
           waitingForApproval: a.status === "accepted",
         });
       }
@@ -4671,10 +4673,15 @@ export async function myUpcomingShifts(): Promise<
 
 /* ───────────────── Cancel a shift · pick up shifts · over 38 hours ───────────────── */
 
-/** Staff can cancel a published shift up to this many hours before it starts. */
-const CANCEL_CUTOFF_HOURS = 24;
-/** Picking up a shift that takes the week past this many paid hours needs the employer's approval. */
-const WEEKLY_APPROVAL_HOURS = 38;
+/**
+ * Cancel cutoff and weekly approval line for a workplace, set in Staff needed.
+ * Defaults: cancel up to 24 hours before; picking up past 38 paid hours a week needs approval.
+ */
+async function shiftRulesFor(state: ReturnType<typeof wf>, orgId: string, workplaceId: string) {
+  const { shiftRulesOf } = await import("@/lib/workforce/auto-roster");
+  const org = state.organisations.find((o) => o.id === orgId);
+  return shiftRulesOf(org?.settings.staffingPlans?.[workplaceId]);
+}
 const LIVE_STATUSES = new Set(["proposed", "accepted", "confirmed"]);
 
 function ownsEmployee(e: Employee, session: { user: { id: string; candidateId?: string } }) {
@@ -4745,7 +4752,8 @@ async function pickupCheck(state: ReturnType<typeof wf>, employee: Employee, shi
   if (employee.maxWeeklyHours != null && after > employee.maxWeeklyHours * 60) {
     return { ok: false as const, reason: `This would take you past your ${employee.maxWeeklyHours}h weekly maximum.` };
   }
-  return { ok: true as const, planned, paid, weekAfter: after, needsApproval: after > WEEKLY_APPROVAL_HOURS * 60 };
+  const rules = await shiftRulesFor(state, shift.orgId, shift.workplaceId);
+  return { ok: true as const, planned, paid, weekAfter: after, needsApproval: after > rules.weeklyApprovalHours * 60, approvalHours: rules.weeklyApprovalHours };
 }
 
 /** Tell everyone who could take an open shift that it's available. */
@@ -4786,9 +4794,10 @@ export async function cancelMyShift(input: { assignmentId: string; reason?: stri
     if (!LIVE_STATUSES.has(a.status)) throw new UserFacingError("This shift is already cancelled or declined.");
     const shift = state.shiftDemands?.find((s) => s.id === a.shiftId);
     if (!shift || shift.status !== "published") throw new UserFacingError("Only published shifts can be cancelled here.");
+    const { cancelCutoffHours } = await shiftRulesFor(state, shift.orgId, shift.workplaceId);
     const hoursLeft = (new Date(a.startsAt).getTime() - Date.now()) / 3_600_000;
-    if (hoursLeft < CANCEL_CUTOFF_HOURS) {
-      throw new UserFacingError(`Shifts can only be cancelled up to ${CANCEL_CUTOFF_HOURS} hours before they start. Please contact your manager.`);
+    if (hoursLeft < cancelCutoffHours) {
+      throw new UserFacingError(`Shifts can only be cancelled up to ${cancelCutoffHours} hours before they start. Please contact your manager.`);
     }
     const reason = String(input.reason ?? "").trim().slice(0, 200);
     a.status = "withdrawn";
@@ -4838,6 +4847,8 @@ export interface PickupShiftItem {
   /** Paid hours this week if picked up. */
   weekPaidMinutesAfter: number;
   needsApproval: boolean;
+  /** This workplace's approval line, hours a week. */
+  approvalHours: number;
 }
 
 /** Staff: open shifts you could pick up. */
@@ -4871,11 +4882,13 @@ export async function listPickupShifts(): Promise<ActionResult<{ shifts: PickupS
           paidMinutes: check.paid,
           weekPaidMinutesAfter: check.weekAfter,
           needsApproval: check.needsApproval,
+          approvalHours: check.approvalHours,
         });
       }
     }
     out.sort((x, y) => x.startsAt.localeCompare(y.startsAt));
-    return { shifts: out, approvalHours: WEEKLY_APPROVAL_HOURS };
+    const { DEFAULT_WEEKLY_APPROVAL_HOURS } = await import("@/lib/workforce/auto-roster");
+    return { shifts: out, approvalHours: out[0]?.approvalHours ?? DEFAULT_WEEKLY_APPROVAL_HOURS };
   });
 }
 
@@ -4923,7 +4936,7 @@ export async function pickUpShift(input: { shiftId: string; employmentId?: strin
         section: "workplace",
         title: check.needsApproval ? `Approve extra hours: ${employee.fullName} (${hours}h this week)` : `${employee.fullName} picked up a shift`,
         body: `${shift.roleTitle} · ${new Date(stretch.startsAt).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz })}${
-          check.needsApproval ? `. This takes them over ${WEEKLY_APPROVAL_HOURS} hours this week, so it needs your approval.` : "."
+          check.needsApproval ? `. This takes them over ${check.approvalHours} hours this week, so it needs your approval.` : "."
         }`,
         href: employerScheduleHref({ shiftId: shift.id, assignmentId: assignment.id, week: weekMondayParam(shift.startsAt, tz) }),
         actionRequired: check.needsApproval,

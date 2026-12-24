@@ -164,6 +164,35 @@ describe("cancel a shift and pick up shifts", () => {
     expect(mine.ok && mine.data!.shifts.some((x) => x.startsAt === at(2, 10) && x.status === "confirmed")).toBe(true);
   });
 
+  it("uses the workplace's own cancel cutoff and approval line when changed", async () => {
+    const org = state().organisations.find((o) => o.id === ORG)!;
+    const before = org.settings.staffingPlans;
+    try {
+      const { emptyStaffingPlan } = await import("@/lib/workforce/auto-roster");
+      org.settings.staffingPlans = { ...(before ?? {}), [WP]: { ...emptyStaffingPlan(), cancelCutoffHours: 24 * 30, weeklyApprovalHours: 50 } };
+      signInAs("usr_pk_a");
+      const blocked = await cancelMyShift({ assignmentId: "pk_asn_wed" });
+      expect(!blocked.ok && blocked.error).toMatch(/720 hours/);
+      org.settings.staffingPlans[WP]!.cancelCutoffHours = 1;
+      expect((await cancelMyShift({ assignmentId: "pk_asn_wed" })).ok).toBe(true);
+      // 35h already + 7h = 42h: under a 50h line, so no approval needed.
+      signInAs("usr_pk_b");
+      const picked = await pickUpShift({ shiftId: "pk_wed" });
+      expect(picked.ok && picked.data).toEqual({ status: "confirmed", needsApproval: false });
+    } finally {
+      org.settings.staffingPlans = before;
+    }
+  });
+
+  it("can pick back up a shift you cancelled while it is still open", async () => {
+    signInAs("usr_pk_a");
+    expect((await cancelMyShift({ assignmentId: "pk_asn_wed" })).ok).toBe(true);
+    const list = await listPickupShifts();
+    expect(list.ok && list.data!.shifts.some((x) => x.shiftId === "pk_wed")).toBe(true);
+    const back = await pickUpShift({ shiftId: "pk_wed" });
+    expect(back.ok).toBe(true);
+  });
+
   it("does not offer a shift to someone who blocked that day", async () => {
     const s = state();
     s.shiftAssignments = s.shiftAssignments!.filter((a) => !a.id.startsWith("pk_asn_b_"));

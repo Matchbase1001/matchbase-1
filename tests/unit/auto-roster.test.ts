@@ -128,6 +128,17 @@ describe("auto-roster", () => {
     expect(r.uncovered).toEqual([]);
   });
 
+  it("fills in and checks the cancel and approval settings", async () => {
+    const { shiftRulesOf } = await import("@/lib/workforce/auto-roster");
+    expect(shiftRulesOf(null)).toEqual({ cancelCutoffHours: 24, weeklyApprovalHours: 38 });
+    const ok = sanitizeStaffingPlan({ cancelCutoffHours: 48, weeklyApprovalHours: 40 });
+    expect(typeof ok === "object" && shiftRulesOf(ok)).toEqual({ cancelCutoffHours: 48, weeklyApprovalHours: 40 });
+    const plain = sanitizeStaffingPlan({});
+    expect(typeof plain === "object" && shiftRulesOf(plain)).toEqual({ cancelCutoffHours: 24, weeklyApprovalHours: 38 });
+    expect(typeof sanitizeStaffingPlan({ cancelCutoffHours: -1 })).toBe("string");
+    expect(typeof sanitizeStaffingPlan({ weeklyApprovalHours: 100 })).toBe("string");
+  });
+
   it("validates the staffing plan", () => {
     expect(typeof sanitizeStaffingPlan({ days: { mon: { open: h(9), close: h(8), needs: [] } } })).toBe("string");
     expect(typeof sanitizeStaffingPlan({ minShiftMinutes: 600, maxShiftMinutes: 300 })).toBe("string");
