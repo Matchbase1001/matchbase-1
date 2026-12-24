@@ -1061,6 +1061,7 @@ export async function respondOffer(offerId: string, revision: number, accept: bo
         workplaceIds: offer.workplaceIds?.length ? offer.workplaceIds : firstOrgWorkplaceIds(offer.orgId),
         offer,
         notify: false,
+        applicationAvailability: app.facts?.availability?.value.kind === "availability" ? app.facts.availability.value.value : undefined,
       });
       peopleHref = `/employer/employees/${placed.employeeId}`;
     }
@@ -1193,6 +1194,7 @@ export async function signContract(contractId: string, typedName: string, consen
       workplaceIds: offer.workplaceIds?.length ? offer.workplaceIds : firstOrgWorkplaceIds(offer.orgId),
       offer,
       notify: false,
+      applicationAvailability: app.facts?.availability?.value.kind === "availability" ? app.facts.availability.value.value : undefined,
     });
     await emitOrgMemberNotifications({
       orgId: contract.orgId,

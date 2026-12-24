@@ -6,9 +6,10 @@ import { candidateRoutes } from "./routes/candidate";
 import { employeeRoutes } from "./routes/employee";
 import { rosterRoutes } from "./routes/roster";
 import { employerJobRoutes } from "./routes/employer-jobs";
+import { teamsRoutes } from "./routes/teams";
 import { employerRoutes } from "./routes/employer";
 
-const handle = createApiHandler([...authRoutes, ...candidateRoutes, ...employeeRoutes, ...rosterRoutes, ...employerJobRoutes, ...employerRoutes]);
+const handle = createApiHandler([...authRoutes, ...candidateRoutes, ...employeeRoutes, ...rosterRoutes, ...employerJobRoutes, ...teamsRoutes, ...employerRoutes]);
 
 /** Mobile JSON API, mounted at /api/v1 by src/app/api/v1/[...path]/route.ts. */
 export async function handleApiRequest(req: Request): Promise<Response> {

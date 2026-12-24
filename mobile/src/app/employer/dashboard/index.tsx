@@ -1,5 +1,6 @@
 import type { EmployerDashboard } from "@contracts";
 import { router } from "expo-router";
+import { EmployerAreaSwitch } from "@/lib/area";
 import { Briefcase, CalendarClock, CircleCheck, Clock, FileText, MessageCircleQuestionMark, Star, Users } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -21,6 +22,7 @@ export default function Dashboard() {
   const query = useEmployerDashboard(Number(days));
   return (
     <Screen onRefresh={() => query.refetch()}>
+      <EmployerAreaSwitch value="hiring" />
       <SegmentedControl accessibilityLabel="Reporting period" value={days} onChange={setDays} segments={[...PERIODS]} />
       {query.isPending ? <SkeletonList rows={3} /> : query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : <Body d={query.data} />}
     </Screen>

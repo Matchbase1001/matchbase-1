@@ -1,7 +1,7 @@
 import "server-only";
 
 import { revalidatePath } from "next/cache";
-import type { EmploymentType, QualificationFact } from "@/lib/domain/types";
+import type { EmploymentType, QualificationFact, WeeklyAvailability } from "@/lib/domain/types";
 import type { Employee, Offer } from "@/lib/domain/workforce";
 import { resolveOfferPayArrangement } from "@/lib/workforce/offer-handoff";
 import { employerTeamHref } from "@/lib/workforce/workplace-hrefs";
@@ -18,6 +18,10 @@ export interface PlaceInPeopleCandidate {
   fullName: string;
   skills?: string[];
   qualifications?: QualificationFact[];
+  /** From the candidate profile; carried into the team record on hire. */
+  phone?: string;
+  location?: { city?: string };
+  availability?: WeeklyAvailability;
 }
 
 export interface PlaceInPeopleInput {
@@ -33,6 +37,19 @@ export interface PlaceInPeopleInput {
   offer?: Offer | null;
   /** Skip the employer notification. Callers that already notify pass false. */
   notify?: boolean;
+  /** Availability given on this application. Preferred over the profile's. */
+  applicationAvailability?: WeeklyAvailability;
+}
+
+/** What the person already told us when applying, so they don't enter it again in Teams. */
+function carriedOver(input: PlaceInPeopleInput): Pick<Employee, "mobile" | "address" | "availability"> {
+  const source = input.applicationAvailability ?? input.candidate.availability;
+  const availability = source && Object.values(source.days ?? {}).some((d) => d && d.status !== "unknown") ? { ...structuredClone(source), confirmations: [], exceptions: [] } : undefined;
+  return {
+    mobile: input.candidate.phone?.trim() || undefined,
+    address: input.candidate.location?.city?.trim() || undefined,
+    availability,
+  };
 }
 
 /**
@@ -75,6 +92,7 @@ export async function placeApplicantInPeople(input: PlaceInPeopleInput): Promise
     qualifications: input.candidate.qualifications ?? [],
     employmentTypes: terms?.employmentTypes ?? input.employmentTypes,
     startDate: terms?.startDate ?? input.startDate,
+    ...carriedOver(input),
     maxWeeklyHours: terms?.maxWeeklyHours,
     payArrangement: terms?.payArrangement,
     hourlyRateCents: terms?.hourlyRateCents,
@@ -191,6 +209,19 @@ function alignExisting(existing: Employee, input: PlaceInPeopleInput, at: string
   let dirty = false;
   if (!next.candidateId) {
     next.candidateId = input.candidate.id;
+    dirty = true;
+  }
+  const carried = carriedOver(input);
+  if (!next.mobile && carried.mobile) {
+    next.mobile = carried.mobile;
+    dirty = true;
+  }
+  if (!next.address && carried.address) {
+    next.address = carried.address;
+    dirty = true;
+  }
+  if (!next.availability && carried.availability) {
+    next.availability = carried.availability;
     dirty = true;
   }
   if (!next.userId && input.candidate.userId) {

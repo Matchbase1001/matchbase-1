@@ -83,9 +83,11 @@ function RootNavigator() {
         </Stack.Protected>
         <Stack.Protected guard={signedIn && state.mode === "candidate"}>
           <Stack.Screen name="candidate" />
+          <Stack.Screen name="work" />
         </Stack.Protected>
         <Stack.Protected guard={signedIn && state.mode === "employer"}>
           <Stack.Screen name="employer" />
+          <Stack.Screen name="teams" />
         </Stack.Protected>
         <Stack.Screen name="index" />
       </Stack>

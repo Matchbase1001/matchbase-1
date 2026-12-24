@@ -1,0 +1,173 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./client";
+
+/** Matchbase Teams for employers (/api/v1/employer/teams/*) and staff (/employee/work). */
+
+export interface TeamsWorkspace {
+  id: string;
+  label: string;
+  location?: string;
+  industry?: string;
+  timezone: string;
+  clockArea: { latitude: number; longitude: number; radiusM: number } | null;
+}
+
+export interface ShiftPerson {
+  assignmentId: string;
+  employeeId: string;
+  name: string;
+  status: string;
+  startsAt: string;
+  endsAt: string;
+  version: number;
+  paidMinutes: number;
+  unpaidBreakMinutes: number;
+  clock?: string;
+}
+
+export interface TeamsShift {
+  shiftId: string;
+  roleTitle: string;
+  startsAt: string;
+  endsAt: string;
+  status: "draft" | "published" | "cancelled" | "completed";
+  revision: number;
+  headcount: number;
+  open: number;
+  people: ShiftPerson[];
+}
+
+export interface TeamsOverview {
+  workspaces: TeamsWorkspace[];
+  workspace: TeamsWorkspace | null;
+  today?: string;
+  todayShifts?: TeamsShift[];
+  week?: { monday: string; shifts: number; drafts: number; openShifts: number };
+  people?: { active: number; onboarding: number };
+  approvals?: { shifts: number; leave: number; timesheets: number };
+  canEdit: boolean;
+  canPublish: boolean;
+  canApproveTime: boolean;
+}
+
+export interface TeamsSchedule {
+  workspace: TeamsWorkspace;
+  monday: string;
+  timezone: string;
+  days: { date: string; shifts: TeamsShift[] }[];
+  draftCount: number;
+  paidMinutes: number;
+  canEdit: boolean;
+  canPublish: boolean;
+}
+
+export interface TeamsPersonRow {
+  id: string;
+  name: string;
+  roleTitle: string;
+  type: string;
+  typeLabel: string;
+  status: string;
+  minWeeklyHours: number | null;
+  maxWeeklyHours: number | null;
+  weekPaidMinutes: number;
+  hasLogin: boolean;
+}
+
+export interface TeamsPerson {
+  id: string;
+  name: string;
+  email: string;
+  mobile: string | null;
+  address: string | null;
+  roleTitle: string;
+  type: string;
+  status: string;
+  startDate: string;
+  minWeeklyHours: number | null;
+  maxWeeklyHours: number | null;
+  hasLogin: boolean;
+  fromApplication: boolean;
+  availability: { days: Record<string, { status: string; blocks: { start: number; end: number | null }[] }> } | null;
+  unavailable: { date: string; startMinutes: number | null; endMinutes: number | null; note: string }[];
+  upcoming: { assignmentId: string; startsAt: string; endsAt: string; status: string; shiftStatus: string; roleTitle: string; timezone: string; paidMinutes: number }[];
+  canEdit: boolean;
+}
+
+export interface TeamsApprovals {
+  workspace: TeamsWorkspace | null;
+  approvalHours?: number;
+  shifts: (ShiftPerson & { roleTitle: string; timezone: string; weekPaidMinutes: number })[];
+  leave: { leaveId: string; employeeId: string; name: string; kind: string; startsAt: string; endsAt: string; note: string; hours: number | null }[];
+  timesheets: { timesheetId: string; employeeId: string; name: string; startsAt: string; endsAt: string; timezone: string; paidMinutes: number; source: string }[];
+  canEdit: boolean;
+  canApproveTime: boolean;
+}
+
+export interface MyWork {
+  employments: {
+    employmentId: string;
+    orgName: string;
+    workplaceLabel: string;
+    roleTitle: string;
+    status: string;
+    availability: import("@domain/types").WeeklyAvailability | null;
+    leave: { leaveId: string; kind: string; startsAt: string; endsAt: string; status: string; note: string; decisionReason: string }[];
+    timesheets: { timesheetId: string; startsAt: string; endsAt: string; timezone: string; status: string; paidMinutes: number; returnReason: string }[];
+  }[];
+}
+
+const q = (workplaceId?: string, extra = "") => {
+  const p = new URLSearchParams();
+  if (workplaceId) p.set("workplaceId", workplaceId);
+  if (extra) for (const [k, v] of new URLSearchParams(extra)) p.set(k, v);
+  const s = p.toString();
+  return s ? `?${s}` : "";
+};
+
+export const TEAMS_KEY = ["teams"] as const;
+
+export function useTeamsOverview(workplaceId?: string) {
+  return useQuery({ queryKey: [...TEAMS_KEY, "overview", workplaceId ?? ""], queryFn: () => api.get<TeamsOverview>(`/employer/teams/overview${q(workplaceId)}`) });
+}
+export function useTeamsSchedule(workplaceId: string | undefined, week: string) {
+  return useQuery({
+    queryKey: [...TEAMS_KEY, "schedule", workplaceId ?? "", week],
+    enabled: Boolean(workplaceId),
+    queryFn: () => api.get<TeamsSchedule>(`/employer/teams/schedule${q(workplaceId, `week=${week}`)}`),
+  });
+}
+export function useTeamsPeople(workplaceId?: string) {
+  return useQuery({ queryKey: [...TEAMS_KEY, "people", workplaceId ?? ""], queryFn: () => api.get<{ people: TeamsPersonRow[]; canEdit: boolean; workspace: TeamsWorkspace | null }>(`/employer/teams/people${q(workplaceId)}`) });
+}
+export function useTeamsPerson(id: string) {
+  return useQuery({ queryKey: [...TEAMS_KEY, "person", id], queryFn: () => api.get<TeamsPerson>(`/employer/teams/people/${encodeURIComponent(id)}`) });
+}
+export function useTeamsApprovals(workplaceId?: string) {
+  return useQuery({ queryKey: [...TEAMS_KEY, "approvals", workplaceId ?? ""], queryFn: () => api.get<TeamsApprovals>(`/employer/teams/approvals${q(workplaceId)}`) });
+}
+export function useShiftOptions(shiftId: string) {
+  return useQuery({
+    queryKey: [...TEAMS_KEY, "options", shiftId],
+    queryFn: () => api.get<{ shiftId: string; revision: number; options: { employeeId: string; name: string; status: string; reason: string; fatal: boolean }[] }>(`/employer/teams/shifts/${encodeURIComponent(shiftId)}/options`),
+  });
+}
+export function useMyWork() {
+  return useQuery({ queryKey: ["employee", "work"], queryFn: () => api.get<MyWork>("/employee/work") });
+}
+
+/* Formatting */
+export function timeIn(iso: string, tz: string) {
+  return new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz });
+}
+export function dayIn(iso: string, tz: string) {
+  return new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: tz });
+}
+export const STATUS_LABEL: Record<string, string> = {
+  proposed: "Waiting for them",
+  accepted: "Needs your approval",
+  confirmed: "Confirmed",
+  draft: "Draft",
+  published: "Published",
+};
+export const CLOCK_LABEL: Record<string, string> = { clocked_in: "Clocked in", on_break: "On break", clocked_out: "Clocked out", not_started: "Not in yet" };

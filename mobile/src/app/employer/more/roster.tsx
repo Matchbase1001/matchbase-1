@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
+import { useTeamsWorkspace } from "@/lib/area";
 import { AlertTriangle, CalendarCog, Send, Sparkles, Users } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Alert } from "react-native";
@@ -22,7 +23,11 @@ export default function AutoRosterScreen() {
   const qc = useQueryClient();
   const weeks = useMemo(() => weekOptions(), []);
   const [week, setWeek] = useState(weeks[1]!.monday);
-  const [workplaceId, setWorkplaceId] = useState<string | undefined>(undefined);
+  const remembered = useTeamsWorkspace();
+  const pathname = usePathname();
+  const staffingPath = pathname.startsWith("/teams") ? "/teams/schedule/staffing" : "/employer/more/staffing";
+  const [picked, setWorkplaceId] = useState<string | undefined>(undefined);
+  const workplaceId = picked ?? remembered;
   const planQuery = useStaffingPlan(workplaceId);
   const wp = workplaceId ?? planQuery.data?.workplaceId;
   const previewKey = ["employer", "auto-roster", week, wp ?? ""];
@@ -90,7 +95,7 @@ export default function AutoRosterScreen() {
 
         {p && !p.planReady ? (
           <Banner icon={CalendarCog} title="Set staff needed first" body="Add your opening hours and how many people you need. Then the week can be built automatically.">
-            <Button label="Staff needed" onPress={() => router.push(`/employer/more/staffing${wp ? `?workplaceId=${encodeURIComponent(wp)}` : ""}`)} />
+            <Button label="Staff needed" onPress={() => router.push(`${staffingPath}${wp ? `?workplaceId=${encodeURIComponent(wp)}` : ""}`)} />
           </Banner>
         ) : null}
 
@@ -129,7 +134,7 @@ export default function AutoRosterScreen() {
               />
             ) : null}
             {p.canEdit ? (
-              <Button label="Staff needed" variant="plain" icon={CalendarCog} onPress={() => router.push(`/employer/more/staffing${wp ? `?workplaceId=${encodeURIComponent(wp)}` : ""}`)} />
+              <Button label="Staff needed" variant="plain" icon={CalendarCog} onPress={() => router.push(`${staffingPath}${wp ? `?workplaceId=${encodeURIComponent(wp)}` : ""}`)} />
             ) : null}
 
             {p.uncovered.length ? (

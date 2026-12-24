@@ -287,6 +287,41 @@ describe("hire and join land in People", () => {
     expect(cards).toHaveLength(1);
   });
 
+  it("carries phone, suburb and application availability into the team record", async () => {
+    const orgId = "org_northwind";
+    const wp = state().organisations.find((o) => o.id === orgId)!.workplaces![0]!;
+    const availability = {
+      timezone: "Australia/Melbourne",
+      days: {
+        mon: { status: "available" as const, blocks: [{ start: 540, end: 1020 }] },
+        tue: { status: "unavailable" as const, blocks: [] },
+        wed: { status: "unknown" as const, blocks: [] },
+        thu: { status: "unknown" as const, blocks: [] },
+        fri: { status: "unknown" as const, blocks: [] },
+        sat: { status: "available" as const, blocks: [{ start: 600, end: 1080 }] },
+        sun: { status: "unknown" as const, blocks: [] },
+      },
+      confirmations: [],
+      exceptions: [],
+    };
+    const placed = await placeApplicantInPeople({
+      orgId,
+      actorId: "usr_maya",
+      applicationId: "app_carry_over",
+      candidate: { id: "cand_carry_over", email: "carry.over@example.com", fullName: "Carry Over", phone: "0400 111 222", location: { city: "Melbourne" } },
+      roleTitle: "Retail Assistant",
+      employmentTypes: ["casual" as const],
+      startDate: "2027-02-01",
+      workplaceIds: [wp.id],
+      applicationAvailability: availability,
+    });
+    const emp = await getWorkforceRepo().getEmployee(orgId, placed.employeeId);
+    expect(emp?.mobile).toBe("0400 111 222");
+    expect(emp?.address).toBe("Melbourne");
+    expect(emp?.availability?.days.mon).toEqual({ status: "available", blocks: [{ start: 540, end: 1020 }] });
+    expect(emp?.availability?.days.tue.status).toBe("unavailable");
+  });
+
   it("puts a pipeline hire on the People list once", async () => {
     const s = state();
     const orgId = "org_northwind";

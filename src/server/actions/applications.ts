@@ -93,6 +93,7 @@ export async function moveApplicationStage(applicationIds: string[], stage: Pipe
             startDate: (job.startDate ?? new Date().toISOString()).slice(0, 10),
             workplaceIds,
             offer: accepted,
+            applicationAvailability: app.facts?.availability?.value.kind === "availability" ? app.facts.availability.value.value : undefined,
           });
         }
       }

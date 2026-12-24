@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useTeamsWorkspace } from "@/lib/area";
 import { Copy, Plus, Trash2 } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -37,7 +38,8 @@ function problemsOf(plan: StaffingPlan): string[] {
 
 export default function StaffingScreen() {
   const params = useLocalSearchParams<{ workplaceId?: string }>();
-  const query = useStaffingPlan(params.workplaceId);
+  const remembered = useTeamsWorkspace();
+  const query = useStaffingPlan(params.workplaceId ?? remembered);
   if (query.isPending) {
     return (
       <Screen>
