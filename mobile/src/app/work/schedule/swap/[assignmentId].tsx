@@ -33,7 +33,7 @@ export default function SwapShift() {
         {options.isPending ? <SkeletonList rows={3} /> : null}
         {options.isError ? <ErrorState error={options.error} onRetry={() => options.refetch()} /> : null}
         {options.data && !list.length ? (
-          <Banner icon={Users} title="No one is free for this shift" body="Nobody else at your workplace is available and qualified for it. You can still cancel it if you're outside the cut-off." />
+          <Banner icon={Users} title="No one is free for this shift" body="Teammates show here when they have the app, have set their availability for this time and can do the role. You can still cancel the shift if you're outside the cut-off." />
         ) : null}
         {list.length ? (
           <Section title="Teammates who can work it">

@@ -411,9 +411,14 @@ export async function swapOptions(input: { assignmentId: string }) {
     if (!shift) throw new UserFacingError("Shift not found.");
     const { internalOptions } = await import("@/server/services/workforce");
     const onShift = new Set((state.shiftAssignments ?? []).filter((x) => x.shiftId === shift.id && LIVE.has(x.status)).map((x) => x.employeeId));
+    const hasLogin = new Set((state.employees ?? []).filter((e) => e.orgId === me.orgId && e.userId).map((e) => e.id));
+    const rank = (st: string) => (st === "eligible_full" ? 0 : st === "eligible_partial" ? 1 : 2);
+    // Teammates who can answer in the app and who the swap rules accept: available (availability set for that time),
+    // qualified, not already working or on leave.
     const options = internalOptions(state, shift)
-      .filter((o) => !onShift.has(o.employeeId) && o.employeeId !== me.id && (o.status === "eligible_full" || o.status === "eligible_partial"))
-      .map((o) => ({ employeeId: o.employeeId, name: o.name }));
+      .filter((o) => !onShift.has(o.employeeId) && o.employeeId !== me.id && hasLogin.has(o.employeeId) && (o.status === "eligible_full" || o.status === "eligible_partial"))
+      .sort((x, y) => rank(x.status) - rank(y.status) || x.name.localeCompare(y.name))
+      .map((o) => ({ employeeId: o.employeeId, name: o.name, note: o.status === "eligible_partial" ? "Available for part of it" : "" }));
     return { options };
   });
 }

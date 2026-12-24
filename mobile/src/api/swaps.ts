@@ -33,7 +33,7 @@ export function useSwapOptions(assignmentId: string | undefined) {
   return useQuery({
     queryKey: ["employee", "swap-options", assignmentId],
     enabled: !!assignmentId,
-    queryFn: () => api.get<{ options: { employeeId: string; name: string }[] }>(`/employee/shifts/${assignmentId}/swap-options`),
+    queryFn: () => api.get<{ options: { employeeId: string; name: string; note?: string }[] }>(`/employee/shifts/${assignmentId}/swap-options`),
   });
 }
 
