@@ -848,7 +848,9 @@ export default async function CandidateEmployeePage({
                   .map((a) => {
                     const d = demandById.get(a.shiftId);
                     const ownBreaks = a.plannedBreaks?.length ? a.plannedBreaks : [];
-                    const breakText = ownBreaks.length
+                    // Planned from the workplace award: show the day's totals, even when the shift is too short for a break.
+                    const fromAward = Boolean(a.breakPlanNote?.startsWith("Workplace industry") || a.breakPlanNote?.startsWith("Confirmed MA000004"));
+                    const breakText = ownBreaks.length || fromAward
                       ? formatBreakTotals(breakTotals(ownBreaks, a.startsAt, a.endsAt))
                       : a.breakPlanNote
                         ? a.breakPlanNote
