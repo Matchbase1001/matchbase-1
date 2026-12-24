@@ -1,3 +1,4 @@
+import { ShareJobButton } from "@/components/share-job-button";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { CircleCheck, ExternalLink, FileText, MessageCircleQuestionMark, Star, TriangleAlert, Users } from "lucide-react-native";
 import { useEmployerJob } from "@/api/queries";
@@ -42,6 +43,7 @@ export default function EmployerJob() {
           {j.salaryLabel}
           {j.weeklyHoursLabel ? ` · ${j.weeklyHoursLabel}` : ""}
         </Text>
+        {j.status === "open" ? <ShareJobButton title={j.title} url={j.shareUrl} /> : null}
       </VStack>
 
       <Button label={`Review ${j.applications} applications`} icon={Users} onPress={() => review()} />

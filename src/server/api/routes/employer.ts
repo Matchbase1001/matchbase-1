@@ -1,4 +1,5 @@
 import "server-only";
+import { publicApplicationUrl } from "@/lib/jobs/public-link";
 import { screeningBrief } from "@/lib/matching/screening-brief";
 import { z } from "zod";
 import type { EvidenceSource } from "@/lib/domain/types";
@@ -39,6 +40,7 @@ function jobSummary(s: JobSummary): EmployerJobSummary {
   return {
     id: s.job.id,
     title: s.job.title,
+    shareUrl: publicApplicationUrl(s.job.slug),
     status: s.job.status,
     location: s.job.location.label,
     employmentTypeLabel: formatEmploymentTypes(s.job.employmentTypes),

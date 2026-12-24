@@ -228,6 +228,7 @@ export interface CandidateJobDetail {
   job: {
     id: string;
     title: string;
+    shareUrl?: string;
     orgName: string;
     department: string;
     description: string;
@@ -422,6 +423,8 @@ export interface SetConsentRequest {
 export interface EmployerJobSummary {
   id: string;
   title: string;
+  /** Public application link to share (applicants sign up, then apply). */
+  shareUrl?: string;
   status: "draft" | "open" | "paused" | "closed";
   location: string;
   employmentTypeLabel: string;

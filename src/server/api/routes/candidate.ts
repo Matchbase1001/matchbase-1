@@ -1,4 +1,5 @@
 import "server-only";
+import { publicApplicationUrl } from "@/lib/jobs/public-link";
 import { z } from "zod";
 import type {
   AvailabilityResponse,
@@ -227,6 +228,7 @@ async function jobDetail(c: ApiContext): Promise<CandidateJobDetail> {
     job: {
       id: job.id,
       title: job.title,
+      shareUrl: publicApplicationUrl(job.slug),
       orgName: orgName(state, job.orgId),
       department: job.department,
       description: job.description,

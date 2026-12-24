@@ -1,6 +1,7 @@
 import { router, Stack as RouterStack } from "expo-router";
 import { Mail } from "lucide-react-native";
 import { useCandidateJob } from "@/api/queries";
+import { ShareJobButton } from "@/components/share-job-button";
 import { TwoWayFitView } from "@/components/candidate/two-way-fit";
 import { Badge, Banner, Button, Card, ErrorState, HStack, Screen, SkeletonList, Text, VStack } from "@/components/ui";
 import { formatDate } from "@/lib/format";
@@ -27,6 +28,7 @@ export function JobDetail({ id, applyHref }: { id: string; applyHref: string }) 
   return (
     <Screen onRefresh={() => query.refetch()}>
       <RouterStack.Screen options={{ title: job.title }} />
+      <ShareJobButton title={job.title} orgName={job.orgName} url={job.shareUrl} variant="plain" />
       <VStack gap={6}>
         <Text variant="title2" accessibilityRole="header">
           {job.title}
