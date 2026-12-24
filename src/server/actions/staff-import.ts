@@ -99,6 +99,7 @@ export async function importStaffList(input: z.input<typeof Input>): Promise<Act
           roleTitle: row.roleTitle || found.roleTitle,
           workplaceIds: workplaceId && !found.workplaceIds.includes(workplaceId) ? [...found.workplaceIds, workplaceId] : found.workplaceIds,
           payrollIds: { ...(found.payrollIds ?? {}), ...row.payrollIds },
+          ...withWeeklyHours(found, row, at),
           version: (found.version ?? 1) + 1,
           updatedAt: at,
         });
@@ -117,6 +118,7 @@ export async function importStaffList(input: z.input<typeof Input>): Promise<Act
           status: "active",
           leave: [],
           payrollIds: row.payrollIds,
+          ...withWeeklyHours(undefined, row, at),
           claimByEmail: true,
           version: 1,
           createdAt: at,
@@ -167,4 +169,14 @@ export async function importStaffList(input: z.input<typeof Input>): Promise<Act
       applied: v.apply,
     };
   });
+}
+
+/** Weekly minimum and maximum from the file. Blank cells keep what is already saved. */
+function withWeeklyHours(found: Employee | undefined, row: { minWeeklyHours?: number; maxWeeklyHours?: number }, at: string): Partial<Employee> {
+  const out: Partial<Employee> = {};
+  if (row.minWeeklyHours != null) {
+    out.conditions = { ...(found?.conditions ?? { effectiveFrom: at.slice(0, 10) }), contractedMinHoursPerWeek: row.minWeeklyHours };
+  }
+  if (row.maxWeeklyHours != null) out.maxWeeklyHours = row.maxWeeklyHours;
+  return out;
 }

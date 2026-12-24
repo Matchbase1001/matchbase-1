@@ -8,6 +8,8 @@ import type {
   PayrollProfile,
   PaySchedule,
   Payslip,
+  ShiftAssignment,
+  ShiftDemand,
   Timesheet,
 } from "@/lib/domain/workforce";
 import { SYNTHETIC_RULE_PACK } from "@/lib/payroll/calc";
@@ -344,6 +346,65 @@ function invitationFromRow(row: Record<string, unknown>): EmploymentInvitation {
   };
 }
 
+const SHIFT_COLUMNS = [
+  "id", "orgId", "workplaceId", "workplaceLabel", "roleTitle", "requiredSkills", "preferredSkills", "requiredQualifications",
+  "startsAt", "endsAt", "timezone", "requiredHeadcount", "breaks", "status", "revision", "createdBy", "createdAt", "updatedAt",
+] as const;
+const ASSIGNMENT_COLUMNS = [
+  "id", "orgId", "shiftId", "employeeId", "startsAt", "endsAt", "status", "version", "plannedBreaks", "breakPlanNote", "createdAt", "updatedAt",
+] as const;
+
+const camelKey = (key: string) => key.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
+const snakeKey = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+
+function camelRow<T>(row: Record<string, unknown>): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) out[camelKey(k)] = v;
+  return out as T;
+}
+
+function snakeRow(obj: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) if (obj[key] !== undefined) out[snakeKey(key)] = obj[key];
+  return out;
+}
+
+function shiftFromRow(row: Record<string, unknown>): ShiftDemand {
+  const shift = camelRow<ShiftDemand>(row);
+  shift.breaks ??= [];
+  shift.requiredSkills ??= [];
+  shift.preferredSkills ??= [];
+  shift.requiredQualifications ??= [];
+  return shift;
+}
+
+function assignmentFromRow(row: Record<string, unknown>): ShiftAssignment {
+  const assignment = camelRow<ShiftAssignment>(row);
+  if (assignment.breakPlanNote === null) assignment.breakPlanNote = undefined;
+  return assignment;
+}
+
+/** Shift ids read at load, so a shift removed during the request is deleted on save. */
+const loadedRoster = new WeakMap<object, Set<string>>();
+/** Saved form of each roster row at load, so only changed rows are written back. */
+const loadedRosterRows = new WeakMap<object, Map<string, string>>();
+function rememberLoadedRoster(state: DemoState, ids: string[]) {
+  const set = loadedRoster.get(state) ?? new Set<string>();
+  for (const id of ids) set.add(id);
+  loadedRoster.set(state, set);
+}
+function rememberRosterRows(state: DemoState, shifts: ShiftDemand[], assignments: ShiftAssignment[]) {
+  const map = loadedRosterRows.get(state) ?? new Map<string, string>();
+  for (const x of shifts) map.set(`s:${x.id}`, JSON.stringify(snakeRow(x as unknown as Record<string, unknown>, SHIFT_COLUMNS)));
+  for (const x of assignments) map.set(`a:${x.id}`, JSON.stringify(snakeRow(x as unknown as Record<string, unknown>, ASSIGNMENT_COLUMNS)));
+  loadedRosterRows.set(state, map);
+}
+function changedRows(state: DemoState, prefix: "s" | "a", rows: Record<string, unknown>[]) {
+  const before = loadedRosterRows.get(state);
+  if (!before) return rows;
+  return rows.filter((r) => before.get(`${prefix}:${String(r.id)}`) !== JSON.stringify(r));
+}
+
 async function selectOrg(table: string, orgId: string) {
   // Paged: 300 staff build well past 1,000 timesheets and payslips, and the
   // Data API stops at 1,000 rows without saying so.
@@ -361,7 +422,7 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
   const sb = serviceClient();
 
   for (const orgId of orgIds) {
-    const [{ data: orgRow, error: orgError }, { data: memberRows }, { data: workplaceRows, error: workplaceError }, employees, timesheets, profiles, schedules, runs, slips, abas, invitations, tasks, payments, stps] = await Promise.all([
+    const [{ data: orgRow, error: orgError }, { data: memberRows }, { data: workplaceRows, error: workplaceError }, employees, timesheets, profiles, schedules, runs, slips, abas, invitations, tasks, payments, stps, shiftRows, assignmentRows] = await Promise.all([
       sb.from("organisations").select("*").eq("id", orgId).maybeSingle(),
       sb.from("org_members").select("*").eq("org_id", orgId),
       sb.from("org_workplaces").select(WORKPLACE_COLUMNS).eq("org_id", orgId),
@@ -376,6 +437,8 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
       selectOrg("onboarding_tasks", orgId),
       selectOrg("payment_submissions", orgId),
       selectOrg("stp_submissions", orgId),
+      selectOrg("shift_demands", orgId),
+      selectOrg("shift_assignments", orgId),
     ]);
     if (orgError) throw new StorageError(`Could not load organisation: ${orgError.message}`, "unavailable", { cause: orgError });
     if (workplaceError) throw new StorageError(`Could not load workplaces: ${workplaceError.message}`, "unavailable", { cause: workplaceError });
@@ -410,6 +473,13 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
     }
 
     state.employees!.push(...employees.map(camelEmployee));
+    // Roster rows. Without these, shifts made on the live site were never read back or saved.
+    const shifts = shiftRows.map(shiftFromRow);
+    const assignments = assignmentRows.map(assignmentFromRow);
+    state.shiftDemands!.push(...shifts);
+    state.shiftAssignments!.push(...assignments);
+    rememberLoadedRoster(state, shifts.map((x) => x.id));
+    rememberRosterRows(state, shifts, assignments);
     state.timesheets!.push(...timesheets.map(timesheetFromRow));
     state.payrollProfiles!.push(...profiles.map(profileFromRow));
     state.paySchedules!.push(...schedules.map(scheduleFromRow));
@@ -520,6 +590,25 @@ export async function persistLivePayrollState(state: DemoState, orgIds: string[]
   const inOrg = <T extends { orgId: string }>(rows: T[] | undefined) => (rows ?? []).filter((row) => orgIds.includes(row.orgId));
 
   await upsertRows("employees", inOrg(state.employees).map(employeeRow));
+  // Shifts before assignments and timesheets, which point at them.
+  const liveShifts = inOrg(state.shiftDemands);
+  await upsertRows("shift_demands", changedRows(state, "s", liveShifts.map((x) => snakeRow(x as unknown as Record<string, unknown>, SHIFT_COLUMNS))));
+  const removed = [...(loadedRoster.get(state) ?? [])].filter((id) => !liveShifts.some((x) => x.id === id));
+  if (removed.length) {
+    const { error } = await serviceClient().from("shift_demands").delete().in("id", removed).in("org_id", orgIds);
+    if (error) throw new StorageError(`Could not delete shifts: ${error.message}`, "unavailable", { cause: error });
+  }
+  const liveShiftIds = new Set(liveShifts.map((x) => x.id));
+  await upsertRows(
+    "shift_assignments",
+    changedRows(
+      state,
+      "a",
+      inOrg(state.shiftAssignments)
+        .filter((a) => liveShiftIds.has(a.shiftId))
+        .map((a) => snakeRow(a as unknown as Record<string, unknown>, ASSIGNMENT_COLUMNS)),
+    ),
+  );
   await upsertRows(
     "timesheets",
     inOrg(state.timesheets).map((t) => ({

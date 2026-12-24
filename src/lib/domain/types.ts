@@ -342,6 +342,33 @@ export interface OrganisationSettings {
    * Unset means company-wide.
    */
   payrollScope?: "company" | "workspace";
+  /** Auto-roster staffing needs and shift rules, keyed by workplace id. */
+  staffingPlans?: Record<string, StaffingPlan>;
+}
+
+/** Auto-roster: staff needed in one time block. Minutes after midnight. */
+export interface StaffingNeed {
+  start: number;
+  end: number;
+  people: number;
+}
+
+export interface StaffingDay {
+  /** Null when the workplace is closed that day. */
+  open: number | null;
+  close: number | null;
+  needs: StaffingNeed[];
+}
+
+export interface StaffingPlan {
+  days: Record<Weekday, StaffingDay>;
+  /** Shortest shift the auto-roster may create. */
+  minShiftMinutes: number;
+  /** Longest shift the auto-roster may create. */
+  maxShiftMinutes: number;
+  /** Title put on auto-rostered shifts. */
+  roleTitle: string;
+  updatedAt?: string;
 }
 
 export type PermissionLevel = "standard" | "enhanced" | "full";

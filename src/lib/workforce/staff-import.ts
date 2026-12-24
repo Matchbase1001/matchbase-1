@@ -21,6 +21,10 @@ export interface StaffImportRow {
   startDate?: string;
   locationLabel?: string;
   payrollIds: Partial<Record<PayrollProviderId, string>>;
+  /** Weekly minimum hours, for the auto-roster. */
+  minWeeklyHours?: number;
+  /** Weekly maximum hours. */
+  maxWeeklyHours?: number;
 }
 
 export interface StaffImportProblem {
@@ -45,6 +49,8 @@ const HEADER_ALIASES: Record<string, string[]> = {
   employmentType: ["employment type", "employment basis", "type", "basis"],
   startDate: ["start date", "start", "commencement date", "hire date"],
   location: ["location", "workplace", "venue", "store", "site"],
+  minHours: ["min hours", "minimum hours", "min hours per week", "minimum hours per week", "minimum weekly hours", "contracted hours", "min weekly hours"],
+  maxHours: ["max hours", "maximum hours", "max hours per week", "maximum hours per week", "maximum weekly hours", "max weekly hours"],
   xero: ["xero employee id", "xero id", "xero employeeid"],
   employment_hero: ["employment hero id", "employment hero external id", "eh id", "eh external id", "external id", "keypay id"],
   myob: ["myob card id", "card id", "employee card id", "myob id"],
@@ -186,6 +192,23 @@ export function parseStaffImport(text: string): StaffImportParse {
       problems.push({ line, message: `Start date "${startRaw}" isn't a date. Use DD/MM/YYYY.` });
       continue;
     }
+    const hours = (key: string, label: string) => {
+      const raw = get(key);
+      if (!raw) return { value: undefined as number | undefined };
+      const n = Number(raw.replace(/h(ou)?rs?$/i, "").trim());
+      if (!Number.isFinite(n) || n < 0 || n > 80) return { error: `${label} "${raw}" must be a number of hours from 0 to 80.` };
+      return { value: n };
+    };
+    const minH = hours("minHours", "Minimum hours");
+    const maxH = hours("maxHours", "Maximum hours");
+    if ("error" in minH || "error" in maxH) {
+      problems.push({ line, message: ("error" in minH ? minH.error : (maxH as { error: string }).error)! });
+      continue;
+    }
+    if (minH.value != null && maxH.value != null && maxH.value < minH.value) {
+      problems.push({ line, message: "Maximum hours can't be less than minimum hours." });
+      continue;
+    }
     const payrollIds: StaffImportRow["payrollIds"] = {};
     for (const p of ["xero", "employment_hero", "myob", "generic"] as const) {
       const v = get(p);
@@ -201,6 +224,8 @@ export function parseStaffImport(text: string): StaffImportParse {
       startDate: startDate ?? undefined,
       locationLabel: get("location") || undefined,
       payrollIds,
+      minWeeklyHours: minH.value,
+      maxWeeklyHours: maxH.value,
     });
   }
   if (!rows.length && !problems.length) problems.push({ line: 2, message: "No people found under the header row." });
@@ -209,5 +234,5 @@ export function parseStaffImport(text: string): StaffImportParse {
 
 /** A starter file people can fill in. */
 export const STAFF_IMPORT_TEMPLATE =
-  "First name,Last name,Email,Role,Employment type,Start date,Location,Xero employee ID,Employment Hero external ID,MYOB card ID\r\n" +
-  "Jamie,Lee,jamie.lee@example.com,Retail assistant,Casual,04/02/2027,Royal Exhibition Building,,,\r\n";
+  "First name,Last name,Email,Role,Employment type,Start date,Location,Min hours,Max hours,Xero employee ID,Employment Hero external ID,MYOB card ID\r\n" +
+  "Jamie,Lee,jamie.lee@example.com,Retail assistant,Casual,04/02/2027,Royal Exhibition Building,12,30,,,\r\n";

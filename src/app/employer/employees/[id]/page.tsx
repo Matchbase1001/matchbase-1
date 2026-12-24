@@ -117,6 +117,7 @@ export default async function TeamMemberPage({ params, searchParams }: { params:
         workplaceIds: employee.workplaceIds,
         employmentTypes: employee.employmentTypes,
         maxWeeklyHours: employee.maxWeeklyHours,
+        minWeeklyHours: employee.conditions?.contractedMinHoursPerWeek,
         teamAccess: employee.teamAccess,
         userId: employee.userId,
         status: employee.status,

@@ -29,6 +29,7 @@ export function TeamMemberShell({
     workplaceIds: string[];
     employmentTypes: string[];
     maxWeeklyHours?: number;
+    minWeeklyHours?: number;
     teamAccess?: "user" | "admin";
     userId?: string;
     status: string;

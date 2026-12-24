@@ -24,6 +24,7 @@ import { ScheduleRequestSwapButton, ScheduleSwapRespondButtons, ScheduleSwapWith
 import { RequestTrackerList } from "@/components/workforce/request-tracker-list";
 import { assembleRequestTracker, presentExtraHoursRequest, presentLeaveRequest, presentSwapRequest } from "@/lib/workforce/request-tracker";
 import { WorkplaceAvailabilitySetup } from "@/components/workforce/workplace-availability-setup";
+import { UnavailableDatesEditor } from "@/components/workforce/unavailable-dates-editor";
 import { WorkplaceChooser, WorkplaceSwitcher, type WorkplaceCard } from "@/components/workforce/workplace-chooser";
 import { TeamSection } from "@/components/workforce/team-section";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
@@ -1085,6 +1086,17 @@ export default async function CandidateEmployeePage({
           updatedAt={employee.availabilitySubmittedAt}
           requested={Boolean(demoState?.availabilityRequests?.some((request) => request.employmentId === employee.id && request.status === "pending"))}
         />
+      ) : null}
+      {view === "availability" && employee ? (
+        <div className="mt-6">
+          <UnavailableDatesEditor
+            employmentId={employee.id}
+            today={zonedParts(new Date().toISOString(), employee.availability?.timezone || "Australia/Sydney").date}
+            initial={(employee.availability?.exceptions ?? [])
+              .filter((x) => x.kind === "unavailable")
+              .map((x) => ({ date: x.date, startMinutes: x.startsAtMinutes ?? null, endMinutes: x.endsAtMinutes ?? null, note: x.note }))}
+          />
+        </div>
       ) : null}
 
       {view === "employment" && employee ? (

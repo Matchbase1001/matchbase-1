@@ -42,8 +42,20 @@ describe("parseStaffImport", () => {
         startDate: "2027-02-04",
         locationLabel: "Royal Exhibition Building",
         payrollIds: {},
+        minWeeklyHours: 12,
+        maxWeeklyHours: 30,
       },
     ]);
+  });
+
+  it("reads minimum and maximum weekly hours, and rejects a maximum below the minimum", () => {
+    const ok = parseStaffImport("Name,Email,Type,Minimum hours,Max hours\nSam Park,sam@example.com,Full time,38,\n");
+    expect(ok.problems).toEqual([]);
+    expect(ok.rows[0]).toMatchObject({ minWeeklyHours: 38, maxWeeklyHours: undefined });
+    const bad = parseStaffImport("Name,Email,Type,Min hours,Max hours\nSam Park,sam@example.com,Casual,20,10\n");
+    expect(bad.problems[0]?.message).toMatch(/can't be less/);
+    const junk = parseStaffImport("Name,Email,Type,Min hours\nSam Park,sam@example.com,Casual,lots\n");
+    expect(junk.problems[0]?.message).toMatch(/must be a number/);
   });
 
   it("matches loose headers and payroll IDs", () => {

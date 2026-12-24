@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import type { AvailabilityRequest, Employee } from "@/lib/domain/workforce";
 import { sanitizeAvailability } from "@/lib/domain/time";
+import { applyUnavailableDates, ownedEmployment, type UnavailableDateInput } from "@/server/services/unavailable-dates";
 import type { WeeklyAvailability } from "@/lib/domain/types";
 import { ACTIVE_WORKPLACE_COOKIE, workplaceAvailabilityReady } from "@/lib/workforce/workplace-selection";
 import { getSessionUser, requireEmployer } from "@/server/auth/session";
@@ -51,10 +52,11 @@ export async function submitWorkplaceAvailability(input: {
   return run(async () => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in to save workplace availability.");
-    const next = sanitizeAvailability(input.availability);
-    if (!next) throw new UserFacingError("Please check your availability times.");
     const state = wf(db());
     const employee = (state.employees ?? []).find((item) => item.id === input.employmentId);
+    // Blocked dates are saved separately and stay when the weekly schedule changes.
+    const next = sanitizeAvailability(input.availability, { confirmations: [], exceptions: employee?.availability?.exceptions ?? [] });
+    if (!next) throw new UserFacingError("Please check your availability times.");
     if (!employee || !ownsEmployment(employee, session.user.id, session.user.candidateId)) {
       throw new UserFacingError("That workplace is not on your account.");
     }
@@ -133,5 +135,43 @@ export async function requestWorkplaceAvailability(employeeId: string): Promise<
     revalidatePath("/candidate/employee");
     revalidatePath("/candidate/notifications");
     return { status: "created" as const };
+  });
+}
+
+/** Save the dates and hours this person can't work at one workplace. */
+export async function saveUnavailableDates(input: { employmentId: string; entries: UnavailableDateInput[] }): Promise<ActionResult<{ count: number }>> {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in to save unavailable dates.");
+    const employee = ownedEmployment(input.employmentId, session.user.id, session.user.candidateId);
+    const today = new Date().toISOString().slice(0, 10);
+    applyUnavailableDates(employee, input.entries, today);
+    commit();
+    revalidatePath("/candidate/employee");
+    revalidatePath("/employer/roster");
+    return { count: (employee.availability?.exceptions ?? []).filter((x) => x.kind === "unavailable").length };
+  });
+}
+
+/** Blocked dates for each of the signed-in person's workplaces. */
+export async function myUnavailableDates(): Promise<
+  ActionResult<{ employments: { employmentId: string; orgName: string; roleTitle: string; entries: UnavailableDateInput[] }[] }>
+> {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf(db());
+    const today = new Date().toISOString().slice(0, 10);
+    const employments = (state.employees ?? [])
+      .filter((e) => (e.userId === session.user.id || (session.user.candidateId && e.candidateId === session.user.candidateId)) && e.status !== "ended" && e.status !== "inactive")
+      .map((e) => ({
+        employmentId: e.id,
+        orgName: state.organisations.find((o) => o.id === e.orgId)?.name ?? "Employer",
+        roleTitle: e.roleTitle,
+        entries: (e.availability?.exceptions ?? [])
+          .filter((x) => x.kind === "unavailable" && x.date >= today)
+          .map((x) => ({ date: x.date, startMinutes: x.startsAtMinutes ?? null, endMinutes: x.endsAtMinutes ?? null, note: x.note })),
+      }));
+    return { employments };
   });
 }

@@ -21,6 +21,7 @@ import { assembleRequestTracker } from "@/lib/workforce/request-tracker";
 import { ScheduleWeekGrid } from "@/components/workforce/schedule-week-grid";
 import { ScheduleShiftDrawer, type ScheduleDrawerShift } from "@/components/workforce/schedule-shift-drawer";
 import { ScheduleSecondaryActions } from "@/components/workforce/schedule-secondary-actions";
+import { AutoRosterPanel } from "@/components/workforce/auto-roster-panel";
 import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@/lib/workforce/schedule-week";
 import { addDaysToDate } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
@@ -362,6 +363,23 @@ export default async function RosterPage({
           />
         </MetricTileGrid>
       ) : null}
+
+      <AutoRosterPanel
+        weekMonday={weekMonday}
+        workplaceId={workplaceId}
+        workplaceLabel={manage.workplace?.label ?? ctx.org.name}
+        initialPlan={ctx.org.settings.staffingPlans?.[workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main"] ?? null}
+        draftCount={
+          (state.shiftDemands ?? []).filter((s) => {
+            if (s.orgId !== ctx.org.id || s.status !== "draft") return false;
+            if ((workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main") !== s.workplaceId) return false;
+            const day = shiftLocalDay(s);
+            return day >= weekMonday && day <= weekEnd;
+          }).length
+        }
+        canEdit={canEdit}
+        canPublish={ctx.can("roster:publish")}
+      />
 
       <Suspense fallback={null}>
         <ScheduleSecondaryActions

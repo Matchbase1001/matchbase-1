@@ -1,4 +1,5 @@
-import { BarChart3, Building, Check, CreditCard, ExternalLink, FlaskConical, Puzzle, Settings, Users } from "lucide-react-native";
+import { BarChart3, Building, CalendarCog, Check, CreditCard, ExternalLink, FlaskConical, Puzzle, Settings, Sparkles, Users } from "lucide-react-native";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { API_BASE_URL } from "@/api/config";
 import { errorMessage } from "@/api/client";
@@ -22,6 +23,7 @@ export default function More() {
   const { me, switchOrg } = useSession();
   const { colors } = useTheme();
   const toast = useToast();
+  const router = useRouter();
   const [switching, setSwitching] = useState<string | null>(null);
   const org = me.activeOrg;
 
@@ -56,6 +58,11 @@ export default function More() {
           ))}
         </Section>
       ) : null}
+
+      <Section title="Rostering">
+        <ListRow title="Auto-roster" subtitle="Build, check and publish the week" icon={Sparkles} onPress={() => router.push("/employer/more/roster")} />
+        <ListRow title="Staff needed" subtitle="Opening hours, people needed and shift length" icon={CalendarCog} onPress={() => router.push("/employer/more/staffing")} />
+      </Section>
 
       <Section title="Open the web dashboard" footer={`These tools are built for larger screens and open in the browser at ${API_BASE_URL}. You may need to sign in there separately.`}>
         {WEB_LINKS.map((l) => (

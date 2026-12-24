@@ -1,5 +1,5 @@
 import Tabs from "expo-router/js-tabs";
-import { CalendarClock, Clock, Compass, FileText, Inbox, UserRound } from "lucide-react-native";
+import { CalendarClock, CalendarDays, Clock, Compass, FileText, Inbox, UserRound } from "lucide-react-native";
 import { useClockStatus } from "@/api/clock";
 import { useInbox } from "@/api/queries";
 import { tabIcon, useTabOptions } from "@/lib/tabs";
@@ -22,6 +22,7 @@ export default function CandidateTabs() {
         options={{ title: "Inbox", tabBarIcon: tabIcon(Inbox), tabBarBadge: waiting || undefined, tabBarAccessibilityLabel: waiting ? `Inbox, ${waiting} waiting for you` : "Inbox" }}
       />
       <Tabs.Screen name="clock" options={{ title: "Clock", tabBarIcon: tabIcon(Clock), href: onTeam ? undefined : null }} />
+      <Tabs.Screen name="shifts" options={{ title: "Shifts", tabBarIcon: tabIcon(CalendarDays), href: onTeam ? undefined : null }} />
       <Tabs.Screen name="availability" options={{ title: "Availability", tabBarIcon: tabIcon(CalendarClock) }} />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: tabIcon(UserRound) }} />
     </Tabs>

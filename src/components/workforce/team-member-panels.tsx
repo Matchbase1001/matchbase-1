@@ -51,7 +51,7 @@ export function EmploymentPanel({
         <Field label="Employment end" htmlFor="end-date">
           <Input id="end-date" defaultValue={endDate ? formatTeamDate(endDate) : ""} placeholder="—" readOnly />
         </Field>
-        <Field label="Standard hours" htmlFor="hours" hint="Per week">
+        <Field label="Maximum hours" htmlFor="hours" hint="Per week">
           <Input id="hours" defaultValue={maxWeeklyHours != null ? String(maxWeeklyHours) : ""} readOnly />
         </Field>
         {canViewPayroll ? (
