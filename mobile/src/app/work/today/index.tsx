@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable } from "react-native";
-import { CalendarDays, ShieldAlert, Megaphone, MessageCircle } from "lucide-react-native";
+import { CalendarDays, ShieldAlert, Megaphone, MessageCircle, CheckSquare } from "lucide-react-native";
 import { ClockContent } from "@/app/candidate/clock";
 import { useClockStatus } from "@/api/clock";
 import { hoursLabel, useMyShifts } from "@/api/roster";
@@ -64,6 +64,7 @@ export default function Today() {
             <Banner icon={Megaphone} title={`Announcement · ${chats.data.announcements[0].by}`} body={chats.data.announcements[0].body} />
           </Pressable>
         ) : null}
+        <ListRow title="Today's checklists" subtitle="Tick off opening and closing duties" icon={CheckSquare} onPress={() => router.push("/checklists")} />
         <ListRow
           title="Team chat"
           subtitle={chats.data ? `${chats.data.rooms.reduce((t, r) => t + r.unread, 0) || "No"} unread messages` : "Message your team and managers"}

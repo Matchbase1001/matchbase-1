@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { myTeamChats, postAnnouncement, sendChatMessage, startDirectChat, teamChatMessages } from "@/server/actions/chat-app";
 import { getSessionUser } from "@/server/auth/session";
+import { createChecklist, removeChecklist, tickChecklistItem, todaysChecklists } from "@/server/actions/checklists";
 import { isPushToken, removePushToken, savePushToken } from "@/server/services/push";
 import { ApiError, parseBody, parseQuery, unwrap } from "../http";
 import { route } from "../router";
@@ -39,6 +40,21 @@ export const chatRoutes = [
     if (!session) throw new ApiError(401, "unauthenticated", "Sign in required.");
     const body = await parseBody(c.req, z.object({ token: z.string().max(200) }));
     await removePushToken(session.user.id, body.token).catch(() => undefined);
+    return { ok: true };
+  }),
+  // Checklists -------------------------------------------------------------------
+  route("GET", "/teams/checklists", async (c) => unwrap(await todaysChecklists(parseQuery(c.query, z.object({ workplaceId: z.string().max(80).optional() }))))),
+  route("POST", "/teams/checklists/:id/tick", async (c) => {
+    const body = await parseBody(c.req, z.object({ index: z.number().int().min(0).max(100), done: z.boolean() }));
+    unwrap(await tickChecklistItem({ checklistId: c.params.id!, ...body }));
+    return { ok: true };
+  }),
+  route("POST", "/employer/teams/checklists", async (c) => {
+    const body = await parseBody(c.req, z.object({ workplaceId: z.string().min(1), title: z.string().max(80), items: z.array(z.string().max(200)).max(40) }));
+    return unwrap(await createChecklist(body));
+  }),
+  route("POST", "/employer/teams/checklists/:id/delete", async (c) => {
+    unwrap(await removeChecklist({ checklistId: c.params.id! }));
     return { ok: true };
   }),
 ];

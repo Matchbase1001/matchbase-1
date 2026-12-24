@@ -93,6 +93,7 @@ function RootNavigator() {
         </Stack.Protected>
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="chat" />
+          <Stack.Screen name="checklists" />
         </Stack.Protected>
         <Stack.Screen name="index" />
       </Stack>

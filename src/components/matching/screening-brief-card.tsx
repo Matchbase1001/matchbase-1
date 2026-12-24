@@ -5,7 +5,7 @@ import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ScreeningBrief } from "@/lib/matching/screening-brief";
-import { aiScreeningBrief } from "@/server/actions/screening";
+import { aiScreeningBrief, sendFollowUpQuestions } from "@/server/actions/screening";
 
 /** Why this applicant ranks here, and three questions to ask. Optional AI rewrite. */
 export function ScreeningBriefCard({ applicationId, brief, aiAvailable, returning }: { applicationId: string; brief: ScreeningBrief; aiAvailable: boolean; returning?: string | null }) {
@@ -55,7 +55,22 @@ export function ScreeningBriefCard({ applicationId, brief, aiAvailable, returnin
             ))}
           </ol>
         </div>
-        {error ? <p className="text-[13px] text-danger-fg">{error}</p> : null}
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              setError(null);
+              const res = await sendFollowUpQuestions({ applicationId, questions: shown.questions });
+              setError(res.ok ? `Sent ${res.data!.sent} questions. Their replies appear in this applicant's chat.` : res.error);
+            })
+          }
+        >
+          Send these questions to the applicant
+        </Button>
+        {error ? <p className="text-[13px] text-muted-foreground">{error}</p> : null}
       </CardContent>
     </Card>
   );

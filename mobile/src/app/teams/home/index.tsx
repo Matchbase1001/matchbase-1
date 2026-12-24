@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useChats } from "@/api/chat";
-import { AlertTriangle, Building2, CalendarDays, CheckCheck, Users, ShieldAlert, MessageCircle } from "lucide-react-native";
+import { AlertTriangle, Building2, CalendarDays, CheckCheck, Users, ShieldAlert, MessageCircle, CheckSquare } from "lucide-react-native";
 import { View } from "react-native";
 import { CLOCK_LABEL, dayIn, timeIn, useTeamsOverview, type TeamsShift } from "@/api/teams";
 import { WorkspaceBar } from "@/components/teams/workspace-bar";
@@ -70,6 +70,7 @@ export default function TeamsHome() {
                 icon={MessageCircle}
                 onPress={() => router.push("/chat")}
               />
+              <ListRow title="Checklists" subtitle="Opening, closing and daily duties: who ticked what, when" icon={CheckSquare} onPress={() => router.push("/checklists")} />
             </Section>
             {d.credentials?.length ? (
               <Section title={`Certificates · ${d.credentials.length} need attention`}>

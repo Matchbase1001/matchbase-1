@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import NextLink from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CircleAlert, CircleDashed, Columns3, Download, Flag, LayoutGrid, ListPlus, MessageSquareText, MoveRight, Rows3, CalendarPlus } from "lucide-react";
+import { CircleAlert, CircleDashed, Columns3, Download, Flag, LayoutGrid, ListPlus, MessageSquareText, MoveRight, Rows3, CalendarPlus, MailCheck } from "lucide-react";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -33,6 +33,7 @@ import type { PipelineStage } from "@/lib/domain/types";
 import { formatDate } from "@/lib/utils";
 import { addToShortlist, bulkRequestMissingInfo, listMatchingApplicationIds, moveApplicationStage } from "@/server/actions/applications";
 import { inviteToBookInterview } from "@/server/actions/interview-booking";
+import { closeWithKindMessage } from "@/server/actions/closure";
 import type { ApplicationRow } from "@/server/queries/applications";
 import { MatchbaseAstryxTheme } from "./matchbase-theme";
 
@@ -379,6 +380,18 @@ function Applications(props: AstryxApplicationsProps) {
                     icon={<Icon icon={MessageSquareText} size="sm" />}
                     isDisabled={pending}
                     onClick={() => actInBatches((ids) => bulkRequestMissingInfo(ids), () => "Clarification requests sent where information was missing")}
+                  />
+                ) : null}
+                {perms.move ? (
+                  <Button
+                    label="Close with a kind message"
+                    variant="secondary"
+                    icon={<Icon icon={MailCheck} size="sm" />}
+                    isDisabled={pending}
+                    onClick={() => {
+                      if (!window.confirm(`Close ${selected.length.toLocaleString()} application${selected.length === 1 ? "" : "s"} and send each person a polite message that they won't be taken further this time?`)) return;
+                      actInBatches((ids) => closeWithKindMessage({ applicationIds: ids }), (n) => `Closed ${n.toLocaleString()} with a kind message`);
+                    }}
                   />
                 ) : null}
                 {perms.move ? (

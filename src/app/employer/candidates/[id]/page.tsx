@@ -13,6 +13,7 @@ import { IssueOfferForm, OfferEmployerActions } from "@/components/workforce/act
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ReferencesCard } from "@/components/matching/references-card";
 import { ScreeningBriefCard } from "@/components/matching/screening-brief-card";
 import { screeningBrief } from "@/lib/matching/screening-brief";
 import { integrations } from "@/config/env";
@@ -156,6 +157,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="space-y-6">
           <ScreeningBriefCard applicationId={app.id} brief={screeningBrief(match)} aiAvailable={integrations.ai} returning={await returningStaff(ctx.org.id, cand.id)} />
+          <ReferencesCard applicationId={app.id} canRequest={ctx.can("applications:move")} />
           <ClarificationRequester
             applicationId={app.id}
             candidateFirstName={cand.preferredName || cand.fullName.split(" ")[0]}

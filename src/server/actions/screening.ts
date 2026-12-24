@@ -9,6 +9,8 @@ import { env, integrations } from "@/config/env";
 import { screeningBrief, type ScreeningBrief } from "@/lib/matching/screening-brief";
 import { requireEmployer } from "@/server/auth/session";
 import { loadApplicationReview } from "@/server/queries/hiring-data";
+import { getMessagingRepo } from "@/server/db";
+import { sendChatMessage } from "./chat";
 import { run, UserFacingError, type ActionResult } from "./result";
 
 async function complete(prompt: string): Promise<string> {
@@ -59,5 +61,24 @@ Facts: ${JSON.stringify(facts)}`;
       /* fall back to the built-in brief */
     }
     throw new UserFacingError("The AI couldn't write a brief just now. The built-in one above is still accurate.");
+  });
+}
+
+/**
+ * Send the brief's questions to the applicant in writing (their Matchbase
+ * messages, with a notification), so answers arrive before the interview.
+ * Replies show in this applicant's chat.
+ */
+export async function sendFollowUpQuestions(input: { applicationId: string; questions?: string[] }): Promise<ActionResult<{ sent: number }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("clarifications:send");
+    const review = await loadApplicationReview(ctx, input.applicationId);
+    const qs = (input.questions?.length ? input.questions : screeningBrief(review.match).questions).map((q) => q.trim()).filter(Boolean).slice(0, 5);
+    if (!qs.length) throw new UserFacingError("There are no questions to send.");
+    const convo = await getMessagingRepo().ensureHiringConversation(ctx.org.id, review.application.candidateId);
+    const body = `Thanks for applying for ${review.job.title}. A few quick questions so we can get to know you before the interview:\n\n${qs.map((q, i) => `${i + 1}. ${q}`).join("\n")}\n\nJust reply here when you have a moment.`;
+    const res = await sendChatMessage(convo.id, body);
+    if (!res.ok) throw new UserFacingError(res.error);
+    return { sent: qs.length };
   });
 }
