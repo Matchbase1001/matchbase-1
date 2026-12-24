@@ -7,7 +7,9 @@ import { requireUnlocked } from "@/server/auth/passcode";
 import { commit, db } from "@/server/demo/store";
 import { dataMode, getHiringRepo, getWorkforceRepo, isStorageError } from "@/server/db";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
-import { planAwardBreaks } from "@/lib/workforce/award-breaks";
+import { planAwardBreaks, workplaceIndustryForOrg } from "@/lib/workforce/award-breaks";
+import { workplaceIndustryById } from "@/lib/workforce/industry-awards";
+import type { Organisation } from "@/lib/domain/types";
 import { baselineIntervalsForPerson, fatalPlacementReason, internalOption, OPERATIONAL_COVERAGE_STATUSES } from "@/lib/workforce/coverage";
 import { decideExtraHoursAtomic, validateExtraHoursRequestCreate, withdrawExtraHoursRequest } from "@/lib/workforce/extra-hours";
 import { assertWorkplaceRosterScope } from "@/lib/workforce/workplace-scope";
@@ -84,6 +86,37 @@ import { compareWhatChangesFingerprint, previewEmploymentTermChanges, previewLea
 const now = () => new Date().toISOString();
 const findShift = (orgId: string, id: string) => wf().shiftDemands!.find((s) => s.id === id && s.orgId === orgId);
 const findEmployee = (orgId: string, id: string) => wf().employees!.find((e) => e.id === id && e.orgId === orgId);
+
+/** The workplace's industry award decides breaks for anyone without their own confirmed arrangement. */
+function workplaceBreakContext(org: Organisation, workplaceId: string | undefined) {
+  const fromOrg = workplaceIndustryForOrg(org);
+  const place = (org.workplaces ?? []).find((w) => w.id === workplaceId);
+  const industry = place?.industry ? workplaceIndustryById(place.industry) : fromOrg.industry;
+  return { workplaceIndustry: industry, unpaidMealMinutes: fromOrg.unpaidMealMinutes };
+}
+
+/** Planned breaks for one person on one stretch of a shift. Never throws: an unplaceable table leaves a note. */
+async function personBreakPlan(org: Organisation, workplaceId: string, employee: Employee | undefined, startsAt: string, endsAt: string, timeZone: string) {
+  const { confirmationOnDate } = await import("@/lib/workforce/pay-rate");
+  const date = zonedParts(startsAt, timeZone).date;
+  const applied = employee ? confirmationOnDate(employee.instrumentConfirmation, employee.classificationChanges, date) : null;
+  const plan = planAwardBreaks({
+    shiftMinutes: Math.max(0, Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000)),
+    assigned: Boolean(employee),
+    confirmation: applied?.confirmation ?? null,
+    onDate: date,
+    ...workplaceBreakContext(org, workplaceId),
+  });
+  return {
+    plannedBreaks: plan.breaks.map((b) => ({
+      startsAt: new Date(new Date(startsAt).getTime() + b.startOffsetMinutes * 60_000).toISOString(),
+      endsAt: new Date(new Date(startsAt).getTime() + (b.startOffsetMinutes + b.durationMinutes) * 60_000).toISOString(),
+      paid: b.paid,
+      kind: b.kind,
+    })),
+    breakPlanNote: plan.exception ?? plan.basis,
+  };
+}
 
 /** Notify the person behind an employment record (login user, else linked candidate account). */
 function notifyEmployee(employee: Employee, entry: Omit<Parameters<typeof notify>[0], "userId">) {
@@ -186,6 +219,7 @@ export async function createShift(input: {
       assigned: Boolean(employee),
       confirmation: applied?.confirmation ?? null,
       onDate: input.date,
+      ...workplaceBreakContext(ctx.org, workplaceId),
     });
     if (!breakPlan.complete) {
       throw new UserFacingError(breakPlan.exception ?? "A required break could not be placed on this shift.");
@@ -354,6 +388,7 @@ export async function updateShift(input: {
         assigned: Boolean(emp),
         confirmation: applied?.confirmation ?? null,
         onDate: input.date,
+        ...workplaceBreakContext(ctx.org, input.workplaceId || shift.workplaceId),
       });
       if (!assignmentInsideDemand(window, nextShift)) {
         const name = emp?.fullName.split(/\s+/)[0] || emp?.fullName || "Someone";
@@ -369,6 +404,7 @@ export async function updateShift(input: {
           shiftMinutes: Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60_000),
           assigned: false,
           onDate: input.date,
+          ...workplaceBreakContext(ctx.org, input.workplaceId || shift.workplaceId),
         });
     const incomplete = [...planned.map((row) => row.plan), ...(openPlan ? [openPlan] : [])].find((plan) => !plan.complete);
     if (incomplete) throw new UserFacingError(incomplete.exception ?? "A required break could not be placed on this shift.");
@@ -515,6 +551,11 @@ export async function copyRosterWeek(fromWeekMonday: string): Promise<ActionResu
         createdAt: now(),
         updatedAt: now(),
       };
+      const openPlan = await personBreakPlan(ctx.org, copy.workplaceId, undefined, startsAt, endsAt, copy.timezone);
+      if (openPlan.plannedBreaks.length) {
+        copy.breaks = openPlan.plannedBreaks;
+        copy.breakPlanNote = openPlan.breakPlanNote;
+      }
       state.shiftDemands!.unshift(copy);
       created++;
     }
@@ -550,6 +591,10 @@ export async function applyRosterDraft(fromDate: string, toDate: string): Promis
     for (const p of result.proposals) {
       const exists = (state.shiftAssignments ?? []).some((a) => a.shiftId === p.shiftId && a.employeeId === p.employeeId && a.status !== "declined" && a.status !== "withdrawn");
       if (exists) continue;
+      const demand = demands.find((d) => d.id === p.shiftId);
+      const draftBreaks = demand
+        ? await personBreakPlan(ctx.org, demand.workplaceId, findEmployee(ctx.org.id, p.employeeId), p.startsAt, p.endsAt, demand.timezone || ctx.org.settings.timezone || "Australia/Sydney")
+        : {};
       state.shiftAssignments!.unshift({
         id: newId("asn"),
         orgId: ctx.org.id,
@@ -559,6 +604,7 @@ export async function applyRosterDraft(fromDate: string, toDate: string): Promis
         endsAt: p.endsAt,
         status: "proposed",
         version: 1,
+        ...draftBreaks,
         createdAt: now(),
         updatedAt: now(),
       });
@@ -634,6 +680,7 @@ export async function assignInternal(
       option?.coverage.coveredIntervals[0] && !outsideAvailability
         ? option.coverage.coveredIntervals[0]
         : { startsAt: shift.startsAt, endsAt: shift.endsAt };
+    const coverBreaks = await personBreakPlan(ctx.org, shift.workplaceId, findEmployee(ctx.org.id, employeeId), interval.startsAt, interval.endsAt, shift.timezone || ctx.org.settings.timezone || "Australia/Sydney");
     state.shiftAssignments!.unshift({
       id: newId("asn"),
       orgId: ctx.org.id,
@@ -643,6 +690,7 @@ export async function assignInternal(
       endsAt: interval.endsAt,
       status: "proposed",
       version: 1,
+      ...coverBreaks,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -3846,6 +3894,7 @@ export async function approveCoverPlan(
         continue;
       }
       for (const interval of fresh) {
+        const planBreaks = await personBreakPlan(ctx.org, shift.workplaceId, findEmployee(ctx.org.id, c.personId), interval.startsAt, interval.endsAt, shift.timezone || ctx.org.settings.timezone || "Australia/Sydney");
         st.shiftAssignments!.unshift({
           id: newId("asn"),
           orgId: ctx.org.id,
@@ -3855,6 +3904,7 @@ export async function approveCoverPlan(
           endsAt: interval.endsAt,
           status: "proposed",
           version: 1,
+          ...planBreaks,
           createdAt: now(),
           updatedAt: now(),
         });

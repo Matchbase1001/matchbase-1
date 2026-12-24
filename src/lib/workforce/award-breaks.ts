@@ -14,7 +14,7 @@
 import type { InstrumentConfirmation } from "@/lib/domain/workforce";
 import { clampUnpaidMeal, resolveWorkplaceIndustry, spanBreakForIndustry, workplaceIndustryById, type WorkplaceIndustry } from "@/lib/workforce/industry-awards";
 
-export type AwardId = "MA000004";
+export type AwardId = "MA000004" | "MA000009" | "MA000119";
 
 export interface PlannedBreak {
   /** Minutes after the shift starts. */
@@ -43,7 +43,7 @@ const RETAIL_LABEL = "General Retail Industry Award (MA000004)";
 
 const ORDINARY_CATEGORIES = new Set(["full_time", "part_time", "casual"]);
 
-interface Spec {
+export interface Spec {
   durationMinutes: number;
   paid: boolean;
   kind: "rest" | "meal";
@@ -74,6 +74,30 @@ export function retailBreakSpecs(shiftMinutes: number): Spec[] {
     { durationMinutes: 30, paid: false, kind: "meal" },
     { durationMinutes: 30, paid: false, kind: "meal" },
   ];
+}
+
+/**
+ * Break table for the workplace's industry award, as a list to place in the shift.
+ * MA000004 clause 16 Table 3, MA000009 clause 16 Table 2, MA000119 clause 16 Table 2.
+ * The MA000009 5–6 hour meal is elective, so it is not planned.
+ */
+export function industryBreakSpecs(industry: WorkplaceIndustry | null, shiftMinutes: number, mealMinutes?: number | null): Spec[] {
+  if (!industry?.awardId) return [];
+  if (industry.awardId === "MA000004") {
+    const meal = clampUnpaidMeal(industry, mealMinutes);
+    return retailBreakSpecs(shiftMinutes).map((spec) => (spec.kind === "meal" ? { ...spec, durationMinutes: meal } : spec));
+  }
+  const meal: Spec = { durationMinutes: 30, paid: false, kind: "meal" };
+  const rest = (half: "first" | "second"): Spec => ({ durationMinutes: 20, paid: true, kind: "rest", half });
+  if (industry.awardId === "MA000009") {
+    if (shiftMinutes <= 6 * 60) return [];
+    if (shiftMinutes <= 8 * 60) return [meal];
+    if (shiftMinutes <= 10 * 60) return [meal, rest("second")];
+    return [meal, rest("first"), rest("second")];
+  }
+  if (shiftMinutes < 5 * 60) return [];
+  if (shiftMinutes <= 10 * 60) return [meal];
+  return [meal, rest("first"), rest("second")];
 }
 
 /** Not combined: breaks must not overlap or abut. No extra spacing interval is added. */
@@ -119,7 +143,20 @@ export function placeRetailBreaksChecked(
   shiftMinutes: number,
   bounds?: { earliest: number; latestEnd: number },
 ): BreakPlacementResult {
-  const specs = retailBreakSpecs(shiftMinutes);
+  return placeBreaksChecked(retailBreakSpecs(shiftMinutes), shiftMinutes, bounds);
+}
+
+/** Round a preferred start to the quarter hour so planned breaks land on readable times. */
+function quarter(minutes: number) {
+  return Math.round(minutes / 15) * 15;
+}
+
+/** Place any break table inside the shift: not in the first or last hour, not combined, first meal before five hours. */
+export function placeBreaksChecked(
+  specs: Spec[],
+  shiftMinutes: number,
+  bounds?: { earliest: number; latestEnd: number },
+): BreakPlacementResult {
   if (!specs.length) return { ok: true, breaks: [], required: 0, missing: 0, reason: null };
   const earliest = bounds?.earliest ?? 60;
   const latestEnd = bounds?.latestEnd ?? shiftMinutes - 60;
@@ -128,7 +165,7 @@ export function placeRetailBreaksChecked(
     const meals = specs.filter((s) => s.kind === "meal");
     meals.forEach((meal, index) => {
       const maxStart = Math.min(latestEnd - meal.durationMinutes, index === 0 ? 5 * 60 - meal.durationMinutes : latestEnd - meal.durationMinutes);
-      const preferred = index === 0 ? Math.floor(shiftMinutes * 0.45) : Math.floor(shiftMinutes * 0.72);
+      const preferred = quarter(index === 0 ? shiftMinutes * 0.45 : shiftMinutes * 0.72);
       scan(placed, meal, earliest, Math.max(earliest, maxStart), preferred, earliest, latestEnd);
     });
 
@@ -136,7 +173,7 @@ export function placeRetailBreaksChecked(
       const mid = Math.floor(shiftMinutes / 2);
       const from = rest.half === "second" ? Math.max(earliest, mid) : earliest;
       const to = rest.half === "first" ? Math.min(latestEnd - rest.durationMinutes, mid - rest.durationMinutes) : latestEnd - rest.durationMinutes;
-      const preferred = rest.half === "second" ? Math.floor(shiftMinutes * 0.75) : Math.floor(shiftMinutes * 0.28);
+      const preferred = quarter(rest.half === "second" ? shiftMinutes * 0.75 : shiftMinutes * 0.28);
       scan(placed, rest, from, Math.max(from, to), preferred, earliest, latestEnd);
     }
   }
@@ -195,8 +232,19 @@ export function planAwardBreaks(input: {
   roleTitle?: string;
   /** Calendar date of the shift. A confirmation that starts later is not applied. */
   onDate?: string;
+  /** The workplace's chosen industry. Used when the person has no confirmed arrangement in force. */
+  workplaceIndustry?: WorkplaceIndustry | null;
+  /** Owner's unpaid meal length, inside the award's range. */
+  unpaidMealMinutes?: number | null;
 }): AwardBreakPlan {
   const confirmation = input.confirmation ?? null;
+  const inForce = Boolean(
+    confirmation && confirmation.reviewStatus === "confirmed" && (!input.onDate || confirmation.effectiveFrom <= input.onDate),
+  );
+  const industry = input.workplaceIndustry ?? null;
+  if (!inForce && industry?.awardId) {
+    return planIndustryBreaks(input.shiftMinutes, industry, input.unpaidMealMinutes, !input.assigned);
+  }
   if (confirmation && input.onDate && confirmation.effectiveFrom > input.onDate) {
     return emptyPlan(`The confirmed arrangement starts ${confirmation.effectiveFrom}. It is not used for this shift.`, false);
   }
@@ -249,6 +297,45 @@ export function planAwardBreaks(input: {
     unpaidMinutes: breaks.filter((b) => !b.paid).reduce((sum, b) => sum + b.durationMinutes, 0),
     complete: true,
     provisional: false,
+    exception: null,
+  };
+}
+
+/** Plan the workplace industry's break table for one shift. */
+export function planIndustryBreaks(
+  shiftMinutes: number,
+  industry: WorkplaceIndustry,
+  unpaidMealMinutes: number | null | undefined,
+  provisional: boolean,
+): AwardBreakPlan {
+  const awardId = industry.awardId!;
+  const placed = placeBreaksChecked(industryBreakSpecs(industry, shiftMinutes, unpaidMealMinutes), shiftMinutes);
+  if (!placed.ok) {
+    return {
+      awardId,
+      awardLabel: industry.awardLabel,
+      basis: placed.reason ?? "A required break could not be placed.",
+      breaks: [],
+      paidMinutes: 0,
+      unpaidMinutes: 0,
+      complete: false,
+      provisional,
+      exception: placed.reason,
+    };
+  }
+  const breaks = placed.breaks;
+  const elective = awardId === "MA000009" && shiftMinutes > 5 * 60 && shiftMinutes <= 6 * 60;
+  return {
+    awardId,
+    awardLabel: industry.awardLabel,
+    basis: `Workplace industry: ${industry.label} · ${industry.awardLabel}. Paid rest stays paid. The unpaid meal is planned, not evidence it was taken.${
+      elective ? " An unpaid meal of up to 30 minutes applies only if the employee asks for it before the shift." : ""
+    }`,
+    breaks,
+    paidMinutes: breaks.filter((b) => b.paid).reduce((sum, b) => sum + b.durationMinutes, 0),
+    unpaidMinutes: breaks.filter((b) => !b.paid).reduce((sum, b) => sum + b.durationMinutes, 0),
+    complete: true,
+    provisional,
     exception: null,
   };
 }

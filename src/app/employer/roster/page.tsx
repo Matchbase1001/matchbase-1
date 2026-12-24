@@ -28,6 +28,7 @@ import { summariseAvailability } from "@/lib/domain/time";
 import { externalGapMatches, gapWeekday } from "@/lib/workforce/external-gap";
 import { aliasFor, isDiscoverableBy } from "@/server/queries/marketplace";
 import { projectBreakPlanning } from "@/lib/workforce/break-planning-view";
+import { workplaceIndustryForOrg } from "@/lib/workforce/award-breaks";
 import type { Employee } from "@/lib/domain/workforce";
 import type { DraftCoveragePerson } from "@/lib/workforce/draft-people";
 
@@ -381,6 +382,10 @@ export default async function RosterPage({
           createForEmployee={createForEmployee}
           timezone={tz}
           industry={ctx.org.industry}
+          breakRules={{
+            industryId: (manage.workplace?.industry ?? workplaceIndustryForOrg(ctx.org).industry?.id) || null,
+            unpaidMealMinutes: workplaceIndustryForOrg(ctx.org).unpaidMealMinutes,
+          }}
           teamMembers={employees.map((e) => {
             const planning = projectBreakPlanning(e);
             return {

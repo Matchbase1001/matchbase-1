@@ -23,6 +23,7 @@ export function ScheduleSecondaryActions({
   createForEmployee,
   timezone,
   industry,
+  breakRules,
   teamMembers,
   coverageTeam = [],
   coverageAssignments = [],
@@ -53,6 +54,8 @@ export function ScheduleSecondaryActions({
   } | null;
   timezone?: string;
   industry?: string;
+  /** Workplace industry award and owner meal length, for the shift form's break preview. */
+  breakRules?: { industryId: string | null; unpaidMealMinutes: number | null };
   teamMembers?: {
     id: string;
     fullName: string;
@@ -173,6 +176,7 @@ export function ScheduleSecondaryActions({
         employeeRole={createForEmployee?.roleTitle}
         availabilitySummary={createForEmployee?.availabilitySummary}
         industry={industry}
+        breakRules={breakRules}
         instrumentConfirmation={createForEmployee?.instrumentConfirmation}
         arrangementChanges={createForEmployee?.arrangementChanges}
         teamMembers={teamMembers}

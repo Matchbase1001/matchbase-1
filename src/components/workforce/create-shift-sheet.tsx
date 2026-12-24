@@ -15,7 +15,9 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form-controls";
-import { type BreakPlanningChange, type BreakPlanningConfirmation } from "@/lib/workforce/break-planning-view";
+import { breakConfirmationOnDate, type BreakPlanningChange, type BreakPlanningConfirmation } from "@/lib/workforce/break-planning-view";
+import { planAwardBreaks } from "@/lib/workforce/award-breaks";
+import { workplaceIndustryById } from "@/lib/workforce/industry-awards";
 import { Switch } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { createShift, setShiftStatus } from "@/server/actions/workforce";
@@ -107,6 +109,9 @@ export function CreateShiftSheet({
   coverageTeam = [],
   coverageAssignments = [],
   canSearchTalent = false,
+  breakRules,
+  instrumentConfirmation,
+  arrangementChanges,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -135,6 +140,7 @@ export function CreateShiftSheet({
   coverageTeam?: DraftCoveragePerson[];
   coverageAssignments?: DraftCoverageAssignment[];
   canSearchTalent?: boolean;
+  breakRules?: { industryId: string | null; unpaidMealMinutes: number | null };
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -158,6 +164,26 @@ export function CreateShiftSheet({
   const [timeOverrides, setTimeOverrides] = useState<Record<string, { from: string; to: string }>>({});
 
   const durationLabel = useMemo(() => formatDuration(from, to, allDay), [from, to, allDay]);
+  const breakPreview = useMemo(() => {
+    if (allDay || !from || !to) return null;
+    const startMinutes = toMin(from);
+    let endMinutes = toMin(to);
+    if (endMinutes <= startMinutes) endMinutes += 24 * 60;
+    const industry = workplaceIndustryById(breakRules?.industryId);
+    const onlyOne = assignees.length === 1 ? teamMembers.find((m) => m.id === assignees[0]!.id) : undefined;
+    const person =
+      onlyOne ?? (employeeId && assignees.length === 1 ? { instrumentConfirmation, arrangementChanges } : undefined);
+    const confirmation = person ? breakConfirmationOnDate(person.instrumentConfirmation, person.arrangementChanges, date) : null;
+    const plan = planAwardBreaks({
+      shiftMinutes: endMinutes - startMinutes,
+      assigned: assignees.length > 0,
+      confirmation,
+      onDate: date,
+      workplaceIndustry: industry,
+      unpaidMealMinutes: breakRules?.unpaidMealMinutes,
+    });
+    return { plan, startMinutes, industry, multiple: assignees.length > 1, shiftMinutes: endMinutes - startMinutes };
+  }, [allDay, arrangementChanges, assignees, breakRules, date, employeeId, from, instrumentConfirmation, teamMembers, to]);
   const repeatWeek = useMemo(() => (date ? weekDates(date) : []), [date]);
   const repeatDays = repeatWeek.filter((day) => selectedDates.includes(day));
   const lockedToEmployee = Boolean(employeeId && employeeName);
@@ -519,6 +545,8 @@ export function CreateShiftSheet({
                   <p className="text-sm font-semibold tabular-nums text-foreground">{durationLabel}</p>
                 )}
 
+                {breakPreview ? <BreakPreview {...breakPreview} /> : null}
+
                 <div className="space-y-3 text-sm">
                   <div className="flex flex-wrap gap-x-5 gap-y-2">
                   <button
@@ -756,4 +784,87 @@ function DraftPeople({
 
 function groupLabel(group: DraftPersonGroup) {
   return PERSON_GROUPS.find((item) => item.id === group)?.label ?? "Not confirmed";
+}
+
+function clockLabel(totalMinutes: number) {
+  const m = ((totalMinutes % 1440) + 1440) % 1440;
+  const h = Math.floor(m / 60);
+  const mm = m % 60;
+  const suffix = h < 12 ? "am" : "pm";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(mm).padStart(2, "0")}${suffix}`;
+}
+
+function hoursLabel(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+/** Live break plan for the hours entered, from the workplace's industry award. */
+function BreakPreview({
+  plan,
+  startMinutes,
+  industry,
+  multiple,
+  shiftMinutes,
+}: {
+  shiftMinutes: number;
+  plan: ReturnType<typeof planAwardBreaks>;
+  startMinutes: number;
+  industry: ReturnType<typeof workplaceIndustryById>;
+  multiple: boolean;
+}) {
+  if (!plan.awardId) {
+    return (
+      <div className="rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground" data-testid="break-preview">
+        <p className="font-medium text-foreground">Breaks</p>
+        <p>
+          {industry && !industry.awardId
+            ? "This workspace's industry has no award break table here, so no breaks are added automatically."
+            : "Choose this workspace's industry (Retail, Hospitality or Restaurants) in Teams → Workspaces, and breaks will be added automatically from that award."}
+        </p>
+      </div>
+    );
+  }
+  if (!plan.complete) {
+    return (
+      <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="break-preview" role="alert">
+        <p className="font-medium">Breaks</p>
+        <p>{plan.exception}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-md border border-border bg-surface-subtle p-3 text-sm" data-testid="break-preview">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-medium text-foreground">Breaks · added automatically</p>
+        <p className="text-xs text-muted-foreground">{plan.awardLabel}</p>
+      </div>
+      {plan.breaks.length ? (
+        <ul className="mt-2 space-y-1">
+          {plan.breaks.map((b) => (
+            <li key={`${b.kind}-${b.startOffsetMinutes}`} className="flex flex-wrap gap-x-2 tabular-nums">
+              <span className="w-36 shrink-0">
+                {clockLabel(startMinutes + b.startOffsetMinutes)} – {clockLabel(startMinutes + b.startOffsetMinutes + b.durationMinutes)}
+              </span>
+              <span>
+                {b.durationMinutes} min {b.kind === "meal" ? "meal break" : "rest break"} ·{" "}
+                <span className={b.paid ? "text-foreground" : "font-medium text-foreground"}>{b.paid ? "paid" : "unpaid"}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-muted-foreground">No break needed for a shift this short.</p>
+      )}
+      <p className="mt-2 text-muted-foreground">
+        Paid hours: <span className="font-semibold tabular-nums text-foreground">{hoursLabel(shiftMinutes - plan.unpaidMinutes)}</span>
+        {plan.unpaidMinutes ? ` (${plan.unpaidMinutes} min unpaid meal taken out)` : ""}
+      </p>
+      {multiple ? (
+        <p className="mt-2 text-xs text-muted-foreground">Anyone with their own confirmed award arrangement gets their own plan when the shift is saved.</p>
+      ) : null}
+    </div>
+  );
 }
