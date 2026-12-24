@@ -214,3 +214,26 @@ export async function respondToInterview(
     return undefined;
   });
 }
+
+/**
+ * Interview-day scoring sheet: 1–5 for each of the job's must-haves and
+ * priorities, an overall recommendation and notes. Saved as this
+ * interviewer's feedback; the interview is marked done.
+ */
+export async function submitScoreSheet(input: {
+  interviewId: string;
+  scores: { label: string; score: number }[];
+  recommendation: "strong_yes" | "yes" | "no" | "strong_no";
+  notes: string;
+}): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const scores = input.scores.filter((s) => s.score >= 1 && s.score <= 5).slice(0, 30);
+    if (!scores.length) throw new UserFacingError("Score at least one item.");
+    const avg = scores.reduce((t, s) => t + s.score, 0) / scores.length;
+    const text = `Interview scores (average ${avg.toFixed(1)}/5):\n${scores.map((s) => `• ${s.label}: ${s.score}/5`).join("\n")}${input.notes.trim() ? `\n\n${input.notes.trim()}` : ""}`;
+    const fb = await addInterviewFeedback(input.interviewId, input.recommendation, text);
+    if (!fb.ok) throw new UserFacingError(fb.error);
+    const done = await setInterviewStatus(input.interviewId, "completed");
+    if (!done.ok) throw new UserFacingError(done.error);
+  });
+}

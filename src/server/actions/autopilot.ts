@@ -78,3 +78,40 @@ export async function runAutopilot(jobId: string): Promise<ActionResult<{ invite
     return { invited, asked, seatsLeft: seats };
   });
 }
+
+/**
+ * "Fill my roster": the smallest group of applicants who meet every must-have
+ * and together cover the hardest-to-fill times in the workplace's staffing
+ * plan. Returns who they are; the employer then invites them in one tap.
+ */
+export async function fillMyRoster(jobId: string): Promise<ActionResult<{ picked: { id: string; name: string; score: number | null }[]; covered: number; of: number; uncovered: string[] }>> {
+  return run(async () => {
+    const { ctx, job } = await jobFor(jobId);
+    const { fillRoster, hardBlocks } = await import("@/lib/matching/roster-fit");
+    const plans = ctx.org.settings?.staffingPlans ?? {};
+    const places = ctx.org.workplaces ?? [];
+    const label = job.title.toLowerCase() + " " + ((job as { location?: { label?: string } }).location?.label ?? "").toLowerCase();
+    const place = places.find((w) => plans[w.id] && label.includes(w.label.toLowerCase())) ?? places.find((w) => plans[w.id]);
+    if (!place) throw new UserFacingError("Set the staff you need per time block first (Teams → Auto-roster → Staff needed), so Matchbase knows which times to fill.");
+    const source = dataMode() === "demo" ? undefined : await loadApplicationsSource(ctx, job.id);
+    const f = parseApplicationFilters({ sort: "score" }, job.id);
+    const { allRows } = queryApplications(ctx, { ...f, page: 1, pageSize: 1_000_000 }, source);
+    const eligible = allRows.filter((r) => r.essential === "meets" && r.stage !== "closed" && r.stage !== "hired");
+    const apps = source ? source.applications : (await import("@/server/demo/store")).db().applications;
+    const avOf = new Map(apps.map((a) => [a.id, a.facts?.availability?.value.kind === "availability" ? a.facts.availability.value.value : null]));
+    const { db } = await import("@/server/demo/store");
+    const team = dataMode() === "demo" ? (db().employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status === "active" && e.workplaceIds.includes(place.id)).map((e) => e.availability) : (source?.teamAvailability ?? []).filter((e) => e.workplaceIds.includes(place.id)).map((e) => e.availability);
+    const blocks = hardBlocks(plans[place.id]!, team);
+    if (!blocks.length) return { picked: [], covered: 0, of: 0, uncovered: [] };
+    const res = fillRoster(blocks, eligible.map((r) => ({ id: r.id, availability: avOf.get(r.id), score: r.score ?? 0 })));
+    const byId = new Map(eligible.map((r) => [r.id, r]));
+    const days: Record<string, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+    const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+    return {
+      picked: res.picked.map((id) => ({ id, name: byId.get(id)?.candidateName ?? "Applicant", score: byId.get(id)?.score ?? null })),
+      covered: res.covered,
+      of: res.of,
+      uncovered: res.uncovered.map((b) => `${days[b.day]} ${hm(b.start)}–${hm(b.end)}`),
+    };
+  });
+}

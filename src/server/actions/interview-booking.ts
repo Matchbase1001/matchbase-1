@@ -8,7 +8,7 @@ import { createSupabaseHiringRepo, dataMode, getHiringRepo } from "@/server/db";
 import type { HiringRepo } from "@/server/db/hiring-repo";
 import { commit } from "@/server/demo/store";
 import { moveStage } from "@/server/services/clarifications";
-import { bookingToken, deleteInterviewDay, orgNameForBooking, listInterviewDays, readBookingToken, saveInterviewDay, sendPlainEmail } from "@/server/services/interview-days";
+import { bookingToken, deleteInterviewDay, orgNameForBooking, recordCheckIn, listInterviewDays, readBookingToken, saveInterviewDay, sendPlainEmail } from "@/server/services/interview-days";
 import { emitNotification, recordAuditEvent } from "@/server/services/notifications";
 import { newId } from "@/server/util/ids";
 import { run, UserFacingError, type ActionResult } from "./result";
@@ -216,5 +216,25 @@ export async function bookInterview(input: { token: string; startsAt: string }) 
     if (dataMode() === "demo") commit();
     revalidatePath("/employer/interviews");
     return { startsAt: found.s.startsAt, rebooked: existing.length > 0 };
+  });
+}
+
+/* ───────── Interview day: check-in by QR, then the scoring sheet ───────── */
+
+/** Interviewer scanned the applicant's QR: check them in and return the interview to score. */
+export async function checkInByToken(token: string): Promise<ActionResult<{ interviewId: string; candidateName: string; at: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("interviews:manage");
+    const t = readBookingToken(token);
+    if (!t || t.orgId !== ctx.org.id) throw new UserFacingError("This check-in code isn't for your organisation, or it has expired.");
+    const repo = getHiringRepo();
+    const i = (await repo.listInterviews(ctx.org.id, { applicationId: t.applicationId })).find((x) => LIVE_INTERVIEW.has(x.status));
+    if (!i) throw new UserFacingError("No booked interview for this applicant.");
+    const cand = await repo.getCandidate(i.candidateId);
+    const at = new Date().toISOString();
+    await recordCheckIn({ interviewId: i.id, orgId: ctx.org.id, at, by: ctx.user.id });
+    if (i.status !== "confirmed") await repo.upsertInterview({ ...i, status: "confirmed", updatedAt: at });
+    if (dataMode() === "demo") commit();
+    return { interviewId: i.id, candidateName: cand?.fullName ?? "Applicant", at };
   });
 }

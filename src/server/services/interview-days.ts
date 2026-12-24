@@ -119,3 +119,23 @@ export async function freeSeats(orgId: string, jobId: string, booked: Map<string
   for (const d of await listInterviewDays(orgId, jobId)) for (const s of slotsOf(d)) if (Date.parse(s.startsAt) > soon) free += Math.max(0, d.capacity - (booked.get(s.startsAt) ?? 0));
   return free;
 }
+
+// Interview-day check-ins ------------------------------------------------------
+
+type CheckIn = { interviewId: string; orgId: string; at: string; by: string };
+
+export async function recordCheckIn(c: CheckIn): Promise<void> {
+  if (dataMode() === "demo") {
+    const s = db() as { interviewCheckins?: CheckIn[] };
+    s.interviewCheckins = [...(s.interviewCheckins ?? []).filter((x) => x.interviewId !== c.interviewId), c];
+    commit();
+    return;
+  }
+  await serviceClient().from("interview_checkins").upsert({ interview_id: c.interviewId, org_id: c.orgId, at: c.at, by_user: c.by }, { onConflict: "interview_id" });
+}
+
+export async function checkInFor(orgId: string, interviewId: string): Promise<string | null> {
+  if (dataMode() === "demo") return ((db() as { interviewCheckins?: CheckIn[] }).interviewCheckins ?? []).find((x) => x.interviewId === interviewId && x.orgId === orgId)?.at ?? null;
+  const { data } = await serviceClient().from("interview_checkins").select("at").eq("interview_id", interviewId).eq("org_id", orgId).maybeSingle();
+  return data?.at ? String(data.at) : null;
+}

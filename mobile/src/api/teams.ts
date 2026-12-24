@@ -128,6 +128,8 @@ export interface MyWork {
     timesheets: { timesheetId: string; startsAt: string; endsAt: string; timezone: string; status: string; paidMinutes: number; returnReason: string }[];
     timeZone?: string;
     credentials?: { credential: string; expiresOn: string; daysLeft: number; expired: boolean; text: string }[];
+    /** Estimated pay before tax for this week and next (empty when no pay rate is set). */
+    pay?: { weekStart: string; grossCents: number; superCents: number }[];
     /** Monday of the current week. */
     thisWeek?: string;
     /** Last week, this week and the next two: rostered against worked, per day. */

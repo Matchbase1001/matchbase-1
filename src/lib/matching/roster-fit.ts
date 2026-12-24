@@ -70,3 +70,42 @@ export function rosterFit(av: WeeklyAvailability | null | undefined, blocks: rea
       : "Doesn't cover your hardest-to-fill times";
   return { fit, covered: hit.length, of: blocks.length, label };
 }
+
+export interface FillCandidate {
+  id: string;
+  availability: WeeklyAvailability | null | undefined;
+  score: number;
+}
+
+/**
+ * Smallest group of applicants who together cover the hard-to-fill blocks.
+ * Greedy set cover: each block needs `ceil(short)` people; keep picking whoever
+ * fills the most still-open places (higher score breaks ties) until every
+ * block is covered or nobody left helps. Close to the smallest group in
+ * practice and fast for thousands of applicants.
+ */
+export function fillRoster(blocks: readonly HardBlock[], pool: readonly FillCandidate[]): { picked: string[]; covered: number; of: number; uncovered: HardBlock[] } {
+  const need = blocks.map((b) => Math.ceil(b.short));
+  const can = pool.map((c) => blocks.map((b) => covers(c.availability, b.day, b.start, b.end)));
+  const used = new Set<number>();
+  const picked: string[] = [];
+  for (;;) {
+    let best = -1;
+    let bestGain = 0;
+    for (let i = 0; i < pool.length; i++) {
+      if (used.has(i)) continue;
+      let gain = 0;
+      for (let k = 0; k < blocks.length; k++) if (need[k]! > 0 && can[i]![k]) gain++;
+      if (gain > bestGain || (gain === bestGain && gain > 0 && best >= 0 && pool[i]!.score > pool[best]!.score)) {
+        best = i;
+        bestGain = gain;
+      }
+    }
+    if (best < 0 || bestGain === 0) break;
+    used.add(best);
+    picked.push(pool[best]!.id);
+    for (let k = 0; k < blocks.length; k++) if (can[best]![k] && need[k]! > 0) need[k]!--;
+  }
+  const uncovered = blocks.filter((_, k) => need[k]! > 0);
+  return { picked, covered: blocks.length - uncovered.length, of: blocks.length, uncovered };
+}

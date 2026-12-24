@@ -68,3 +68,22 @@ describe("interview days", () => {
     expect(validateDay({ date: "2027-01-12", start: 600, end: 610, slotMinutes: 15, capacity: 1, locationOrLink: "REB" })).toBe("The day is shorter than one slot.");
   });
 });
+
+import { fillRoster } from "@/lib/matching/roster-fit";
+describe("fill my roster", () => {
+  it("picks the smallest group covering every hard block", () => {
+    const blocks = [
+      { day: "sat" as const, start: 600, end: 1020, short: 1 },
+      { day: "sun" as const, start: 600, end: 1020, short: 1 },
+      { day: "fri" as const, start: 1080, end: 1260, short: 1 },
+    ];
+    const pool = [
+      { id: "a", score: 90, availability: av({ sat: [{ start: 540, end: 1080 }] }) },
+      { id: "b", score: 70, availability: av({ sat: [{ start: 540, end: null }], sun: [{ start: 540, end: null }] }) },
+      { id: "c", score: 80, availability: av({ fri: [{ start: 1020, end: 1320 }] }) },
+    ];
+    const r = fillRoster(blocks, pool);
+    expect(r.picked).toEqual(["b", "c"]);
+    expect([r.covered, r.of]).toEqual([3, 3]);
+  });
+});

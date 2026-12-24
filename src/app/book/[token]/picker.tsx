@@ -19,7 +19,7 @@ const time = (iso: string, tz: string) => new Date(iso).toLocaleTimeString("en-A
 const day = (iso: string, tz: string) => new Date(iso).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: tz });
 const FormatIcon = ({ f }: { f: string }) => (f === "video" ? <Video className="size-4" aria-hidden /> : f === "phone" ? <Phone className="size-4" aria-hidden /> : <MapPin className="size-4" aria-hidden />);
 
-export function BookingPicker({ token, view }: { token: string; view: View }) {
+export function BookingPicker({ token, view, checkinQr }: { token: string; view: View; checkinQr?: string | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +56,14 @@ export function BookingPicker({ token, view }: { token: string; view: View }) {
           <p className="flex items-center gap-2 text-muted-foreground">
             <FormatIcon f={view.booked.format} /> {view.booked.place}
           </p>
+          {checkinQr ? (
+            <div className="space-y-1">
+              <p className="text-sm font-medium">Your check-in code</p>
+              <p className="text-[13px] text-muted-foreground">Show this on the day. The interviewer scans it to check you in. Keep this page or screenshot it.</p>
+              {/* eslint-disable-next-line @next/next/no-img-element -- data URL QR */}
+              <img src={checkinQr} alt="Check-in QR code for your interview" width={200} height={200} className="rounded-lg border border-border bg-white" />
+            </div>
+          ) : null}
           <Button type="button" variant="secondary" size="sm" onClick={() => setChanging(true)}>
             Change time
           </Button>

@@ -116,8 +116,17 @@ export default function WorkHours() {
         ) : null}
         {work.data?.employments.map((e) => {
           const week = e.hours?.[PICK_INDEX[pick]];
+          const pay = e.pay?.find((p) => p.weekStart === week?.weekStart);
           return week ? (
-            <Section key={`${e.employmentId}-compare`} title={`${e.orgName} · week of ${dateLabel(week.weekStart)}`}>
+            <Section
+              key={`${e.employmentId}-compare`}
+              title={`${e.orgName} · week of ${dateLabel(week.weekStart)}`}
+              footer={
+                pay && pay.grossCents > 0
+                  ? `Estimated pay: about $${Math.round(pay.grossCents / 100).toLocaleString("en-AU")} before tax, plus $${Math.round(pay.superCents / 100).toLocaleString("en-AU")} super, from your roster and award rates. Your payslip is the final amount.`
+                  : undefined
+              }
+            >
               <WeekCompare week={week} isThisWeek={pick === "this"} />
             </Section>
           ) : null;

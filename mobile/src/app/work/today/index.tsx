@@ -18,6 +18,7 @@ export default function Today() {
   const work = useMyWork();
   const chats = useChats();
   const week = work.data?.employments.map((e) => e.hours?.[1]).find(Boolean);
+  const pay = work.data?.employments.map((e) => e.pay?.[0]).find(Boolean);
   const [now] = useState(() => Date.now());
   const next = (shifts.data?.shifts ?? []).filter((s) => new Date(s.endsAt).getTime() > now).slice(0, 3);
   return (
@@ -56,6 +57,9 @@ export default function Today() {
                   <Text variant="title3">{hoursLabel(week.workedMinutes)}</Text>
                 </VStack>
               </HStack>
+              {pay && pay.grossCents > 0 ? (
+                <Text variant="footnote" color="muted">{`About $${Math.round(pay.grossCents / 100).toLocaleString("en-AU")} before tax this week, plus $${Math.round(pay.superCents / 100).toLocaleString("en-AU")} super. An estimate from your roster and award rates.`}</Text>
+              ) : null}
             </Card>
           </Pressable>
         ) : null}

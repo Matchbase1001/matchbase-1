@@ -460,7 +460,28 @@ export async function myWorkSummary() {
           });
         const thisWeek = mondayOf(zonedParts(new Date(), tz).date);
         const expiring = expiringCredentials([e], zonedParts(new Date(), tz).date);
+        // Pay preview: this week's and next week's rostered shifts priced at their rate with award penalties (before tax).
+        const payWeeks = e.hourlyRateCents
+          ? [thisWeek, addDaysToDate(thisWeek, 7)].map((weekStart) => {
+              const mine = mineAssigned
+                .filter((a) => a.status === "accepted" || a.status === "confirmed")
+                .map((a) => ({ a, s: shifts.get(a.shiftId) }))
+                .filter((x) => x.s && x.s.status !== "cancelled" && x.s.status !== "draft")
+                .map((x) => ({ shiftId: x.a.shiftId, employeeId: e.id, startsAt: x.a.startsAt, endsAt: x.a.endsAt, breaks: x.a.plannedBreaks ?? [] }));
+              const cost = estimateLabourCost({
+                shifts: mine,
+                employees: [e],
+                weekStart,
+                timeZone: tz,
+                holidays: new Set(holidayDatesFor(holidayGroupForTimeZone(tz))),
+                rules: rulesForIndustry(place?.industry),
+              });
+              return { weekStart, grossCents: cost.wagesCents, superCents: cost.superCents };
+            })
+          : [];
         return {
+          /** Estimated pay (before tax) for this week and next from the roster; empty when no rate is set. */
+          pay: payWeeks,
           /** Their own certificates expired or expiring within 30 days. */
           credentials: expiring.map((c) => ({ credential: c.credential, expiresOn: c.expiresOn, daysLeft: c.daysLeft, expired: c.expired, text: expiryText(c) })),
           timeZone: tz,
