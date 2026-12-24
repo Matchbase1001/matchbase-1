@@ -123,7 +123,7 @@ function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) {
                   </View>
                 </HStack>
               ) : null}
-              {s.canCancel ? (
+              {s.canCancel && s.status !== "proposed" ? (
                 <Button
                   label="Can't work this shift"
                   variant="plain"

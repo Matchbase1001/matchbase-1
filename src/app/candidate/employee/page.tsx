@@ -882,7 +882,7 @@ export default async function CandidateEmployeePage({
                         </span>
                         {a.status === "proposed" && employmentLive ? <AssignmentRespondButtons assignmentId={a.id} /> : null}
                         {a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}
-                        {employmentLive && d?.status === "published" && (a.status === "proposed" || a.status === "accepted" || a.status === "confirmed") && new Date(a.startsAt).getTime() - nowMs >= 24 * 3_600_000 ? (
+                        {employmentLive && d?.status === "published" && (a.status === "accepted" || a.status === "confirmed") && new Date(a.startsAt).getTime() - nowMs >= 24 * 3_600_000 ? (
                           <CancelMyShiftButton assignmentId={a.id} label={`${fmtShift(a.startsAt, tz)} – ${fmtTime(a.endsAt, tz)}`} />
                         ) : null}
                         {canSwap ? <ScheduleRequestSwapButton assignmentId={a.id} eligible={eligible} /> : null}
