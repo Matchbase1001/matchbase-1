@@ -1,8 +1,9 @@
-import { ArrowRightLeft, LogOut } from "lucide-react-native";
+import { ArrowRightLeft, LogOut, ShieldCheck } from "lucide-react-native";
 import { Alert } from "react-native";
 import { useSession } from "@/auth/auth-provider";
 import { ListRow, Section } from "@/components/ui";
 import { haptic } from "@/lib/haptics";
+import { openWeb } from "@/lib/web";
 
 /** Mode switch (for people who are both candidates and employer members) and sign out. */
 export function AccountRows() {
@@ -19,6 +20,12 @@ export function AccountRows() {
           accessibilityHint={`Shows the ${other} tabs`}
         />
       ) : null}
+      <ListRow
+        title="Privacy, your data and deleting your account"
+        icon={ShieldCheck}
+        accessibilityHint="Opens Matchbase's privacy page, where you can download your data or delete your account"
+        onPress={() => void openWeb("/candidate/privacy")}
+      />
       <ListRow
         title="Sign out"
         icon={LogOut}
