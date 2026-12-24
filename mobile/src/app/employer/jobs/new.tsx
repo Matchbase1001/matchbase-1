@@ -9,7 +9,15 @@ import { Banner, Button, Card, Chip, ChipBar, ErrorState, HStack, Screen, Sectio
 import { useDebounced } from "@/lib/hooks";
 import { space, useTheme } from "@/theme";
 
-type Pick = { templateKey: string; kind: "essential" | "preferred"; label: string; min?: number };
+type Priority = "must" | "top" | "high" | "nice";
+type Pick = { templateKey: string; priority: Priority; label: string; min?: number };
+const PRIORITIES: { value: Priority; label: string; weight: number }[] = [
+  { value: "must", label: "Must have", weight: 0 },
+  { value: "top", label: "Top", weight: 60 },
+  { value: "high", label: "Important", weight: 30 },
+  { value: "nice", label: "Nice", weight: 10 },
+];
+const weightOf = (p: Priority) => PRIORITIES.find((x) => x.value === p)!.weight;
 
 /** DD/MM/YYYY ↔ YYYY-MM-DD. */
 function toIso(au: string): string {
@@ -44,8 +52,14 @@ function JobEditor({ form }: { form: JobForm }) {
   const [details, setDetails] = useState<JobDetails>(() => ({ ...form.defaults, locationLabel: "" }));
   const [presetKey, setPresetKey] = useState<string | null>(null);
   const [picks, setPicks] = useState<Pick[]>(() =>
-    form.templates.filter((t) => t.key === "work_rights").map((t) => ({ templateKey: t.key, kind: t.defaultKind, label: t.defaultLabel })),
+    form.templates.filter((t) => t.key === "work_rights").map((t) => ({ templateKey: t.key, priority: (t.defaultKind === "essential" ? "must" : "high") as Priority, label: t.defaultLabel })),
   );
+  const shares = (() => {
+    const prefs = picks.filter((p) => p.priority !== "must");
+    const total = prefs.reduce((t, p) => t + weightOf(p.priority), 0);
+    return total ? prefs.map((p) => ({ label: p.label, percent: Math.round((weightOf(p.priority) / total) * 100) })).sort((a, b) => b.percent - a.percent) : [];
+  })();
+  const musts = picks.filter((p) => p.priority === "must").length;
   const [locQuery, setLocQuery] = useState("");
   const debounced = useDebounced(locQuery, 250);
   const matches = useLocationSearch(debounced);
@@ -82,7 +96,7 @@ function JobEditor({ form }: { form: JobForm }) {
     setPicks((list) => {
       if (list.some((p) => p.templateKey === key)) return list.filter((p) => p.templateKey !== key);
       const t = form.templates.find((x) => x.key === key)!;
-      return [...list, { templateKey: key, kind: t.defaultKind, label: t.defaultLabel, min: t.key === "experience" ? 1 : undefined }];
+      return [...list, { templateKey: key, priority: (t.defaultKind === "essential" ? "must" : "high") as Priority, label: t.defaultLabel, min: t.key === "experience" ? 1 : undefined }];
     });
 
   return (
@@ -114,7 +128,10 @@ function JobEditor({ form }: { form: JobForm }) {
               ))}
             </ChipBar>
             {presetKey ? (
-              <Banner tone="primary" body={`${form.presets.find((p) => p.key === presetKey)?.description ?? ""} Includes ${form.presets.find((p) => p.key === presetKey)?.requirementCount ?? 0} requirements.`} />
+              <Banner
+                tone="primary"
+                body={`${form.presets.find((p) => p.key === presetKey)?.description ?? ""} Includes ${form.presets.find((p) => p.key === presetKey)?.requirementCount ?? 0} requirements.`}
+              />
             ) : null}
           </Section>
         ) : null}
@@ -140,9 +157,7 @@ function JobEditor({ form }: { form: JobForm }) {
                     key={t.value}
                     label={t.label}
                     selected={details.employmentTypes.includes(t.value)}
-                    onPress={() =>
-                      set("employmentTypes", details.employmentTypes.includes(t.value) ? details.employmentTypes.filter((x) => x !== t.value) : [...details.employmentTypes, t.value])
-                    }
+                    onPress={() => set("employmentTypes", details.employmentTypes.includes(t.value) ? details.employmentTypes.filter((x) => x !== t.value) : [...details.employmentTypes, t.value])}
                   />
                 ))}
               </ChipBar>
@@ -156,7 +171,14 @@ function JobEditor({ form }: { form: JobForm }) {
                   { value: "remote", label: "Remote" },
                 ]}
               />
-              <TextField label="Description" multiline value={details.description} onChangeText={(v) => set("description", v)} maxLength={8000} placeholder="What the job is, the hours and what you're looking for" />
+              <TextField
+                label="Description"
+                multiline
+                value={details.description}
+                onChangeText={(v) => set("description", v)}
+                maxLength={8000}
+                placeholder="What the job is, the hours and what you're looking for"
+              />
             </VStack>
           </Card>
         </Section>
@@ -237,28 +259,60 @@ function JobEditor({ form }: { form: JobForm }) {
         </Section>
 
         {!presetKey ? (
-          <Section title="Requirements" footer="Essential: applicants must meet it. Preferred: ranks applicants higher. Detailed requirements can be edited on the website.">
+          <Section
+            title="Requirements and priorities"
+            footer="Must have: the minimum to be considered (an unknown answer gets a question, never an automatic rejection). Top, Important and Nice set how much each one counts in the applicant's score out of 100. Fine-tune on the website."
+          >
+            {shares.length ? (
+              <Card>
+                <VStack gap={4}>
+                  <Text variant="subhead" weight="600">
+                    How applicants are scored
+                  </Text>
+                  {shares.map((x) => (
+                    <Text key={x.label} variant="footnote" color="muted">{`${x.percent}% · ${x.label}`}</Text>
+                  ))}
+                  {musts ? <Text variant="footnote" color="muted">{`Plus ${musts} must-have${musts === 1 ? "" : "s"} checked first`}</Text> : null}
+                </VStack>
+              </Card>
+            ) : null}
             {form.templates.map((t) => {
               const pick = picks.find((p) => p.templateKey === t.key);
               const payMissing = t.needsPay && (!details.includePay || details.salaryMin === "" || details.salaryMax === "");
               return (
                 <Card key={t.key}>
                   <VStack gap={space.sm}>
-                    <SwitchRow title={t.label} subtitle={payMissing ? "Add pay above to use this" : t.description} value={Boolean(pick)} disabled={payMissing && !pick} onValueChange={() => togglePick(t.key)} />
+                    <SwitchRow
+                      title={t.label}
+                      subtitle={payMissing ? "Add pay above to use this" : t.description}
+                      value={Boolean(pick)}
+                      disabled={payMissing && !pick}
+                      onValueChange={() => togglePick(t.key)}
+                    />
                     {pick ? (
                       <>
-                        <SegmentedControl<Pick["kind"]>
-                          accessibilityLabel={`${t.label}: essential or preferred`}
-                          value={pick.kind}
-                          onChange={(v) => setPicks((l) => l.map((p) => (p.templateKey === t.key ? { ...p, kind: v } : p)))}
-                          segments={[
-                            { value: "essential", label: "Essential" },
-                            { value: "preferred", label: "Preferred" },
-                          ]}
+                        <SegmentedControl<Priority>
+                          accessibilityLabel={`${t.label}: how much it matters`}
+                          value={pick.priority}
+                          onChange={(v) => setPicks((l) => l.map((p) => (p.templateKey === t.key ? { ...p, priority: v } : p)))}
+                          segments={PRIORITIES.map((x) => ({ value: x.value, label: x.label }))}
                         />
-                        <TextField label="Shown to applicants as" value={pick.label} maxLength={160} onChangeText={(v) => setPicks((l) => l.map((p) => (p.templateKey === t.key ? { ...p, label: v } : p)))} />
+                        <TextField
+                          label="Shown to applicants as"
+                          value={pick.label}
+                          maxLength={160}
+                          onChangeText={(v) => setPicks((l) => l.map((p) => (p.templateKey === t.key ? { ...p, label: v } : p)))}
+                        />
                         {t.key === "experience" ? (
-                          <Stepper label="At least" value={pick.min ?? 1} onChange={(v) => setPicks((l) => l.map((p) => (p.templateKey === t.key ? { ...p, min: v } : p)))} min={0} max={20} step={1} format={(v) => `${v} year${v === 1 ? "" : "s"}`} />
+                          <Stepper
+                            label="At least"
+                            value={pick.min ?? 1}
+                            onChange={(v) => setPicks((l) => l.map((p) => (p.templateKey === t.key ? { ...p, min: v } : p)))}
+                            min={0}
+                            max={20}
+                            step={1}
+                            format={(v) => `${v} year${v === 1 ? "" : "s"}`}
+                          />
                         ) : null}
                       </>
                     ) : null}

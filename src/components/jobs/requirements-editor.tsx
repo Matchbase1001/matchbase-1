@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PRIORITY_LEVELS, priorityOf } from "@/lib/jobs/priority";
 import { ArrowDown, ArrowUp, CircleAlert, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import type { AvailabilitySlot, Requirement, RequirementSpec, Weekday } from "@/lib/domain/types";
 import { WEEKDAYS } from "@/lib/domain/types";
@@ -90,8 +91,8 @@ export function RequirementsEditor({
           ))}
         </ul>
       ) : null}
-      {section("Essential requirements", "Must be satisfied. Unknown information triggers a clarification — never an automatic rejection.", essentials, "essential")}
-      {section("Preferred criteria", "Scored and weighted only among candidates who meet the essentials.", preferred, "preferred")}
+      {section("Must haves", "The minimum to be considered. An unknown answer gets a question to the applicant — never an automatic rejection.", essentials, "essential")}
+      {section("Priorities", "What matters most to you. Each applicant's score out of 100 is the weighted share of these they meet: a top priority counts six times a nice-to-have.", preferred, "preferred")}
       {!disabled ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -148,23 +149,26 @@ function RequirementCard({
         <div className="min-w-0 flex-1 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="outline">{CRITERION_TYPE_LABELS[req.spec.type]}</Badge>
-            <div role="radiogroup" aria-label="Requirement type" className="inline-flex rounded-md border border-border p-0.5">
-              {(["essential", "preferred"] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="radio"
-                  aria-checked={req.kind === k}
-                  disabled={disabled}
-                  onClick={() => onChange({ kind: k, weight: k === "preferred" ? req.weight || 20 : 0 })}
-                  className={cn(
-                    "rounded px-2.5 py-0.5 text-xs font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                    req.kind === k ? (k === "essential" ? "bg-navy text-navy-foreground" : "bg-intelligence-solid text-white dark:text-background") : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {k}
-                </button>
-              ))}
+            <div role="radiogroup" aria-label="How much it matters" className="inline-flex flex-wrap rounded-md border border-border p-0.5">
+              {PRIORITY_LEVELS.map((l) => {
+                const on = priorityOf(req) === l.value;
+                return (
+                  <button
+                    key={l.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    disabled={disabled}
+                    onClick={() => onChange(l.value === "must" ? { kind: "essential", weight: 0 } : { kind: "preferred", weight: l.weight })}
+                    className={cn(
+                      "rounded px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                      on ? (l.value === "must" ? "bg-navy text-navy-foreground" : "bg-intelligence-solid text-white dark:text-background") : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {l.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
           <Field label="Requirement" htmlFor={`${id}-label`}>
@@ -175,7 +179,7 @@ function RequirementCard({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-[13px]">
                 <label htmlFor={`${id}-weight`} className="font-medium">
-                  Weight
+                  Fine-tune weight
                 </label>
                 <span className="text-muted-foreground tabular-nums">
                   {req.weight}

@@ -4,6 +4,7 @@ import type { Requirement } from "@/lib/domain/types";
 import { searchLocalities, localityLabel } from "@/lib/geo/au-localities";
 import { emptyJobDetails, INDUSTRIES, salaryFromDetails } from "@/lib/jobs/details";
 import { JOB_PRESETS, presetKeysForOrg } from "@/lib/jobs/presets";
+import { weightForPriority } from "@/lib/jobs/priority";
 import type { JobDetailsInput } from "@/lib/jobs/schema";
 import { newRequirement, REQUIREMENT_TEMPLATES, type JobContext } from "@/components/jobs/requirement-templates";
 import { createJob } from "@/server/actions/jobs";
@@ -26,7 +27,7 @@ const EMPLOYMENT_TYPES = [
 ] as const;
 
 /** Templates the app offers. Ones needing a detailed editor stay on the website. */
-const APP_TEMPLATES = ["work_rights", "experience", "start", "licence", "location", "industry", "qualification", "document", "custom_yes_no", "custom_text", "salary"];
+const APP_TEMPLATES = ["work_rights", "weekly", "shift", "experience", "start", "licence", "location", "industry", "qualification", "document", "custom_yes_no", "custom_text", "salary"];
 
 function clean(v: JobDetailsInput): JobDetailsInput {
   return {
@@ -69,7 +70,9 @@ async function locations(c: ApiContext) {
 
 const requirementPick = z.object({
   templateKey: z.string().min(1).max(40),
-  kind: z.enum(["essential", "preferred"]),
+  /** Older app builds send only kind; newer ones send a priority level. */
+  kind: z.enum(["essential", "preferred"]).optional(),
+  priority: z.enum(["must", "top", "high", "nice"]).optional(),
   label: z.string().trim().min(3).max(160),
   /** Numeric templates (years of experience): the minimum. */
   min: z.number().min(0).max(100).optional(),
@@ -109,8 +112,9 @@ async function create(c: ApiContext) {
       const why = t.unavailable?.(jobCtx);
       if (why) return unwrap({ ok: false, error: `${t.label}: ${why}.` });
       const r = newRequirement(t, jobCtx, i);
-      r.kind = pick.kind;
-      r.weight = pick.kind === "essential" ? 0 : r.weight || 20;
+      const level = pick.priority ?? (pick.kind === "essential" ? "must" : pick.kind === "preferred" ? "high" : r.kind === "essential" ? "must" : "high");
+      r.kind = level === "must" ? "essential" : "preferred";
+      r.weight = weightForPriority(level);
       r.label = pick.label;
       if (pick.min != null && r.spec.type === "numeric") r.spec = { ...r.spec, min: pick.min };
       requirements.push(r);
