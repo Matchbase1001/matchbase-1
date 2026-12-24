@@ -27,7 +27,7 @@ const EMPLOYMENT_TYPES = [
 ] as const;
 
 /** Templates the app offers. Ones needing a detailed editor stay on the website. */
-const APP_TEMPLATES = ["work_rights", "weekly", "shift", "experience", "start", "licence", "location", "industry", "qualification", "document", "custom_yes_no", "custom_text", "salary"];
+const APP_TEMPLATES = ["work_rights", "weekly", "shift", "experience", "language", "start", "licence", "location", "industry", "qualification", "document", "custom_yes_no", "custom_text", "salary"];
 
 function clean(v: JobDetailsInput): JobDetailsInput {
   return {

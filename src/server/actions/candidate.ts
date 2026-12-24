@@ -216,6 +216,28 @@ export async function updateProfileSkills(skills: string[]): Promise<ActionResul
   });
 }
 
+const languagesSchema = z
+  .array(z.object({ name: z.string().trim().min(2, "Name the language.").max(40), level: z.enum(["basic", "conversational", "fluent", "native"]) }))
+  .max(10, "Up to 10 languages.");
+
+/** Languages spoken and how well. Used only by jobs that ask for a language. */
+export async function updateProfileLanguages(languages: unknown): Promise<ActionResult> {
+  return run(async () => {
+    const { candidate } = await requireCandidate();
+    const parsed = languagesSchema.safeParse(languages);
+    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check your languages.");
+    const seen = new Set<string>();
+    candidate.languages = parsed.data.filter((l) => {
+      const k = l.name.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    await touchProfile(candidate);
+    return undefined;
+  });
+}
+
 export async function updateProfileInterests(interests: string[]): Promise<ActionResult> {
   return run(async () => {
     const { candidate } = await requireCandidate();

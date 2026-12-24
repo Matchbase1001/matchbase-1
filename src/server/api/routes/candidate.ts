@@ -38,7 +38,7 @@ import {
   setMarketplaceSettings,
   updateAvailability,
   updateProfileField,
-  updateProfileSkills,
+  updateProfileLanguages, updateProfileSkills,
   withdrawApplication,
 } from "@/server/actions/candidate";
 import { respondToInterview } from "@/server/actions/interviews";
@@ -446,6 +446,7 @@ function toProfile(c: Candidate, isDemo: boolean): CandidateProfile {
     searchStatus: c.searchStatus,
     searchStatusLabel: SEARCH_STATUS_LABELS[c.searchStatus],
     skills: c.skills,
+    languages: c.languages ?? [],
     yearsExperience: c.yearsExperience,
     workRights: c.workRights ?? null,
     qualifications: c.qualifications.map((q) => ({ name: q.name, expiresAt: q.expiresAt ?? null, sourceLabel: q.source === "self_reported" ? "Self-reported" : "Verified" })),
@@ -468,6 +469,7 @@ const profilePatch = z.object({
   summary: z.string().optional(),
   searchStatus: z.enum(["actively_looking", "open_to_opportunities", "not_looking", "temporarily_unavailable"]).optional(),
   skills: z.array(z.string()).max(40).optional(),
+  languages: z.array(z.object({ name: z.string().max(40), level: z.enum(["basic", "conversational", "fluent", "native"]) })).max(10).optional(),
   workRights: z.boolean().nullable().optional(),
 });
 
@@ -485,6 +487,7 @@ async function patchProfile(c: ApiContext): Promise<CandidateProfile> {
     if (value !== undefined) unwrap(await updateProfileField(field, value));
   }
   if (patch.skills) unwrap(await updateProfileSkills(patch.skills));
+  if (patch.languages) unwrap(await updateProfileLanguages(patch.languages));
   return getProfile();
 }
 

@@ -371,6 +371,7 @@ export interface CandidateProfile {
   searchStatus: SearchStatus;
   searchStatusLabel: string;
   skills: string[];
+  languages?: { name: string; level: "basic" | "conversational" | "fluent" | "native" }[];
   yearsExperience: number;
   workRights: boolean | null;
   qualifications: { name: string; expiresAt: string | null; sourceLabel: string }[];
@@ -387,6 +388,7 @@ export interface UpdateProfileRequest {
   summary?: string;
   searchStatus?: SearchStatus;
   skills?: string[];
+  languages?: { name: string; level: "basic" | "conversational" | "fluent" | "native" }[];
   workRights?: boolean | null;
 }
 

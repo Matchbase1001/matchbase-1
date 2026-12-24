@@ -52,6 +52,7 @@ export function CandidateProfileView({
     | "availability"
     | "cover"
     | "identityVerification"
+    | "languages"
     | "skillOffers"
   >;
   email: string;
@@ -170,6 +171,7 @@ export function CandidateProfileView({
             experience={experience}
             education={candidate.education ?? []}
             skills={candidate.skills}
+            languages={candidate.languages ?? []}
             interests={candidate.interests ?? []}
             qualifications={qualifications}
             skillOffers={audience === "owner" ? candidate.skillOffers : undefined}

@@ -385,5 +385,20 @@ export function profileToFacts(c: Candidate): Facts {
   if (c.preferences.startDate) facts.start_date = { value: { kind: "date", value: c.preferences.startDate }, ...meta(c.profileUpdatedAt) };
   const industries = Array.from(new Set(c.experience.map((e) => e.industry)));
   if (industries.length) facts.industry_experience = { value: { kind: "choices", value: industries }, ...meta(c.profileUpdatedAt) };
+  // "Korean (fluent)" also satisfies "Korean (conversational)" and "Korean (basic)".
+  if (c.languages?.length) facts.languages = { value: { kind: "choices", value: languageChoiceValues(c.languages) }, ...meta(c.profileUpdatedAt) };
   return facts;
+}
+
+/** Every "<language> (<level>)" a speaker satisfies: their level and all below it. */
+export function languageChoiceValues(langs: readonly { name: string; level: string }[]): string[] {
+  const order = ["basic", "conversational", "fluent", "native"];
+  const out: string[] = [];
+  for (const l of langs) {
+    const name = l.name.trim();
+    if (!name) continue;
+    const top = order.indexOf(l.level);
+    for (let i = 0; i <= Math.max(0, top); i++) out.push(`${name} (${order[i]})`);
+  }
+  return [...new Set(out)];
 }

@@ -133,6 +133,19 @@ export const REQUIREMENT_TEMPLATES: RequirementTemplate[] = [
     }),
   },
   {
+    key: "language",
+    label: "Language",
+    description: "Speaks a language the job genuinely needs",
+    type: "multi_choice",
+    build: () => ({
+      kind: "preferred",
+      label: "Speaks Korean (conversational or better)",
+      attribute: "languages",
+      rationale: "Many customers speak this language. Only require a language the job genuinely needs.",
+      spec: { type: "multi_choice", options: ["Korean (conversational)", "Korean (fluent)", "Korean (native)"], accepted: ["Korean (conversational)"], minMatches: 1 },
+    }),
+  },
+  {
     key: "custom_yes_no",
     label: "Custom yes / no",
     description: "Any job-related yes/no question",

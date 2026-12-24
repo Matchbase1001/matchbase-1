@@ -640,7 +640,15 @@ export interface Fact {
  * Standard attribute keys. Custom attributes use `custom:<slug>`.
  * Protected characteristics are deliberately absent and rejected by validation.
  */
+export type LanguageLevel = "basic" | "conversational" | "fluent" | "native";
+export const LANGUAGE_LEVELS: LanguageLevel[] = ["basic", "conversational", "fluent", "native"];
+export interface SpokenLanguage {
+  name: string;
+  level: LanguageLevel;
+}
+
 export const STANDARD_ATTRIBUTES = {
+  languages: { label: "Languages spoken", kind: "choices" },
   work_rights: { label: "Work authorisation for this role", kind: "boolean" },
   years_experience: { label: "Years of relevant experience", kind: "number" },
   skills: { label: "Skills", kind: "choices" },
@@ -839,6 +847,8 @@ export interface Candidate {
   searchStatus: SearchStatus;
   experience: ExperienceEntry[];
   skills: string[];
+  /** Languages they speak and how well. Only matched when a job asks for a language it genuinely needs. */
+  languages?: SpokenLanguage[];
   /** Schools and qualifications shown on the profile. Not used for matching. */
   education?: EducationEntry[];
   /** Topics the candidate wants employers to see. Not used for matching. */

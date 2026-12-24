@@ -133,7 +133,7 @@ function evaluateSpec(req: Requirement, spec: RequirementSpec, fact: Fact | unde
           {
             requirementId: req.id,
             attribute: req.attribute,
-            question: `Which of the following do you have experience with: ${spec.accepted.join(", ")}?`,
+            question: req.attribute === "languages" ? "Which languages do you speak, and how well (basic, conversational, fluent or native)?" : `Which of the following do you have experience with: ${spec.accepted.join(", ")}?`,
             reason: req.rationale ?? `Needed to evaluate “${req.label}”.`,
             answerType: "text",
           },

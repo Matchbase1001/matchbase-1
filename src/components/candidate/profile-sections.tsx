@@ -8,8 +8,8 @@ import { toast } from "sonner";
 import { SkillPicker } from "@/components/candidate/skill-picker";
 import { canonicalSkill } from "@/lib/domain/skills";
 import { credentialTiming, skillOrigins, VERIFICATION_LABEL, VERIFICATION_TONE, verificationStatus } from "@/lib/profile/passport";
-import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileQualifications, uploadQualificationDocument } from "@/server/actions/candidate";
-import type { EducationEntry, ExperienceEntry, QualificationDocument, QualificationFact, SkillOffer } from "@/lib/domain/types";
+import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileLanguages, updateProfileQualifications, uploadQualificationDocument } from "@/server/actions/candidate";
+import type { EducationEntry, ExperienceEntry, LanguageLevel, QualificationDocument, QualificationFact, SkillOffer, SpokenLanguage } from "@/lib/domain/types";
 import { ExperienceVerification } from "@/components/candidate/experience-verification";
 import { SkillSuggestions } from "@/components/candidate/skill-suggestions";
 import { decideSkillOffer } from "@/server/actions/employment-verification";
@@ -60,7 +60,9 @@ export function ProfileSections({
   qualifications,
   skillOffers,
   confirmedSkills,
+  languages,
 }: {
+  languages?: SpokenLanguage[];
   editable?: boolean;
   /** Evidence files stay with the owner. Other audiences see the credential, not the file. */
   showEvidence?: boolean;
@@ -77,6 +79,7 @@ export function ProfileSections({
     <>
       <ExperienceSection editable={editable} items={experience} />
       <SkillPicker editable={editable} items={skills} origins={origins} confirmed={confirmedSkills} />
+      <LanguagesSection editable={editable} items={languages ?? []} />
       <QualificationsSection editable={editable} showEvidence={showEvidence} items={qualifications ?? []} />
       <EducationSection editable={editable} items={education} />
       <TagSection editable={editable} title="Interests" empty="No interests yet." items={interests} save={updateProfileInterests} />
@@ -791,5 +794,77 @@ function SkillOfferList({ offers }: { offers: SkillOffer[] }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+const LEVEL_LABEL: Record<LanguageLevel, string> = { basic: "Basic", conversational: "Conversational", fluent: "Fluent", native: "Native or bilingual" };
+
+function LanguagesSection({ items, editable }: { items: SpokenLanguage[]; editable?: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [rows, setRows] = useState<SpokenLanguage[]>(items);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  if (!editable && !items.length) return null;
+  return (
+    <SectionFrame title="Languages" editable={editable} editing={editing} onEdit={() => (setRows(items.length ? items : [{ name: "English", level: "fluent" }]), setEditing(true))}>
+      {!editing ? (
+        items.length ? (
+          <ul className="mt-3 flex flex-wrap gap-2 text-sm">
+            {items.map((l) => (
+              <li key={l.name}>
+                <Badge tone="outline">
+                  {l.name} · {LEVEL_LABEL[l.level]}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">No languages yet. Add them: some jobs (like serving Korean-speaking customers) look for a language.</p>
+        )
+      ) : (
+        <div className="mt-3 space-y-2">
+          {rows.map((r, i) => (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <Input aria-label="Language" className="w-44" value={r.name} placeholder="e.g. Korean" onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+              <select aria-label="How well" className="h-9 rounded-md border border-border bg-background px-2 text-sm" value={r.level} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, level: e.target.value as LanguageLevel } : x)))}>
+                {(Object.keys(LEVEL_LABEL) as LanguageLevel[]).map((lv) => (
+                  <option key={lv} value={lv}>
+                    {LEVEL_LABEL[lv]}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" variant="ghost" size="sm" aria-label="Remove language" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+                <Trash2 />
+              </Button>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={() => setRows([...rows, { name: "", level: "conversational" }])}>
+              <Plus /> Add language
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  const res = await updateProfileLanguages(rows.filter((r) => r.name.trim()));
+                  if (!res.ok) toast.error(res.error);
+                  else {
+                    setEditing(false);
+                    router.refresh();
+                  }
+                })
+              }
+            >
+              Save
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+    </SectionFrame>
   );
 }
