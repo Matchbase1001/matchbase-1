@@ -6,6 +6,7 @@ export default function WorkScheduleStack() {
   return (
     <Stack screenOptions={options}>
       <Stack.Screen name="index" options={{ title: "Schedule" }} />
+      <Stack.Screen name="swap/[assignmentId]" options={{ title: "Swap shift" }} />
     </Stack>
   );
 }

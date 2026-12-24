@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { myWorkSummary, teamsApprovals, teamsOverview, teamsPeople, teamsPerson, teamsSchedule, teamsShiftOptions } from "@/server/actions/teams-app";
+import { decideShiftSwap, requestShiftSwap, respondShiftSwap, withdrawShiftSwap } from "@/server/actions/schedule-ops";
+import { mySwaps, swapOptions, myWorkSummary, teamsApprovals, teamsOverview, teamsPeople, teamsPerson, teamsSchedule, teamsShiftOptions } from "@/server/actions/teams-app";
 import { approveTimesheets, returnTimesheetForFix } from "@/server/actions/time-approval";
 import {
   assignInternal,
@@ -49,6 +50,7 @@ export const teamsRoutes = [
         employmentType: z.enum(["full_time", "part_time", "casual"]).optional(),
         minWeeklyHours: z.number().min(0).max(80).nullable().optional(),
         maxWeeklyHours: z.number().min(0).max(80).nullable().optional(),
+        hourlyRateCents: z.number().int().min(0).max(100_000).nullable().optional(),
         mobile: z.string().trim().max(40).optional(),
       }),
     );
@@ -151,6 +153,28 @@ export const teamsRoutes = [
   }),
   route("POST", "/employee/leave/:id/withdraw", async (c) => {
     unwrap(await withdrawLeave(c.params.id!));
+    return { ok: true };
+  }),
+
+  // Shift swaps ----------------------------------------------------------------
+  route("GET", "/employee/swaps", async () => unwrap(await mySwaps())),
+  route("GET", "/employee/shifts/:id/swap-options", async (c) => unwrap(await swapOptions({ assignmentId: c.params.id! }))),
+  route("POST", "/employee/shifts/:id/swap", async (c) => {
+    const body = await parseBody(c.req, z.object({ toEmployeeId: z.string().min(1), note: z.string().trim().max(500).optional(), clientRequestId: z.string().max(80).optional() }));
+    return unwrap(await requestShiftSwap({ assignmentId: c.params.id!, ...body }));
+  }),
+  route("POST", "/employee/swaps/:id/respond", async (c) => {
+    const { response } = await parseBody(c.req, z.object({ response: z.enum(["accept", "decline"]) }));
+    unwrap(await respondShiftSwap(c.params.id!, response));
+    return { ok: true };
+  }),
+  route("POST", "/employee/swaps/:id/withdraw", async (c) => {
+    unwrap(await withdrawShiftSwap(c.params.id!));
+    return { ok: true };
+  }),
+  route("POST", "/employer/teams/swaps/:id/decide", async (c) => {
+    const { decision } = await parseBody(c.req, z.object({ decision: z.enum(["approve", "reject"]) }));
+    unwrap(await decideShiftSwap(c.params.id!, decision));
     return { ok: true };
   }),
 ];

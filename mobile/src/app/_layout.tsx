@@ -8,6 +8,7 @@ import { AppState, Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError } from "@/api/client";
 import { AuthProvider, useAuth } from "@/auth/auth-provider";
+import { usePushNotifications } from "@/lib/push";
 import { Logo } from "@/components/brand/logo";
 import { EmptyState, ToastProvider } from "@/components/ui";
 import { useNavigationTheme } from "@/lib/navigation";
@@ -58,6 +59,7 @@ function RootNavigator() {
   useEffect(() => {
     if (state.status !== "loading") void SplashScreen.hideAsync().catch(() => undefined);
   }, [state.status]);
+  usePushNotifications(state.status === "signedIn", state.status === "signedIn" ? state.mode : undefined, state.status === "signedIn" ? !!state.me.user.isDemo : true);
 
   if (state.status === "loading") return <View style={{ flex: 1, backgroundColor: colors.background }} />;
 
@@ -88,6 +90,9 @@ function RootNavigator() {
         <Stack.Protected guard={signedIn && state.mode === "employer"}>
           <Stack.Screen name="employer" />
           <Stack.Screen name="teams" />
+        </Stack.Protected>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="chat" />
         </Stack.Protected>
         <Stack.Screen name="index" />
       </Stack>

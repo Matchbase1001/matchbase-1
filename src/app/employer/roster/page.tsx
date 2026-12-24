@@ -22,6 +22,8 @@ import { ScheduleWeekGrid } from "@/components/workforce/schedule-week-grid";
 import { ScheduleShiftDrawer, type ScheduleDrawerShift } from "@/components/workforce/schedule-shift-drawer";
 import { ScheduleSecondaryActions } from "@/components/workforce/schedule-secondary-actions";
 import { AutoRosterPanel } from "@/components/workforce/auto-roster-panel";
+import { estimateLabourCost, rulesForIndustry } from "@/lib/workforce/labour-cost";
+import { holidayDatesFor, holidayGroupForTimeZone } from "@/lib/payroll/au-holidays";
 import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@/lib/workforce/schedule-week";
 import { addDaysToDate } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
@@ -133,6 +135,20 @@ export default async function RosterPage({
 
   const employees = activeEmployeesForWeek(state.employees ?? [], ctx.org.id, workplaceId);
   const assignments = (state.shiftAssignments ?? []).filter((a) => a.orgId === ctx.org.id);
+
+  const costPlace = (ctx.org.workplaces ?? []).find((w) => w.id === workplaceId) ?? ctx.org.workplaces?.[0];
+  const awardCost = estimateLabourCost({
+    shifts: rows.flatMap(({ shift }) =>
+      assignments
+        .filter((a) => a.shiftId === shift.id && (a.status === "proposed" || a.status === "accepted" || a.status === "confirmed"))
+        .map((a) => ({ shiftId: shift.id, employeeId: a.employeeId, startsAt: a.startsAt, endsAt: a.endsAt, breaks: a.plannedBreaks ?? [] })),
+    ),
+    employees: (state.employees ?? []).filter((e) => e.orgId === ctx.org.id),
+    weekStart: weekMonday,
+    timeZone: costPlace?.timezone || tz,
+    holidays: new Set(holidayDatesFor(holidayGroupForTimeZone(costPlace?.timezone || tz))),
+    rules: rulesForIndustry(costPlace?.industry),
+  });
 
   const model = buildScheduleWeekModel({
     weekMonday,
@@ -343,7 +359,7 @@ export default async function RosterPage({
         </ExceptionStrip>
       ) : null}
 
-      {(pendingLeave.length > 0 || pendingExtra.length > 0 || model.labor.estimatedCents > 0 || model.labor.missingRates > 0) ? (
+      {(pendingLeave.length > 0 || pendingExtra.length > 0 || awardCost.paidMinutes > 0) ? (
         <MetricTileGrid className="xl:grid-cols-3">
           {pendingLeave.length > 0 || pendingExtra.length > 0 ? (
             <>
@@ -352,14 +368,14 @@ export default async function RosterPage({
             </>
           ) : null}
           <MetricTile
-            label="Known labour cost"
-            value={model.labor.ratedMinutes > 0 ? formatAud(model.labor.estimatedCents) : "Incomplete"}
+            label="Estimated wages + super"
+            value={awardCost.wagesCents > 0 ? formatAud(awardCost.totalCents) : "Incomplete"}
             sub={
-              model.labor.missingRates > 0
-                ? `Missing ${model.labor.missingRates} hourly rate${model.labor.missingRates === 1 ? "" : "s"} · ${Math.round(model.labor.unratedMinutes / 60)}h not costed. Not approved pay.`
-                : "Known hourly rates on planned hours. Not approved pay."
+              awardCost.missingRate.length > 0
+                ? `${formatAud(awardCost.wagesCents)} wages + ${formatAud(awardCost.superCents)} super. ${awardCost.missingRate.length} ${awardCost.missingRate.length === 1 ? "person has" : "people have"} no hourly rate, so their hours aren't costed.`
+                : `${formatAud(awardCost.wagesCents)} wages + ${formatAud(awardCost.superCents)} super (12%), with award penalty rates. An estimate, not approved pay.`
             }
-            alert={model.labor.missingRates > 0}
+            alert={awardCost.missingRate.length > 0}
           />
         </MetricTileGrid>
       ) : null}

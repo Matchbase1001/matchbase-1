@@ -21,4 +21,3 @@ export const CLOCK_KEY = ["employee", "clock"] as const;
 export function useClockStatus() {
   return useQuery({ queryKey: CLOCK_KEY, queryFn: () => api.get<ClockStatus>("/employee/clock") });
 }
-

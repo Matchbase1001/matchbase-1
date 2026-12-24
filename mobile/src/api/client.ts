@@ -136,7 +136,8 @@ export async function request<T>(method: Method, path: string, body?: unknown, r
       if (!retried && (await renew())) return request<T>(method, path, body, true);
       onUnauthorized?.();
     }
-    if (!error) throw new ApiError(res.status, "internal", res.status === 404 ? `This server doesn't have the Matchbase mobile API (${API_BASE_URL}).` : "Something went wrong on the server. Try again.");
+    if (!error)
+      throw new ApiError(res.status, "internal", res.status === 404 ? `This server doesn't have the Matchbase mobile API (${API_BASE_URL}).` : "Something went wrong on the server. Try again.");
     throw new ApiError(res.status, error.code, error.message, error.fields);
   }
   return json as T;

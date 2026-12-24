@@ -107,6 +107,8 @@ export interface DemoState {
   shiftAssignments?: ShiftAssignment[];
   scheduleTemplates?: import("@/lib/domain/workforce").ScheduleTemplate[];
   shiftSwapRequests?: import("@/lib/domain/workforce").ShiftSwapRequest[];
+  /** Expo push tokens for the phone app, by user. */
+  pushTokens?: { token: string; userId: string; platform: string; updatedAt: string }[];
   extraHoursRequests?: import("@/lib/domain/workforce").ExtraHoursRequest[];
   recruitmentRequests?: RecruitmentRequest[];
   offers?: Offer[];

@@ -4102,6 +4102,8 @@ const teamMemberCoreSchema = z.object({
   employmentType: z.enum(["full_time", "part_time", "casual"]).optional(),
   /** Null clears the maximum. */
   maxWeeklyHours: z.number().min(0).max(80).nullable().optional(),
+  /** Base hourly rate in cents (before casual loading and penalties). Needs payroll:manage_data. */
+  hourlyRateCents: z.number().int().min(0).max(100_000).nullable().optional(),
   /** Weekly minimum for the auto-roster. Null clears it. */
   minWeeklyHours: z.number().min(0).max(80).nullable().optional(),
   /** When set, employment-term What changes? must still match at save. */
@@ -4211,6 +4213,10 @@ export async function updateTeamMemberCore(input: z.infer<typeof teamMemberCoreS
     const priorTypes = [...employee.employmentTypes];
     if (v.employmentType) employee.employmentTypes = [v.employmentType];
     if (v.maxWeeklyHours !== undefined) employee.maxWeeklyHours = v.maxWeeklyHours ?? undefined;
+    if (v.hourlyRateCents !== undefined) {
+      if (!ctx.can("payroll:manage_data")) throw new UserFacingError("You don't have permission to change pay rates.");
+      employee.hourlyRateCents = v.hourlyRateCents ?? undefined;
+    }
     if (v.minWeeklyHours !== undefined) {
       const next = v.minWeeklyHours ?? undefined;
       if (next != null && employee.maxWeeklyHours != null && employee.maxWeeklyHours < next) {

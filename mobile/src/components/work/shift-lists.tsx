@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, CalendarPlus, CalendarX2, Check, Trash2, X } from "lucide-react-native";
+import { ArrowLeftRight, CalendarDays, CalendarPlus, CalendarX2, Check, Trash2, X } from "lucide-react-native";
+import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Alert, View } from "react-native";
 import { api, errorMessage } from "@/api/client";
+import { SWAP_STATUS, SWAPS_KEY, type useMySwaps } from "@/api/swaps";
 import {
   clock,
   dateLabel,
@@ -22,8 +24,7 @@ import {
 import { Badge, Banner, Button, Card, Chip, ChipBar, ErrorState, HStack, Section, SkeletonList, Stepper, SwitchRow, Text, TextField, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
 
-
-function shiftTime(s: MyShift) {
+function shiftTime(s: Pick<MyShift, "startsAt" | "endsAt" | "timezone">) {
   const fmt = (iso: string) => new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: s.timezone });
   const day = new Date(s.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: s.timezone });
   return { day, range: `${fmt(s.startsAt)} – ${fmt(s.endsAt)}` };
@@ -32,6 +33,7 @@ function shiftTime(s: MyShift) {
 export function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) {
   const toast = useToast();
   const qc = useQueryClient();
+  const [now] = useState(() => Date.now());
   const respond = useMutation({
     mutationFn: (args: { id: string; accept: boolean }) => api.post(`/employee/shifts/${encodeURIComponent(args.id)}/respond`, { accept: args.accept }),
     onSuccess: (_d, args) => {
@@ -85,6 +87,9 @@ export function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) 
                     <Button label="Decline" variant="destructive" icon={X} disabled={respond.isPending} onPress={() => respond.mutate({ id: s.assignmentId, accept: false })} />
                   </View>
                 </HStack>
+              ) : null}
+              {s.status !== "proposed" && new Date(s.startsAt).getTime() > now ? (
+                <Button label="Swap with a teammate" variant="plain" size="small" icon={ArrowLeftRight} onPress={() => router.push(`/work/schedule/swap/${s.assignmentId}`)} />
               ) : null}
               {s.canCancel && s.status !== "proposed" ? (
                 <Button
@@ -264,12 +269,75 @@ function UnavailableEditor({ employment, showName }: { employment: UnavailableEm
                 variant="destructive"
                 icon={Trash2}
                 disabled={save.isPending}
-                onPress={() => save.mutate(sorted.filter((_, j) => j !== i), { onSuccess: () => toast.success("Removed") })}
+                onPress={() =>
+                  save.mutate(
+                    sorted.filter((_, j) => j !== i),
+                    { onSuccess: () => toast.success("Removed") },
+                  )
+                }
               />
             </View>
           </HStack>
         </Card>
       ))}
     </Section>
+  );
+}
+
+/** Swaps I asked for and swaps asked of me. */
+export function SwapList({ query }: { query: ReturnType<typeof useMySwaps> }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const act = useMutation({
+    mutationFn: (args: { id: string; path: string; body?: object }) => api.post(`/employee/swaps/${encodeURIComponent(args.id)}/${args.path}`, args.body ?? {}),
+    onSuccess: (_d, args) => {
+      toast.success(
+        args.path === "withdraw" ? "Swap request withdrawn" : args.body && "response" in args.body && args.body.response === "accept" ? "Accepted — your manager approves it next" : "Declined",
+      );
+      void qc.invalidateQueries({ queryKey: SWAPS_KEY });
+      void qc.invalidateQueries({ queryKey: SHIFTS_KEY });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+  if (query.isPending) return <SkeletonList rows={3} />;
+  if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  const list = query.data?.swaps ?? [];
+  if (!list.length) return <Banner icon={ArrowLeftRight} title="No swaps" body="Open a shift under My shifts and tap “Swap with a teammate” to ask someone to take it." />;
+  return (
+    <VStack gap={space.md}>
+      {list.map((w) => {
+        const st = SWAP_STATUS[w.status] ?? { label: w.status, tone: "neutral" as const };
+        const t = shiftTime({ startsAt: w.startsAt, endsAt: w.endsAt, timezone: w.timezone });
+        const incoming = w.direction === "incoming";
+        return (
+          <Card key={w.swapId}>
+            <VStack gap={space.sm}>
+              <HStack gap={space.sm} style={{ justifyContent: "space-between", alignItems: "center" }}>
+                <Text variant="headline">{t.day}</Text>
+                <Badge label={incoming && w.status === "requested" ? "Asked of you" : st.label} tone={incoming && w.status === "requested" ? "warning" : st.tone} />
+              </HStack>
+              <Text>{t.range}</Text>
+              <Text color="muted" variant="footnote">
+                {[w.roleTitle, w.workplaceLabel].filter(Boolean).join(" · ")} · {incoming ? `${w.fromName} asked you to take it` : `You asked ${w.toName ?? "a teammate"}`}
+              </Text>
+              {w.note ? <Text variant="footnote">“{w.note}”</Text> : null}
+              {incoming && w.status === "requested" ? (
+                <HStack gap={space.sm}>
+                  <View style={{ flex: 1 }}>
+                    <Button label="Take it" icon={Check} disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "respond", body: { response: "accept" } })} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button label="Can't" variant="destructive" icon={X} disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "respond", body: { response: "decline" } })} />
+                  </View>
+                </HStack>
+              ) : null}
+              {!incoming && (w.status === "requested" || w.status === "accepted") ? (
+                <Button label="Withdraw request" variant="plain" size="small" disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "withdraw" })} />
+              ) : null}
+            </VStack>
+          </Card>
+        );
+      })}
+    </VStack>
   );
 }

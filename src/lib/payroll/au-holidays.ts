@@ -106,3 +106,10 @@ export function holidaysForGroup(group: HolidayGroup | "all"): HolidayRow[] {
       : AU_HOLIDAYS.filter((h) => h.groups.includes(group));
   return [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
+
+/** Holiday state from an Australian time zone (Australia/Sydney → NSW, Melbourne → VIC …). Victoria when unknown. */
+export function holidayGroupForTimeZone(timeZone: string | undefined | null): HolidayGroup {
+  const city = (timeZone ?? "").split("/")[1]?.toLowerCase() ?? "";
+  const map: Record<string, HolidayGroup> = { melbourne: "vic", sydney: "nsw", brisbane: "qld", adelaide: "sa", perth: "wa", hobart: "tas", darwin: "nt", canberra: "act" };
+  return map[city] ?? "vic";
+}

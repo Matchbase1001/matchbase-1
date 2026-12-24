@@ -6,13 +6,17 @@
  */
 
 import type { Organisation, Workplace } from "@/lib/domain/types";
-import type { Employee, ShiftAssignment, ShiftDemand } from "@/lib/domain/workforce";
+import type { Employee, ShiftAssignment, ShiftDemand, ShiftSwapRequest } from "@/lib/domain/workforce";
 import { deriveAttendanceState } from "@/lib/workforce/attendance";
 import { breakTotals } from "@/lib/workforce/break-totals";
 import { computeCoverage } from "@/lib/workforce/coverage";
 import { addDaysToDate, zonedParts } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { mondayOf, weeksOfHours } from "@/lib/workforce/my-hours";
+import { estimateLabourCost, rulesForIndustry } from "@/lib/workforce/labour-cost";
+import { expiringCredentials, expiryText, reminderBucket, type ExpiringCredential } from "@/lib/workforce/credential-expiry";
+import { emitNotification } from "@/server/services/notifications";
+import { holidayDatesFor, holidayGroupForTimeZone } from "@/lib/payroll/au-holidays";
 import { getSessionUser, requireEmployer } from "@/server/auth/session";
 import { getWorkforceRepo } from "@/server/db";
 import { withLivePayrollSession } from "@/server/payroll/live-workspace";
@@ -87,6 +91,24 @@ function shiftLine(s: ShiftDemand, byShift: Map<string, ShiftAssignment[]>, empl
   };
 }
 
+/** Remind the person (and the manager looking) once per 30-day, 7-day and expiry point. Never blocks the screen. */
+async function remindExpiring(orgId: string, items: readonly ExpiringCredential[], managerUserId?: string) {
+  for (const c of items) {
+    const bucket = reminderBucket(c.daysLeft);
+    if (bucket == null) continue;
+    const key = `cred:${c.employeeId}:${c.credential}:${c.expiresOn}:${bucket}`;
+    const title = `${c.credential} ${expiryText(c)}`;
+    try {
+      if (c.userId)
+        await emitNotification({ userId: c.userId, orgId, kind: "system", section: "my_job", title, body: "Renew it and upload the new one in your profile so you can keep being rostered.", href: "/candidate/profile", actionRequired: true, idempotencyKey: `${key}:staff` });
+      if (managerUserId)
+        await emitNotification({ userId: managerUserId, orgId, kind: "system", section: "workplace", title: `${c.name}: ${title}`, body: "Shifts that need it can't be filled by them once it expires.", href: "/employer/team", idempotencyKey: `${key}:mgr:${managerUserId}` });
+    } catch {
+      /* reminders are best effort */
+    }
+  }
+}
+
 function indexes(state: ReturnType<typeof wf>, orgId: string) {
   const employees = new Map((state.employees ?? []).filter((e) => e.orgId === orgId).map((e) => [e.id, e]));
   const byShift = new Map<string, ShiftAssignment[]>();
@@ -121,6 +143,8 @@ export async function teamsOverview(input: { workplaceId?: string }) {
 
     const team = [...employees.values()].filter((e) => atPlace(e, chosen.id));
     const pending = approvalsFor(state, ctx.org.id, chosen.id, employees);
+    const expiring = expiringCredentials(team, today);
+    await remindExpiring(ctx.org.id, expiring, ctx.user.id);
     return {
       workspaces: list,
       workspace: chosen,
@@ -137,6 +161,8 @@ export async function teamsOverview(input: { workplaceId?: string }) {
       },
       people: { active: team.filter((e) => e.status === "active").length, onboarding: team.filter((e) => e.status === "onboarding").length },
       approvals: { shifts: pending.shifts.length, leave: pending.leave.length, timesheets: pending.timesheets.length },
+      /** Certificates and licences expired or expiring within 30 days. */
+      credentials: expiring.map((c) => ({ employeeId: c.employeeId, name: c.name, credential: c.credential, expiresOn: c.expiresOn, daysLeft: c.daysLeft, expired: c.expired, text: expiryText(c) })),
       ...perms,
     };
   });
@@ -161,9 +187,25 @@ export async function teamsSchedule(input: { workplaceId?: string; week?: string
     }
     for (const d of days) d.shifts.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
     const all = days.flatMap((d) => d.shifts);
+    const cost = ctx.can("payroll:view")
+      ? estimateLabourCost({
+          shifts: all.flatMap((s) =>
+            (byShift.get(s.shiftId) ?? [])
+              .filter((a) => LIVE.has(a.status))
+              .map((a) => ({ shiftId: s.shiftId, employeeId: a.employeeId, startsAt: a.startsAt, endsAt: a.endsAt, breaks: a.plannedBreaks ?? [] })),
+          ),
+          employees: [...employees.values()],
+          weekStart: monday,
+          timeZone: tz,
+          holidays: new Set(holidayDatesFor(holidayGroupForTimeZone(tz))),
+          rules: rulesForIndustry(chosen.industry),
+        })
+      : null;
     return {
       workspace: chosen,
       monday,
+      /** Estimated wages for the week as rostered (managers who can see payroll only). */
+      cost: cost && { wagesCents: cost.wagesCents, superCents: cost.superCents, totalCents: cost.totalCents, byDay: cost.byDay, byShift: cost.byShift, missingRate: cost.missingRate },
       timezone: tz,
       days,
       draftCount: all.filter((s) => s.status === "draft").length,
@@ -241,6 +283,9 @@ export async function teamsPerson(input: { employeeId: string }) {
       startDate: e.startDate,
       minWeeklyHours: e.conditions?.contractedMinHoursPerWeek ?? null,
       maxWeeklyHours: e.maxWeeklyHours ?? null,
+      /** Base hourly rate in cents; only for managers who can see payroll. */
+      hourlyRateCents: ctx.can("payroll:view") ? (e.hourlyRateCents ?? null) : undefined,
+      canEditRate: ctx.can("payroll:manage_data"),
       hasLogin: Boolean(e.userId),
       fromApplication: Boolean(e.sourceApplicationId),
       availability: e.availability ?? null,
@@ -289,18 +334,87 @@ export async function teamsApprovals(input: { workplaceId?: string }) {
   return run(async () => {
     const ctx = await requireEmployer("roster:view");
     const { chosen } = pick(ctx.org, input.workplaceId);
-    if (!chosen) return { workspace: null, shifts: [], leave: [], timesheets: [], canEdit: false, canApproveTime: false };
+    if (!chosen) return { workspace: null, shifts: [], leave: [], timesheets: [], swaps: [], canEdit: false, canApproveTime: false };
     const state = wf();
     const { employees } = indexes(state, ctx.org.id);
     const { shiftRulesOf } = await import("@/lib/workforce/auto-roster");
     const rules = shiftRulesOf(ctx.org.settings.staffingPlans?.[chosen.id]);
+    const shiftsById = new Map((state.shiftDemands ?? []).filter((x) => x.orgId === ctx.org.id).map((x) => [x.id, x]));
+    const swaps = (await getWorkforceRepo().listShiftSwapRequests(ctx.org.id, { status: "accepted" }))
+      .filter((w) => shiftsById.get(w.shiftId)?.workplaceId === chosen.id)
+      .map((w) => swapLine(w, shiftsById, employees));
     return {
       workspace: chosen,
       approvalHours: rules.weeklyApprovalHours,
       ...approvalsFor(state, ctx.org.id, chosen.id, employees),
+      /** Swaps both people agreed to, waiting for a manager. */
+      swaps,
       canEdit: ctx.can("roster:edit"),
       canApproveTime: ctx.can("timesheets:approve"),
     };
+  });
+}
+
+function swapLine(w: ShiftSwapRequest, shiftsById: Map<string, ShiftDemand>, employees: Map<string, Employee>) {
+  const sh = shiftsById.get(w.shiftId);
+  return {
+    swapId: w.id,
+    status: w.status,
+    shiftId: w.shiftId,
+    startsAt: sh?.startsAt ?? "",
+    endsAt: sh?.endsAt ?? "",
+    timezone: sh?.timezone ?? "Australia/Sydney",
+    roleTitle: sh?.roleTitle ?? "",
+    workplaceLabel: sh?.workplaceLabel ?? "",
+    fromEmployeeId: w.fromEmployeeId,
+    fromName: employees.get(w.fromEmployeeId)?.fullName ?? "Team member",
+    toEmployeeId: w.toEmployeeId ?? null,
+    toName: w.toEmployeeId ? (employees.get(w.toEmployeeId)?.fullName ?? "Team member") : null,
+    note: w.note ?? "",
+    createdAt: w.createdAt,
+  };
+}
+
+/** Staff: swaps they asked for and swaps asked of them, plus who they could ask for a shift. */
+export async function mySwaps() {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf();
+    const repo = getWorkforceRepo();
+    const out: (ReturnType<typeof swapLine> & { direction: "outgoing" | "incoming"; orgName: string })[] = [];
+    const mine = (state.employees ?? []).filter((e) => e.userId === session.user.id || (session.user.candidateId && e.candidateId === session.user.candidateId));
+    for (const e of mine) {
+      const { employees } = indexes(state, e.orgId);
+      const shiftsById = new Map((state.shiftDemands ?? []).filter((x) => x.orgId === e.orgId).map((x) => [x.id, x]));
+      const orgName = state.organisations.find((o) => o.id === e.orgId)?.name ?? "Employer";
+      const list = await repo.listShiftSwapRequests(e.orgId, { partyEmployeeId: e.id, status: ["requested", "accepted", "approved", "rejected", "declined"] });
+      for (const w of list) {
+        if (Date.now() - new Date(w.updatedAt).getTime() > 21 * 86_400_000) continue;
+        out.push({ ...swapLine(w, shiftsById, employees), direction: w.fromEmployeeId === e.id ? "outgoing" : "incoming", orgName });
+      }
+    }
+    return { swaps: out.sort((a, b) => b.createdAt.localeCompare(a.createdAt)) };
+  });
+}
+
+/** Teammates who could take one of my shifts, best fit first. */
+export async function swapOptions(input: { assignmentId: string }) {
+  return run(async () => {
+    const session = await getSessionUser();
+    if (!session) throw new UserFacingError("Sign in required.");
+    const state = wf();
+    const a = (state.shiftAssignments ?? []).find((x) => x.id === input.assignmentId);
+    const me = a && (state.employees ?? []).find((e) => e.id === a.employeeId && (e.userId === session.user.id || (session.user.candidateId && e.candidateId === session.user.candidateId)));
+    if (!a || !me) throw new UserFacingError("Shift not found.");
+    const shift = (state.shiftDemands ?? []).find((s) => s.id === a.shiftId);
+    if (!shift) throw new UserFacingError("Shift not found.");
+    const { internalOptions } = await import("@/server/services/workforce");
+    const onShift = new Set((state.shiftAssignments ?? []).filter((x) => x.shiftId === shift.id && LIVE.has(x.status)).map((x) => x.employeeId));
+    const options = internalOptions(state, shift)
+      .filter((o) => !onShift.has(o.employeeId) && o.employeeId !== me.id && (o.status === "eligible_full" || o.status === "eligible_partial"))
+      .map((o) => ({ employeeId: o.employeeId, name: o.name }));
+    return { options };
   });
 }
 
@@ -336,7 +450,10 @@ export async function myWorkSummary() {
             return { startsAt: t.startsAt, paidMinutes: span - (t.unpaidBreakMinutes ?? breakTotals(t.breaks ?? [], t.startsAt, t.endsAt).unpaidBreakMinutes) };
           });
         const thisWeek = mondayOf(zonedParts(new Date(), tz).date);
+        const expiring = expiringCredentials([e], zonedParts(new Date(), tz).date);
         return {
+          /** Their own certificates expired or expiring within 30 days. */
+          credentials: expiring.map((c) => ({ credential: c.credential, expiresOn: c.expiresOn, daysLeft: c.daysLeft, expired: c.expired, text: expiryText(c) })),
           timeZone: tz,
           /** Last week, this week and the next two: rostered against worked, per day. */
           hours: weeksOfHours({ timeZone: tz, firstWeek: addDaysToDate(thisWeek, -7), weeks: 4, planned: shiftHours(["accepted", "confirmed"]), waiting: shiftHours(["proposed"]), worked }),

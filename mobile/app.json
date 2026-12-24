@@ -64,7 +64,13 @@
           "isAndroidBackgroundLocationEnabled": false
         }
       ],
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      [
+        "expo-notifications",
+        {
+          "color": "#1D4ED8"
+        }
+      ]
     ],
     "extra": {
       "router": {},

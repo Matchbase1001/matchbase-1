@@ -203,6 +203,11 @@ async function processOneOutboxEvent(
       const inserted = await repo.insertNotification(row);
       notification = inserted.notification;
       event.notificationId = notification.id;
+      // Also to their phone, once, when the notification is new.
+      if (inserted.created) {
+        const { pushToUser } = await import("./push");
+        await pushToUser(event.userId, { title: event.title, body: event.body, href: event.href });
+      }
     }
 
     if (wantsEmail) {

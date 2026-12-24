@@ -45,6 +45,7 @@ export interface TeamsOverview {
   week?: { monday: string; shifts: number; drafts: number; openShifts: number };
   people?: { active: number; onboarding: number };
   approvals?: { shifts: number; leave: number; timesheets: number };
+  credentials?: { employeeId: string; name: string; credential: string; expiresOn: string; daysLeft: number; expired: boolean; text: string }[];
   canEdit: boolean;
   canPublish: boolean;
   canApproveTime: boolean;
@@ -59,7 +60,12 @@ export interface TeamsSchedule {
   paidMinutes: number;
   canEdit: boolean;
   canPublish: boolean;
+  /** Estimated wages for the week as rostered; null when you can't see payroll. */
+  cost?: { wagesCents: number; superCents: number; totalCents: number; byDay: Record<string, number>; byShift: Record<string, number>; missingRate: { employeeId: string; name: string }[] } | null;
 }
+
+/** "$1,234" from cents. */
+export const dollars = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-AU")}`;
 
 export interface TeamsPersonRow {
   id: string;
@@ -86,6 +92,8 @@ export interface TeamsPerson {
   startDate: string;
   minWeeklyHours: number | null;
   maxWeeklyHours: number | null;
+  hourlyRateCents?: number | null;
+  canEditRate?: boolean;
   hasLogin: boolean;
   fromApplication: boolean;
   availability: { days: Record<string, { status: string; blocks: { start: number; end: number | null }[] }> } | null;
@@ -100,6 +108,8 @@ export interface TeamsApprovals {
   shifts: (ShiftPerson & { roleTitle: string; timezone: string; weekPaidMinutes: number })[];
   leave: { leaveId: string; employeeId: string; name: string; kind: string; startsAt: string; endsAt: string; note: string; hours: number | null }[];
   timesheets: { timesheetId: string; employeeId: string; name: string; startsAt: string; endsAt: string; timezone: string; paidMinutes: number; source: string }[];
+  /** Swaps both people agreed to, waiting for you. */
+  swaps?: import("./swaps").SwapLine[];
   canEdit: boolean;
   canApproveTime: boolean;
 }
@@ -115,6 +125,7 @@ export interface MyWork {
     leave: { leaveId: string; kind: string; startsAt: string; endsAt: string; status: string; note: string; decisionReason: string }[];
     timesheets: { timesheetId: string; startsAt: string; endsAt: string; timezone: string; status: string; paidMinutes: number; returnReason: string }[];
     timeZone?: string;
+    credentials?: { credential: string; expiresOn: string; daysLeft: number; expired: boolean; text: string }[];
     /** Monday of the current week. */
     thisWeek?: string;
     /** Last week, this week and the next two: rostered against worked, per day. */
@@ -151,7 +162,10 @@ export function useTeamsSchedule(workplaceId: string | undefined, week: string) 
   });
 }
 export function useTeamsPeople(workplaceId?: string) {
-  return useQuery({ queryKey: [...TEAMS_KEY, "people", workplaceId ?? ""], queryFn: () => api.get<{ people: TeamsPersonRow[]; canEdit: boolean; workspace: TeamsWorkspace | null }>(`/employer/teams/people${q(workplaceId)}`) });
+  return useQuery({
+    queryKey: [...TEAMS_KEY, "people", workplaceId ?? ""],
+    queryFn: () => api.get<{ people: TeamsPersonRow[]; canEdit: boolean; workspace: TeamsWorkspace | null }>(`/employer/teams/people${q(workplaceId)}`),
+  });
 }
 export function useTeamsPerson(id: string) {
   return useQuery({ queryKey: [...TEAMS_KEY, "person", id], queryFn: () => api.get<TeamsPerson>(`/employer/teams/people/${encodeURIComponent(id)}`) });
@@ -162,7 +176,10 @@ export function useTeamsApprovals(workplaceId?: string) {
 export function useShiftOptions(shiftId: string) {
   return useQuery({
     queryKey: [...TEAMS_KEY, "options", shiftId],
-    queryFn: () => api.get<{ shiftId: string; revision: number; options: { employeeId: string; name: string; status: string; reason: string; fatal: boolean }[] }>(`/employer/teams/shifts/${encodeURIComponent(shiftId)}/options`),
+    queryFn: () =>
+      api.get<{ shiftId: string; revision: number; options: { employeeId: string; name: string; status: string; reason: string; fatal: boolean }[] }>(
+        `/employer/teams/shifts/${encodeURIComponent(shiftId)}/options`,
+      ),
   });
 }
 export function useMyWork() {

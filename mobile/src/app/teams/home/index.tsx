@@ -1,5 +1,6 @@
 import { router } from "expo-router";
-import { AlertTriangle, Building2, CalendarDays, CheckCheck, Users } from "lucide-react-native";
+import { useChats } from "@/api/chat";
+import { AlertTriangle, Building2, CalendarDays, CheckCheck, Users, ShieldAlert, MessageCircle } from "lucide-react-native";
 import { View } from "react-native";
 import { CLOCK_LABEL, dayIn, timeIn, useTeamsOverview, type TeamsShift } from "@/api/teams";
 import { WorkspaceBar } from "@/components/teams/workspace-bar";
@@ -13,6 +14,7 @@ const CLOCK_TONE: Record<string, "positive" | "warning" | "neutral"> = { clocked
 export default function TeamsHome() {
   const ws = useTeamsWorkspace();
   const query = useTeamsOverview(ws);
+  const chats = useChats();
   const d = query.data;
   return (
     <Screen onRefresh={() => query.refetch()}>
@@ -41,12 +43,10 @@ export default function TeamsHome() {
             <Section title="This week">
               <ListRow
                 title={`${d.week?.shifts ?? 0} shift${d.week?.shifts === 1 ? "" : "s"}`}
-                subtitle={[
-                  d.week?.drafts ? `${d.week.drafts} not published yet` : null,
-                  d.week?.openShifts ? `${d.week.openShifts} still need someone` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "All published and covered"}
+                subtitle={
+                  [d.week?.drafts ? `${d.week.drafts} not published yet` : null, d.week?.openShifts ? `${d.week.openShifts} still need someone` : null].filter(Boolean).join(" · ") ||
+                  "All published and covered"
+                }
                 icon={CalendarDays}
                 onPress={() => router.push("/teams/schedule")}
               />
@@ -63,6 +63,27 @@ export default function TeamsHome() {
                 onPress={() => router.push("/teams/people")}
               />
             </Section>
+            <Section title="Team">
+              <ListRow
+                title="Team chat"
+                subtitle={chats.data ? `${chats.data.rooms.reduce((t, r) => t + r.unread, 0) || "No"} unread · post announcements` : "Workplace chat, messages and announcements"}
+                icon={MessageCircle}
+                onPress={() => router.push("/chat")}
+              />
+            </Section>
+            {d.credentials?.length ? (
+              <Section title={`Certificates · ${d.credentials.length} need attention`}>
+                {d.credentials.slice(0, 8).map((c) => (
+                  <ListRow
+                    key={`${c.employeeId}-${c.credential}`}
+                    title={`${c.name} · ${c.credential}`}
+                    subtitle={c.text}
+                    icon={ShieldAlert}
+                    onPress={() => router.push(`/teams/people/${c.employeeId}`)}
+                  />
+                ))}
+              </Section>
+            ) : null}
           </>
         ) : null}
       </VStack>

@@ -23,13 +23,13 @@ export default function Approvals() {
     onError: (err) => toast.error(errorMessage(err)),
   });
   const d = query.data;
-  const total = d ? d.shifts.length + d.leave.length + d.timesheets.length : 0;
+  const total = d ? d.shifts.length + d.leave.length + d.timesheets.length + (d.swaps?.length ?? 0) : 0;
   return (
     <Screen onRefresh={() => query.refetch()}>
       <VStack gap={space.lg}>
         {query.isPending ? <SkeletonList rows={4} /> : null}
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
-        {d && !total ? <Banner icon={CheckCheck} tone="positive" title="All caught up" body="Shifts, leave and timesheets waiting for you show up here." /> : null}
+        {d && !total ? <Banner icon={CheckCheck} tone="positive" title="All caught up" body="Shifts, swaps, leave and timesheets waiting for you show up here." /> : null}
 
         {d?.shifts.length ? (
           <Section title={`Shifts · ${d.shifts.length}`} footer={`Picked up or accepted by staff. Over ${d.approvalHours ?? 38} hours in a week always needs you.`}>
@@ -50,6 +50,35 @@ export default function Approvals() {
                       </View>
                       <View style={{ flex: 1 }}>
                         <Button label="Decline" size="small" variant="destructive" icon={X} disabled={act.isPending} onPress={() => act.mutate(() => api.post(`/employer/teams/assignments/${s.assignmentId}/decline`, { version: s.version }))} />
+                      </View>
+                    </HStack>
+                  ) : null}
+                </VStack>
+              </Card>
+            ))}
+          </Section>
+        ) : null}
+
+        {d?.swaps?.length ? (
+          <Section title={`Swaps · ${d.swaps.length}`} footer="Both people agreed. Approving moves the shift to the teammate.">
+            {d.swaps.map((w) => (
+              <Card key={w.swapId}>
+                <VStack gap={space.sm}>
+                  <Text variant="headline">
+                    {w.fromName} → {w.toName ?? "teammate"}
+                  </Text>
+                  <Text color="muted" variant="footnote">
+                    {dayIn(w.startsAt, w.timezone)} · {timeIn(w.startsAt, w.timezone)} – {timeIn(w.endsAt, w.timezone)}
+                    {w.roleTitle ? ` · ${w.roleTitle}` : ""}
+                    {w.note ? ` · “${w.note}”` : ""}
+                  </Text>
+                  {d.canEdit ? (
+                    <HStack gap={space.sm}>
+                      <View style={{ flex: 1 }}>
+                        <Button label="Approve" icon={Check} disabled={act.isPending} onPress={() => act.mutate(() => api.post(`/employer/teams/swaps/${w.swapId}/decide`, { decision: "approve" }))} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Button label="Reject" variant="destructive" icon={X} disabled={act.isPending} onPress={() => act.mutate(() => api.post(`/employer/teams/swaps/${w.swapId}/decide`, { decision: "reject" }))} />
                       </View>
                     </HStack>
                   ) : null}

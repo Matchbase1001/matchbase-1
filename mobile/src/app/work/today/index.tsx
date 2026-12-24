@@ -1,12 +1,13 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable } from "react-native";
-import { CalendarDays } from "lucide-react-native";
+import { CalendarDays, ShieldAlert, Megaphone, MessageCircle } from "lucide-react-native";
 import { ClockContent } from "@/app/candidate/clock";
 import { useClockStatus } from "@/api/clock";
 import { hoursLabel, useMyShifts } from "@/api/roster";
 import { useMyWork } from "@/api/teams";
-import { Badge, Button, Card, HStack, Screen, Section, Text, VStack } from "@/components/ui";
+import { useChats } from "@/api/chat";
+import { Badge, Banner, Button, Card, ListRow, HStack, Screen, Section, Text, VStack } from "@/components/ui";
 import { CandidateAreaSwitch } from "@/lib/area";
 import { space } from "@/theme";
 
@@ -15,6 +16,7 @@ export default function Today() {
   const clock = useClockStatus();
   const shifts = useMyShifts();
   const work = useMyWork();
+  const chats = useChats();
   const week = work.data?.employments.map((e) => e.hours?.[1]).find(Boolean);
   const [now] = useState(() => Date.now());
   const next = (shifts.data?.shifts ?? []).filter((s) => new Date(s.endsAt).getTime() > now).slice(0, 3);
@@ -22,6 +24,16 @@ export default function Today() {
     <Screen onRefresh={() => Promise.all([clock.refetch(), shifts.refetch(), work.refetch()])}>
       <VStack gap={space.lg}>
         <CandidateAreaSwitch value="work" />
+        {work.data?.employments
+          .flatMap((e) => e.credentials ?? [])
+          .map((c) => (
+            <Banner
+              key={`${c.credential}-${c.expiresOn}`}
+              icon={ShieldAlert}
+              title={`${c.credential} ${c.text}`}
+              body="Renew it and upload the new one in your profile so you can keep being rostered."
+            />
+          ))}
         <ClockContent />
         {week ? (
           <Pressable
@@ -47,6 +59,17 @@ export default function Today() {
             </Card>
           </Pressable>
         ) : null}
+        {chats.data?.announcements[0] ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push(`/chat/${chats.data!.announcements[0]!.conversationId}`)}>
+            <Banner icon={Megaphone} title={`Announcement · ${chats.data.announcements[0].by}`} body={chats.data.announcements[0].body} />
+          </Pressable>
+        ) : null}
+        <ListRow
+          title="Team chat"
+          subtitle={chats.data ? `${chats.data.rooms.reduce((t, r) => t + r.unread, 0) || "No"} unread messages` : "Message your team and managers"}
+          icon={MessageCircle}
+          onPress={() => router.push("/chat")}
+        />
         <Section title="Next shifts">
           {next.length ? (
             next.map((s) => {

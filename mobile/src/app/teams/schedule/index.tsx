@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { api, errorMessage } from "@/api/client";
 import { dateLabel, hoursLabel, mondayOf } from "@/api/roster";
-import { STATUS_LABEL, TEAMS_KEY, timeIn, useTeamsOverview, useTeamsSchedule, type TeamsShift } from "@/api/teams";
+import { dollars, STATUS_LABEL, TEAMS_KEY, timeIn, useTeamsOverview, useTeamsSchedule, type TeamsShift } from "@/api/teams";
 import { Badge, Button, Card, ErrorState, HStack, Screen, Section, SkeletonList, Text, useToast, VStack } from "@/components/ui";
 import { useActiveWorkspaceId, useTeamsWorkspace } from "@/lib/area";
 import { space, useTheme } from "@/theme";
@@ -57,6 +57,23 @@ export default function TeamsSchedule() {
           <Text color="muted" variant="footnote">
             {d.days.reduce((t, x) => t + x.shifts.length, 0)} shifts · {hoursLabel(d.paidMinutes)} paid{d.draftCount ? ` · ${d.draftCount} not published` : ""}
           </Text>
+        ) : null}
+        {d?.cost && d.paidMinutes > 0 ? (
+          <Card>
+            <VStack gap={2}>
+              <Text color="muted" variant="footnote">
+                Estimated wages this week
+              </Text>
+              <Text variant="title3">
+                {dollars(d.cost.totalCents)} <Text color="muted" variant="footnote">{`${dollars(d.cost.wagesCents)} + ${dollars(d.cost.superCents)} super`}</Text>
+              </Text>
+              <Text color="muted" variant="footnote">
+                {d.cost.missingRate.length
+                  ? `${d.cost.missingRate.length} ${d.cost.missingRate.length === 1 ? "person has" : "people have"} no hourly rate (${d.cost.missingRate.map((m) => m.name).slice(0, 3).join(", ")}). Add it in People.`
+                  : "Includes award penalty rates and 12% super. An estimate, not approved pay."}
+              </Text>
+            </VStack>
+          </Card>
         ) : null}
         {d?.canEdit ? (
           <HStack gap={space.sm}>

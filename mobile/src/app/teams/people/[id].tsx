@@ -6,7 +6,7 @@ import { Linking } from "react-native";
 import { api, errorMessage } from "@/api/client";
 import { clock, dateLabel, hoursLabel } from "@/api/roster";
 import { STATUS_LABEL, TEAMS_KEY, dayIn, timeIn, useTeamsPerson, type TeamsPerson } from "@/api/teams";
-import { Banner, Button, Card, ErrorState, ListRow, Screen, Section, SegmentedControl, SkeletonList, Stepper, SwitchRow, Text, VStack, useToast } from "@/components/ui";
+import { Banner, Button, Card, ErrorState, ListRow, Screen, Section, SegmentedControl, SkeletonList, Stepper, SwitchRow, Text, TextField, VStack, useToast } from "@/components/ui";
 import { space } from "@/theme";
 
 const DAYS = [
@@ -47,12 +47,16 @@ function PersonView({ p }: { p: TeamsPerson }) {
   const [min, setMin] = useState(p.minWeeklyHours ?? (p.type === "full_time" ? 38 : 10));
   const [hasMax, setHasMax] = useState(p.maxWeeklyHours != null);
   const [max, setMax] = useState(p.maxWeeklyHours ?? 38);
+  const [rate, setRate] = useState(p.hourlyRateCents != null ? (p.hourlyRateCents / 100).toFixed(2) : "");
+  const rateCents = rate.trim() === "" ? null : Math.round(Number(rate.replace(/[$,\s]/g, "")) * 100);
+  const badRate = rateCents != null && (!Number.isFinite(rateCents) || rateCents <= 0 || rateCents > 100_000);
   const save = useMutation({
     mutationFn: () =>
       api.patch(`/employer/teams/people/${p.id}`, {
         employmentType: type,
         minWeeklyHours: hasMin ? min : null,
         maxWeeklyHours: hasMax ? max : null,
+        ...(p.canEditRate ? { hourlyRateCents: rateCents } : {}),
       }),
     onSuccess: () => {
       toast.success("Saved");
@@ -113,7 +117,20 @@ function PersonView({ p }: { p: TeamsPerson }) {
                     The maximum can&apos;t be less than the minimum.
                   </Text>
                 ) : null}
-                <Button label="Save" icon={Save} loading={save.isPending} disabled={bad || save.isPending} onPress={() => save.mutate()} />
+                {p.canEditRate ? (
+                  <TextField
+                    label="Base hourly rate ($)"
+                    value={rate}
+                    onChangeText={setRate}
+                    keyboardType="decimal-pad"
+                    placeholder="e.g. 26.55"
+                    help="Before casual loading and penalty rates. Used for the roster's wage estimate."
+                    error={badRate ? "Enter an amount like 26.55" : undefined}
+                  />
+                ) : p.hourlyRateCents != null ? (
+                  <Text color="muted" variant="footnote">{`Base rate $${(p.hourlyRateCents / 100).toFixed(2)} an hour`}</Text>
+                ) : null}
+                <Button label="Save" icon={Save} loading={save.isPending} disabled={bad || badRate || save.isPending} onPress={() => save.mutate()} />
               </VStack>
             </Card>
           </Section>
