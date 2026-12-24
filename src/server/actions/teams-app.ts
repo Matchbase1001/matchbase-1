@@ -12,6 +12,7 @@ import { breakTotals } from "@/lib/workforce/break-totals";
 import { computeCoverage } from "@/lib/workforce/coverage";
 import { addDaysToDate, zonedParts } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
+import { mondayOf, weeksOfHours } from "@/lib/workforce/my-hours";
 import { getSessionUser, requireEmployer } from "@/server/auth/session";
 import { getWorkforceRepo } from "@/server/db";
 import { withLivePayrollSession } from "@/server/payroll/live-workspace";
@@ -319,7 +320,27 @@ export async function myWorkSummary() {
       employments: mine.map((e) => {
         const org = state.organisations.find((o) => o.id === e.orgId);
         const place = org?.workplaces?.find((w) => e.workplaceIds.includes(w.id));
+        const tz = place?.timezone || org?.settings.timezone || "Australia/Melbourne";
+        const shifts = new Map((state.shiftDemands ?? []).filter((s) => s.orgId === e.orgId).map((s) => [s.id, s]));
+        const mineAssigned = (state.shiftAssignments ?? []).filter((a) => a.employeeId === e.id);
+        const shiftHours = (statuses: string[]) =>
+          mineAssigned
+            .filter((a) => statuses.includes(a.status))
+            .map((a) => shifts.get(a.shiftId))
+            .filter((s): s is ShiftDemand => !!s && s.status !== "cancelled" && s.status !== "draft")
+            .map((s) => ({ startsAt: s.startsAt, paidMinutes: breakTotals(s.breaks ?? [], s.startsAt, s.endsAt).paidWorkMinutes }));
+        const worked = (state.timesheets ?? [])
+          .filter((t) => t.employeeId === e.id && (t.status === "approved" || t.status === "submitted"))
+          .map((t) => {
+            const span = Math.max(0, Math.round((new Date(t.endsAt).getTime() - new Date(t.startsAt).getTime()) / 60_000));
+            return { startsAt: t.startsAt, paidMinutes: span - (t.unpaidBreakMinutes ?? breakTotals(t.breaks ?? [], t.startsAt, t.endsAt).unpaidBreakMinutes) };
+          });
+        const thisWeek = mondayOf(zonedParts(new Date(), tz).date);
         return {
+          timeZone: tz,
+          /** Last week, this week and the next two: rostered against worked, per day. */
+          hours: weeksOfHours({ timeZone: tz, firstWeek: addDaysToDate(thisWeek, -7), weeks: 4, planned: shiftHours(["accepted", "confirmed"]), waiting: shiftHours(["proposed"]), worked }),
+          thisWeek,
           employmentId: e.id,
           orgName: org?.name ?? "Employer",
           workplaceLabel: place?.label ?? org?.name ?? "",

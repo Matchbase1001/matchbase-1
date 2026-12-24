@@ -1,9 +1,11 @@
 import { router } from "expo-router";
 import { useState } from "react";
+import { Pressable } from "react-native";
 import { CalendarDays } from "lucide-react-native";
 import { ClockContent } from "@/app/candidate/clock";
 import { useClockStatus } from "@/api/clock";
 import { hoursLabel, useMyShifts } from "@/api/roster";
+import { useMyWork } from "@/api/teams";
 import { Badge, Button, Card, HStack, Screen, Section, Text, VStack } from "@/components/ui";
 import { CandidateAreaSwitch } from "@/lib/area";
 import { space } from "@/theme";
@@ -12,13 +14,39 @@ import { space } from "@/theme";
 export default function Today() {
   const clock = useClockStatus();
   const shifts = useMyShifts();
+  const work = useMyWork();
+  const week = work.data?.employments.map((e) => e.hours?.[1]).find(Boolean);
   const [now] = useState(() => Date.now());
   const next = (shifts.data?.shifts ?? []).filter((s) => new Date(s.endsAt).getTime() > now).slice(0, 3);
   return (
-    <Screen onRefresh={() => Promise.all([clock.refetch(), shifts.refetch()])}>
+    <Screen onRefresh={() => Promise.all([clock.refetch(), shifts.refetch(), work.refetch()])}>
       <VStack gap={space.lg}>
         <CandidateAreaSwitch value="work" />
         <ClockContent />
+        {week ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push("/work/hours")}
+            accessibilityLabel={`This week: ${hoursLabel(week.plannedMinutes)} rostered, ${hoursLabel(week.workedMinutes)} worked. Open hours.`}
+          >
+            <Card>
+              <HStack gap={space.lg}>
+                <VStack gap={2} style={{ flex: 1 }}>
+                  <Text color="muted" variant="footnote">
+                    This week rostered
+                  </Text>
+                  <Text variant="title3">{hoursLabel(week.plannedMinutes)}</Text>
+                </VStack>
+                <VStack gap={2} style={{ flex: 1 }}>
+                  <Text color="muted" variant="footnote">
+                    Worked so far
+                  </Text>
+                  <Text variant="title3">{hoursLabel(week.workedMinutes)}</Text>
+                </VStack>
+              </HStack>
+            </Card>
+          </Pressable>
+        ) : null}
         <Section title="Next shifts">
           {next.length ? (
             next.map((s) => {

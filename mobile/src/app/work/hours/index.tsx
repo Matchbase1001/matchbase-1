@@ -1,8 +1,90 @@
+import { useState } from "react";
+import { View } from "react-native";
 import { Timer } from "lucide-react-native";
 import { dateLabel, hoursLabel, mondayOf } from "@/api/roster";
-import { dayIn, timeIn, useMyWork } from "@/api/teams";
-import { Badge, Banner, Card, ErrorState, HStack, Screen, Section, SkeletonList, Text, VStack } from "@/components/ui";
-import { space } from "@/theme";
+import { dayIn, timeIn, useMyWork, type WeekHours } from "@/api/teams";
+import { Badge, Banner, Card, ErrorState, HStack, Screen, Section, SegmentedControl, SkeletonList, Text, VStack } from "@/components/ui";
+import { space, useTheme } from "@/theme";
+
+type WeekPick = "last" | "this" | "next";
+const PICK_INDEX: Record<WeekPick, number> = { last: 0, this: 1, next: 2 };
+const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Rostered against worked hours for one week, with a bar per day. */
+function WeekCompare({ week, isThisWeek }: { week: WeekHours; isThisWeek: boolean }) {
+  const { colors } = useTheme();
+  const max = Math.max(60, ...week.days.map((d) => Math.max(d.plannedMinutes, d.workedMinutes)));
+  const left = Math.max(0, week.plannedMinutes - week.workedMinutes);
+  return (
+    <Card>
+      <VStack gap={space.md}>
+        <HStack gap={space.lg}>
+          <VStack gap={2} style={{ flex: 1 }}>
+            <Text color="muted" variant="footnote">
+              Rostered
+            </Text>
+            <Text variant="title2">{hoursLabel(week.plannedMinutes)}</Text>
+          </VStack>
+          <VStack gap={2} style={{ flex: 1 }}>
+            <Text color="muted" variant="footnote">
+              Worked
+            </Text>
+            <Text variant="title2">{hoursLabel(week.workedMinutes)}</Text>
+          </VStack>
+        </HStack>
+        {isThisWeek && left ? (
+          <Text color="muted" variant="footnote">
+            {hoursLabel(left)} still to work this week.
+          </Text>
+        ) : null}
+        {week.waitingMinutes ? (
+          <Text color="muted" variant="footnote">
+            Plus {hoursLabel(week.waitingMinutes)} offered and waiting for your answer (Schedule tab).
+          </Text>
+        ) : null}
+        <VStack gap={space.sm}>
+          {week.days.map((d, i) => (
+            <View
+              key={d.date}
+              accessible
+              accessibilityLabel={`${DAY[i]}: rostered ${hoursLabel(d.plannedMinutes)}, worked ${hoursLabel(d.workedMinutes)}`}
+              style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}
+            >
+              <Text variant="footnote" style={{ width: 34 }}>
+                {DAY[i]}
+              </Text>
+              <VStack gap={3} style={{ flex: 1 }}>
+                <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border }}>
+                  <View style={{ height: 6, borderRadius: 3, width: `${(d.plannedMinutes / max) * 100}%`, backgroundColor: colors.primary, opacity: 0.45 }} />
+                </View>
+                <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border }}>
+                  <View style={{ height: 6, borderRadius: 3, width: `${(d.workedMinutes / max) * 100}%`, backgroundColor: colors.positiveFg }} />
+                </View>
+              </VStack>
+              <Text variant="footnote" color="muted" style={{ width: 96, textAlign: "right" }}>
+                {d.plannedMinutes || d.workedMinutes ? `${hoursLabel(d.plannedMinutes)} / ${hoursLabel(d.workedMinutes)}` : "–"}
+              </Text>
+            </View>
+          ))}
+        </VStack>
+        <HStack gap={space.md}>
+          <HStack gap={4} style={{ alignItems: "center" }}>
+            <View style={{ width: 10, height: 6, borderRadius: 3, backgroundColor: colors.primary, opacity: 0.45 }} />
+            <Text variant="footnote" color="muted">
+              Rostered
+            </Text>
+          </HStack>
+          <HStack gap={4} style={{ alignItems: "center" }}>
+            <View style={{ width: 10, height: 6, borderRadius: 3, backgroundColor: colors.positiveFg }} />
+            <Text variant="footnote" color="muted">
+              Worked (sent or approved)
+            </Text>
+          </HStack>
+        </HStack>
+      </VStack>
+    </Card>
+  );
+}
 
 const STATUS: Record<string, { label: string; tone: "warning" | "positive" | "danger" | "neutral" }> = {
   draft: { label: "Not sent yet", tone: "neutral" },
@@ -14,11 +96,32 @@ const STATUS: Record<string, { label: string; tone: "warning" | "positive" | "da
 /** Their timesheets by week, with paid hours and approval status. */
 export default function WorkHours() {
   const work = useMyWork();
+  const [pick, setPick] = useState<WeekPick>("this");
   return (
     <Screen onRefresh={() => work.refetch()}>
       <VStack gap={space.lg}>
         {work.isPending ? <SkeletonList rows={4} /> : null}
         {work.isError ? <ErrorState error={work.error} onRetry={() => work.refetch()} /> : null}
+        {work.data?.employments.some((e) => e.hours?.length) ? (
+          <SegmentedControl<WeekPick>
+            accessibilityLabel="Which week"
+            value={pick}
+            onChange={setPick}
+            segments={[
+              { value: "last", label: "Last week" },
+              { value: "this", label: "This week" },
+              { value: "next", label: "Next week" },
+            ]}
+          />
+        ) : null}
+        {work.data?.employments.map((e) => {
+          const week = e.hours?.[PICK_INDEX[pick]];
+          return week ? (
+            <Section key={`${e.employmentId}-compare`} title={`${e.orgName} · week of ${dateLabel(week.weekStart)}`}>
+              <WeekCompare week={week} isThisWeek={pick === "this"} />
+            </Section>
+          ) : null;
+        })}
         {work.data?.employments.map((e) => {
           const weeks = new Map<string, typeof e.timesheets>();
           for (const t of e.timesheets) {

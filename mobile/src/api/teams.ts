@@ -114,7 +114,20 @@ export interface MyWork {
     availability: import("@domain/types").WeeklyAvailability | null;
     leave: { leaveId: string; kind: string; startsAt: string; endsAt: string; status: string; note: string; decisionReason: string }[];
     timesheets: { timesheetId: string; startsAt: string; endsAt: string; timezone: string; status: string; paidMinutes: number; returnReason: string }[];
+    timeZone?: string;
+    /** Monday of the current week. */
+    thisWeek?: string;
+    /** Last week, this week and the next two: rostered against worked, per day. */
+    hours?: WeekHours[];
   }[];
+}
+
+export interface WeekHours {
+  weekStart: string;
+  plannedMinutes: number;
+  workedMinutes: number;
+  waitingMinutes: number;
+  days: { date: string; plannedMinutes: number; workedMinutes: number; waitingMinutes: number }[];
 }
 
 const q = (workplaceId?: string, extra = "") => {

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/form-controls";
 import { PROVIDER_LABEL, type CategoryCodes, type ExportProvider } from "@/lib/payroll/export/formats";
 import { PAY_CATEGORIES, PAY_CATEGORY_LABEL } from "@/lib/payroll/export/hours";
+import { withSuggestions } from "@/lib/payroll/export/xero-match";
 import {
   continueXeroPush,
   disconnectXero,
@@ -342,7 +343,7 @@ function FilePanel(props: Parameters<typeof PayrollExportHub>[0] & { provider: E
         <div className="space-y-2">
           <h2 className="text-[15px] font-semibold">Any other payroll system</h2>
           <p className="text-[13px] text-muted-foreground">
-            One row per shift: person, email, payroll ID, date, start, end, unpaid break, paid hours, and the paid hours split into weekday, Saturday, Sunday and public holiday. Opens in Excel and
+            One row per shift: person, email, payroll ID, date, start, end, unpaid break, paid hours, and the paid hours split by the award into weekday, evening, late night, Saturday, Sunday, public holiday and overtime. Opens in Excel and
             Google Sheets.
           </p>
         </div>
@@ -375,6 +376,7 @@ function XeroPanel(props: Parameters<typeof PayrollExportHub>[0]) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [calendarId, setCalendarId] = useState(props.settings.xero.payrollCalendarId ?? "");
   const [rates, setRates] = useState<CategoryCodes>(props.settings.xero.earningsRateIds ?? {});
+  const [suggested, setSuggested] = useState(0);
   const [approveInXero, setApproveInXero] = useState(!!props.settings.xero.approveInXero);
   const [progress, setProgress] = useState<(XeroPushProgress & { total: number; period: string; unmatched: number }) | null>(null);
   const [sending, setSending] = useState(false);
@@ -384,12 +386,19 @@ function XeroPanel(props: Parameters<typeof PayrollExportHub>[0]) {
     let live = true;
     loadXeroOverview().then((res) => {
       if (!live) return;
-      if (res.ok) setOverview(res.data!);
-      else setLoadError(res.error);
+      if (res.ok) {
+        setOverview(res.data!);
+        const { codes, filled } = withSuggestions(props.settings.xero.earningsRateIds ?? {}, res.data!.earningsRates);
+        if (filled) {
+          setRates(codes);
+          setSuggested(filled);
+        }
+      } else setLoadError(res.error);
     });
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per connection; saved rates are the starting point
   }, [props.xero.connectedName]);
 
   const xeroOptions = useMemo(
@@ -558,22 +567,48 @@ function XeroPanel(props: Parameters<typeof PayrollExportHub>[0]) {
           </div>
           <div className="space-y-2">
             <p className="text-[13px] text-muted-foreground">
-              Earnings rate for each kind of hour. Weekday hours use each person&apos;s ordinary rate from their Xero pay template unless you choose one. Xero doesn&apos;t apply award penalty rates by
-              itself, so choose your Saturday, Sunday and public holiday rates.
+              Xero pays each kind of hour at the earnings rate you pick here, so the award&apos;s penalty rates come through: Matchbase splits every approved shift by the workplace&apos;s award
+              (for retail MA000004: weekdays, after 6pm, Saturday, Sunday, public holidays and overtime). Rates left empty use the weekday rate. Casuals use the casual column when set.
             </p>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {PAY_CATEGORIES.map((c) => (
-                <Field key={c} label={PAY_CATEGORY_LABEL[c]} htmlFor={`xr-${c}`}>
-                  <Select id={`xr-${c}`} value={rates[c] ?? ""} onChange={(e) => setRates({ ...rates, [c]: e.target.value || undefined })} disabled={!props.canManage}>
-                    <option value="">{c === "ordinary" ? "Each person's ordinary rate" : "Same as weekday"}</option>
-                    {overview.earningsRates.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              ))}
+            {suggested ? (
+              <p className="rounded-md bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+                {suggested} rate{suggested === 1 ? " was" : "s were"} matched from the names of your Xero pay items. Check them, then save.
+              </p>
+            ) : null}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead>
+                  <tr className="text-left text-[12px] text-muted-foreground">
+                    <th className="py-1 pr-3 font-medium">Hours</th>
+                    <th className="py-1 pr-3 font-medium">Full time and part time</th>
+                    <th className="py-1 font-medium">Casual</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {PAY_CATEGORIES.map((c) => (
+                    <tr key={c} className="border-t border-border">
+                      <td className="py-2 pr-3">{PAY_CATEGORY_LABEL[c]}</td>
+                      {([c, `casual_${c}`] as const).map((key) => (
+                        <td key={key} className="py-2 pr-3">
+                          <Select
+                            aria-label={`${PAY_CATEGORY_LABEL[c]}${key.startsWith("casual_") ? " (casual)" : ""}`}
+                            value={rates[key] ?? ""}
+                            onChange={(e) => setRates({ ...rates, [key]: e.target.value || undefined })}
+                            disabled={!props.canManage}
+                          >
+                            <option value="">{key.startsWith("casual_") ? "Same as full and part time" : c === "ordinary" ? "Each person's ordinary rate" : "Same as weekday"}</option>
+                            {overview.earningsRates.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </Select>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
           {props.canManage ? (

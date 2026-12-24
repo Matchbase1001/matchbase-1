@@ -1,4 +1,4 @@
-/** Demo AU public holidays (2026). Used for Payroll settings → Holidays. */
+/** AU public holidays for 2026 and 2027. Used for Payroll settings → Holidays and to split hours for payroll. */
 
 export type HolidayGroup =
   | "act"
@@ -61,6 +61,39 @@ export const AU_HOLIDAYS_2026: HolidayRow[] = [
   { id: "proc", name: "Proclamation Day", date: "2026-12-28", groups: ["sa"] },
 ];
 
+/**
+ * 2027 from the Fair Work Ombudsman and Business Victoria / NSW lists
+ * (checked Dec 2026). Victoria and NSW are complete; other states have the
+ * shared days and their weekend substitutes, so check their own regional days.
+ * The AFL Grand Final Friday is still to be confirmed by Business Victoria.
+ */
+export const AU_HOLIDAYS_2027: HolidayRow[] = [
+  { id: "nyd_27", name: "New Year's Day", date: "2027-01-01", groups: ALL_STATES },
+  { id: "aus_27", name: "Australia Day", date: "2027-01-26", groups: ALL_STATES },
+  { id: "lab_vic_27", name: "Labour Day", date: "2027-03-08", groups: ["vic"] },
+  { id: "gf_27", name: "Good Friday", date: "2027-03-26", groups: ALL_STATES },
+  { id: "esat_27", name: "Easter Saturday", date: "2027-03-27", groups: ["act", "nsw", "nt", "qld", "sa", "vic"] },
+  { id: "esun_27", name: "Easter Sunday", date: "2027-03-28", groups: ["act", "nsw", "qld", "vic"] },
+  { id: "emon_27", name: "Easter Monday", date: "2027-03-29", groups: ALL_STATES },
+  { id: "anzac_27", name: "Anzac Day", date: "2027-04-25", groups: ALL_STATES },
+  { id: "anzac_add_27", name: "Anzac Day (additional day)", date: "2027-04-26", groups: ["act", "nsw", "wa"] },
+  { id: "kb_27", name: "King's Birthday", date: "2027-06-14", groups: ["act", "nsw", "nt", "sa", "tas", "vic"] },
+  { id: "afl_27", name: "Friday before the AFL Grand Final (to be confirmed)", date: "2027-09-24", groups: ["vic"] },
+  { id: "lab_nsw_27", name: "Labour Day", date: "2027-10-04", groups: ["act", "nsw", "sa"] },
+  { id: "mel_27", name: "Melbourne Cup Day", date: "2027-11-02", groups: ["vic"] },
+  { id: "xmas_27", name: "Christmas Day", date: "2027-12-25", groups: ALL_STATES },
+  { id: "box_27", name: "Boxing Day", date: "2027-12-26", groups: ["act", "nsw", "nt", "qld", "tas", "vic", "wa"] },
+  { id: "xmas_add_27", name: "Additional day for Christmas Day", date: "2027-12-27", groups: ALL_STATES },
+  { id: "box_add_27", name: "Additional day for Boxing Day", date: "2027-12-28", groups: ["act", "nsw", "nt", "qld", "tas", "vic", "wa"] },
+];
+
+export const AU_HOLIDAYS: HolidayRow[] = [...AU_HOLIDAYS_2026, ...AU_HOLIDAYS_2027];
+
+/** Holiday dates for one state (or all), every year we hold. */
+export function holidayDatesFor(group: HolidayGroup | "all"): string[] {
+  return [...new Set(holidaysForGroup(group).map((h) => h.date))].sort();
+}
+
 export function formatHolidayDate(iso: string): string {
   const d = new Date(`${iso}T12:00:00`);
   return d.toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "short", year: "numeric" });
@@ -69,7 +102,7 @@ export function formatHolidayDate(iso: string): string {
 export function holidaysForGroup(group: HolidayGroup | "all"): HolidayRow[] {
   const rows =
     group === "all"
-      ? AU_HOLIDAYS_2026
-      : AU_HOLIDAYS_2026.filter((h) => h.groups.includes(group));
+      ? AU_HOLIDAYS
+      : AU_HOLIDAYS.filter((h) => h.groups.includes(group));
   return [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }

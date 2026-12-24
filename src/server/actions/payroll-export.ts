@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { Employee } from "@/lib/domain/workforce";
-import { AU_HOLIDAYS_2026 } from "@/lib/payroll/au-holidays";
-import { employmentHeroCsv, genericCsv, myobTimesheetTxt, xeroTimesheetPayload, type BuiltFile } from "@/lib/payroll/export/formats";
-import { buildPeriodHours, periodBounds, type EmployeePeriodHours, type PayPeriod } from "@/lib/payroll/export/hours";
+import { holidayDatesFor, type HolidayGroup } from "@/lib/payroll/au-holidays";
+import { resolveWorkplaceIndustry } from "@/lib/workforce/industry-awards";
+import { CATEGORY_CODE_KEYS, employmentHeroCsv, genericCsv, myobTimesheetTxt, xeroTimesheetPayload, type BuiltFile } from "@/lib/payroll/export/formats";
+import { AWARD_HOUR_RULES, buildPeriodHours, periodBounds, type EmployeePeriodHours, type PayPeriod } from "@/lib/payroll/export/hours";
 import { periodFromSearch } from "@/lib/payroll/export/period";
 import { requireEmployer, type EmployerContext } from "@/server/auth/session";
 import { dataMode, getWorkforceRepo } from "@/server/db";
@@ -32,9 +33,7 @@ import {
 import { run, UserFacingError, type ActionResult } from "./result";
 
 const Provider = z.enum(["xero", "employment_hero", "myob", "generic"]);
-const Codes = z
-  .object({ ordinary: z.string().max(100).optional(), saturday: z.string().max(100).optional(), sunday: z.string().max(100).optional(), public_holiday: z.string().max(100).optional() })
-  .partial();
+const Codes = z.object(Object.fromEntries(CATEGORY_CODE_KEYS.map((k) => [k, z.string().max(100).optional()])) as Record<(typeof CATEGORY_CODE_KEYS)[number], z.ZodOptional<z.ZodString>>).partial();
 const PeriodInput = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   days: z
@@ -43,11 +42,27 @@ const PeriodInput = z.object({
     .refine((d) => [7, 14, 28].includes(d)),
 });
 
-/** Victorian public holidays to start from; edit them on the export page. */
-export async function defaultHolidays(): Promise<string[]> {
-  const vic2026 = AU_HOLIDAYS_2026.filter((h) => h.groups.includes("vic")).map((h) => h.date);
-  // 2027 dates that can fall in summer events: New Year's Day, Australia Day, Labour Day (VIC), Easter.
-  return [...new Set([...vic2026, "2027-01-01", "2027-01-26", "2027-03-08", "2027-03-26", "2027-03-27", "2027-03-28", "2027-03-29"])].sort();
+/** Public holidays to start from: the organisation's holiday state (Victoria if none), 2026 and 2027. Edit them on the export page. */
+export async function defaultHolidays(group?: string): Promise<string[]> {
+  const known: HolidayGroup[] = ["act", "nsw", "nt", "qld", "sa", "tas", "vic", "wa"];
+  return holidayDatesFor(known.includes(group as HolidayGroup) ? (group as HolidayGroup) : "vic");
+}
+
+/** Award rules for a timesheet: its workplace's industry, else the organisation's. */
+export async function awardRulesFor(org: EmployerContext["org"]) {
+  const byLabel = new Map((org.workplaces ?? []).map((w) => [w.label.trim().toLowerCase(), w.industry]));
+  const fallback = resolveWorkplaceIndustry(org)?.id ?? "other";
+  return (t: { workplaceLabel?: string }) => {
+    const industry = byLabel.get((t.workplaceLabel ?? "").trim().toLowerCase()) ?? fallback;
+    return AWARD_HOUR_RULES[industry === "retail" || industry === "hospitality" || industry === "restaurants" ? industry : "other"];
+  };
+}
+
+/** Holiday state from the organisation's time zone (Australia/Sydney → NSW, Melbourne → VIC …). */
+function payrollHolidayGroup(ctx: EmployerContext): string | undefined {
+  const city = timeZone(ctx).split("/")[1]?.toLowerCase();
+  const map: Record<string, string> = { melbourne: "vic", sydney: "nsw", brisbane: "qld", adelaide: "sa", perth: "wa", hobart: "tas", darwin: "nt", canberra: "act" };
+  return city ? map[city] : undefined;
 }
 
 function timeZone(ctx: EmployerContext) {
@@ -58,9 +73,12 @@ function writeRepo() {
   return dataMode() === "demo" ? getWorkforceRepo() : createSupabaseWorkforceRepo({ useServiceRole: true });
 }
 
-async function holidaysFor(orgId: string): Promise<Set<string>> {
+async function holidaysFor(orgId: string, group?: string): Promise<Set<string>> {
   const recs = await loadIntegrations(orgId);
-  return new Set(recs.generic.settings.holidays ?? (await defaultHolidays()));
+  const saved = recs.generic.settings.holidays;
+  // Saved lists from before 2027 dates existed get the new year's dates added.
+  if (saved && !saved.some((d) => d >= "2027-04-01")) return new Set([...saved, ...(await defaultHolidays(group)).filter((d) => d > (saved.at(-1) ?? ""))]);
+  return new Set(saved ?? (await defaultHolidays(group)));
 }
 
 // Settings ------------------------------------------------------------------------
@@ -134,7 +152,13 @@ export async function setEmployeePayrollId(input: z.input<typeof PayrollIdInput>
 async function periodHours(ctx: EmployerContext, period: PayPeriod) {
   const { fromIso, toIso } = periodBounds(period);
   const window = await loadTimeWindow(ctx.org.id, fromIso, toIso);
-  const hours = buildPeriodHours({ period, employees: window.employees, timesheets: window.timesheets, holidays: await holidaysFor(ctx.org.id) });
+  const hours = buildPeriodHours({
+    period,
+    employees: window.employees,
+    timesheets: window.timesheets,
+    holidays: await holidaysFor(ctx.org.id, payrollHolidayGroup(ctx)),
+    rulesFor: await awardRulesFor(ctx.org),
+  });
   const notApproved = window.timesheets.filter((t) => t.status === "submitted").length;
   return { hours, notApproved, employees: window.employees };
 }

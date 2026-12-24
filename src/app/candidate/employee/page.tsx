@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { breakTotals, formatBreakTotals } from "@/lib/workforce/break-totals";
+import { breakTotals, formatBreakTotals, hoursLabel } from "@/lib/workforce/break-totals";
+import { mondayOf, weeksOfHours } from "@/lib/workforce/my-hours";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { ArrowLeft, ArrowRight, Banknote, CalendarClock, ClipboardList, Clock, MapPin, MessageSquare, Settings, UserRound } from "lucide-react";
@@ -35,7 +36,7 @@ import { gapQueue, internalOptions, wf } from "@/server/services/workforce";
 import { schedulePeriodPreview } from "@/lib/payroll/settings-defaults";
 import { employmentStatusLabel, formatEmploymentPickerLabel, isFormerEmployment, isGettingStartedEmployment, isOnApprovedLeave, myJobLifecycleCopy } from "@/lib/workforce/employment-lifecycle";
 import { deriveAttendanceState, employeeRequiresClocking } from "@/lib/workforce/attendance";
-import { zonedParts } from "@/lib/workforce/intervals";
+import { addDaysToDate, zonedParts } from "@/lib/workforce/intervals";
 import { activityDayKey, calendarDayLabel, openAttendanceAssignmentId, SHIFT_CLOCK_LEAD_MS } from "@/lib/workforce/shift-clock-window";
 import { AttendanceClockPanel } from "@/components/workforce/attendance-clock-panel";
 import { fencesForEmployee } from "@/lib/workforce/geofence";
@@ -701,6 +702,35 @@ export default async function CandidateEmployeePage({
             </SurfaceSection>
           ) : null}
           <SurfaceSection title="Planned vs actual" description="Rostered shifts compared with punched attendance and submitted timesheets.">
+            {(() => {
+              const thisWeek = mondayOf(zonedParts(new Date(), clockTz).date);
+              const planned = assignments
+                .filter((a) => a.status === "confirmed" || a.status === "accepted")
+                .map((a) => {
+                  const d = demandById.get(a.shiftId);
+                  return { startsAt: a.startsAt, paidMinutes: breakTotals(d?.breaks ?? [], a.startsAt, a.endsAt).paidWorkMinutes };
+                });
+              const worked = ownTimesheets
+                .filter((t) => t.status === "approved" || t.status === "submitted")
+                .map((t) => ({ startsAt: t.startsAt, paidMinutes: breakTotals(t.breaks ?? [], t.startsAt, t.endsAt).spanMinutes - (t.unpaidBreakMinutes ?? breakTotals(t.breaks ?? [], t.startsAt, t.endsAt).unpaidBreakMinutes) }));
+              const [last, current, next] = weeksOfHours({ timeZone: clockTz, firstWeek: addDaysToDate(thisWeek, -7), weeks: 3, planned, worked });
+              const box = (label: string, w: typeof current) =>
+                w ? (
+                  <div key={label} className="rounded-lg border border-border px-3 py-2.5">
+                    <p className="text-xs text-muted-foreground">{label}</p>
+                    <p className="mt-1 text-sm">
+                      <span className="font-semibold">{hoursLabel(w.plannedMinutes)}</span> rostered · <span className="font-semibold">{hoursLabel(w.workedMinutes)}</span> worked
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {w.days
+                        .filter((d) => d.plannedMinutes || d.workedMinutes)
+                        .map((d) => `${new Date(`${d.date}T12:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", timeZone: "UTC" })} ${hoursLabel(d.plannedMinutes)}/${hoursLabel(d.workedMinutes)}`)
+                        .join(" · ") || "No shifts"}
+                    </p>
+                  </div>
+                ) : null;
+              return <div className="mb-3 grid gap-2 sm:grid-cols-3">{[box("Last week", last), box("This week", current), box("Next week", next)]}</div>;
+            })()}
             <ul className="space-y-2 text-sm">
               {[...assignments]
                 .filter((a) => a.status === "confirmed" || a.status === "accepted")

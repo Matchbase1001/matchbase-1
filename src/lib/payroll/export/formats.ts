@@ -13,7 +13,7 @@
  * People without an ID for the chosen system are not written; the caller
  * lists them so nobody is silently left unpaid.
  */
-import { auDate, hoursText, PAY_CATEGORIES, type EmployeePeriodHours, type PayCategory, type PayPeriod } from "./hours";
+import { auDate, hoursText, PAY_CATEGORIES, PAY_CATEGORY_LABEL, type EmployeePeriodHours, type PayCategory, type PayPeriod } from "./hours";
 
 export type ExportProvider = "xero" | "employment_hero" | "myob" | "generic";
 
@@ -25,7 +25,26 @@ export const PROVIDER_LABEL: Record<ExportProvider, string> = {
 };
 
 /** What each pay category is called in the payroll system (pay category / payroll category / earnings rate). */
-export type CategoryCodes = Partial<Record<PayCategory, string>>;
+export type CategoryCodes = Partial<Record<PayCategory | `casual_${PayCategory}`, string>>;
+
+/** Every key a mapping can hold: the categories, then the same for casuals. */
+export const CATEGORY_CODE_KEYS = [...PAY_CATEGORIES, ...PAY_CATEGORIES.map((c) => `casual_${c}` as const)] as const;
+
+/**
+ * Code for one category: the casual one for casuals when set, then the
+ * category's own, then (for overtime kinds) the other overtime code, then
+ * nothing so the caller uses its ordinary code.
+ */
+export function codeFor(codes: CategoryCodes, category: PayCategory, casual: boolean): string | undefined {
+  const pick = (c: PayCategory) => (casual ? codes[`casual_${c}`]?.trim() : undefined) || codes[c]?.trim() || undefined;
+  return (
+    pick(category) ||
+    (category === "overtime_extended" ? pick("overtime") : undefined) ||
+    (category === "public_holiday_overtime" ? pick("public_holiday") : undefined) ||
+    (category === "night" ? pick("evening") : undefined) ||
+    (casual ? codes.casual_ordinary?.trim() || undefined : undefined)
+  );
+}
 
 export interface ExportSettings {
   /** Employment Hero only: send shift times (EH applies award rules) or hours per category. */
@@ -100,8 +119,8 @@ export function employmentHeroCsv(hours: EmployeePeriodHours[], period: PayPerio
         continue;
       }
       for (const d of e.days) {
-        const code = codes[d.category] || codes.ordinary || "";
-        rows.push([id, auDate(d.date), hoursText(d.minutes), code ? "P" : "", code, d.category === "ordinary" ? "" : d.category.replace("_", " ")]);
+        const code = codeFor(codes, d.category, e.casual) || codes.ordinary || "";
+        rows.push([id, auDate(d.date), hoursText(d.minutes), code ? "P" : "", code, d.category === "ordinary" ? "" : PAY_CATEGORY_LABEL[d.category]]);
       }
     }
   }
@@ -121,7 +140,7 @@ export function myobTimesheetTxt(hours: EmployeePeriodHours[], period: PayPeriod
     }
     const { first, last } = splitName(e.fullName);
     for (const d of e.days) {
-      lines.push([last, first, codes[d.category] || ordinary, "", `Matchbase ${d.category.replace("_", " ")}`, auDate(d.date), hoursText(d.minutes), card].map(tsvCell).join("\t"));
+      lines.push([last, first, codeFor(codes, d.category, e.casual) || ordinary, "", `Matchbase ${PAY_CATEGORY_LABEL[d.category]}`, auDate(d.date), hoursText(d.minutes), card].map(tsvCell).join("\t"));
     }
   }
   return { fileName: `${fileStem("myob", period)}.txt`, mime: "text/plain", content: lines.join("\r\n") + "\r\n", missing, rowCount: lines.length - 2 };
@@ -129,7 +148,7 @@ export function myobTimesheetTxt(hours: EmployeePeriodHours[], period: PayPeriod
 
 export function genericCsv(hours: EmployeePeriodHours[], period: PayPeriod): BuiltFile {
   const rows: (string | number)[][] = [
-    ["Employee", "Email", "Payroll ID", "Date", "Start", "End", "Unpaid break (min)", "Paid hours", "Weekday hours", "Saturday hours", "Sunday hours", "Public holiday hours"],
+    ["Employee", "Email", "Payroll ID", "Casual", "Date", "Start", "End", "Unpaid break (min)", "Paid hours", ...PAY_CATEGORIES.map((c) => `${PAY_CATEGORY_LABEL[c]} hours`)],
   ];
   for (const e of hours) {
     const pid = e.payrollIds?.generic ?? e.payrollIds?.xero ?? e.payrollIds?.employment_hero ?? e.payrollIds?.myob ?? "";
@@ -138,6 +157,7 @@ export function genericCsv(hours: EmployeePeriodHours[], period: PayPeriod): Bui
         e.fullName,
         e.email,
         pid,
+        e.casual ? "Yes" : "No",
         auDate(s.date),
         s.startTime,
         s.endTime,
@@ -158,9 +178,9 @@ function nextDay(date: string): string {
 
 /**
  * Body for Xero Payroll AU 2.0 POST /Timesheets: one timesheet per person per
- * pay period, one line per date and pay category. Earnings rates come from the
- * person's ordinary rate unless the organisation mapped a rate for weekends or
- * public holidays. Dates outside the Xero calendar period are moved onto its
+ * pay period, one line per date and pay category. Each category uses the
+ * earnings rate the organisation mapped for it (casuals can have their own),
+ * and falls back to the person's ordinary rate. Dates outside the Xero calendar period are moved onto its
  * last day (an overnight shift at the very end of a period).
  */
 export function xeroTimesheetPayload(args: {
@@ -174,7 +194,7 @@ export function xeroTimesheetPayload(args: {
   const merged = new Map<string, number>();
   for (const d of args.hours.days) {
     const date = d.date > args.period.end ? args.period.end : d.date < args.period.start ? args.period.start : d.date;
-    const rate = args.earningsRateIds[d.category] || args.ordinaryEarningsRateId;
+    const rate = codeFor(args.earningsRateIds, d.category, args.hours.casual) || args.ordinaryEarningsRateId;
     const key = `${date}|${rate}`;
     merged.set(key, (merged.get(key) ?? 0) + d.minutes);
   }
