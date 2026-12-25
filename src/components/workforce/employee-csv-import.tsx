@@ -10,6 +10,7 @@ import {
   EMPLOYEE_IMPORT_FIELDS,
   MAX_EMPLOYEE_IMPORT_ROWS,
   suggestEmployeeMapping,
+  withCombinedName,
   validateEmployeeRows,
   type EmployeeColumnMapping,
 } from "@/lib/workforce/employee-csv";
@@ -64,8 +65,9 @@ function EmployeeCsvImportSheet({ open, onOpenChange }: { open: boolean; onOpenC
       toast.error(`Import at most ${MAX_EMPLOYEE_IMPORT_ROWS.toLocaleString("en")} rows at a time.`);
       return;
     }
-    setFile({ name, headers, rows: parsed.data });
-    setMapping(suggestEmployeeMapping(headers));
+    const combined = withCombinedName(headers, parsed.data);
+    setFile({ name, headers: combined.headers, rows: combined.rows });
+    setMapping(suggestEmployeeMapping(combined.headers));
     setServerPreview(null);
   };
 

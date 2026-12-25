@@ -3,7 +3,7 @@ import type { Application, Candidate, Job, Organisation } from "@/lib/domain/typ
 import type { TeamAuthSnapshot } from "@/lib/chat/team-auth";
 import { dataMode, getWorkforceRepo, StorageError } from "@/server/db";
 import { db } from "@/server/demo/store";
-import { userClient } from "@/server/supabase/clients";
+import { serviceClient, userClient } from "@/server/supabase/clients";
 import { authSnapshotFromDemo } from "@/server/services/team-chat";
 import { wf } from "@/server/services/workforce";
 import { requestCache } from "@/server/request-cache";
@@ -133,8 +133,26 @@ export const loadTeamAuthSnapshot = requestCache(async (orgId?: string): Promise
     return authSnapshotFromDemo(wf(db()));
   }
 
-  const sb = await userClient();
-  const repo = getWorkforceRepo();
+  let sb = await userClient();
+  let repo = getWorkforceRepo();
+  // Staff can't read their teammates' records with their own access, so for one organisation
+  // that they belong to (as staff or a manager), read the team with server access.
+  if (orgId) {
+    const { getSessionUser } = await import("@/server/auth/session");
+    const me = (await getSessionUser())?.user.id;
+    if (me) {
+      const svc = serviceClient();
+      const [emp, mem] = await Promise.all([
+        svc.from("employees").select("id").eq("org_id", orgId).eq("user_id", me).in("status", ["active", "onboarding"]).limit(1),
+        svc.from("org_members").select("user_id").eq("org_id", orgId).eq("user_id", me).limit(1),
+      ]);
+      if ((emp.data ?? []).length || (mem.data ?? []).length) {
+        sb = svc;
+        const { createSupabaseWorkforceRepo } = await import("@/server/db/supabase-workforce-repo");
+        repo = createSupabaseWorkforceRepo({ useServiceRole: true });
+      }
+    }
+  }
 
   const memberQuery = sb.from("org_members").select("org_id, user_id");
   const { data: members, error: memErr } = orgId ? await memberQuery.eq("org_id", orgId) : await memberQuery;

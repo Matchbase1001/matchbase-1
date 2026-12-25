@@ -1055,7 +1055,7 @@ export function TimesheetForm({
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground sm:col-span-4">
-        Leave the break blank to use this workplace's Fair Work award. Retail meals can be 30 to 60 minutes. Hospitality and restaurant meals stay at the 30 minute minimum because those awards do not set a 60 minute cap. Paid rest is not deducted. A break you type is kept as entered, with no invented clock position. Time with no matching rostered shift is flagged for review.
+        Leave the break blank to use this workplace&apos;s Fair Work award. Retail meals can be 30 to 60 minutes. Hospitality and restaurant meals stay at the 30 minute minimum because those awards do not set a 60 minute cap. Paid rest is not deducted. A break you type is kept as entered, with no invented clock position. Time with no matching rostered shift is flagged for review.
       </p>
     </form>
   );

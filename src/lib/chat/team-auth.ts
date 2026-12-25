@@ -28,7 +28,8 @@ export function isOrgMember(snap: TeamAuthSnapshot, orgId: string, userId: strin
 }
 
 export function activeEmployeeAt(snap: TeamAuthSnapshot, orgId: string, userId: string) {
-  return snap.employees.find((e) => e.orgId === orgId && e.userId === userId && e.status === "active");
+  // New starters (onboarding) are on the team too: they need the briefing chat before their first shift.
+  return snap.employees.find((e) => e.orgId === orgId && e.userId === userId && (e.status === "active" || e.status === "onboarding"));
 }
 
 export function canUseTeamChat(snap: TeamAuthSnapshot, orgId: string, userId: string): boolean {
@@ -75,7 +76,7 @@ export function teamPeople(
   const actorIsMember = isOrgMember(snap, orgId, userId);
   const actorEmp = activeEmployeeAt(snap, orgId, userId);
   for (const e of snap.employees) {
-    if (e.orgId !== orgId || !e.userId || e.status !== "active" || e.userId === userId) continue;
+    if (e.orgId !== orgId || !e.userId || (e.status !== "active" && e.status !== "onboarding") || e.userId === userId) continue;
     const sharesWorkplace = !!actorEmp && e.workplaceIds.some((w) => actorEmp.workplaceIds.includes(w));
     if (!actorIsMember && !sharesWorkplace) continue;
     out.set(e.userId, { userId: e.userId, name: e.fullName, role: e.roleTitle });
@@ -101,7 +102,7 @@ export function messageableTeam(
   const actorIsMember = isOrgMember(snap, orgId, userId);
   const actorEmp = activeEmployeeAt(snap, orgId, userId);
   for (const e of snap.employees) {
-    if (e.orgId !== orgId || e.status !== "active" || e.userId === userId) continue;
+    if (e.orgId !== orgId || (e.status !== "active" && e.status !== "onboarding") || e.userId === userId) continue;
     const sharesWorkplace = !!actorEmp && e.workplaceIds.some((w) => actorEmp.workplaceIds.includes(w));
     if (!actorIsMember && !sharesWorkplace) continue;
     const id = e.userId || e.id;

@@ -98,7 +98,9 @@ export async function submitHostedApplication(form: FormData): Promise<ApplyResu
 /** Signed-in candidates apply with their reusable profile plus the job's form answers. */
 export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
   const { candidate } = await requireCandidate();
-  const repo = getHiringRepo();
+  // The applicant is signed in and the job is a public, open advert (checked below and in submitApplication).
+  // Applications, their questions and documents are written by the server: applicants can't insert them directly.
+  const repo = dataMode() === "demo" ? getHiringRepo() : (await import("@/server/db/supabase-hiring-repo")).createSupabaseHiringRepo({ useServiceRole: true });
   const advert = await getPublicJobById(String(form.get("jobId") ?? ""));
   const job = advert?.job;
   if (!job) return { ok: false, error: "This job could not be found." };
@@ -123,6 +125,7 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
       answers: validated.value,
       source: invitation ? "marketplace_invite" : "hosted_form",
       documents,
+      repo,
     });
     const orgName = advert?.orgName;
     candidate.consents.push({

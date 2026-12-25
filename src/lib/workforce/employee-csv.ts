@@ -12,7 +12,7 @@ export const EMPLOYEE_IMPORT_FIELDS = [
   { key: "fullName", label: "Full name", required: true, aliases: ["name", "full name", "employee", "employee name"] },
   { key: "email", label: "Email", required: true, aliases: ["email", "email address", "e-mail", "work email"] },
   { key: "roleTitle", label: "Role title", required: false, aliases: ["role", "role title", "job title", "title", "position"] },
-  { key: "mobile", label: "Mobile", required: false, aliases: ["mobile", "phone", "mobile phone", "phone number"] },
+  { key: "mobile", label: "Mobile", required: false, aliases: ["mobile", "phone", "mobile phone", "phone number", "mobile number", "contact number"] },
   { key: "employmentType", label: "Employment type", required: false, aliases: ["employment type", "type", "basis", "contract type"] },
   { key: "startDate", label: "Start date", required: false, aliases: ["start date", "start", "commencement", "commencement date"] },
   { key: "workplace", label: "Workplace", required: false, aliases: ["workplace", "location", "site", "store"] },
@@ -46,10 +46,33 @@ const EMPLOYMENT_TYPE_ALIASES: Record<string, EmploymentType> = {
   other: "other",
 };
 
+const FIRST = ["first name", "firstname", "first", "given name", "given names", "preferred name"];
+const LAST = ["last name", "lastname", "last", "surname", "family name"];
+export const COMBINED_NAME_HEADER = "Full name (first + last)";
+
+/**
+ * Many payroll and HR exports have separate first and last name columns. When
+ * there's no full-name column, adds one made from them so the file imports as is.
+ */
+export function withCombinedName(headers: string[], rows: Record<string, string>[]): { headers: string[]; rows: Record<string, string>[] } {
+  const norm = (h: string) => h.trim().toLowerCase();
+  const hasFull = headers.some((h) => (EMPLOYEE_IMPORT_FIELDS[0].aliases as readonly string[]).includes(norm(h)));
+  const first = headers.find((h) => FIRST.includes(norm(h)));
+  const last = headers.find((h) => LAST.includes(norm(h)));
+  if (hasFull || (!first && !last)) return { headers, rows };
+  return {
+    headers: [COMBINED_NAME_HEADER, ...headers],
+    rows: rows.map((r) => ({ [COMBINED_NAME_HEADER]: [first ? r[first] : "", last ? r[last] : ""].map((x) => (x ?? "").trim()).filter(Boolean).join(" "), ...r })),
+  };
+}
+
 export function suggestEmployeeMapping(headers: string[]): EmployeeColumnMapping {
   const mapping: EmployeeColumnMapping = {};
   for (const field of EMPLOYEE_IMPORT_FIELDS) {
-    const hit = headers.find((h) => (field.aliases as readonly string[]).includes(h.trim().toLowerCase()));
+    const hit =
+      field.key === "fullName" && headers.includes(COMBINED_NAME_HEADER)
+        ? COMBINED_NAME_HEADER
+        : headers.find((h) => (field.aliases as readonly string[]).includes(h.trim().toLowerCase()));
     if (hit) mapping[field.key] = hit;
   }
   return mapping;

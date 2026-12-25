@@ -19,7 +19,7 @@ async function scope(workplaceId?: string) {
     const places = (ctx.org.workplaces ?? []).filter((w) => !workplaceId || w.id === workplaceId);
     return { name: session.user.name, manager: ctx.can("roster:edit"), orgId: ctx.org.id, places: places.map((w) => ({ id: w.id, label: w.label, tz: w.timezone })) };
   }
-  const emps = (await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId })).filter((e) => e.status === "active");
+  const emps = (await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId })).filter((e) => e.status === "active" || e.status === "onboarding");
   const e = emps[0];
   if (!e) throw new UserFacingError("Checklists appear once you're on a team.");
   const ids = e.workplaceIds.filter((w) => !workplaceId || w === workplaceId);

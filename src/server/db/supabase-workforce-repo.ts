@@ -14,6 +14,7 @@ import type {
 } from "@/lib/domain/workforce";
 import { contractToRow, mapContractRow, mapOfferRow, mapOnboardingTaskRow, mapPayrollProfileRow, offerToRow, onboardingTaskToRow, payrollProfileToRow } from "@/lib/workforce/offer-map";
 import { serviceClient, userClient } from "@/server/supabase/clients";
+import { dropDisallowedNulls } from "./not-null-defaults";
 import { StorageError } from "./errors";
 import { allPages } from "./paging";
 import type {
@@ -400,7 +401,7 @@ async function optimisticUpsert<T extends { id: string; orgId: string }>(
   mapRow: (data: Record<string, unknown>) => T = (data) => rowToCamel<T>(data),
 ): Promise<T> {
   if (opts?.expectedVersion !== undefined) {
-    const { data, error } = await sb.from(table).update(row).eq("id", entity.id).eq("org_id", entity.orgId).eq(versionColumn, opts.expectedVersion).select("*").maybeSingle();
+    const { data, error } = await sb.from(table).update(dropDisallowedNulls(table, row)).eq("id", entity.id).eq("org_id", entity.orgId).eq(versionColumn, opts.expectedVersion).select("*").maybeSingle();
     if (error) throwFromPostgrest(error, `update ${table}`);
     if (!data) {
       throw new StorageError(`${label} changed since you loaded it (version conflict).`, "conflict");
@@ -408,7 +409,7 @@ async function optimisticUpsert<T extends { id: string; orgId: string }>(
     return mapRow(data as Record<string, unknown>);
   }
 
-  const { data, error } = await sb.from(table).upsert(row, { onConflict: "id" }).select("*").single();
+  const { data, error } = await sb.from(table).upsert(dropDisallowedNulls(table, row), { onConflict: "id" }).select("*").single();
   if (error) throwFromPostgrest(error, `upsert ${table}`);
   return mapRow(data as Record<string, unknown>);
 }
@@ -434,6 +435,22 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async upsertEmployee(employee, opts) {
       const sb = await client(useServiceRole);
       const row = pickSnake(employee as unknown as Record<string, unknown>, EMPLOYEE_COLUMNS);
+      // These columns can't be null in the database; new records made by imports or invites may not set them.
+      const defaults: Record<string, unknown> = {
+        conditions: {},
+        classification_changes: [],
+        extras: {},
+        payroll_ids: {},
+        claim_by_email: false,
+        leave: [],
+        skills: [],
+        qualifications: [],
+        employment_types: [],
+        workplace_ids: [],
+        role_title: "",
+        rules_verified: false,
+      };
+      for (const [k, v] of Object.entries(defaults)) if (k in row && row[k] == null) row[k] = v;
       return optimisticUpsert(sb, "employees", row, employee, "version", opts, "Employee");
     },
 
@@ -525,7 +542,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async insertAttendanceEvent(event) {
       const sb = await client(useServiceRole);
       const row = attendanceToRow(event);
-      const { data, error } = await sb.from("attendance_events").upsert(row, { onConflict: "org_id,client_op_id", ignoreDuplicates: true }).select("*").maybeSingle();
+      const { data, error } = await sb.from("attendance_events").upsert(dropDisallowedNulls("attendance_events", row), { onConflict: "org_id,client_op_id", ignoreDuplicates: true }).select("*").maybeSingle();
       if (error) throwFromPostgrest(error, "insert attendance_event");
       if (data) return attendanceFromRow(data as Record<string, unknown>);
 
@@ -561,7 +578,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       const row = pickSnake(correction as unknown as Record<string, unknown>, ATTENDANCE_CORRECTION_COLUMNS);
       if (!row.related_event_ids) row.related_event_ids = correction.relatedEventIds ?? [];
-      const { data, error } = await sb.from("attendance_corrections").upsert(row, { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
+      const { data, error } = await sb.from("attendance_corrections").upsert(dropDisallowedNulls("attendance_corrections", row), { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
       if (error) throwFromPostgrest(error, "insert attendance_correction");
       if (data) return correctionFromRow(data as Record<string, unknown>);
 
@@ -577,7 +594,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       const row = pickSnake(correction as unknown as Record<string, unknown>, ATTENDANCE_CORRECTION_COLUMNS);
       if (!row.related_event_ids) row.related_event_ids = correction.relatedEventIds ?? [];
-      const { data, error } = await sb.from("attendance_corrections").upsert(row, { onConflict: "id" }).select("*").single();
+      const { data, error } = await sb.from("attendance_corrections").upsert(dropDisallowedNulls("attendance_corrections", row), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert attendance_correction");
       return correctionFromRow(data as Record<string, unknown>);
     },
@@ -672,7 +689,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async insertShiftSwapRequest(swap) {
       const sb = await client(useServiceRole);
       const row = pickSnake(swap as unknown as Record<string, unknown>, SHIFT_SWAP_COLUMNS);
-      const { data, error } = await sb.from("shift_swap_requests").upsert(row, { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
+      const { data, error } = await sb.from("shift_swap_requests").upsert(dropDisallowedNulls("shift_swap_requests", row), { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
       if (error) throwFromPostgrest(error, "insert shift_swap_request");
       if (data) return swapFromRow(data as Record<string, unknown>);
       const existing = await sb.from("shift_swap_requests").select("*").eq("id", swap.id).eq("org_id", swap.orgId).maybeSingle();
@@ -745,7 +762,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async insertExtraHoursRequest(request) {
       const sb = await client(useServiceRole);
       const row = pickSnake(request as unknown as Record<string, unknown>, EXTRA_HOURS_COLUMNS);
-      const { data, error } = await sb.from("extra_hours_requests").upsert(row, { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
+      const { data, error } = await sb.from("extra_hours_requests").upsert(dropDisallowedNulls("extra_hours_requests", row), { onConflict: "id", ignoreDuplicates: true }).select("*").maybeSingle();
       if (error) throwFromPostgrest(error, "insert extra_hours_request");
       if (data) return extraHoursFromRow(data as Record<string, unknown>);
       const existing = await sb.from("extra_hours_requests").select("*").eq("id", request.id).eq("org_id", request.orgId).maybeSingle();
@@ -757,7 +774,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async upsertExtraHoursRequest(request) {
       const sb = await client(useServiceRole);
       const row = pickSnake(request as unknown as Record<string, unknown>, EXTRA_HOURS_COLUMNS);
-      const { data, error } = await sb.from("extra_hours_requests").upsert(row, { onConflict: "id" }).select("*").single();
+      const { data, error } = await sb.from("extra_hours_requests").upsert(dropDisallowedNulls("extra_hours_requests", row), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert extra_hours_request");
       return extraHoursFromRow(data as Record<string, unknown>);
     },
@@ -818,7 +835,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     async upsertScheduledJob(job) {
       const sb = jobsClient();
       const row = pickSnake(job as unknown as Record<string, unknown>, SCHEDULED_JOB_COLUMNS);
-      const { data, error } = await sb.from("scheduled_workforce_jobs").upsert(row, { onConflict: "id" }).select("*").single();
+      const { data, error } = await sb.from("scheduled_workforce_jobs").upsert(dropDisallowedNulls("scheduled_workforce_jobs", row), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert scheduled_workforce_jobs");
       return scheduledJobFromRow(data as Record<string, unknown>);
     },
@@ -913,13 +930,13 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     },
     async insertOffer(offer) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb.from("offers").insert(offerToRow(offer)).select("*").single();
+      const { data, error } = await sb.from("offers").insert(dropDisallowedNulls("offers", offerToRow(offer))).select("*").single();
       if (error) throwFromPostgrest(error, "insert offer");
       return mapOfferRow(data as Record<string, unknown>);
     },
     async upsertOffer(offer) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb.from("offers").upsert(offerToRow(offer), { onConflict: "id" }).select("*").single();
+      const { data, error } = await sb.from("offers").upsert(dropDisallowedNulls("offers", offerToRow(offer)), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert offer");
       return mapOfferRow(data as Record<string, unknown>);
     },
@@ -954,7 +971,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       const { data: existing } = await sb.from("contracts").select("*").eq("offer_id", contract.offerId).eq("offer_revision", contract.offerRevision).neq("status", "revoked").maybeSingle();
       if (existing) return { contract: mapContractRow(existing as Record<string, unknown>), created: false };
-      const { data, error } = await sb.from("contracts").insert(contractToRow(contract)).select("*").single();
+      const { data, error } = await sb.from("contracts").insert(dropDisallowedNulls("contracts", contractToRow(contract))).select("*").single();
       if (error) {
         if (error.code === "23505") {
           const { data: again } = await sb.from("contracts").select("*").eq("offer_id", contract.offerId).eq("offer_revision", contract.offerRevision).neq("status", "revoked").maybeSingle();
@@ -966,7 +983,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     },
     async upsertContract(contract) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb.from("contracts").upsert(contractToRow(contract), { onConflict: "id" }).select("*").single();
+      const { data, error } = await sb.from("contracts").upsert(dropDisallowedNulls("contracts", contractToRow(contract)), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert contract");
       return mapContractRow(data as Record<string, unknown>);
     },
@@ -987,7 +1004,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     },
     async upsertOnboardingTask(task) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb.from("onboarding_tasks").upsert(onboardingTaskToRow(task), { onConflict: "id" }).select("*").single();
+      const { data, error } = await sb.from("onboarding_tasks").upsert(dropDisallowedNulls("onboarding_tasks", onboardingTaskToRow(task)), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert onboarding task");
       return mapOnboardingTaskRow(data as Record<string, unknown>);
     },
@@ -1000,7 +1017,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
     },
     async upsertPayrollProfile(profile) {
       const sb = await client(useServiceRole);
-      const { data, error } = await sb.from("payroll_profiles").upsert(payrollProfileToRow(profile), { onConflict: "employee_id" }).select("*").single();
+      const { data, error } = await sb.from("payroll_profiles").upsert(dropDisallowedNulls("payroll_profiles", payrollProfileToRow(profile)), { onConflict: "employee_id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert payroll profile");
       return mapPayrollProfileRow(data as Record<string, unknown>);
     },

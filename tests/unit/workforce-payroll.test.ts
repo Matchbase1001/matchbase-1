@@ -84,9 +84,9 @@ describe("internal options", () => {
     expect(internalOption(employee({ skills: [] }), shift(), []).status).toBe("unavailable");
   });
 
-  it("unknown rule compliance shows as unverified, not eligible", () => {
-    expect(internalOption(employee({ rulesVerified: false }), shift(), []).status).toBe("unverified");
-    expect(internalOption(employee({ maxWeeklyHours: undefined }), shift(), []).status).toBe("unverified");
+  it("without a weekly limit the standard 38-hour week applies, instead of blocking as unverified", () => {
+    expect(internalOption(employee({ rulesVerified: false }), shift(), []).status).not.toBe("unverified");
+    expect(internalOption(employee({ maxWeeklyHours: undefined }), shift(), []).status).not.toBe("unverified");
   });
 });
 

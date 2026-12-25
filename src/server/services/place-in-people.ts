@@ -6,7 +6,7 @@ import type { Employee, Offer } from "@/lib/domain/workforce";
 import { resolveOfferPayArrangement } from "@/lib/workforce/offer-handoff";
 import { employerTeamHref } from "@/lib/workforce/workplace-hrefs";
 import { matchOpenTeamMember } from "@/server/demo/employee-dedupe";
-import { getWorkforceRepo } from "@/server/db";
+import { dataMode, getWorkforceRepo } from "@/server/db";
 import { ONBOARDING_TASK_DEFS } from "@/server/services/workforce";
 import { emitOrgMemberNotifications, recordAuditEvent } from "@/server/services/notifications";
 import { newId } from "@/server/util/ids";
@@ -59,7 +59,9 @@ function carriedOver(input: PlaceInPeopleInput): Pick<Employee, "mobile" | "addr
  * Start onboarding can still finish a record that is missing those terms.
  */
 export async function placeApplicantInPeople(input: PlaceInPeopleInput): Promise<{ employeeId: string; created: boolean }> {
-  const repo = getWorkforceRepo();
+  // Callers have already checked who may do this (the employer hiring, or the applicant accepting their own offer).
+  // An applicant isn't in the team yet, so their own database access can't add them: the server writes it.
+  const repo = dataMode() === "demo" ? getWorkforceRepo() : (await import("@/server/db/supabase-workforce-repo")).createSupabaseWorkforceRepo({ useServiceRole: true });
   const employees = await repo.listEmployees(input.orgId);
   const existing = matchOpenTeamMember(employees, input.orgId, {
     candidateId: input.candidate.id,

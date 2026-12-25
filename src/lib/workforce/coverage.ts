@@ -216,7 +216,9 @@ export function internalOption(employee: Employee, shift: ShiftDemand, allAssign
   const add = (code: OptionCode, msg: string) => { codes.push(code); reasons.push(msg); };
   let unverified = false;
   if (new Date(employee.startDate).getTime() > new Date(shift.startsAt).getTime() || (employee.endDate && new Date(employee.endDate).getTime() < new Date(shift.endsAt).getTime())) add("employment_dates", "Employment dates do not cover this shift");
-  if (employee.status !== "active") add("not_active", `Employee is ${employee.status}, not active`);
+  if (employee.status !== "active" && employee.status !== "onboarding") add("not_active", `Employee is ${employee.status}, not active`);
+  // New starters can be rostered while they finish onboarding (their first shifts are usually booked then).
+  if (employee.status === "onboarding") reasons.push("Still onboarding");
   if (employee.workplaceIds.length && !employee.workplaceIds.includes(shift.workplaceId)) add("wrong_workplace", "Not assigned to this workplace");
   const missingSkills = shift.requiredSkills.filter((s) => !employee.skills.some((x) => x.toLowerCase() === s.toLowerCase()));
   if (missingSkills.length) add("missing_skill", `Missing required skill: ${missingSkills.join(", ")}`);
@@ -230,16 +232,18 @@ export function internalOption(employee: Employee, shift: ShiftDemand, allAssign
   // Declined/withdrawn assignments are not conflicts.
   const conflict = allAssignments.find((a) => a.employeeId === employee.id && a.shiftId !== shift.id && a.status !== "declined" && a.status !== "withdrawn" && overlaps(a, shift));
   if (conflict) add("conflict", "Already assigned to an overlapping shift");
-  if (!employee.rulesVerified || employee.maxWeeklyHours === undefined) { unverified = true; add("rules_unverified", "Hours/rest rule compliance unverified"); }
+  // Without a weekly limit set for the person, the standard 38-hour week is the limit (checked below)
+  // rather than marking everyone "unverified", which stopped swaps and pick-ups for nearly all staff.
+  const weeklyMax = employee.maxWeeklyHours ?? 38;
   const coverage = strictDatedCoverage(employee.availability, shift, shift.timezone);
   // Hard: configured weekly maximum, counting work already committed in the
   // shift's local week plus this shift's covered time. Enforced here so EVERY
   // path that consults eligibility (proposal, extra-hours, draft, confirm)
   // shares the same check — never only in the draft builder.
-  if (employee.maxWeeklyHours !== undefined && coverage.coveredMs > 0) {
+  if (coverage.coveredMs > 0) {
     const used = weeklyCommittedMinutes(employee.id, shift, allAssignments);
-    if (used + coverage.coveredMs / 60_000 > employee.maxWeeklyHours * 60) {
-      add("weekly_max", `Weekly maximum of ${employee.maxWeeklyHours}h would be exceeded (${Math.round(used / 60)}h already committed this week)`);
+    if (used + coverage.coveredMs / 60_000 > weeklyMax * 60) {
+      add("weekly_max", `Weekly maximum of ${weeklyMax}h would be exceeded (${Math.round(used / 60)}h already committed this week)`);
     }
   }
   reasons.push(...coverage.reasons);

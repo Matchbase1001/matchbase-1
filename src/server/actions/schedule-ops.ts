@@ -348,6 +348,14 @@ export async function applyBulkShiftEdit(input: {
 
 // ---------------------------------------------------------------- Shift swap / cover
 
+
+/** After a staff member's ownership has been checked: server access to the org's records (live only). */
+async function staffServerRepo(repo: ReturnType<typeof getWorkforceRepo>): Promise<ReturnType<typeof getWorkforceRepo>> {
+  if (dataMode() === "demo") return repo;
+  const { createSupabaseWorkforceRepo } = await import("@/server/db/supabase-workforce-repo");
+  return createSupabaseWorkforceRepo({ useServiceRole: true });
+}
+
 export async function requestShiftSwap(input: {
   assignmentId: string;
   toEmployeeId?: string;
@@ -358,7 +366,7 @@ export async function requestShiftSwap(input: {
   return run(async () => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
-    const repo = getWorkforceRepo();
+    let repo = getWorkforceRepo();
 
     // Resolve assignment via org-scoped employee list (works demo + supabase).
     const mine = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
@@ -376,6 +384,8 @@ export async function requestShiftSwap(input: {
     if (employee.status !== "active" && employee.status !== "onboarding" && employee.status !== "pending") {
       throw new UserFacingError("Employment is not active for swap requests.");
     }
+    // The assignment is theirs (checked above). Choosing a teammate needs to see the team, which staff can't read with their own access.
+    repo = await staffServerRepo(repo);
     const shift = await repo.getShiftDemand(assignment.orgId, assignment.shiftId);
     if (!shift) throw new UserFacingError("Shift not found.");
 
@@ -487,7 +497,7 @@ export async function respondShiftSwap(swapId: string, response: "accept" | "dec
   return run(async (): Promise<undefined> => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
-    const repo = getWorkforceRepo();
+    let repo = getWorkforceRepo();
     const mine = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
     let req: ShiftSwapRequest | null = null;
     let employee: Employee | null = null;
@@ -500,6 +510,7 @@ export async function respondShiftSwap(swapId: string, response: "accept" | "dec
       }
     }
     if (!req || !employee) throw new UserFacingError("This swap was not offered to you.");
+    repo = await staffServerRepo(repo);
     if (!req.toEmployeeId) throw new UserFacingError("This is an open cover request — a manager decides.");
 
     const shift = await repo.getShiftDemand(req.orgId, req.shiftId);
@@ -722,7 +733,7 @@ export async function withdrawShiftSwap(swapId: string): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
-    const repo = getWorkforceRepo();
+    let repo = getWorkforceRepo();
     const mine = await listEmploymentsForUser(session.user.id, { candidateId: session.user.candidateId });
     let req: ShiftSwapRequest | null = null;
     let employee: Employee | null = null;
@@ -735,6 +746,7 @@ export async function withdrawShiftSwap(swapId: string): Promise<ActionResult> {
       }
     }
     if (!req || !employee) throw new UserFacingError("Only the requester can withdraw this swap.");
+    repo = await staffServerRepo(repo);
     const working = { ...req };
     const result = withdrawShiftSwapRequest({ req: working, actorEmployeeId: employee.id, now: now() });
     if (!result.ok) throw new UserFacingError(result.error);

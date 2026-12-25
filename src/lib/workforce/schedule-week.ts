@@ -118,7 +118,7 @@ export function activeEmployeesForWeek(
   workplaceId?: string,
 ): Employee[] {
   return employees
-    .filter((e) => e.orgId === orgId && e.status === "active")
+    .filter((e) => e.orgId === orgId && (e.status === "active" || e.status === "onboarding"))
     .filter((e) => (workplaceId ? e.workplaceIds.includes(workplaceId) || e.workplaceIds.length === 0 : true))
     .sort((a, b) => a.fullName.localeCompare(b.fullName));
 }

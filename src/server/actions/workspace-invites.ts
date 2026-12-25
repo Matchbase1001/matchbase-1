@@ -280,7 +280,7 @@ async function createWorkspaceEmployment(input: {
     ["work_rights", "Work-rights evidence"],
     ["credentials", "Role-required credentials"],
     ["employment_terms", "Employment terms confirmed"],
-    ["payroll_setup", "Payroll setup (status only in demo)"],
+    ["payroll_setup", "Payroll setup: tax, bank and super (through Xero)"],
   ] as const) {
     await repo.upsertOnboardingTask({
       id: newId("tsk"),

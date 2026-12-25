@@ -211,14 +211,15 @@ describe("durable notifications outbox", () => {
     expect(result.claimed).toBeGreaterThanOrEqual(0);
   });
 
-  it("sync notify throws and audit goes to the durable log under supabase (no silent demo fallback)", async () => {
+  it("under supabase, notify and audit go to the durable stores, never the demo store, and don't throw at the caller", async () => {
     const demoAuditCount = db().auditLogs.length;
     const previous = env.APP_DATA_MODE;
     (env as { APP_DATA_MODE: "demo" | "supabase" }).APP_DATA_MODE = "supabase";
     __resetWorkforceRepoCacheForTests();
     try {
       const { notify, audit } = await import("@/server/services/audit");
-      expect(() => notify({ userId: "usr_x", kind: "system", title: "t", body: "b" })).toThrow(/emitNotification|forbidden/i);
+      // notify() hands the notification to emitNotification (notifications table) in the background; a failure is logged, not thrown.
+      expect(() => notify({ userId: "usr_x", kind: "system", title: "t", body: "b" })).not.toThrow();
       // audit() hands the event to recordAuditEvent (audit_logs) instead of failing the caller.
       expect(() => audit({ actorId: "usr_x", action: "x", targetType: "t", targetId: "1" })).not.toThrow();
       // Demo store itself is also forbidden.

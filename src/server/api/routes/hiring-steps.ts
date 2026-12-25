@@ -1,15 +1,16 @@
 import "server-only";
 import { z } from "zod";
 import { getSessionUser, requireEmployer } from "@/server/auth/session";
-import { getHiringRepo, getWorkforceRepo } from "@/server/db";
+import { dataMode, getHiringRepo, getWorkforceRepo } from "@/server/db";
 import { loadCandidateApplicationRows } from "@/server/queries/hiring-data";
 import { issueContract, issueOffer, respondOffer, signContract } from "@/server/actions/workforce";
 import { ApiError, parseBody, unwrap } from "../http";
 import { route } from "../router";
 
 /** Offers and contracts in the app: the employer makes the offer and sends the contract; the applicant accepts and signs. */
-async function offerState(orgId: string, applicationId: string) {
-  const repo = getWorkforceRepo();
+async function offerState(orgId: string, applicationId: string, serverAccess = false) {
+  // Applicants can't read offers with their own access; the caller has checked the application is theirs.
+  const repo = serverAccess && dataMode() !== "demo" ? (await import("@/server/db/supabase-workforce-repo")).createSupabaseWorkforceRepo({ useServiceRole: true }) : getWorkforceRepo();
   const offers = (await repo.listOffers(orgId, { applicationId })).sort((a, b) => b.revision - a.revision);
   const offer = offers[0];
   if (!offer) return null;
@@ -46,10 +47,12 @@ export const hiringStepRoutes = [
     if (!candidate) throw new ApiError(401, "unauthenticated", "Sign in required.");
     const rows = await loadCandidateApplicationRows(candidate);
     const out = [];
+    // These are the applicant's own applications; the job's organisation is read with server access (applicants can't read the jobs table).
+    const jobs = dataMode() === "demo" ? getHiringRepo() : (await import("@/server/db/supabase-hiring-repo")).createSupabaseHiringRepo({ useServiceRole: true });
     for (const a of rows) {
-      const job = await getHiringRepo().getJobById(a.jobId);
+      const job = await jobs.getJobById(a.jobId);
       if (!job) continue;
-      const o = await offerState(job.orgId, a.id);
+      const o = await offerState(job.orgId, a.id, true);
       if (o) out.push({ applicationId: a.id, orgName: a.orgName, jobTitle: a.jobTitle, ...o });
     }
     return { offers: out };

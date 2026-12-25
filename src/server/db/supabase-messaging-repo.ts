@@ -9,7 +9,7 @@ import {
   mapTeamConversationRow,
 } from "@/lib/chat/messaging-map";
 import { newId } from "@/server/util/ids";
-import { userClient } from "@/server/supabase/clients";
+import { serviceClient, userClient } from "@/server/supabase/clients";
 import { StorageError } from "./errors";
 import type { AppendMessageResult, HiringConversationMeta, MessagingRepo } from "./messaging-repo";
 
@@ -29,9 +29,9 @@ function throwFromPostgrest(err: { message?: string; code?: string } | null, act
   mapUnavailable(err, action);
 }
 
-async function client(): Promise<SupabaseClient> {
+async function client(useServiceRole = false): Promise<SupabaseClient> {
   try {
-    return await userClient();
+    return useServiceRole ? serviceClient() : await userClient();
   } catch (err) {
     throw new StorageError(
       err instanceof Error ? err.message : "Supabase client is unavailable",
@@ -166,10 +166,12 @@ async function findTeamByClientId(
   return data ? mapChatMessageRow(data as Record<string, unknown>) : null;
 }
 
-export function createSupabaseMessagingRepo(): MessagingRepo {
+/** useServiceRole: only for server paths that have already checked the person may use this room. */
+export function createSupabaseMessagingRepo(opts: { useServiceRole?: boolean } = {}): MessagingRepo {
+  const svc = opts.useServiceRole === true;
   return {
     async listHiringConversations(opts) {
-      const sb = await client();
+      const sb = await client(svc);
       let q = sb.from("conversations").select(
         "id, org_id, candidate_id, created_at, updated_at, candidate_starred, employer_starred, candidate_last_read_at, employer_last_read_at, revision",
       );
@@ -181,7 +183,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async getHiringConversation(id) {
-      const sb = await client();
+      const sb = await client(svc);
       const { data, error } = await sb
         .from("conversations")
         .select(
@@ -195,7 +197,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async ensureHiringConversation(orgId, candidateId) {
-      const sb = await client();
+      const sb = await client(svc);
       const { data: existing, error: findErr } = await sb
         .from("conversations")
         .select(
@@ -236,7 +238,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async updateHiringConversationMeta(meta: HiringConversationMeta) {
-      const sb = await client();
+      const sb = await client(svc);
       const { data, error } = await sb
         .from("conversations")
         .update({
@@ -256,7 +258,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async appendHiringMessage(conversationId, message) {
-      const sb = await client();
+      const sb = await client(svc);
       if (message.clientId) {
         const prior = await findHiringByClientId(sb, conversationId, message.senderUserId, message.clientId);
         if (prior) {
@@ -287,7 +289,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async updateHiringMessage(conversationId, message) {
-      const sb = await client();
+      const sb = await client(svc);
       const snake = chatMessageToSnake(message);
       const { data, error } = await sb
         .from("conversation_messages")
@@ -316,7 +318,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async listTeamConversations(opts) {
-      const sb = await client();
+      const sb = await client(svc);
       let q = sb
         .from("team_conversations")
         .select("id, org_id, kind, workplace_id, title, member_user_ids, messages, last_read_by, created_at, updated_at, revision");
@@ -327,7 +329,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async getTeamConversation(id) {
-      const sb = await client();
+      const sb = await client(svc);
       const { data, error } = await sb
         .from("team_conversations")
         .select("id, org_id, kind, workplace_id, title, member_user_ids, messages, last_read_by, created_at, updated_at, revision")
@@ -339,7 +341,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async upsertTeamConversation(c) {
-      const sb = await client();
+      const sb = await client(svc);
       const { data: existing, error: findErr } = await sb
         .from("team_conversations")
         .select("id")
@@ -389,7 +391,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async appendTeamMessage(conversationId, message) {
-      const sb = await client();
+      const sb = await client(svc);
       if (message.clientId) {
         const prior = await findTeamByClientId(sb, conversationId, message.senderUserId, message.clientId);
         if (prior) {
@@ -420,7 +422,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async updateTeamMessage(conversationId, message) {
-      const sb = await client();
+      const sb = await client(svc);
       const snake = chatMessageToSnake(message);
       const { data, error } = await sb
         .from("team_conversation_messages")
@@ -449,7 +451,7 @@ export function createSupabaseMessagingRepo(): MessagingRepo {
     },
 
     async updateTeamConversationMeta(conversationId, patch, opts) {
-      const sb = await client();
+      const sb = await client(svc);
       if (opts?.expectedRevision !== undefined) {
         const { data: cur, error: curErr } = await sb
           .from("team_conversations")

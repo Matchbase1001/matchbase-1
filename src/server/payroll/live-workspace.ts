@@ -21,6 +21,7 @@ import { DEMO_STATE_VERSION, type DemoState } from "@/server/demo/state";
 import { serviceClient } from "@/server/supabase/clients";
 import { livePayrollAls, livePayrollStore, markLivePayrollState } from "@/server/payroll/live-als";
 import { allPages } from "@/server/db/paging";
+import { dropDisallowedNulls } from "@/server/db/not-null-defaults";
 
 export { isLivePayrollWorkspace, livePayrollStore, markLivePayrollDirty } from "@/server/payroll/live-als";
 
@@ -507,9 +508,9 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
         id: String(row.id),
         orgId: String(row.org_id),
         employeeId: String(row.employee_id),
-        kind: (row.kind as DemoState["onboardingTasks"] extends (infer T)[] | undefined ? T : never)["kind"],
+        kind: row.kind as (DemoState["onboardingTasks"] extends (infer T)[] | undefined ? T : never)["kind"],
         label: String(row.label ?? ""),
-        status: (row.status as DemoState["onboardingTasks"] extends (infer T)[] | undefined ? T : never)["status"],
+        status: row.status as (DemoState["onboardingTasks"] extends (infer T)[] | undefined ? T : never)["status"],
         provenance: String(row.provenance ?? ""),
         updatedAt: String(row.updated_at ?? new Date(0).toISOString()),
       })),
@@ -549,11 +550,14 @@ export async function loadLivePayrollState(orgIds: string[], user?: User): Promi
 
 async function upsertRows(table: string, rows: Record<string, unknown>[], onConflict = "id") {
   if (!rows.length) return;
-  const { error } = await serviceClient().from(table).upsert(rows, { onConflict });
+  // A null for a NOT NULL column with a default (e.g. a new person's "conditions") would fail the whole batch;
+  // leave it out so the database default applies.
+  rows = rows.map((r) => dropDisallowedNulls(table, r));
+  const { error } = await serviceClient().from(table).upsert(rows, { onConflict, defaultToNull: false });
   if (error) {
     if (/extras/i.test(error.message)) {
       const stripped = rows.map(({ extras: _extras, ...rest }) => rest);
-      const retry = await serviceClient().from(table).upsert(stripped, { onConflict });
+      const retry = await serviceClient().from(table).upsert(stripped, { onConflict, defaultToNull: false });
       if (retry.error) throw new StorageError(`Could not save ${table}: ${retry.error.message}`, "unavailable", { cause: retry.error });
       return;
     }
@@ -778,7 +782,8 @@ export async function withLivePayrollSession<T>(fn: () => Promise<T> | T): Promi
   if (dataMode() !== "supabase") return fn();
   if (livePayrollAls.getStore()) return fn();
   const { orgIds, user } = await orgIdsForSession();
-  if (!orgIds.length) return fn();
+  // No team yet (e.g. a new applicant): an empty team, never the demo store.
+  if (!orgIds.length) return livePayrollAls.run({ state: emptyLiveState(), dirty: false, orgIds: [] }, async () => fn());
   const state = await loadLivePayrollState(orgIds, user);
   return livePayrollAls.run({ state, dirty: false, orgIds }, async () => {
     const result = await fn();

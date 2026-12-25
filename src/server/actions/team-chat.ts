@@ -23,7 +23,8 @@ import {
 } from "@/server/services/team-chat";
 import { MESSAGING_DENIAL } from "@/lib/chat/messaging-denial";
 import { getSessionUser } from "@/server/auth/session";
-import { getMessagingRepo } from "@/server/db";
+import { dataMode, getMessagingRepo } from "@/server/db";
+import { joinWorkplaceRoomIfEligible } from "@/server/services/team-chat-join";
 import {
   chatAttachmentFolderId,
   copyAuthorizedChatFile,
@@ -54,7 +55,8 @@ async function me() {
 
 async function mine(conversationId: string, userId: string): Promise<{ c: TeamConversation; snap: Awaited<ReturnType<typeof loadTeamAuthSnapshot>> }> {
   const repo = getMessagingRepo();
-  const c = await repo.getTeamConversation(conversationId);
+  let c = await repo.getTeamConversation(conversationId);
+  if (!c && (await joinWorkplaceRoomIfEligible(conversationId, userId))) c = await repo.getTeamConversation(conversationId);
   const snap = await loadTeamAuthSnapshot(c?.orgId);
   // Guessed IDs get the same answer as missing ones: no tenant/site leaks.
   // Room access is rechecked against CURRENT assignment/employment, so a
@@ -110,11 +112,13 @@ export async function openTeamWorkplace(orgId: string, workplaceId: string, titl
     }
     const isManager = snap.members.some((m) => m.orgId === orgId && m.userId === user.id);
     const assigned = snap.employees.some(
-      (e) => e.orgId === orgId && e.userId === user.id && e.status === "active" && e.workplaceIds.includes(workplaceId),
+      (e) => e.orgId === orgId && e.userId === user.id && (e.status === "active" || e.status === "onboarding") && e.workplaceIds.includes(workplaceId),
     );
     if (!isManager && !assigned) throw new UserFacingError("You are not assigned to this workplace.");
 
-    const repo = getMessagingRepo();
+    // Checked above that this person belongs here. A newcomer can't see the room until they're a member,
+    // so finding it and adding them is done with server access.
+    const repo = dataMode() === "demo" ? getMessagingRepo() : (await import("@/server/db/supabase-messaging-repo")).createSupabaseMessagingRepo({ useServiceRole: true });
     const existing = (await repo.listTeamConversations({ orgId })).find(
       (c) => c.kind === "workplace" && c.orgId === orgId && c.workplaceId === workplaceId,
     );
@@ -130,7 +134,7 @@ export async function openTeamWorkplace(orgId: string, workplaceId: string, titl
 
     const members = new Set<string>([user.id]);
     for (const e of snap.employees) {
-      if (e.orgId === orgId && e.userId && e.status === "active" && e.workplaceIds.includes(workplaceId)) members.add(e.userId);
+      if (e.orgId === orgId && e.userId && (e.status === "active" || e.status === "onboarding") && e.workplaceIds.includes(workplaceId)) members.add(e.userId);
     }
     for (const m of snap.members) if (m.orgId === orgId) members.add(m.userId);
     const at = now();

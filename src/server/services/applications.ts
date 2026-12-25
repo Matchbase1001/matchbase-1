@@ -61,9 +61,11 @@ export async function submitApplication(args: {
   answers: Record<string, AnswerValue>;
   source: ApplicationSource;
   documents?: ApplicationDocument[];
+  /** Live: the server's own access. Applications are written by the server (applicants can't insert them directly). */
+  repo?: ReturnType<typeof getHiringRepo>;
 }): Promise<SubmitResult> {
   const { job, candidate } = args;
-  const repo = getHiringRepo();
+  const repo = args.repo ?? getHiringRepo();
   const open = jobOpenForApplications(job);
   if (!open.open) throw new ApplicationError(open.reason);
 

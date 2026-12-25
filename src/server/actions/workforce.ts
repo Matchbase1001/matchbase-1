@@ -142,7 +142,10 @@ export async function createShift(input: {
   return run(async () => {
     const ctx = await requireEmployer("roster:edit");
     const { addDaysToDate: addDays, zonedTimeToUtc } = await import("@/lib/workforce/intervals");
-    const tz = ctx.org.settings.timezone || "Australia/Sydney";
+    // The workplace's own time zone and name (a Perth or Brisbane shop isn't on Sydney time).
+    const place = (ctx.org.workplaces ?? []).find((w) => w.id === input.workplaceId);
+    const tz = place?.timezone || ctx.org.settings.timezone || "Australia/Sydney";
+    const placeLabel = input.workplaceLabel || place?.label || ctx.org.name;
     const startsAt = zonedTimeToUtc(input.date, input.startMinutes, tz).toISOString();
     const endOffset = Math.floor(input.endMinutes / 1440);
     const endsAt = zonedTimeToUtc(addDays(input.date, endOffset), input.endMinutes % 1440, tz).toISOString();
@@ -177,7 +180,7 @@ export async function createShift(input: {
         id: "probe",
         orgId: ctx.org.id,
         workplaceId,
-        workplaceLabel: input.workplaceLabel || ctx.org.name,
+        workplaceLabel: placeLabel,
         roleTitle: input.roleTitle,
         requiredSkills: input.requiredSkills,
         preferredSkills: [],
@@ -198,9 +201,7 @@ export async function createShift(input: {
         ["employment_dates", "not_active", "wrong_workplace", "missing_skill", "qualification_missing", "qualification_expired", "approved_leave", "conflict", "weekly_max"].includes(c),
       );
       if (fatal) {
-        throw new UserFacingError(
-          `Cannot schedule ${employee.fullName} on this shift: ${option?.reasons.join("; ") || "not eligible"}.`,
-        );
+        throw new UserFacingError(`Can't put ${employee.fullName} on this shift: ${(option && fatalPlacementReason(option)) || "not eligible"}`);
       }
       outsideAvailability =
         !option ||
@@ -228,7 +229,7 @@ export async function createShift(input: {
       id: newId("shf"),
       orgId: ctx.org.id,
       workplaceId,
-      workplaceLabel: input.workplaceLabel || ctx.org.name,
+      workplaceLabel: placeLabel,
       roleTitle: input.roleTitle,
       requiredSkills: input.requiredSkills,
       preferredSkills: [],
@@ -758,6 +759,13 @@ export async function respondAssignment(assignmentId: string, accept: boolean): 
   });
 }
 
+/** Server access for applicant-side offer and contract steps (live). Callers check the application is the applicant's own. */
+async function applicantServerRepos(): Promise<{ repo: ReturnType<typeof getWorkforceRepo>; hiring: ReturnType<typeof getHiringRepo> }> {
+  if (dataMode() === "demo") return { repo: getWorkforceRepo(), hiring: getHiringRepo() };
+  const [{ createSupabaseWorkforceRepo }, { createSupabaseHiringRepo }] = await Promise.all([import("@/server/db/supabase-workforce-repo"), import("@/server/db/supabase-hiring-repo")]);
+  return { repo: createSupabaseWorkforceRepo({ useServiceRole: true }), hiring: createSupabaseHiringRepo({ useServiceRole: true }) };
+}
+
 /**
  * Manager confirmation. Revalidates eligibility, status, revision and
  * remaining demand at confirmation time; persists only the accepted interval.
@@ -1005,17 +1013,27 @@ export async function issueOffer(applicationId: string, payRateCents: number, st
   });
 }
 
-function firstOrgWorkplaceIds(orgId: string): string[] {
-  if (dataMode() !== "demo") return [];
-  const id = db().organisations.find((o) => o.id === orgId)?.workplaces?.[0]?.id;
-  return id ? [id] : [];
+/**
+ * Where a new hire works when the offer didn't say: the workplace matching the job's location,
+ * or the organisation's only (or first) workplace. Live used to return none, so new hires had
+ * no roster, chat or clock-in area until someone edited them.
+ */
+async function defaultWorkplaceIds(orgId: string, jobLocation?: string): Promise<string[]> {
+  const { loadOrganisationBrief } = await import("@/server/queries/workplace");
+  const places = (await loadOrganisationBrief(orgId).catch(() => null))?.workplaces ?? [];
+  if (!places.length) return [];
+  const words = (x: string) => new Set(x.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+  const want = words(jobLocation ?? "");
+  const scored = places.map((p) => ({ id: p.id, score: [...words(`${p.label} ${p.location ?? ""}`)].filter((w) => want.has(w)).length }));
+  const best = scored.sort((a, b) => b.score - a.score)[0]!;
+  return [best.score > 0 ? best.id : places[0]!.id];
 }
 
 export async function respondOffer(offerId: string, revision: number, accept: boolean): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const { candidate } = await requireCandidate();
-    const repo = getWorkforceRepo();
-    const hiring = getHiringRepo();
+    // Applicants can't read offers and contracts with their own access; ownership is checked below through the application.
+    const { repo, hiring } = await applicantServerRepos();
     const offer = await repo.getOfferById(offerId);
     if (!offer) throw new UserFacingError("Offer not found.");
     const app = await hiring.getApplication(offer.orgId, offer.applicationId);
@@ -1058,7 +1076,7 @@ export async function respondOffer(offerId: string, revision: number, accept: bo
         roleTitle: offer.roleTitle || job?.title || "New starter",
         employmentTypes: offer.employmentTypes.length ? offer.employmentTypes : (job?.employmentTypes ?? []),
         startDate: offer.startDate,
-        workplaceIds: offer.workplaceIds?.length ? offer.workplaceIds : firstOrgWorkplaceIds(offer.orgId),
+        workplaceIds: offer.workplaceIds?.length ? offer.workplaceIds : await defaultWorkplaceIds(offer.orgId, job?.location?.label ?? offer.workplaceLabel),
         offer,
         notify: false,
         applicationAvailability: app.facts?.availability?.value.kind === "availability" ? app.facts.availability.value.value : undefined,
@@ -1154,8 +1172,8 @@ export async function issueContract(offerId: string): Promise<ActionResult<{ con
 export async function signContract(contractId: string, typedName: string, consent: boolean): Promise<ActionResult> {
   return run(async (): Promise<undefined> => {
     const { candidate, user } = await requireCandidate();
-    const repo = getWorkforceRepo();
-    const hiring = getHiringRepo();
+    // Applicants can't read offers and contracts with their own access; ownership is checked below through the application.
+    const { repo, hiring } = await applicantServerRepos();
     const contract = await repo.getContractById(contractId);
     if (!contract) throw new UserFacingError("Contract not found.");
     const offer = await repo.getOfferById(contract.offerId);
@@ -1163,25 +1181,15 @@ export async function signContract(contractId: string, typedName: string, consen
     if (!offer || !app || app.candidateId !== candidate.id) throw new UserFacingError("This contract is not yours to sign.");
     if (!consent) throw new UserFacingError("Electronic-signing consent is required.");
     if (!typedName.trim()) throw new UserFacingError("Type your full name to sign (synthetic demo signing).");
-    if (contract.status !== "issued") throw new UserFacingError("This contract version is no longer open for signing.");
+    // A signature saved before adding to the team failed (an earlier bug) left people signed but not on the team: finish that.
+    const signedButNotPlaced =
+      contract.status === "signed" && offer.status === "accepted" && !(await repo.listEmployees(offer.orgId)).some((e) => e.candidateId === candidate.id && e.status !== "ended");
+    if (contract.status !== "issued" && !signedButNotPlaced) throw new UserFacingError("This contract version is no longer open for signing.");
     if (offer.status !== "accepted") throw new UserFacingError("The offer behind this contract is no longer accepted. Ask your employer for a fresh contract.");
     if (offer.revision !== contract.offerRevision) throw new UserFacingError("The offer has been revised since this contract was issued. Ask your employer to reissue against the current revision.");
     if (new Date(offer.expiresAt) < new Date()) throw new UserFacingError("The offer behind this contract has expired.");
     if (contentHash(contract.content) !== contract.contentHash) throw new UserFacingError("Contract content does not match its recorded hash. Signing is blocked.");
-    const at = now();
-    contract.signatures = [...contract.signatures, { signerName: typedName.trim(), signerRole: "employee", consent: true, signedAt: at, contentHash: contract.contentHash, synthetic: true }];
-    contract.status = "signed";
-    contract.updatedAt = at;
-    await repo.upsertContract(contract);
-    await recordAuditEvent({
-      orgId: contract.orgId,
-      actorId: user.id,
-      action: "contract.signed_synthetic",
-      targetType: "contract",
-      targetId: contract.id,
-      detail: `hash ${contract.contentHash.slice(0, 12)}…`,
-      idempotencyKey: `audit:contract.signed_synthetic:${contract.id}`,
-    });
+    // Add them to the team first, then record the signature, so a failure can't leave someone signed but not on the team.
     const job = await hiring.getJob(offer.orgId, offer.jobId);
     const placed = await placeApplicantInPeople({
       orgId: offer.orgId,
@@ -1191,11 +1199,27 @@ export async function signContract(contractId: string, typedName: string, consen
       roleTitle: offer.roleTitle || job?.title || "New starter",
       employmentTypes: offer.employmentTypes.length ? offer.employmentTypes : (job?.employmentTypes ?? []),
       startDate: offer.startDate,
-      workplaceIds: offer.workplaceIds?.length ? offer.workplaceIds : firstOrgWorkplaceIds(offer.orgId),
+      workplaceIds: offer.workplaceIds?.length ? offer.workplaceIds : await defaultWorkplaceIds(offer.orgId, job?.location?.label ?? offer.workplaceLabel),
       offer,
       notify: false,
       applicationAvailability: app.facts?.availability?.value.kind === "availability" ? app.facts.availability.value.value : undefined,
     });
+    const at = now();
+    if (!signedButNotPlaced) {
+      contract.signatures = [...contract.signatures, { signerName: typedName.trim(), signerRole: "employee", consent: true, signedAt: at, contentHash: contract.contentHash, synthetic: true }];
+      contract.status = "signed";
+      contract.updatedAt = at;
+      await repo.upsertContract(contract);
+      await recordAuditEvent({
+        orgId: contract.orgId,
+        actorId: user.id,
+        action: "contract.signed_synthetic",
+        targetType: "contract",
+        targetId: contract.id,
+        detail: `hash ${contract.contentHash.slice(0, 12)}…`,
+        idempotencyKey: `audit:contract.signed_synthetic:${contract.id}`,
+      });
+    }
     await emitOrgMemberNotifications({
       orgId: contract.orgId,
       entry: {
@@ -1478,24 +1502,50 @@ export async function createManualEmployee(input: z.infer<typeof manualEmployeeS
   });
 }
 
+/** Working days (Mon–Fri) in a leave range; the end is exclusive when it falls at midnight. */
+function weekdaysInRange(startsAt: string, endsAt: string): number {
+  const start = new Date(`${startsAt.slice(0, 10)}T12:00:00Z`);
+  let end = new Date(`${endsAt.slice(0, 10)}T12:00:00Z`);
+  // "Mon 00:00 to Wed 00:00" is Mon and Tue; "Mon 09:00 to Mon 17:00" is Mon.
+  if (/T00:00(:00)?/.test(endsAt) && endsAt.slice(0, 10) > startsAt.slice(0, 10)) end = new Date(end.getTime() - 86_400_000);
+  let days = 0;
+  for (let t = start.getTime(); t <= end.getTime(); t += 86_400_000) {
+    const wd = new Date(t).getUTCDay();
+    if (wd !== 0 && wd !== 6) days++;
+  }
+  return Math.max(1, days);
+}
+
 function paidLeaveHoursOrThrow(
-  employee: { leave?: { kind: string; status: string; hours?: number }[]; leaveBalances?: { annualHours?: number; personalHours?: number } },
+  employee: {
+    leave?: { kind: string; status: string; hours?: number }[];
+    leaveBalances?: { annualHours?: number; personalHours?: number };
+    conditions?: { contractedMinHoursPerWeek?: number };
+    employmentTypes?: string[];
+  },
   kind: string,
   hours: number | undefined,
+  range?: { startsAt: string; endsAt: string },
 ): number | undefined {
   const bucket = leaveBucket(kind);
   if (!bucket) return undefined;
-  if (hours == null || !Number.isFinite(hours) || hours <= 0) {
+  let requested = hours;
+  if ((requested == null || !Number.isFinite(requested) || requested <= 0) && range) {
+    // The app asks for dates only: count working days at the person's usual daily hours (7.6 for full time).
+    const weekly = employee.conditions?.contractedMinHoursPerWeek ?? 38;
+    requested = weekdaysInRange(range.startsAt, range.endsAt) * (weekly / 5);
+  }
+  if (requested == null || !Number.isFinite(requested) || requested <= 0) {
     throw new UserFacingError("Enter how many hours to take from the remaining balance.");
   }
-  const taken = roundLeaveHours(hours);
+  const taken = roundLeaveHours(requested);
   const assigned = bucket === "annual" ? employee.leaveBalances?.annualHours : employee.leaveBalances?.personalHours;
-  const remaining = remainingLeaveHours(assigned, heldLeaveHours(employee.leave ?? [], bucket));
-  if (taken > remaining + 0.00001) {
-    const assignedNote = (assigned ?? 0) > 0 ? "" : " No hours have been assigned yet.";
-    throw new UserFacingError(
-      `${leaveBucketLabel(bucket)} has ${formatLeaveHours(remaining)} hours remaining. This request is ${formatLeaveHours(taken)} hours.${assignedNote}`,
-    );
+  // Balances usually live in the payroll system (Xero). Only block when a balance has been entered here.
+  if ((assigned ?? 0) > 0) {
+    const remaining = remainingLeaveHours(assigned, heldLeaveHours(employee.leave ?? [], bucket));
+    if (taken > remaining + 0.00001) {
+      throw new UserFacingError(`${leaveBucketLabel(bucket)} has ${formatLeaveHours(remaining)} hours remaining. This request is ${formatLeaveHours(taken)} hours.`);
+    }
   }
   return taken;
 }
@@ -1526,7 +1576,7 @@ export async function scheduleLeaveForEmployee(input: {
     const employee = (state.employees ?? []).find((e) => e.id === input.employeeId && e.orgId === ctx.org.id);
     if (!employee) throw new UserFacingError("Employee not found in this organisation.");
     if (employee.status === "ended") throw new UserFacingError("This employment has ended; new leave cannot be recorded against it.");
-    const hours = paidLeaveHoursOrThrow(employee, parsed.data.kind, input.hours);
+    const hours = paidLeaveHoursOrThrow(employee, parsed.data.kind, input.hours, { startsAt: parsed.data.startsAt, endsAt: parsed.data.endsAt });
     const id = newId("leave");
     employee.leave.push({
       id,
@@ -2605,7 +2655,9 @@ export async function saveWeeklyTimesheet(input: z.infer<typeof weeklyGridSchema
       }
     }
 
-    const tz = ctx.org.settings.timezone || "Australia/Sydney";
+    // Times are entered in the person's workplace time zone.
+    const homePlace = (ctx.org.workplaces ?? []).find((w) => employee.workplaceIds.includes(w.id));
+    const tz = homePlace?.timezone || ctx.org.settings.timezone || "Australia/Sydney";
     const { zonedTimeToUtc } = await import("@/lib/workforce/intervals");
     const sundayDate = (() => {
       const d = new Date(`${v.monday}T12:00:00.000Z`);
@@ -3286,7 +3338,7 @@ export async function requestLeave(input: {
     const employee = resolveEmployment(state, session.user.id, session.user.candidateId, input.employmentId);
     if (!employee) throw new UserFacingError("Choose which employment this leave belongs to.");
     if (employee.status === "ended") throw new UserFacingError("This employment has ended; new leave cannot be recorded against it.");
-    const hours = paidLeaveHoursOrThrow(employee, parsed.data.kind, input.hours);
+    const hours = paidLeaveHoursOrThrow(employee, parsed.data.kind, input.hours, { startsAt: parsed.data.startsAt, endsAt: parsed.data.endsAt });
     const id = newId("leave");
     employee.leave.push({
       id,

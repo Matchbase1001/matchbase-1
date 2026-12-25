@@ -123,7 +123,7 @@ export function outbox(orgId: string, type: string, summary: string) {
 /** Shared onboarding checklist used by both accepted offers and accepted employment invitations. */
 export const ONBOARDING_TASK_DEFS = [
   ["identity_contact", "Legal identity and contact details"], ["emergency_contact", "Emergency contact"], ["work_rights", "Work-rights evidence"],
-  ["credentials", "Role-required credentials"], ["employment_terms", "Employment terms confirmed"], ["payroll_setup", "Payroll setup (status only in demo)"],
+  ["credentials", "Role-required credentials"], ["employment_terms", "Employment terms confirmed"], ["payroll_setup", "Payroll setup: tax, bank and super (through Xero)"],
 ] as const;
 
 /** Seeds the onboarding checklist + status-only payroll profile for a newly created employee. Idempotent: skips task kinds and payroll profiles that already exist. */
