@@ -8,6 +8,7 @@ import { useTeamsOverview } from "@/api/teams";
 import { Button, Chip, ChipBar, Screen, Section, Text, TextField, useToast, VStack } from "@/components/ui";
 import { useTeamsWorkspace } from "@/lib/area";
 import { space } from "@/theme";
+import { t } from "@/lib/i18n";
 
 /** Manager: an announcement to everyone at one workspace. It's pinned in the workplace chat and everyone gets a notification. */
 export default function Announce() {
@@ -22,7 +23,7 @@ export default function Announce() {
   const post = useMutation({
     mutationFn: () => api.post<{ conversationId: string }>("/employer/teams/announcements", { workplaceId: chosen, body }),
     onSuccess: () => {
-      toast.success("Announcement sent");
+      toast.success(t("Announcement sent"));
       void qc.invalidateQueries({ queryKey: CHAT_KEY });
       router.back();
     },
@@ -31,9 +32,9 @@ export default function Announce() {
   return (
     <Screen>
       <VStack gap={space.lg}>
-        <Text color="muted">Everyone at the workspace sees it pinned at the top of their team chat and gets a notification on their phone.</Text>
+        <Text color="muted">{t("Everyone at the workspace sees it pinned at the top of their team chat and gets a notification on their phone.")}</Text>
         {list.length > 1 ? (
-          <Section title="Workspace">
+          <Section title={t("Workspace")}>
             <ChipBar>
               {list.map((w) => (
                 <Chip key={w.id} label={w.label} selected={chosen === w.id} onPress={() => setWs(w.id)} />
@@ -41,8 +42,8 @@ export default function Announce() {
             </ChipBar>
           </Section>
         ) : null}
-        <TextField label="Announcement" value={body} onChangeText={setBody} multiline maxLength={2000} placeholder="e.g. BTS pop-up briefing at 9am Thursday, wear black. Bring your RSA." />
-        <Button label="Send to everyone" icon={Megaphone} disabled={!chosen || !body.trim() || post.isPending} loading={post.isPending} onPress={() => post.mutate()} />
+        <TextField label={t("Announcement")} value={body} onChangeText={setBody} multiline maxLength={2000} placeholder={t("e.g. BTS pop-up briefing at 9am Thursday, wear black. Bring your RSA.")} />
+        <Button label={t("Send to everyone")} icon={Megaphone} disabled={!chosen || !body.trim() || post.isPending} loading={post.isPending} onPress={() => post.mutate()} />
       </VStack>
     </Screen>
   );

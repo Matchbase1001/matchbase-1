@@ -8,6 +8,7 @@ import { useMyWork, type MyWork } from "@/api/teams";
 import { DayEditor } from "@/components/candidate/day-editor";
 import { Button, Card, Chip, ChipBar, ErrorState, Screen, Section, SkeletonList, Text, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
+import { t } from "@/lib/i18n";
 
 /** Workplace availability: what the roster and auto-roster use. Starts from what they gave when applying. */
 export default function WorkAvailability() {
@@ -32,7 +33,7 @@ export default function WorkAvailability() {
   if (!current) {
     return (
       <Screen>
-        <Text color="muted">You&apos;re not on a team yet.</Text>
+        <Text color="muted">{t("You're not on a team yet.")}</Text>
       </Screen>
     );
   }
@@ -66,7 +67,7 @@ function Editor({ employment }: { employment: MyWork["employments"][number] }) {
   const save = useMutation({
     mutationFn: () => api.put("/employee/availability", { employmentId: employment.employmentId, availability: draft }),
     onSuccess: () => {
-      toast.success(`Saved for ${employment.orgName}`);
+      toast.success(`${t("Saved")}: ${employment.orgName}`);
       void qc.invalidateQueries({ queryKey: ["employee"] });
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -86,7 +87,7 @@ function Editor({ employment }: { employment: MyWork["employments"][number] }) {
           <DayEditor key={d} day={d} value={draft.days[d]} onChange={(v) => setDraft({ ...draft, days: { ...draft.days, [d]: v } })} />
         ))}
       </Section>
-      <Button label="Save availability" icon={Save} loading={save.isPending} disabled={save.isPending} onPress={() => save.mutate()} />
+      <Button label={t("Save availability")} icon={Save} loading={save.isPending} disabled={save.isPending} onPress={() => save.mutate()} />
     </VStack>
   );
 }

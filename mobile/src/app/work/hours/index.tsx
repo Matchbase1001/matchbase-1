@@ -5,6 +5,7 @@ import { dateLabel, hoursLabel, mondayOf } from "@/api/roster";
 import { dayIn, timeIn, useMyWork, type WeekHours } from "@/api/teams";
 import { Badge, Banner, Card, ErrorState, HStack, Screen, Section, SegmentedControl, SkeletonList, Text, VStack } from "@/components/ui";
 import { space, useTheme } from "@/theme";
+import { locale, t } from "@/lib/i18n";
 
 type WeekPick = "last" | "this" | "next";
 const PICK_INDEX: Record<WeekPick, number> = { last: 0, this: 1, next: 2 };
@@ -20,15 +21,11 @@ function WeekCompare({ week, isThisWeek }: { week: WeekHours; isThisWeek: boolea
       <VStack gap={space.md}>
         <HStack gap={space.lg}>
           <VStack gap={2} style={{ flex: 1 }}>
-            <Text color="muted" variant="footnote">
-              Rostered
-            </Text>
+            <Text color="muted" variant="footnote">{t("Rostered")}</Text>
             <Text variant="title2">{hoursLabel(week.plannedMinutes)}</Text>
           </VStack>
           <VStack gap={2} style={{ flex: 1 }}>
-            <Text color="muted" variant="footnote">
-              Worked
-            </Text>
+            <Text color="muted" variant="footnote">{t("Worked")}</Text>
             <Text variant="title2">{hoursLabel(week.workedMinutes)}</Text>
           </VStack>
         </HStack>
@@ -51,7 +48,7 @@ function WeekCompare({ week, isThisWeek }: { week: WeekHours; isThisWeek: boolea
               style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}
             >
               <Text variant="footnote" style={{ width: 34 }}>
-                {DAY[i]}
+                {t(DAY[i])}
               </Text>
               <VStack gap={3} style={{ flex: 1 }}>
                 <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border }}>
@@ -70,15 +67,11 @@ function WeekCompare({ week, isThisWeek }: { week: WeekHours; isThisWeek: boolea
         <HStack gap={space.md}>
           <HStack gap={4} style={{ alignItems: "center" }}>
             <View style={{ width: 10, height: 6, borderRadius: 3, backgroundColor: colors.primary, opacity: 0.45 }} />
-            <Text variant="footnote" color="muted">
-              Rostered
-            </Text>
+            <Text variant="footnote" color="muted">{t("Rostered")}</Text>
           </HStack>
           <HStack gap={4} style={{ alignItems: "center" }}>
             <View style={{ width: 10, height: 6, borderRadius: 3, backgroundColor: colors.positiveFg }} />
-            <Text variant="footnote" color="muted">
-              Worked (sent or approved)
-            </Text>
+            <Text variant="footnote" color="muted">{t("Worked (sent or approved)")}</Text>
           </HStack>
         </HStack>
       </VStack>
@@ -108,9 +101,9 @@ export default function WorkHours() {
             value={pick}
             onChange={setPick}
             segments={[
-              { value: "last", label: "Last week" },
-              { value: "this", label: "This week" },
-              { value: "next", label: "Next week" },
+              { value: "last", label: t("Last week") },
+              { value: "this", label: t("This week") },
+              { value: "next", label: t("Next week") },
             ]}
           />
         ) : null}
@@ -123,7 +116,7 @@ export default function WorkHours() {
               title={`${e.orgName} · week of ${dateLabel(week.weekStart)}`}
               footer={
                 pay && pay.grossCents > 0
-                  ? `Estimated pay: about $${Math.round(pay.grossCents / 100).toLocaleString("en-AU")} before tax, plus $${Math.round(pay.superCents / 100).toLocaleString("en-AU")} super, from your roster and award rates. Your payslip is the final amount.`
+                  ? t("Estimated pay: about ${gross} before tax, plus ${superAmt} super, from your roster and award rates. Your payslip is the final amount.", { gross: Math.round(pay.grossCents / 100).toLocaleString(locale()), superAmt: Math.round(pay.superCents / 100).toLocaleString(locale()) })
                   : undefined
               }
             >
@@ -137,23 +130,23 @@ export default function WorkHours() {
             const k = mondayOf(new Date(t.startsAt));
             weeks.set(k, [...(weeks.get(k) ?? []), t]);
           }
-          if (!e.timesheets.length) return <Banner key={e.employmentId} icon={Timer} title="No hours yet" body={`Hours from your shifts at ${e.orgName} show here once you've worked them.`} />;
+          if (!e.timesheets.length) return <Banner key={e.employmentId} icon={Timer} title={t("No hours yet")} body={`Hours from your shifts at ${e.orgName} show here once you've worked them.`} />;
           return [...weeks.entries()].map(([monday, list]) => {
             const total = list.reduce((t, x) => t + x.paidMinutes, 0);
             return (
-              <Section key={`${e.employmentId}-${monday}`} title={`Week of ${dateLabel(monday)} · ${hoursLabel(total)}`}>
-                {list.map((t) => {
-                  const st = STATUS[t.status] ?? { label: t.status, tone: "neutral" as const };
+              <Section key={`${e.employmentId}-${monday}`} title={`${t("Week of")} ${dateLabel(monday)} · ${hoursLabel(total)}`}>
+                {list.map((ts) => {
+                  const st = STATUS[ts.status] ?? { label: ts.status, tone: "neutral" as const };
                   return (
-                    <Card key={t.timesheetId}>
+                    <Card key={ts.timesheetId}>
                       <VStack gap={2}>
                         <HStack gap={space.sm} style={{ justifyContent: "space-between", alignItems: "center" }}>
-                          <Text variant="headline">{dayIn(t.startsAt, t.timezone)}</Text>
-                          <Badge label={st.label} tone={st.tone} />
+                          <Text variant="headline">{dayIn(ts.startsAt, ts.timezone)}</Text>
+                          <Badge label={t(st.label)} tone={st.tone} />
                         </HStack>
                         <Text color="muted" variant="footnote">
-                          {timeIn(t.startsAt, t.timezone)} – {timeIn(t.endsAt, t.timezone)} · {hoursLabel(t.paidMinutes)} paid
-                          {t.returnReason && t.status === "returned" ? ` · "${t.returnReason}"` : ""}
+                          {timeIn(ts.startsAt, ts.timezone)} – {timeIn(ts.endsAt, ts.timezone)} · {hoursLabel(ts.paidMinutes)} paid
+                          {ts.returnReason && ts.status === "returned" ? ` · "${ts.returnReason}"` : ""}
                         </Text>
                       </VStack>
                     </Card>

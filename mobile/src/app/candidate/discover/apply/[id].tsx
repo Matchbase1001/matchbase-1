@@ -13,6 +13,7 @@ import { Banner, Button, Card, ErrorState, Screen, SkeletonList, Text, useToast,
 import { pluralise } from "@/lib/format";
 import { isBlank, visibleQuestions } from "@/lib/questions";
 import { space } from "@/theme";
+import { t } from "@/lib/i18n";
 
 export default function Apply() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,13 +39,13 @@ export default function Apply() {
       await queryClient.invalidateQueries({ queryKey: keys.candidate.all });
       if (res.bookingPath) {
         const path = res.bookingPath;
-        Alert.alert("You're shortlisted!", "You meet everything this employer is looking for. Pick an interview time now while places are free.", [
-          { text: "Later", style: "cancel", onPress: () => router.back() },
-          { text: "Book my interview", onPress: () => void openWeb(path).finally(() => router.back()) },
+        Alert.alert(t("You're shortlisted!"), "You meet everything this employer is looking for. Pick an interview time now while places are free.", [
+          { text: t("Later"), style: "cancel", onPress: () => router.back() },
+          { text: t("Book my interview"), onPress: () => void openWeb(path).finally(() => router.back()) },
         ]);
         return;
       }
-      toast.success(res.questionsAsked ? `Application sent. ${pluralise(res.questionsAsked, "follow-up question")} may arrive in your Inbox.` : "Application sent.");
+      toast.success(res.questionsAsked ? `Application sent. ${pluralise(res.questionsAsked, "follow-up question")} may arrive in your Inbox.` : t("Application sent."));
       router.back();
     },
     onError: (err) => {
@@ -82,11 +83,11 @@ export default function Apply() {
       <Banner
         tone="intelligence"
         icon={ShieldCheck}
-        title="Your profile is shared with this employer"
-        body="They'll see your name, contact details, experience and the answers below. Questions marked * are required. Some questions appear based on earlier answers."
+        title={t("Your profile is shared with this employer")}
+        body={t("They'll see your name, contact details, experience and the answers below. Questions marked * are required. Some questions appear based on earlier answers.")}
       />
-      {!canApply ? <Banner tone="neutral" title="You can't apply to this role" body={closedReason ?? "You've already applied."} /> : null}
-      {formError ? <Banner tone="danger" title="Check your answers" body={formError} /> : null}
+      {!canApply ? <Banner tone="neutral" title={t("You can't apply to this role")} body={closedReason ?? "You've already applied."} /> : null}
+      {formError ? <Banner tone="danger" title={t("Check your answers")} body={formError} /> : null}
 
       {questions.length ? (
         <Card>
@@ -111,14 +112,12 @@ export default function Apply() {
           </VStack>
         </Card>
       ) : (
-        <Text variant="subhead" color="muted">
-          This employer has no extra questions. Your profile will be sent as your application.
-        </Text>
+        <Text variant="subhead" color="muted">{t("This employer has no extra questions. Your profile will be sent as your application.")}</Text>
       )}
 
-      {needsFile ? <Banner tone="warning" title="This employer needs a file" body="Attach your resume by applying on the web. File uploads aren't available in the app yet." /> : null}
+      {needsFile ? <Banner tone="warning" title={t("This employer needs a file")} body={t("Attach your resume by applying on the web. File uploads aren't available in the app yet.")} /> : null}
       <Button
-        label={missingRequired.length ? `Answer ${pluralise(missingRequired.length, "required question")}` : "Send application"}
+        label={missingRequired.length ? `Answer ${pluralise(missingRequired.length, "required question")}` : t("Send application")}
         disabled={!canApply || needsFile || missingRequired.length > 0}
         loading={submit.isPending}
         onPress={() => {

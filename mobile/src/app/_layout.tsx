@@ -13,6 +13,7 @@ import { Logo } from "@/components/brand/logo";
 import { EmptyState, ToastProvider } from "@/components/ui";
 import { useNavigationTheme } from "@/lib/navigation";
 import { useTheme } from "@/theme";
+import { useLanguage } from "@/lib/i18n";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -59,6 +60,7 @@ function RootNavigator() {
   useEffect(() => {
     if (state.status !== "loading") void SplashScreen.hideAsync().catch(() => undefined);
   }, [state.status]);
+  const lang = useLanguage();
   usePushNotifications(state.status === "signedIn", state.status === "signedIn" ? state.mode : undefined, state.status === "signedIn" ? !!state.me.user.isDemo : true);
 
   if (state.status === "loading") return <View style={{ flex: 1, backgroundColor: colors.background }} />;
@@ -77,7 +79,7 @@ function RootNavigator() {
 
   const signedIn = state.status === "signedIn";
   return (
-    <ThemeProvider value={navTheme}>
+    <ThemeProvider value={navTheme} key={lang}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Protected guard={!signedIn}>
@@ -94,6 +96,7 @@ function RootNavigator() {
         <Stack.Protected guard={signedIn}>
           <Stack.Screen name="chat" />
           <Stack.Screen name="checklists" />
+          <Stack.Screen name="offers" />
         </Stack.Protected>
         <Stack.Screen name="index" />
       </Stack>

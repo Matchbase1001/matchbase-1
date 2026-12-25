@@ -7,6 +7,7 @@ import { CHAT_KEY, useChats, whenLabel } from "@/api/chat";
 import { useAuth } from "@/auth/auth-provider";
 import { Badge, Banner, Button, Card, Chip, ChipBar, ErrorState, ListRow, Screen, Section, SkeletonList, Text, TextField, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
+import { t } from "@/lib/i18n";
 
 /** Team chat: announcements, the workplace room, direct messages. */
 export default function Chats() {
@@ -29,11 +30,11 @@ export default function Chats() {
   return (
     <Screen onRefresh={() => chats.refetch()}>
       <VStack gap={space.lg}>
-        {isManager ? <Button label="New announcement" icon={Megaphone} onPress={() => router.push("/chat/announce")} /> : null}
+        {isManager ? <Button label={t("New announcement")} icon={Megaphone} onPress={() => router.push("/chat/announce")} /> : null}
         {chats.isPending ? <SkeletonList rows={4} /> : null}
         {chats.isError ? <ErrorState error={chats.error} onRetry={() => chats.refetch()} /> : null}
         {d?.announcements.length ? (
-          <Section title="Announcements">
+          <Section title={t("Announcements")}>
             {d.announcements.slice(0, 3).map((a) => (
               <Card key={a.messageId}>
                 <VStack gap={4}>
@@ -46,14 +47,14 @@ export default function Chats() {
             ))}
           </Section>
         ) : null}
-        {d && !d.rooms.length ? <Banner icon={MessageCircle} title="No chats yet" body="Your workplace chat appears here once you're on a team." /> : null}
+        {d && !d.rooms.length ? <Banner icon={MessageCircle} title={t("No chats yet")} body={t("Your workplace chat appears here once you're on a team.")} /> : null}
         {d?.rooms.length ? (
-          <Section title="Chats">
+          <Section title={t("Chats")}>
             {d.rooms.map((r) => (
               <ListRow
                 key={r.conversationId}
                 title={r.title}
-                subtitle={r.lastMessage ? `${r.lastMessage.senderName}: ${r.lastMessage.body}` : r.kind === "workplace" ? "Everyone at this workplace" : "No messages yet"}
+                subtitle={r.lastMessage ? `${r.lastMessage.senderName}: ${r.lastMessage.body}` : r.kind === "workplace" ? t("Everyone at this workplace") : t("No messages yet")}
                 icon={r.kind === "direct" ? MessageCircle : Users}
                 accessory={
                   r.unread ? (
@@ -70,8 +71,8 @@ export default function Chats() {
           </Section>
         ) : null}
         {d?.people.length ? (
-          <Section title="Message someone">
-            <TextField label="Search your team" value={q} onChangeText={setQ} placeholder="Name" />
+          <Section title={t("Message someone")}>
+            <TextField label={t("Search your team")} value={q} onChangeText={setQ} placeholder={t("Name")} />
             <ChipBar>
               {people.map((p) => (
                 <Chip key={`${p.orgId}-${p.userId}`} label={p.name} selected={false} onPress={() => start.mutate({ orgId: p.orgId, userId: p.userId })} />

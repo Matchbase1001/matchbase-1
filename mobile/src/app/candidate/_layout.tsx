@@ -3,6 +3,7 @@ import { CalendarClock, CalendarDays, Clock, Compass, FileText, Inbox, UserRound
 import { useClockStatus } from "@/api/clock";
 import { useInbox } from "@/api/queries";
 import { tabIcon, useTabOptions } from "@/lib/tabs";
+import { t } from "@/lib/i18n";
 
 export default function CandidateTabs() {
   const options = useTabOptions();
@@ -15,17 +16,17 @@ export default function CandidateTabs() {
     : 0;
   return (
     <Tabs screenOptions={options}>
-      <Tabs.Screen name="discover" options={{ title: "Discover", tabBarIcon: tabIcon(Compass) }} />
-      <Tabs.Screen name="applications" options={{ title: "Applications", tabBarIcon: tabIcon(FileText) }} />
+      <Tabs.Screen name="discover" options={{ title: t("Discover"), tabBarIcon: tabIcon(Compass) }} />
+      <Tabs.Screen name="applications" options={{ title: t("Applications"), tabBarIcon: tabIcon(FileText) }} />
       <Tabs.Screen
         name="inbox"
-        options={{ title: "Inbox", tabBarIcon: tabIcon(Inbox), tabBarBadge: waiting || undefined, tabBarAccessibilityLabel: waiting ? `Inbox, ${waiting} waiting for you` : "Inbox" }}
+        options={{ title: t("Inbox"), tabBarIcon: tabIcon(Inbox), tabBarBadge: waiting || undefined, tabBarAccessibilityLabel: waiting ? `Inbox, ${waiting} waiting for you` : t("Inbox") }}
       />
       {/* Clock lives inside the Work tab; its own route stays for links and notifications. */}
-      <Tabs.Screen name="clock" options={{ title: "Clock", tabBarIcon: tabIcon(Clock), href: null }} />
-      <Tabs.Screen name="shifts" options={{ title: "Work", tabBarIcon: tabIcon(CalendarDays), href: onTeam ? undefined : null, tabBarAccessibilityLabel: "Open Work" }} />
-      <Tabs.Screen name="availability" options={{ title: "Availability", tabBarIcon: tabIcon(CalendarClock) }} />
-      <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: tabIcon(UserRound) }} />
+      <Tabs.Screen name="clock" options={{ title: t("Clock"), tabBarIcon: tabIcon(Clock), href: null }} />
+      <Tabs.Screen name="shifts" options={{ title: t("Work"), tabBarIcon: tabIcon(CalendarDays), href: onTeam ? undefined : null, tabBarAccessibilityLabel: t("Open Work") }} />
+      <Tabs.Screen name="availability" options={{ title: t("Availability"), tabBarIcon: tabIcon(CalendarClock) }} />
+      <Tabs.Screen name="profile" options={{ title: t("Profile"), tabBarIcon: tabIcon(UserRound) }} />
     </Tabs>
   );
 }

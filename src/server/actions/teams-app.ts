@@ -480,6 +480,23 @@ export async function myWorkSummary() {
             })
           : [];
         return {
+          /** What's left before (or soon after) their first shift: onboarding tasks and payroll setup. */
+          beforeFirstShift: (() => {
+            const tasks = (state.onboardingTasks ?? [])
+              .filter((t) => t.employeeId === e.id && t.status !== "reviewed")
+              .map((t) => ({ kind: t.kind, label: t.label, status: t.status }));
+            const pp = (state.payrollProfiles ?? []).find((p) => p.employeeId === e.id);
+            const payrollMissing = pp ? [pp.taxDeclarationStatus, pp.bankStatus, pp.superStatus].some((x) => x === "missing") : true;
+            const firstShift = mineAssigned
+              .filter((a) => (a.status === "accepted" || a.status === "confirmed") && new Date(a.endsAt).getTime() > Date.now())
+              .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+            const firstPlace = firstShift ? shifts.get(firstShift.shiftId) : undefined;
+            return {
+              tasks,
+              payrollMissing,
+              firstShift: firstShift ? { startsAt: firstShift.startsAt, endsAt: firstShift.endsAt, timezone: firstPlace?.timezone ?? tz, workplaceLabel: firstPlace?.workplaceLabel ?? place?.label ?? "", roleTitle: firstPlace?.roleTitle ?? e.roleTitle } : null,
+            };
+          })(),
           /** Estimated pay (before tax) for this week and next from the roster; empty when no rate is set. */
           pay: payWeeks,
           /** Their own certificates expired or expiring within 30 days. */

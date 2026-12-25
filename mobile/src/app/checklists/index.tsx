@@ -9,8 +9,9 @@ import { useAuth } from "@/auth/auth-provider";
 import { Banner, Button, Card, ErrorState, HStack, Screen, Section, SkeletonList, Text, TextField, useToast, VStack } from "@/components/ui";
 import { useTeamsWorkspace } from "@/lib/area";
 import { space, useTheme } from "@/theme";
+import { locale, t } from "@/lib/i18n";
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 
 /** Today's checklists: staff tick items; managers also create and remove checklists. */
 export default function Checklists() {
@@ -36,7 +37,7 @@ export default function Checklists() {
     onSuccess: () => {
       setTitle("");
       setItems("");
-      toast.success("Checklist added");
+      toast.success(t("Checklist added"));
       refresh();
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -51,8 +52,8 @@ export default function Checklists() {
         {d && !d.checklists.length ? (
           <Banner
             icon={CheckSquare}
-            title="No checklists yet"
-            body={d.canManage ? "Add your opening and closing duties below. Your team ticks them off each day." : "Your manager hasn't added any checklists yet."}
+            title={t("No checklists yet")}
+            body={d.canManage ? t("Add your opening and closing duties below. Your team ticks them off each day.") : t("Your manager hasn't added any checklists yet.")}
           />
         ) : null}
         {d?.checklists.map((c) => (
@@ -77,14 +78,14 @@ export default function Checklists() {
                 ))}
                 {d.canManage ? (
                   <Button
-                    label="Remove checklist"
+                    label={t("Remove checklist")}
                     variant="plain"
                     size="small"
                     icon={Trash2}
                     onPress={() =>
-                      Alert.alert("Remove this checklist?", c.title, [
-                        { text: "Keep", style: "cancel" },
-                        { text: "Remove", style: "destructive", onPress: () => remove.mutate(c.id) },
+                      Alert.alert(t("Remove this checklist?"), c.title, [
+                        { text: t("Keep"), style: "cancel" },
+                        { text: t("Remove"), style: "destructive", onPress: () => remove.mutate(c.id) },
                       ])
                     }
                   />
@@ -94,13 +95,13 @@ export default function Checklists() {
           </Section>
         ))}
         {d?.canManage && ws ? (
-          <Section title="New checklist">
+          <Section title={t("New checklist")}>
             <Card>
               <VStack gap={space.sm}>
-                <TextField label="Name" value={title} onChangeText={setTitle} placeholder="e.g. Opening" maxLength={80} />
-                <TextField label="Items, one per line" value={items} onChangeText={setItems} multiline placeholder={"Count the till float\nTurn on lights and music\nCheck the album wall is full"} />
+                <TextField label={t("Name")} value={title} onChangeText={setTitle} placeholder={t("e.g. Opening")} maxLength={80} />
+                <TextField label={t("Items, one per line")} value={items} onChangeText={setItems} multiline placeholder={"Count the till float\nTurn on lights and music\nCheck the album wall is full"} />
                 <HStack>
-                  <Button label="Add checklist" icon={ListPlus} disabled={!title.trim() || !items.trim() || create.isPending} loading={create.isPending} onPress={() => create.mutate()} />
+                  <Button label={t("Add checklist")} icon={ListPlus} disabled={!title.trim() || !items.trim() || create.isPending} loading={create.isPending} onPress={() => create.mutate()} />
                 </HStack>
               </VStack>
             </Card>

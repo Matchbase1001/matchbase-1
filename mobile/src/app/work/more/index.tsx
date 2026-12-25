@@ -5,13 +5,14 @@ import { AccountRows } from "@/components/account-rows";
 import { ListRow, Screen, Section, VStack } from "@/components/ui";
 import { rememberArea } from "@/lib/area";
 import { space } from "@/theme";
+import { t } from "@/lib/i18n";
 
 export default function WorkMore() {
   const work = useMyWork();
   return (
     <Screen>
       <VStack gap={space.lg}>
-        <Section title="Your workplaces">
+        <Section title={t("Your workplaces")}>
           {(work.data?.employments ?? []).map((e) => (
             <ListRow
               key={e.employmentId}
@@ -23,13 +24,13 @@ export default function WorkMore() {
           ))}
         </Section>
         <Section>
-          <ListRow title="Checklists" subtitle="Today's opening, closing and daily duties" icon={CheckSquare} onPress={() => router.push("/checklists")} />
-          <ListRow title="Team chat" subtitle="Your workplace chat, messages and announcements" icon={MessageCircle} onPress={() => router.push("/chat")} />
-          <ListRow title="Profile" subtitle="Your details and certificates, from when you applied" icon={UserRound} onPress={() => router.push("/candidate/profile")} />
-          <ListRow title="Usual availability" subtitle="The days and times you can usually work, used for your roster" icon={CalendarClock} onPress={() => router.push("/work/more/availability")} />
+          <ListRow title={t("Checklists")} subtitle={t("Today's opening, closing and daily duties")} icon={CheckSquare} onPress={() => router.push("/checklists")} />
+          <ListRow title={t("Team chat")} subtitle={t("Your workplace chat, messages and announcements")} icon={MessageCircle} onPress={() => router.push("/chat")} />
+          <ListRow title={t("Profile")} subtitle={t("Your details and certificates, from when you applied")} icon={UserRound} onPress={() => router.push("/candidate/profile")} />
+          <ListRow title={t("Usual availability")} subtitle={t("The days and times you can usually work, used for your roster")} icon={CalendarClock} onPress={() => router.push("/work/more/availability")} />
           <ListRow
-            title="Switch to job search"
-            subtitle="Find and apply for other jobs"
+            title={t("Switch to job search")}
+            subtitle={t("Find and apply for other jobs")}
             icon={Search}
             onPress={() => {
               void rememberArea("candidate", "jobs");

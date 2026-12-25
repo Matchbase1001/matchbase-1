@@ -23,10 +23,11 @@ import {
 } from "@/api/roster";
 import { Badge, Banner, Button, Card, Chip, ChipBar, ErrorState, HStack, Section, SkeletonList, Stepper, SwitchRow, Text, TextField, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
+import { locale, t } from "@/lib/i18n";
 
 function shiftTime(s: Pick<MyShift, "startsAt" | "endsAt" | "timezone">) {
-  const fmt = (iso: string) => new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: s.timezone });
-  const day = new Date(s.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: s.timezone });
+  const fmt = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit", timeZone: s.timezone });
+  const day = new Date(s.startsAt).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: s.timezone });
   return { day, range: `${fmt(s.startsAt)} – ${fmt(s.endsAt)}` };
 }
 
@@ -37,7 +38,7 @@ export function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) 
   const respond = useMutation({
     mutationFn: (args: { id: string; accept: boolean }) => api.post(`/employee/shifts/${encodeURIComponent(args.id)}/respond`, { accept: args.accept }),
     onSuccess: (_d, args) => {
-      toast.success(args.accept ? "Shift accepted" : "Shift declined");
+      toast.success(args.accept ? t("Shift accepted") : t("Shift declined"));
       void qc.invalidateQueries({ queryKey: SHIFTS_KEY });
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -45,7 +46,7 @@ export function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) 
   const cancel = useMutation({
     mutationFn: (id: string) => api.post<{ notified: number }>(`/employee/shifts/${encodeURIComponent(id)}/cancel`, {}),
     onSuccess: (r) => {
-      toast.success(r.notified ? `Shift cancelled. ${r.notified} teammates were told it's free.` : "Shift cancelled. Your manager was told.");
+      toast.success(r.notified ? t("Shift cancelled. {n} teammates were told it's free.", { n: r.notified }) : t("Shift cancelled. Your manager was told."));
       void qc.invalidateQueries({ queryKey: SHIFTS_KEY });
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -53,23 +54,23 @@ export function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) 
   if (query.isPending) return <SkeletonList rows={3} />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   const list = query.data.shifts;
-  if (!list.length) return <Banner icon={CalendarDays} title="No shifts yet" body="When your employer publishes a roster, your shifts appear here. Pull down to check again." />;
+  if (!list.length) return <Banner icon={CalendarDays} title={t("No shifts yet")} body={t("When your employer publishes a roster, your shifts appear here. Pull down to check again.")} />;
   return (
     <VStack gap={space.md}>
       {list.map((s) => {
-        const t = shiftTime(s);
+        const st = shiftTime(s);
         const busy = respond.isPending && respond.variables?.id === s.assignmentId;
         return (
           <Card key={s.assignmentId}>
             <VStack gap={space.xs}>
               <HStack gap={space.sm} style={{ alignItems: "center", justifyContent: "space-between" }}>
-                <Text variant="headline">{t.day}</Text>
+                <Text variant="headline">{st.day}</Text>
                 <Badge
-                  label={s.status === "proposed" ? "Waiting for you" : s.waitingForApproval ? "Waiting for manager" : "Confirmed"}
+                  label={s.status === "proposed" ? t("Waiting for you") : s.waitingForApproval ? t("Waiting for manager") : t("Confirmed")}
                   tone={s.status === "proposed" || s.waitingForApproval ? "warning" : "positive"}
                 />
               </HStack>
-              <Text variant="title3">{t.range}</Text>
+              <Text variant="title3">{st.range}</Text>
               <Text color="muted" variant="subhead">
                 {s.roleTitle} · {s.workplaceLabel}
               </Text>
@@ -81,33 +82,31 @@ export function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) 
               {s.status === "proposed" ? (
                 <HStack gap={space.sm} style={{ marginTop: space.sm }}>
                   <View style={{ flex: 1 }}>
-                    <Button label="Accept" icon={Check} loading={busy && respond.variables?.accept} disabled={respond.isPending} onPress={() => respond.mutate({ id: s.assignmentId, accept: true })} />
+                    <Button label={t("Accept")} icon={Check} loading={busy && respond.variables?.accept} disabled={respond.isPending} onPress={() => respond.mutate({ id: s.assignmentId, accept: true })} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Button label="Decline" variant="destructive" icon={X} disabled={respond.isPending} onPress={() => respond.mutate({ id: s.assignmentId, accept: false })} />
+                    <Button label={t("Decline")} variant="destructive" icon={X} disabled={respond.isPending} onPress={() => respond.mutate({ id: s.assignmentId, accept: false })} />
                   </View>
                 </HStack>
               ) : null}
               {s.status !== "proposed" && new Date(s.startsAt).getTime() > now ? (
-                <Button label="Swap with a teammate" variant="plain" size="small" icon={ArrowLeftRight} onPress={() => router.push(`/work/schedule/swap/${s.assignmentId}`)} />
+                <Button label={t("Swap with a teammate")} variant="plain" size="small" icon={ArrowLeftRight} onPress={() => router.push(`/work/schedule/swap/${s.assignmentId}`)} />
               ) : null}
               {s.canCancel && s.status !== "proposed" ? (
                 <Button
-                  label="Can't work this shift"
+                  label={t("Can't work this shift")}
                   variant="plain"
                   size="small"
                   disabled={cancel.isPending}
                   onPress={() =>
-                    Alert.alert("Cancel this shift?", `${t.day} ${t.range}. Your manager is told and it opens for your team to pick up.`, [
-                      { text: "Keep shift", style: "cancel" },
-                      { text: "Cancel shift", style: "destructive", onPress: () => cancel.mutate(s.assignmentId) },
+                    Alert.alert(t("Cancel this shift?"), `${st.day} ${st.range}. Your manager is told and it opens for your team to pick up.`, [
+                      { text: t("Keep shift"), style: "cancel" },
+                      { text: t("Cancel shift"), style: "destructive", onPress: () => cancel.mutate(s.assignmentId) },
                     ])
                   }
                 />
               ) : s.status !== "proposed" ? (
-                <Text variant="footnote" color="muted">
-                  Too close to the start to cancel here. Contact your manager.
-                </Text>
+                <Text variant="footnote" color="muted">{t("Too close to the start to cancel here. Contact your manager.")}</Text>
               ) : null}
             </VStack>
           </Card>
@@ -123,7 +122,7 @@ export function PickupList({ query }: { query: ReturnType<typeof usePickupShifts
   const take = useMutation({
     mutationFn: (p: PickupShift) => api.post<{ status: string; needsApproval: boolean }>(`/employee/pickup/${encodeURIComponent(p.shiftId)}`, { employmentId: p.employmentId }),
     onSuccess: (r) => {
-      toast.success(r.needsApproval ? "Requested. Your manager needs to approve it because of your weekly hours." : "Shift picked up. It's in your shifts.");
+      toast.success(r.needsApproval ? t("Requested. Your manager needs to approve it because of your weekly hours.") : t("Shift picked up. It's in your shifts."));
       void qc.invalidateQueries({ queryKey: PICKUP_KEY });
       void qc.invalidateQueries({ queryKey: SHIFTS_KEY });
     },
@@ -136,13 +135,13 @@ export function PickupList({ query }: { query: ReturnType<typeof usePickupShifts
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   const list = query.data.shifts;
   if (!list.length) {
-    return <Banner icon={CalendarPlus} title="No shifts to pick up" body="When a teammate can't work a shift you're free for, you'll get a notification. First to pick it up gets it." />;
+    return <Banner icon={CalendarPlus} title={t("No shifts to pick up")} body={t("When a teammate can't work a shift you're free for, you'll get a notification. First to pick it up gets it.")} />;
   }
   return (
     <VStack gap={space.md}>
       {list.map((p) => {
-        const fmt = (iso: string) => new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: p.timezone });
-        const day = new Date(p.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: p.timezone });
+        const fmt = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit", timeZone: p.timezone });
+        const day = new Date(p.startsAt).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: p.timezone });
         const busy = take.isPending && take.variables?.shiftId === p.shiftId;
         return (
           <Card key={p.shiftId}>
@@ -161,7 +160,7 @@ export function PickupList({ query }: { query: ReturnType<typeof usePickupShifts
                 {hoursLabel(p.paidMinutes)} paid · {hoursLabel(p.weekPaidMinutesAfter)} this week if you take it
               </Text>
               <View style={{ marginTop: space.sm }}>
-                <Button label={p.needsApproval ? "Ask to pick up" : "Pick up shift"} icon={CalendarPlus} loading={busy} disabled={take.isPending} onPress={() => take.mutate(p)} />
+                <Button label={p.needsApproval ? t("Ask to pick up") : t("Pick up shift")} icon={CalendarPlus} loading={busy} disabled={take.isPending} onPress={() => take.mutate(p)} />
               </View>
             </VStack>
           </Card>
@@ -175,7 +174,7 @@ export function UnavailableList({ query }: { query: ReturnType<typeof useUnavail
   if (query.isPending) return <SkeletonList rows={2} />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   const list = query.data.employments;
-  if (!list.length) return <Banner icon={CalendarX2} title="You're not on a team yet" body="When an employer adds you, you can block dates you can't work here." />;
+  if (!list.length) return <Banner icon={CalendarX2} title={t("You're not on a team yet")} body={t("When an employer adds you, you can block dates you can't work here.")} />;
   return (
     <VStack gap={space.lg}>
       {list.map((e) => (
@@ -210,32 +209,28 @@ function UnavailableEditor({ employment, showName }: { employment: UnavailableEm
   const badTime = !wholeDay && to <= from;
 
   return (
-    <Section title={showName ? employment.orgName : "Dates you can't work"} footer="You won't be rostered on these days or hours.">
+    <Section title={showName ? employment.orgName : t("Dates you can't work")} footer={t("You won't be rostered on these days or hours.")}>
       <Card>
         <VStack gap={space.md}>
-          <Text variant="subhead" weight="600">
-            Pick a day
-          </Text>
+          <Text variant="subhead" weight="600">{t("Pick a day")}</Text>
           <ChipBar>
             {days.map((d) => (
               <Chip key={d} label={dateLabel(d)} selected={date === d} onPress={() => setDate(d === date ? null : d)} />
             ))}
           </ChipBar>
-          <SwitchRow title="Whole day" value={wholeDay} onValueChange={setWholeDay} />
+          <SwitchRow title={t("Whole day")} value={wholeDay} onValueChange={setWholeDay} />
           {!wholeDay ? (
             <VStack gap={space.sm}>
-              <Stepper label="From" value={from} onChange={setFrom} min={0} max={23 * 60 + 30} step={30} format={clock} />
-              <Stepper label="To" value={to} onChange={setTo} min={30} max={24 * 60} step={30} format={(m) => (m === 1440 ? "midnight" : clock(m))} />
+              <Stepper label={t("From")} value={from} onChange={setFrom} min={0} max={23 * 60 + 30} step={30} format={clock} />
+              <Stepper label={t("To")} value={to} onChange={setTo} min={30} max={24 * 60} step={30} format={(m) => (m === 1440 ? "midnight" : clock(m))} />
               {badTime ? (
-                <Text color="dangerFg" variant="footnote">
-                  The end time must be after the start time.
-                </Text>
+                <Text color="dangerFg" variant="footnote">{t("The end time must be after the start time.")}</Text>
               ) : null}
             </VStack>
           ) : null}
-          <TextField label="Note (optional)" value={note} onChangeText={setNote} placeholder="e.g. Uni exam" maxLength={120} />
+          <TextField label={t("Note (optional)")} value={note} onChangeText={setNote} placeholder={t("e.g. Uni exam")} maxLength={120} />
           <Button
-            label="Add"
+            label={t("Add")}
             loading={save.isPending}
             disabled={!date || badTime || save.isPending}
             onPress={() => {
@@ -243,7 +238,7 @@ function UnavailableEditor({ employment, showName }: { employment: UnavailableEm
               const entry: UnavailableEntry = wholeDay ? { date, note } : { date, startMinutes: from, endMinutes: to, note };
               save.mutate([...employment.entries, entry], {
                 onSuccess: () => {
-                  toast.success("Saved");
+                  toast.success(t("Saved"));
                   setDate(null);
                   setNote("");
                 },
@@ -258,13 +253,13 @@ function UnavailableEditor({ employment, showName }: { employment: UnavailableEm
             <View style={{ flex: 1 }}>
               <Text variant="headline">{dateLabel(e.date)}</Text>
               <Text color="muted" variant="subhead">
-                {e.startMinutes == null ? "Whole day" : `${clock(e.startMinutes)} – ${e.endMinutes === 1440 ? "midnight" : clock(e.endMinutes ?? 0)}`}
+                {e.startMinutes == null ? t("Whole day") : `${clock(e.startMinutes)} – ${e.endMinutes === 1440 ? "midnight" : clock(e.endMinutes ?? 0)}`}
                 {e.note ? ` · ${e.note}` : ""}
               </Text>
             </View>
             <View style={{ width: 110 }}>
               <Button
-                label="Remove"
+                label={t("Remove")}
                 size="small"
                 variant="destructive"
                 icon={Trash2}
@@ -272,7 +267,7 @@ function UnavailableEditor({ employment, showName }: { employment: UnavailableEm
                 onPress={() =>
                   save.mutate(
                     sorted.filter((_, j) => j !== i),
-                    { onSuccess: () => toast.success("Removed") },
+                    { onSuccess: () => toast.success(t("Removed")) },
                   )
                 }
               />
@@ -292,7 +287,7 @@ export function SwapList({ query }: { query: ReturnType<typeof useMySwaps> }) {
     mutationFn: (args: { id: string; path: string; body?: object }) => api.post(`/employee/swaps/${encodeURIComponent(args.id)}/${args.path}`, args.body ?? {}),
     onSuccess: (_d, args) => {
       toast.success(
-        args.path === "withdraw" ? "Swap request withdrawn" : args.body && "response" in args.body && args.body.response === "accept" ? "Accepted — your manager approves it next" : "Declined",
+        args.path === "withdraw" ? t("Swap request withdrawn") : args.body && "response" in args.body && args.body.response === "accept" ? t("Accepted — your manager approves it next") : t("Declined"),
       );
       void qc.invalidateQueries({ queryKey: SWAPS_KEY });
       void qc.invalidateQueries({ queryKey: SHIFTS_KEY });
@@ -302,37 +297,37 @@ export function SwapList({ query }: { query: ReturnType<typeof useMySwaps> }) {
   if (query.isPending) return <SkeletonList rows={3} />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
   const list = query.data?.swaps ?? [];
-  if (!list.length) return <Banner icon={ArrowLeftRight} title="No swaps" body="Open a shift under My shifts and tap “Swap with a teammate” to ask someone to take it." />;
+  if (!list.length) return <Banner icon={ArrowLeftRight} title={t("No swaps")} body={t("Open a shift under My shifts and tap “Swap with a teammate” to ask someone to take it.")} />;
   return (
     <VStack gap={space.md}>
       {list.map((w) => {
         const st = SWAP_STATUS[w.status] ?? { label: w.status, tone: "neutral" as const };
-        const t = shiftTime({ startsAt: w.startsAt, endsAt: w.endsAt, timezone: w.timezone });
+        const when = shiftTime({ startsAt: w.startsAt, endsAt: w.endsAt, timezone: w.timezone });
         const incoming = w.direction === "incoming";
         return (
           <Card key={w.swapId}>
             <VStack gap={space.sm}>
               <HStack gap={space.sm} style={{ justifyContent: "space-between", alignItems: "center" }}>
-                <Text variant="headline">{t.day}</Text>
-                <Badge label={incoming && w.status === "requested" ? "Asked of you" : st.label} tone={incoming && w.status === "requested" ? "warning" : st.tone} />
+                <Text variant="headline">{when.day}</Text>
+                <Badge label={incoming && w.status === "requested" ? t("Asked of you") : t(st.label)} tone={incoming && w.status === "requested" ? "warning" : st.tone} />
               </HStack>
-              <Text>{t.range}</Text>
+              <Text>{when.range}</Text>
               <Text color="muted" variant="footnote">
-                {[w.roleTitle, w.workplaceLabel].filter(Boolean).join(" · ")} · {incoming ? `${w.fromName} asked you to take it` : `You asked ${w.toName ?? "a teammate"}`}
+                {[w.roleTitle, w.workplaceLabel].filter(Boolean).join(" · ")} · {incoming ? t("{name} asked you to take it", { name: w.fromName }) : t("You asked {name}", { name: w.toName ?? t("a teammate") })}
               </Text>
               {w.note ? <Text variant="footnote">“{w.note}”</Text> : null}
               {incoming && w.status === "requested" ? (
                 <HStack gap={space.sm}>
                   <View style={{ flex: 1 }}>
-                    <Button label="Take it" icon={Check} disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "respond", body: { response: "accept" } })} />
+                    <Button label={t("Take it")} icon={Check} disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "respond", body: { response: "accept" } })} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Button label="Can't" variant="destructive" icon={X} disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "respond", body: { response: "decline" } })} />
+                    <Button label={t("Can't")} variant="destructive" icon={X} disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "respond", body: { response: "decline" } })} />
                   </View>
                 </HStack>
               ) : null}
               {!incoming && (w.status === "requested" || w.status === "accepted") ? (
-                <Button label="Withdraw request" variant="plain" size="small" disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "withdraw" })} />
+                <Button label={t("Withdraw request")} variant="plain" size="small" disabled={act.isPending} onPress={() => act.mutate({ id: w.swapId, path: "withdraw" })} />
               ) : null}
             </VStack>
           </Card>

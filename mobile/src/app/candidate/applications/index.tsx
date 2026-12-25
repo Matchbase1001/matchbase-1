@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { CalendarClock, FileText, MessageCircleQuestionMark } from "lucide-react-native";
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { api, errorMessage } from "@/api/client";
+import { useMyOffers } from "@/api/offers";
 import { keys, useCandidateApplications } from "@/api/queries";
 import { Badge, Button, EmptyState, ErrorState, HStack, SkeletonList, Text, useRefresh, useToast } from "@/components/ui";
 import { formatDate, formatDateTime, pluralise } from "@/lib/format";
@@ -13,7 +14,8 @@ import { radius, space, useTheme } from "@/theme";
 export default function Applications() {
   const { colors } = useTheme();
   const query = useCandidateApplications();
-  const refresh = useRefresh(() => query.refetch());
+  const offers = useMyOffers();
+  const refresh = useRefresh(() => Promise.all([query.refetch(), offers.refetch()]));
   return (
     <FlatList
       contentInsetAdjustmentBehavior="automatic"
@@ -23,6 +25,11 @@ export default function Applications() {
       keyExtractor={(a) => a.id}
       refreshControl={<RefreshControl refreshing={refresh.refreshing} onRefresh={refresh.onRefresh} tintColor={colors.muted} />}
       renderItem={({ item }) => <ApplicationCard app={item} />}
+      ListHeaderComponent={
+        offers.data?.offers.some((o) => o.status === "issued" || o.contract?.status === "issued") ? (
+          <Button label="🎉 You have a job offer: view and sign" onPress={() => router.push("/offers")} />
+        ) : null
+      }
       ListEmptyComponent={
         query.isPending ? (
           <SkeletonList />

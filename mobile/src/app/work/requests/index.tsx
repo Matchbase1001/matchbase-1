@@ -7,6 +7,7 @@ import { useMyWork, type MyWork } from "@/api/teams";
 import { UnavailableList } from "@/components/work/shift-lists";
 import { Badge, Banner, Button, Card, Chip, ChipBar, ErrorState, HStack, Screen, SegmentedControl, Section, SkeletonList, Stepper, Text, TextField, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
+import { t } from "@/lib/i18n";
 
 type Tab = "leave" | "unavailable";
 const KINDS = [
@@ -34,8 +35,8 @@ export default function WorkRequests() {
           value={tab}
           onChange={setTab}
           segments={[
-            { value: "leave", label: "Time off" },
-            { value: "unavailable", label: "Can't work" },
+            { value: "leave", label: t("Time off") },
+            { value: "unavailable", label: t("Can't work") },
           ]}
         />
         {tab === "unavailable" ? (
@@ -72,7 +73,7 @@ function LeaveSection({ employment, showName }: { employment: MyWork["employment
       return api.post("/employee/leave", { employmentId: employment.employmentId, kind, startsAt: from.toISOString(), endsAt: to.toISOString(), note: note.trim() || undefined });
     },
     onSuccess: () => {
-      toast.success("Sent to your manager");
+      toast.success(t("Sent to your manager"));
       setStart(null);
       setNote("");
       refresh();
@@ -82,14 +83,14 @@ function LeaveSection({ employment, showName }: { employment: MyWork["employment
   const withdraw = useMutation({
     mutationFn: (id: string) => api.post(`/employee/leave/${encodeURIComponent(id)}/withdraw`, {}),
     onSuccess: () => {
-      toast.success("Request withdrawn");
+      toast.success(t("Request withdrawn"));
       refresh();
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
   return (
     <VStack gap={space.lg}>
-      <Section title={showName ? `${employment.orgName} · ask for time off` : "Ask for time off"} footer="Your manager approves it. You won't be rostered on approved days.">
+      <Section title={showName ? `${employment.orgName} · ask for time off` : t("Ask for time off")} footer={t("Your manager approves it. You won't be rostered on approved days.")}>
         <Card>
           <VStack gap={space.md}>
             <ChipBar>
@@ -97,21 +98,19 @@ function LeaveSection({ employment, showName }: { employment: MyWork["employment
                 <Chip key={k.value} label={k.label} selected={kind === k.value} onPress={() => setKind(k.value)} />
               ))}
             </ChipBar>
-            <Text variant="subhead" weight="600">
-              First day
-            </Text>
+            <Text variant="subhead" weight="600">{t("First day")}</Text>
             <ChipBar>
               {days.map((d) => (
                 <Chip key={d} label={dateLabel(d)} selected={start === d} onPress={() => setStart(d === start ? null : d)} />
               ))}
             </ChipBar>
-            <Stepper label="Days" value={count} onChange={setCount} min={1} max={30} step={1} />
-            <TextField label="Note (optional)" value={note} onChangeText={setNote} maxLength={500} placeholder="e.g. Family trip" />
-            <Button label="Send request" icon={Send} loading={ask.isPending} disabled={!start || ask.isPending} onPress={() => ask.mutate()} />
+            <Stepper label={t("Days")} value={count} onChange={setCount} min={1} max={30} step={1} />
+            <TextField label={t("Note (optional)")} value={note} onChangeText={setNote} maxLength={500} placeholder={t("e.g. Family trip")} />
+            <Button label={t("Send request")} icon={Send} loading={ask.isPending} disabled={!start || ask.isPending} onPress={() => ask.mutate()} />
           </VStack>
         </Card>
       </Section>
-      <Section title="Your requests">
+      <Section title={t("Your requests")}>
         {employment.leave.length ? (
           employment.leave.map((l) => {
             const st = LEAVE_STATUS[l.status] ?? { label: l.status, tone: "neutral" as const };
@@ -121,8 +120,8 @@ function LeaveSection({ employment, showName }: { employment: MyWork["employment
               <Card key={l.leaveId}>
                 <VStack gap={space.xs}>
                   <HStack gap={space.sm} style={{ justifyContent: "space-between", alignItems: "center" }}>
-                    <Text variant="headline">{KINDS.find((k) => k.value === l.kind)?.label ?? "Time off"}</Text>
-                    <Badge label={st.label} tone={st.tone} />
+                    <Text variant="headline">{t(KINDS.find((k) => k.value === l.kind)?.label ?? "Time off")}</Text>
+                    <Badge label={t(st.label)} tone={st.tone} />
                   </HStack>
                   <Text color="muted" variant="footnote">
                     {dateLabel(localDate(from))}
@@ -130,13 +129,13 @@ function LeaveSection({ employment, showName }: { employment: MyWork["employment
                     {l.note ? ` · ${l.note}` : ""}
                     {l.decisionReason ? ` · ${l.decisionReason}` : ""}
                   </Text>
-                  {l.status === "pending" ? <Button label="Withdraw" size="small" variant="plain" icon={Undo2} disabled={withdraw.isPending} onPress={() => withdraw.mutate(l.leaveId)} /> : null}
+                  {l.status === "pending" ? <Button label={t("Withdraw")} size="small" variant="plain" icon={Undo2} disabled={withdraw.isPending} onPress={() => withdraw.mutate(l.leaveId)} /> : null}
                 </VStack>
               </Card>
             );
           })
         ) : (
-          <Banner icon={Plane} body="No time off requested." />
+          <Banner icon={Plane} body={t("No time off requested.")} />
         )}
       </Section>
     </VStack>

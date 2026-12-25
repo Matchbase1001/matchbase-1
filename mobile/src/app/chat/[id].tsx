@@ -7,6 +7,7 @@ import { api, errorMessage } from "@/api/client";
 import { CHAT_KEY, useChatThread, whenLabel } from "@/api/chat";
 import { ErrorState, SkeletonList, Text, useToast } from "@/components/ui";
 import { space, useTheme } from "@/theme";
+import { t } from "@/lib/i18n";
 
 /** One chat room: messages oldest first, and a box to write. */
 export default function ChatThread() {
@@ -37,9 +38,7 @@ export default function ChatThread() {
         {thread.isPending ? <SkeletonList rows={5} /> : null}
         {thread.isError ? <ErrorState error={thread.error} onRetry={() => thread.refetch()} /> : null}
         {thread.data && !count ? (
-          <Text color="muted" style={{ textAlign: "center", marginTop: space.xl }}>
-            No messages yet. Say hello.
-          </Text>
+          <Text color="muted" style={{ textAlign: "center", marginTop: space.xl }}>{t("No messages yet. Say hello.")}</Text>
         ) : null}
         {thread.data?.messages.map((m) => (
           <View key={m.id} style={{ alignItems: m.mine ? "flex-end" : "flex-start" }}>
@@ -62,9 +61,7 @@ export default function ChatThread() {
               {m.pinned ? (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 2 }}>
                   <Pin size={12} color={colors.warningFg} />
-                  <Text variant="caption" style={{ color: colors.warningFg }}>
-                    Announcement
-                  </Text>
+                  <Text variant="caption" style={{ color: colors.warningFg }}>{t("Announcement")}</Text>
                 </View>
               ) : null}
               <Text style={{ color: m.mine && !m.announcement ? colors.primaryForeground : colors.foreground }}>{m.announcement ? m.body.replace(/^📣 /, "") : m.body}</Text>
@@ -84,7 +81,7 @@ export default function ChatThread() {
         <TextInput
           value={text}
           onChangeText={setText}
-          placeholder="Message"
+          placeholder={t("Message")}
           placeholderTextColor={colors.muted}
           multiline
           maxLength={4000}
