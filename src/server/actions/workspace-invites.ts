@@ -196,7 +196,17 @@ async function createWorkspaceEmployment(input: {
         employee.workplaceIds.includes(input.workplaceId) &&
         (employee.userId === input.userId || (input.candidateId && employee.candidateId === input.candidateId) || employee.email.toLowerCase() === input.email.toLowerCase()),
     );
-    if (existing) return existing;
+    if (existing) {
+      // A person added earlier (e.g. by CSV import) without a login: attach this login so their shifts show in the app.
+      if (!existing.userId) {
+        existing.userId = input.userId;
+        existing.candidateId ??= input.candidateId;
+        existing.updatedAt = now();
+        const { commit } = await import("@/server/demo/store");
+        commit();
+      }
+      return existing;
+    }
     const created: Employee = {
       id: newId("emp"),
       orgId: input.orgId,
@@ -233,7 +243,12 @@ async function createWorkspaceEmployment(input: {
       employee.workplaceIds.includes(input.workplaceId) &&
       (employee.userId === input.userId || (input.candidateId && employee.candidateId === input.candidateId) || employee.email.toLowerCase() === input.email.toLowerCase()),
   );
-  if (existing) return existing;
+  if (existing) {
+    if (!existing.userId) {
+      return repo.upsertEmployee({ ...existing, userId: input.userId, candidateId: existing.candidateId ?? input.candidateId, updatedAt: now() }, { expectedVersion: existing.version });
+    }
+    return existing;
+  }
   const created: Employee = {
     id: newId("emp"),
     orgId: input.orgId,
