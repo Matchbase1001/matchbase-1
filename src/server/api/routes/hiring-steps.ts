@@ -46,7 +46,7 @@ export const hiringStepRoutes = [
     if (!candidate) throw new ApiError(401, "unauthenticated", "Sign in required.");
     const rows = await loadCandidateApplicationRows(candidate);
     const out = [];
-    for (const a of rows.filter((x) => x.stage === "offer" || x.stage === "hired")) {
+    for (const a of rows) {
       const job = await getHiringRepo().getJobById(a.jobId);
       if (!job) continue;
       const o = await offerState(job.orgId, a.id);

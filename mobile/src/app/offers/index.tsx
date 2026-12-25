@@ -55,7 +55,7 @@ function OfferCard({ offer: o }: { offer: MyOffer }) {
         <VStack gap={space.sm}>
           <Text variant="headline">{o.roleTitle}</Text>
           <Text variant="footnote" color="muted">
-            {[o.workplaceLabel, `${t("Starts")} ${o.startDate}`, `${o.hoursPerWeek} ${t("h/week")}`, o.payRateCents ? `$${(o.payRateCents / 100).toFixed(2)}/hour` : null].filter(Boolean).join(" · ")}
+            {[o.workplaceLabel, `${t("Starts")} ${o.startDate}`, o.hoursPerWeek ? `${o.hoursPerWeek} ${t("h/week")}` : null, o.payRateCents ? `$${(o.payRateCents / 100).toFixed(2)}/hour` : null].filter(Boolean).join(" · ")}
           </Text>
           {o.status === "issued" ? (
             <HStack gap={space.sm}>
