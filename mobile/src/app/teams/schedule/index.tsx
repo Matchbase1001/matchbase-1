@@ -72,6 +72,9 @@ export default function TeamsSchedule() {
                   ? `${d.cost.missingRate.length} ${d.cost.missingRate.length === 1 ? "person has" : "people have"} no hourly rate (${d.cost.missingRate.map((m) => m.name).slice(0, 3).join(", ")}). Add it in People.`
                   : "Includes award penalty rates and 12% super. An estimate, not approved pay."}
               </Text>
+              {d.sales ? (
+                <Text variant="footnote">{`${d.sales.wagePercent != null ? `${d.sales.wagePercent}% of` : "Sales:"} about ${dollars(d.sales.forecastCents)} sales this week (Square)${d.sales.wagePercent != null && d.sales.wagePercent > 22 ? ". High: check quiet hours." : ""}`}</Text>
+              ) : null}
             </VStack>
           </Card>
         ) : null}

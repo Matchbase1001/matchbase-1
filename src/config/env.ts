@@ -50,6 +50,10 @@ const schema = z.object({
   /** Xero app (developer.xero.com) for sending timesheets to Xero Payroll AU. */
   XERO_CLIENT_ID: optionalString,
   XERO_CLIENT_SECRET: optionalString,
+  /** Square app (developer.squareup.com) for reading shop sales by hour. SQUARE_ENVIRONMENT=sandbox for testing. */
+  SQUARE_APP_ID: optionalString,
+  SQUARE_APP_SECRET: optionalString,
+  SQUARE_ENVIRONMENT: optionalString,
   /** Cloudflare Turnstile (optional "verify you're human" on the public apply form). */
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: optionalString,
   TURNSTILE_SECRET_KEY: optionalString,
@@ -126,6 +130,7 @@ export const integrations = {
   abr: Boolean(raw.ABR_GUID),
   google: Boolean(raw.GOOGLE_CLIENT_ID && raw.GOOGLE_CLIENT_SECRET),
   xero: Boolean(raw.XERO_CLIENT_ID && raw.XERO_CLIENT_SECRET),
+  square: Boolean(raw.SQUARE_APP_ID && raw.SQUARE_APP_SECRET),
   turnstile: Boolean(raw.NEXT_PUBLIC_TURNSTILE_SITE_KEY && raw.TURNSTILE_SECRET_KEY),
   apple: Boolean(raw.APPLE_CLIENT_ID && raw.APPLE_TEAM_ID && raw.APPLE_KEY_ID && raw.APPLE_PRIVATE_KEY),
   identity: raw.IDENTITY_PROVIDER === "persona" && Boolean(raw.PERSONA_API_KEY && raw.PERSONA_TEMPLATE_ID && raw.PERSONA_WEBHOOK_SECRET),

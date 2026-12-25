@@ -104,7 +104,7 @@ export function isTeamsManagePath(pathname: string, search = ""): boolean {
   if (pathname.startsWith("/employer/requests")) {
     return new URLSearchParams(search.replace(/^\?/, "")).get("tab") !== "hiring";
   }
-  return /^\/employer\/(teams|roster|employees|timesheets|time|payroll|search|workspaces)(\/|$)/.test(pathname);
+  return /^\/employer\/(teams|roster|employees|timesheets|time|payroll|search|workspaces|sales)(\/|$)/.test(pathname);
 }
 
 /** Personal Job Search (candidate) — independent of employer products. */

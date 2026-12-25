@@ -65,6 +65,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
   if (!ctx.can("marketplace:search")) hidden.push("talent-pool");
   if (!ctx.can("analytics:view")) hidden.push("analytics");
   if (!ctx.can("roster:view")) hidden.push("roster");
+  if (!ctx.can("payroll:view")) hidden.push("sales");
   if (
     !ctx.can("requests:submit") &&
     !ctx.can("requests:approve") &&

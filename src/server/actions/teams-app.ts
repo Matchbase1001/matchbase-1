@@ -202,9 +202,13 @@ export async function teamsSchedule(input: { workplaceId?: string; week?: string
           rules: rulesForIndustry(chosen.industry),
         })
       : null;
+    const salesView = cost ? await (await import("@/server/sales/view")).workplaceSalesWeek(ctx.org.id, chosen.id, monday, tz).catch(() => null) : null;
+    const { wagePercent } = await import("@/lib/sales/hourly");
     return {
       workspace: chosen,
       monday,
+      /** Square sales for the week (actual so far plus a typical week) and wages as a share; payroll viewers only. */
+      sales: salesView && cost ? { forecastCents: salesView.forecastCents, actualCents: salesView.actualCents, wagePercent: wagePercent(cost.totalCents, salesView.forecastCents) } : null,
       /** Estimated wages for the week as rostered (managers who can see payroll only). */
       cost: cost && { wagesCents: cost.wagesCents, superCents: cost.superCents, totalCents: cost.totalCents, byDay: cost.byDay, byShift: cost.byShift, missingRate: cost.missingRate },
       timezone: tz,

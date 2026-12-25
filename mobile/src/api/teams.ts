@@ -61,6 +61,7 @@ export interface TeamsSchedule {
   canEdit: boolean;
   canPublish: boolean;
   /** Estimated wages for the week as rostered; null when you can't see payroll. */
+  sales?: { forecastCents: number; actualCents: number; wagePercent: number | null } | null;
   cost?: { wagesCents: number; superCents: number; totalCents: number; byDay: Record<string, number>; byShift: Record<string, number>; missingRate: { employeeId: string; name: string }[] } | null;
 }
 

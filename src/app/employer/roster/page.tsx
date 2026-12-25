@@ -23,6 +23,7 @@ import { ScheduleShiftDrawer, type ScheduleDrawerShift } from "@/components/work
 import { ScheduleSecondaryActions } from "@/components/workforce/schedule-secondary-actions";
 import { AutoRosterPanel } from "@/components/workforce/auto-roster-panel";
 import { estimateLabourCost, rulesForIndustry } from "@/lib/workforce/labour-cost";
+import { wageBand, wagePercent } from "@/lib/sales/hourly";
 import { holidayDatesFor, holidayGroupForTimeZone } from "@/lib/payroll/au-holidays";
 import { activeEmployeesForWeek, buildScheduleWeekModel, shiftLocalDay } from "@/lib/workforce/schedule-week";
 import { addDaysToDate } from "@/lib/workforce/intervals";
@@ -149,6 +150,12 @@ export default async function RosterPage({
     holidays: new Set(holidayDatesFor(holidayGroupForTimeZone(costPlace?.timezone || tz))),
     rules: rulesForIndustry(costPlace?.industry),
   });
+
+  const salesView =
+    ctx.can("payroll:view") && costPlace
+      ? await (await import("@/server/sales/view")).workplaceSalesWeek(ctx.org.id, costPlace.id, weekMonday, costPlace.timezone || tz).catch(() => null)
+      : null;
+  const salesPct = salesView && awardCost.totalCents > 0 ? wagePercent(awardCost.totalCents, salesView.forecastCents) : null;
 
   const model = buildScheduleWeekModel({
     weekMonday,
@@ -377,6 +384,17 @@ export default async function RosterPage({
             }
             alert={awardCost.missingRate.length > 0}
           />
+          {salesView ? (
+            <MetricTile
+              href="/employer/sales"
+              label="Wages vs sales"
+              value={salesPct != null ? `${salesPct}%` : "–"}
+              sub={`Of about ${formatAud(salesView.forecastCents)} sales this week (Square${salesView.actualCents ? ", actual so far plus a typical week" : ", typical week"}). ${
+                wageBand(salesPct) === "high" ? "High: check quiet hours." : wageBand(salesPct) === "lean" ? "Lean: check busy hours are covered." : "In a healthy range for retail."
+              }`}
+              alert={wageBand(salesPct) === "high"}
+            />
+          ) : null}
         </MetricTileGrid>
       ) : null}
 

@@ -13,6 +13,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Clock,
+  TrendingUp,
   CreditCard,
   BadgeCheck,
   LayoutDashboard,
@@ -52,7 +53,8 @@ export type NavKey =
   | "timesheets"
   | "time"
   | "payroll"
-  | "teams-home";
+  | "teams-home"
+  | "sales";
 
 /**
  * Matchbase Hiring and Matchbase Teams are separate products with shared auth.
@@ -90,6 +92,7 @@ const ITEMS: Record<ProductId, NavItem[]> = {
     { key: "roster", label: "Schedule", icon: CalendarDays },
     { key: "timesheets", label: "Timesheets", icon: ClipboardCheck, href: "/employer/payroll/timesheets", activePrefixes: ["/employer/payroll/timesheets", "/employer/timesheets"] },
     { key: "time", label: "Time & attendance", icon: Clock, href: "/employer/time", activePrefixes: ["/employer/time"] },
+    { key: "sales", label: "Sales & staffing", icon: TrendingUp, href: "/employer/sales" },
     { key: "payroll", label: "Payroll", icon: CreditCard, activePrefixes: ["/employer/payroll"], inactivePrefixes: ["/employer/payroll/timesheets"] },
     { key: "messages", label: "Messages", icon: MessagesSquare, href: "/employer/messages/team", badgeKey: "teamMessages" },
     { key: "requests", label: "Requests", icon: ClipboardList, href: "/employer/requests?tab=workplace" },

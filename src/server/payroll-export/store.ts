@@ -162,7 +162,7 @@ export function decryptTokens(s: string): OAuthTokens {
   return JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8")) as OAuthTokens;
 }
 
-export async function saveTokens(orgId: string, provider: ExportProvider, t: OAuthTokens | null): Promise<void> {
+export async function saveTokens(orgId: string, provider: ExportProvider | "square", t: OAuthTokens | null): Promise<void> {
   if (!live()) {
     const list = demo().secrets;
     const i = list.findIndex((x) => x.orgId === orgId && x.provider === provider);
@@ -183,7 +183,7 @@ export async function saveTokens(orgId: string, provider: ExportProvider, t: OAu
   if (error) fail("save the connection", error);
 }
 
-export async function loadTokens(orgId: string, provider: ExportProvider): Promise<OAuthTokens | null> {
+export async function loadTokens(orgId: string, provider: ExportProvider | "square"): Promise<OAuthTokens | null> {
   if (!live()) {
     const s = demo().secrets.find((x) => x.orgId === orgId && x.provider === provider);
     return s ? decryptTokens(s.encrypted) : null;

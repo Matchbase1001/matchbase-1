@@ -7,6 +7,7 @@ import { perfLog, perfStart } from "@/server/perf-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 function extractSecret(req: Request): string | null {
   const auth = req.headers.get("authorization");
@@ -55,5 +56,16 @@ export async function POST(req: Request) {
  * The same secret check applies, so an unauthenticated GET still gets 401.
  */
 export async function GET(req: Request) {
-  return POST(req);
+  const res = await POST(req);
+  // The daily cron also refreshes Square sales (Vercel's plan limits how many cron jobs a project has).
+  if (res.status === 200) {
+    try {
+      const { connectedSalesOrgs } = await import("@/server/sales/store");
+      const { syncSquareSales } = await import("@/server/sales/sync");
+      for (const orgId of await connectedSalesOrgs()) await syncSquareSales(orgId, 3).catch((err) => console.error("[sales-sync]", orgId, err));
+    } catch (err) {
+      console.error("[sales-sync] Failed", err);
+    }
+  }
+  return res;
 }
