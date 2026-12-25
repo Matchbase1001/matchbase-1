@@ -155,7 +155,7 @@ export default async function RosterPage({
     ctx.can("payroll:view") && costPlace
       ? await (await import("@/server/sales/view")).workplaceSalesWeek(ctx.org.id, costPlace.id, weekMonday, costPlace.timezone || tz).catch(() => null)
       : null;
-  const salesPct = salesView && awardCost.totalCents > 0 ? wagePercent(awardCost.totalCents, salesView.forecastCents) : null;
+  const salesPct = salesView && awardCost.wagesCents > 0 && awardCost.missingRate.length === 0 ? wagePercent(awardCost.totalCents, salesView.forecastCents) : null;
 
   const model = buildScheduleWeekModel({
     weekMonday,
@@ -389,8 +389,14 @@ export default async function RosterPage({
               href="/employer/sales"
               label="Wages vs sales"
               value={salesPct != null ? `${salesPct}%` : "–"}
-              sub={`Of about ${formatAud(salesView.forecastCents)} sales this week (Square${salesView.actualCents ? ", actual so far plus a typical week" : ", typical week"}). ${
-                wageBand(salesPct) === "high" ? "High: check quiet hours." : wageBand(salesPct) === "lean" ? "Lean: check busy hours are covered." : "In a healthy range for retail."
+              sub={`About ${formatAud(salesView.forecastCents)} sales this week (Square${salesView.actualCents ? ", actual so far plus a typical week" : ", typical week"}). ${
+                salesPct == null
+                  ? "Add hourly rates to the rostered people to compare wages with sales."
+                  : wageBand(salesPct) === "high"
+                    ? "High: check quiet hours."
+                    : wageBand(salesPct) === "lean"
+                      ? "Lean: check busy hours are covered."
+                      : "In a healthy range for retail."
               }`}
               alert={wageBand(salesPct) === "high"}
             />

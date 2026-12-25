@@ -41,6 +41,7 @@ export function SampleButton() {
       onClick={() =>
         start(async () => {
           await loadSampleSales();
+          router.replace("/employer/sales");
           router.refresh();
         })
       }
@@ -62,6 +63,7 @@ export function DisconnectButton() {
         if (!confirm("Disconnect Square? Matchbase stops reading sales and deletes the sales it stored. Your Square account isn't changed.")) return;
         start(async () => {
           await disconnectSales();
+          router.replace("/employer/sales");
           router.refresh();
         });
       }}
