@@ -56,6 +56,7 @@ export async function addInterviewDay(input: { jobId: string; date: string; star
     const { ctx, job } = await jobFor(input.jobId);
     const err = validateDay(input);
     if (err) throw new UserFacingError(err);
+    if (!["video", "phone", "onsite"].includes(input.format)) throw new UserFacingError("Choose in person, video or phone.");
     const day: InterviewDay = {
       id: newId("ivd"),
       orgId: ctx.org.id,

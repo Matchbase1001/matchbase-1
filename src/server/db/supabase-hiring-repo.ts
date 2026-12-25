@@ -241,6 +241,23 @@ async function hydrateTalentPool(sb: SupabaseClient, row: Record<string, unknown
  */
 export function createSupabaseHiringRepo(opts: { useServiceRole?: boolean } = {}): HiringRepo {
   const client = opts.useServiceRole ? async (): Promise<SupabaseClient> => serviceClient() : userScopedClient;
+  /**
+   * Saving an existing hiring record with "insert or update" needs permissions the database only
+   * gives the server (employers may change just a few columns directly). If this person can see the
+   * record, or the application/interview it belongs to, under the database rules, the server saves it;
+   * otherwise their own access is used and the database decides.
+   */
+  async function writeClientFor(table: string, id: string, parent?: { table: string; id: string }): Promise<SupabaseClient> {
+    if (opts.useServiceRole) return serviceClient();
+    const u = await client();
+    const { data } = await u.from(table).select("id").eq("id", id).maybeSingle();
+    if (data) return serviceClient();
+    if (parent?.id) {
+      const { data: p } = await u.from(parent.table).select("id").eq("id", parent.id).maybeSingle();
+      if (p) return serviceClient();
+    }
+    return u;
+  }
   return {
     async getJob(orgId, jobId) {
       const sb = await client();
@@ -328,7 +345,7 @@ export function createSupabaseHiringRepo(opts: { useServiceRole?: boolean } = {}
       return (apps ?? []).length > 0;
     },
     async upsertCandidate(candidate) {
-      const sb = await client();
+      const sb = await writeClientFor("candidates", candidate.id);
       const { data, error } = await sb.from("candidates").upsert(candidateToRow(candidate), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert candidate");
       return mapCandidateRow(data as Record<string, unknown>);
@@ -389,7 +406,16 @@ export function createSupabaseHiringRepo(opts: { useServiceRole?: boolean } = {}
       return { application: await hydrateApplication(sb, data as Record<string, unknown>), created: true };
     },
     async upsertApplication(application) {
-      const sb = await client();
+      // Employers may only change a few application columns directly (stage and similar), and an
+      // upsert also needs insert rights, so saving the whole application was always refused.
+      // Check, under the database rules, that this person can see it; then the server saves it.
+      if (!opts.useServiceRole) {
+        const userSb = await client();
+        const { data: visible, error: visErr } = await userSb.from("applications").select("id").eq("id", application.id).maybeSingle();
+        if (visErr) throwFromPostgrest(visErr, "check application access");
+        if (!visible) throw new StorageError("Application not found.", "forbidden");
+      }
+      const sb = serviceClient();
       const { data, error } = await sb.from("applications").upsert(applicationCoreToRow(application), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert application");
       await syncApplicationChildren(sb, application);
@@ -450,7 +476,7 @@ export function createSupabaseHiringRepo(opts: { useServiceRole?: boolean } = {}
       return { request: mapClarificationRow(data as Record<string, unknown>), created: true };
     },
     async upsertClarification(request) {
-      const sb = await client();
+      const sb = await writeClientFor("clarification_requests", request.id, { table: "applications", id: request.applicationId });
       const { data, error } = await sb.from("clarification_requests").upsert(clarificationToRow(request), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert clarification");
       return mapClarificationRow(data as Record<string, unknown>);
@@ -488,7 +514,7 @@ export function createSupabaseHiringRepo(opts: { useServiceRole?: boolean } = {}
       return hydrateInterview(sb, data as Record<string, unknown>);
     },
     async upsertInterview(interview) {
-      const sb = await client();
+      const sb = await writeClientFor("interviews", interview.id, { table: "applications", id: interview.applicationId });
       const { data, error } = await sb.from("interviews").upsert(interviewToRow(interview), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert interview");
       const { data: existingFb, error: listFbErr } = await sb.from("interview_feedback").select("id").eq("interview_id", interview.id);
@@ -516,7 +542,7 @@ export function createSupabaseHiringRepo(opts: { useServiceRole?: boolean } = {}
       return hydrateInterview(sb, data as Record<string, unknown>);
     },
     async appendInterviewFeedback(interviewId, feedback) {
-      const sb = await client();
+      const sb = await writeClientFor("interviews", interviewId);
       const { error } = await sb.from("interview_feedback").upsert(
         {
           id: feedback.id,
@@ -610,7 +636,7 @@ export function createSupabaseHiringRepo(opts: { useServiceRole?: boolean } = {}
       return { invitation: mapInvitationRow(data as Record<string, unknown>), created: true };
     },
     async upsertInvitation(invitation) {
-      const sb = await client();
+      const sb = await writeClientFor("candidate_invitations", invitation.id);
       const { data, error } = await sb.from("candidate_invitations").upsert(invitationToRow(invitation), { onConflict: "id" }).select("*").single();
       if (error) throwFromPostgrest(error, "upsert invitation");
       return mapInvitationRow(data as Record<string, unknown>);

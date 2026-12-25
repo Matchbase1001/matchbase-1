@@ -16,6 +16,7 @@ import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { listNotificationsForUser, loadOrgWorkforce, type OrgWorkforceBundle } from "@/server/queries/workplace";
 import { loadManageWorkspace } from "@/server/queries/manage-workspace";
+import { teamsOverview } from "@/server/actions/teams-app";
 import { filterEmployeesForWorkspace } from "@/lib/workforce/manage-workspace";
 import { WorkspaceCreateWizard } from "@/components/workforce/workspace-create-wizard";
 
@@ -93,6 +94,9 @@ export default async function TeamsHomePage() {
   const updates = (await workplaceUpdates(ctx.user.id, ctx.org.id, mode)).slice(0, 3);
 
   const actions = actionItems({ missingAvailability, openRequests, starters, awaitingPay });
+  // Who's 10+ minutes into today's shift without clocking in (also sends the late alerts, at most every 5 minutes).
+  const overview = manage.workplace ? await teamsOverview({ workplaceId: manage.workplace.id }) : null;
+  const late = overview?.ok ? ((overview.data as { late?: { employeeId: string; name: string; mobile: string | null; startsAt: string; minutesLate: number }[] }).late ?? []) : [];
 
   return (
     <>
@@ -101,6 +105,33 @@ export default async function TeamsHomePage() {
         title="Team overview"
         description={`${ctx.org.name}. Shifts, requests, new starters and time that need a decision. Hiring stays in Hire people.`}
       />
+
+      {late.length ? (
+        <SurfaceSection className="mb-6 border-warning-fg/40">
+          <h2 className="text-base font-semibold">Not clocked in · {late.length}</h2>
+          <p className="mb-3 text-[13px] text-muted-foreground">Rostered now, 10+ minutes in, and no clock-in yet. They&apos;ve been sent a reminder.</p>
+          <ul className="divide-y divide-border">
+            {late.map((l) => (
+              <li key={`${l.employeeId}-${l.startsAt}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span>
+                  <span className="font-medium">{l.name}</span>
+                  <span className="text-muted-foreground"> · {l.minutesLate} min since their {new Date(l.startsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz })} start</span>
+                </span>
+                <span className="flex gap-3">
+                  {l.mobile ? (
+                    <a href={`tel:${l.mobile.replace(/\s+/g, "")}`} className="font-medium text-primary hover:underline">
+                      Call {l.mobile}
+                    </a>
+                  ) : null}
+                  <Link href={employerTeamHref({ employeeId: l.employeeId })} className="font-medium text-primary hover:underline">
+                    Open
+                  </Link>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </SurfaceSection>
+      ) : null}
 
       <MetricTileGrid>
         {canPeople ? (

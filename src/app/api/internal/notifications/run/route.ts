@@ -57,8 +57,15 @@ export async function POST(req: Request) {
  */
 export async function GET(req: Request) {
   const res = await POST(req);
-  // The daily cron also refreshes Square sales (Vercel's plan limits how many cron jobs a project has).
+  // The daily cron (about 7am Melbourne) also sends "You're working today" reminders and
+  // refreshes Square sales (Vercel's plan limits how many cron jobs a project has).
   if (res.status === 200) {
+    try {
+      const { sendMorningShiftReminders } = await import("@/server/services/shift-alerts");
+      await sendMorningShiftReminders();
+    } catch (err) {
+      console.error("[shift-reminders] Failed", err);
+    }
     try {
       const { connectedSalesOrgs } = await import("@/server/sales/store");
       const { syncSquareSales } = await import("@/server/sales/sync");

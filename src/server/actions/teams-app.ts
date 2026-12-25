@@ -23,6 +23,7 @@ import { getWorkforceRepo } from "@/server/db";
 import { withLivePayrollSession } from "@/server/payroll/live-workspace";
 import { wf } from "@/server/services/workforce";
 import { run as runAction, UserFacingError, type ActionResult } from "./result";
+import { after } from "next/server";
 
 async function run<T>(fn: () => Promise<T> | T): Promise<ActionResult<T>> {
   return runAction(() => withLivePayrollSession(fn));
@@ -146,6 +147,14 @@ export async function teamsOverview(input: { workplaceId?: string }) {
     const pending = approvalsFor(state, ctx.org.id, chosen.id, employees);
     const expiring = expiringCredentials(team, today);
     await remindExpiring(ctx.org.id, expiring, ctx.user.id);
+    lateCheckLater(ctx.org.id);
+    // Rostered now, 10+ minutes in, and not clocked in.
+    const nowMs = Date.now();
+    const late = todays.flatMap((s) =>
+      (byShift.get(s.id) ?? [])
+        .filter((a) => (a.status === "accepted" || a.status === "confirmed") && nowMs >= new Date(a.startsAt).getTime() + 10 * 60_000 && nowMs < new Date(a.endsAt).getTime() && (clock.get(a.employeeId) ?? "not_started") === "not_started")
+        .map((a) => ({ employeeId: a.employeeId, name: employees.get(a.employeeId)?.fullName ?? "Team member", mobile: employees.get(a.employeeId)?.mobile ?? null, startsAt: a.startsAt, endsAt: a.endsAt, minutesLate: Math.floor((nowMs - new Date(a.startsAt).getTime()) / 60_000) })),
+    );
     return {
       workspaces: list,
       workspace: chosen,
@@ -162,6 +171,8 @@ export async function teamsOverview(input: { workplaceId?: string }) {
       },
       people: { active: team.filter((e) => e.status === "active").length, onboarding: team.filter((e) => e.status === "onboarding").length },
       approvals: { shifts: pending.shifts.length, leave: pending.leave.length, timesheets: pending.timesheets.length },
+      /** People 10+ minutes into today's shift without a clock-in. */
+      late,
       /** Certificates and licences expired or expiring within 30 days. */
       credentials: expiring.map((c) => ({ employeeId: c.employeeId, name: c.name, credential: c.credential, expiresOn: c.expiresOn, daysLeft: c.daysLeft, expired: c.expired, text: expiryText(c) })),
       ...perms,
@@ -431,6 +442,19 @@ export async function swapOptions(input: { assignmentId: string }) {
   });
 }
 
+/** Late check for a business after the response is sent (throttled inside). */
+function lateCheckLater(orgId: string) {
+  const job = async () => {
+    const { checkLateArrivals } = await import("@/server/services/shift-alerts");
+    await checkLateArrivals(orgId).catch((err) => console.error("[late-check]", err));
+  };
+  try {
+    after(job);
+  } catch {
+    void job();
+  }
+}
+
 /* ───────────── Staff ───────────── */
 
 /** For staff: their workplaces, time off requests and recent timesheets. */
@@ -442,6 +466,7 @@ export async function myWorkSummary() {
     const mine = (state.employees ?? []).filter(
       (e) => (e.userId === session.user.id || (session.user.candidateId && e.candidateId === session.user.candidateId)) && e.status !== "ended" && e.status !== "inactive",
     );
+    for (const orgId of new Set(mine.map((e) => e.orgId))) lateCheckLater(orgId);
     const cutoff = Date.now() - 8 * 7 * 86_400_000;
     return {
       employments: mine.map((e) => {

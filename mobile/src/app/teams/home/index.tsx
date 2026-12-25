@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { useChats } from "@/api/chat";
 import { AlertTriangle, Building2, CalendarDays, CheckCheck, Users, ShieldAlert, MessageCircle, CheckSquare } from "lucide-react-native";
-import { View } from "react-native";
+import { Linking, View } from "react-native";
 import { CLOCK_LABEL, dayIn, timeIn, useTeamsOverview, type TeamsShift } from "@/api/teams";
 import { WorkspaceBar } from "@/components/teams/workspace-bar";
 import { Badge, Banner, Button, Card, ErrorState, HStack, ListRow, Screen, Section, SkeletonList, Text, VStack } from "@/components/ui";
@@ -31,6 +31,19 @@ export default function TeamsHome() {
           <>
             <WorkspaceBar workspaces={d.workspaces} current={d.workspace.id} />
             <Text variant="title2">{d.workspace.label}</Text>
+            {d.late?.length ? (
+              <Section title={`Not clocked in · ${d.late.length}`}>
+                {d.late.map((l) => (
+                  <ListRow
+                    key={`${l.employeeId}-${l.startsAt}`}
+                    title={l.name}
+                    subtitle={`${l.minutesLate} min since their ${new Date(l.startsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: d.workspace!.timezone })} start`}
+                    onPress={l.mobile ? () => void Linking.openURL(`tel:${l.mobile!.replace(/\s+/g, "")}`) : () => router.push(`/teams/people/${l.employeeId}`)}
+                    accessibilityHint={l.mobile ? "Calls them" : "Opens their profile"}
+                  />
+                ))}
+              </Section>
+            ) : null}
             <Section title={`Today · ${d.todayShifts?.length ?? 0} shift${d.todayShifts?.length === 1 ? "" : "s"}`}>
               {d.todayShifts?.length ? (
                 d.todayShifts.map((s) => <TodayShift key={s.shiftId} shift={s} tz={d.workspace!.timezone} />)

@@ -45,6 +45,8 @@ export interface TeamsOverview {
   week?: { monday: string; shifts: number; drafts: number; openShifts: number };
   people?: { active: number; onboarding: number };
   approvals?: { shifts: number; leave: number; timesheets: number };
+  /** People 10+ minutes into today's shift without a clock-in. */
+  late?: { employeeId: string; name: string; mobile: string | null; startsAt: string; endsAt: string; minutesLate: number }[];
   credentials?: { employeeId: string; name: string; credential: string; expiresOn: string; daysLeft: number; expired: boolean; text: string }[];
   canEdit: boolean;
   canPublish: boolean;
