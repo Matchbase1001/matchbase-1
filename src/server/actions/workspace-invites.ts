@@ -235,7 +235,10 @@ async function createWorkspaceEmployment(input: {
     return created;
   }
 
-  const repo = getWorkforceRepo();
+  // The person joining isn't a member of this organisation yet, so their own database access can't
+  // read or add its team. The invite token and the Accept step were checked before this point.
+  const { createSupabaseWorkforceRepo } = await import("@/server/db/supabase-workforce-repo");
+  const repo = createSupabaseWorkforceRepo({ useServiceRole: true });
   const employees = await repo.listEmployees(input.orgId);
   const existing = employees.find(
     (employee) =>

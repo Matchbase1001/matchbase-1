@@ -31,6 +31,16 @@ export function WorkspaceInvitePublic({
   const [pending, start] = useTransition();
   const [confirmDecline, setConfirmDecline] = useState(false);
   const next = `/teams/join/${token}`;
+  const header = (
+    <div>
+      <p className="text-sm text-muted-foreground">{companyName}</p>
+      <h1 className="text-2xl font-semibold text-navy">Join {workspaceName}</h1>
+      <p className="mt-2 text-sm">
+        You are invited as <strong>{roleTitle}</strong>.
+      </p>
+      {message ? <p className="mt-2 text-sm text-muted-foreground">&ldquo;{message}&rdquo;</p> : null}
+    </div>
+  );
 
   if (status === "declined") {
     return <p className="text-sm text-muted-foreground">You declined this invitation. Nothing was added to your account.</p>;
@@ -53,7 +63,8 @@ export function WorkspaceInvitePublic({
   if (alreadyAccepted) {
     if (!signedIn) {
       return (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          {header}
           <p className="text-sm">Create your Matchbase account, or sign in, then join {workspaceName}.</p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => router.push(`/signup?next=${encodeURIComponent(next)}`)}>Create account</Button>
@@ -65,23 +76,30 @@ export function WorkspaceInvitePublic({
       );
     }
     return (
-      <Button
-        disabled={pending}
-        onClick={() =>
-          start(async () => {
-            const res = await joinWorkspaceInvite(token);
-            if (!res.ok) {
-              toast.error(res.error);
-              return;
-            }
-            toast.success(`Welcome to ${workspaceName}.`);
-            router.push(`/candidate/employee?employment=${encodeURIComponent(res.data!.employmentId)}`);
-            router.refresh();
-          })
-        }
-      >
-        {pending ? "Joining…" : "Join"}
-      </Button>
+      <div className="space-y-4">
+        {header}
+        <p className="text-sm text-muted-foreground">
+          Joining adds you to {companyName}&apos;s team at {workspaceName}. You&apos;ll see your shifts, clock in and out, and chat with the team in Matchbase. Your employer sees your name and contact
+          details.
+        </p>
+        <Button
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const res = await joinWorkspaceInvite(token);
+              if (!res.ok) {
+                toast.error(res.error);
+                return;
+              }
+              toast.success(`Welcome to ${workspaceName}.`);
+              router.push(`/candidate/employee?employment=${encodeURIComponent(res.data!.employmentId)}`);
+              router.refresh();
+            })
+          }
+        >
+          {pending ? "Joining…" : `Join ${workspaceName}`}
+        </Button>
+      </div>
     );
   }
 
@@ -116,14 +134,7 @@ export function WorkspaceInvitePublic({
 
   return (
     <div className="space-y-4">
-      <div>
-        <p className="text-sm text-muted-foreground">{companyName}</p>
-        <h1 className="text-2xl font-semibold text-navy">Join {workspaceName}</h1>
-        <p className="mt-2 text-sm">
-          You are invited as <strong>{roleTitle}</strong>.
-        </p>
-        {message ? <p className="mt-2 text-sm text-muted-foreground">&ldquo;{message}&rdquo;</p> : null}
-      </div>
+      {header}
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={pending}
