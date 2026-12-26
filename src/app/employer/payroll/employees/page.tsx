@@ -56,7 +56,7 @@ export default async function PayrollEmployeesPage({
   const { payrollEmployeesForScope } = await import("@/lib/workforce/manage-workspace");
   const manage = await loadManageWorkspace(ctx.org);
   const scoped = payrollEmployeesForScope(
-    (state.employees ?? []).filter((e) => e.orgId === ctx.org.id),
+    (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status !== "onboarding" && e.status !== "pending"),
     manage.payrollScope,
     manage.workplace?.id,
   );

@@ -45,7 +45,7 @@ export default async function PayrollOverviewPage() {
   try {
   const ctx = await requireEmployer("payroll:view");
   const [workforce, payroll] = await Promise.all([loadOrgWorkforce(ctx.org.id), payrollWorkspace(ctx.org, ctx.user)]);
-  const employees = workforce.employees;
+  const employees = workforce.employees.filter((e) => e.status !== "onboarding" && e.status !== "pending");
   const current = employees.filter((e) => employeePayrollTab(e) === "current").length;
   const onboarding = employees.filter((e) => employeePayrollTab(e) === "onboarding").length;
   const timesheets = workforce.timesheets;

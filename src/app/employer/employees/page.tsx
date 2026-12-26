@@ -6,7 +6,6 @@ import { MetricTile, MetricTileGrid, SurfaceSection } from "@/components/shell/a
 import { MyTeamTable } from "@/components/workforce/my-team-table";
 import { EmployeeCsvImportButton } from "@/components/workforce/employee-csv-import";
 import { employeeInTeamTab } from "@/lib/workforce/team-list";
-import { isFormerEmployment } from "@/lib/workforce/employment-lifecycle";
 import { employerTeamHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { requireEmployer } from "@/server/auth/session";
 import { redirect } from "next/navigation";
@@ -50,7 +49,7 @@ export default async function EmployeesPage() {
   const photoByEmployeeId = await photoSrcByEmployee(employees);
   const tz = ctx.org.settings?.timezone || "Australia/Sydney";
   const weekStart = weekMondayParam(new Date().toISOString(), tz);
-  const joinedThisWeek = employees.filter((employee) => !isFormerEmployment(employee.status) && employee.createdAt.slice(0, 10) >= weekStart).length;
+  const joinedThisWeek = employees.filter((employee) => employee.status === "active" && employee.createdAt.slice(0, 10) >= weekStart).length;
 
   return (
     <>
@@ -77,7 +76,7 @@ export default async function EmployeesPage() {
             icon={Users}
             iconClassName="bg-primary-soft text-primary"
             label="Total team members"
-            value={employees.length}
+            value={counts.active}
             sub={joinedThisWeek ? <span className="font-medium text-positive-fg">+{joinedThisWeek} this week</span> : undefined}
             className="overflow-hidden bg-[radial-gradient(120%_90%_at_100%_130%,color-mix(in_oklab,var(--primary)_26%,transparent),transparent_58%)]"
           />

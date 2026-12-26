@@ -143,7 +143,7 @@ export const loadTeamAuthSnapshot = requestCache(async (orgId?: string): Promise
     if (me) {
       const svc = serviceClient();
       const [emp, mem] = await Promise.all([
-        svc.from("employees").select("id").eq("org_id", orgId).eq("user_id", me).in("status", ["active", "onboarding"]).limit(1),
+        svc.from("employees").select("id").eq("org_id", orgId).eq("user_id", me).eq("status", "active").limit(1),
         svc.from("org_members").select("user_id").eq("org_id", orgId).eq("user_id", me).limit(1),
       ]);
       if ((emp.data ?? []).length || (mem.data ?? []).length) {

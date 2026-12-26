@@ -89,7 +89,7 @@ export function TeamMemberShell({
           <TeamMemberProfileForm
             employee={employee}
             workplaces={workplaces}
-            canMessage={!!employee.userId && employee.status !== "ended" && employee.status !== "inactive"}
+            canMessage={!!employee.userId && employee.status === "active"}
           />
         </aside>
 

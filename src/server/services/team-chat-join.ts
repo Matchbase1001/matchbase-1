@@ -17,7 +17,7 @@ export async function joinWorkplaceRoomIfEligible(conversationId: string, userId
   const s = await loadTeamAuthSnapshot(room.orgId);
   const belongs =
     s.members.some((m) => m.orgId === room.orgId && m.userId === userId) ||
-    s.employees.some((e) => e.orgId === room.orgId && e.userId === userId && (e.status === "active" || e.status === "onboarding") && e.workplaceIds.includes(room.workplaceId!));
+    s.employees.some((e) => e.orgId === room.orgId && e.userId === userId && e.status === "active" && e.workplaceIds.includes(room.workplaceId!));
   if (!belongs) return false;
   await svc.updateTeamConversationMeta(room.id, { memberUserIds: [...room.memberUserIds, userId], updatedAt: new Date().toISOString() });
   return true;

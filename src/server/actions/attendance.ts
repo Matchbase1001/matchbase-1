@@ -87,7 +87,7 @@ function assignmentIdOf(e: AttendanceEvent): string | undefined {
 }
 
 function isLiveEmployment(employee: Employee): boolean {
-  return employee.status !== "ended" && employee.status !== "inactive";
+  return employee.status === "active";
 }
 
 /**
@@ -490,7 +490,7 @@ export async function requestAttendanceCorrection(input: z.infer<typeof correcti
 
     const targetId = v.employmentId ?? v.employeeId;
     const mine = await listEmploymentsForUser(session.user.id);
-    const owned = targetId ? mine.find((e) => e.id === targetId && e.userId === session.user.id) : mine.find((e) => e.userId === session.user.id && e.status !== "ended");
+    const owned = targetId ? mine.find((e) => e.id === targetId && e.userId === session.user.id) : mine.find((e) => e.userId === session.user.id && e.status === "active");
 
     let asManager = false;
     let orgId: string | undefined;

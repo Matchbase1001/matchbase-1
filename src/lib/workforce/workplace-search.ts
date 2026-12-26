@@ -90,7 +90,7 @@ export function searchWorkplaceRecords(input: {
         .map((employee) => ({
           id: employee.id,
           title: employee.fullName,
-          detail: employee.roleTitle,
+          detail: employee.status === "onboarding" || employee.status === "pending" ? `${employee.roleTitle} · Onboarding` : employee.roleTitle,
           href: `/employer/employees/${employee.id}`,
         }))
     : [];
@@ -109,7 +109,7 @@ export function searchWorkplaceRecords(input: {
     : [];
   const personAllowed = (employeeId: string) => {
     const employee = employees.find((item) => item.id === employeeId);
-    return Boolean(employee && employeeInScope(employee, input.access.locations, input.workplaces));
+    return Boolean(employee && employee.status === "active" && employeeInScope(employee, input.access.locations, input.workplaces));
   };
   const requests = input.access.canViewRequests
     ? [

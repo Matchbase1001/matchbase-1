@@ -683,7 +683,11 @@ export default async function CandidateEmployeePage({
 
       {view === "time" && employee ? (
         <div className="space-y-3">
-          {employmentLive ? (
+          {gettingStarted ? (
+            <SurfaceSection title="Clock & breaks" description="Clocking opens after your employer makes you active.">
+              <p className="text-sm text-muted-foreground">Finish onboarding first. Your employer will make you active when you are ready for shifts.</p>
+            </SurfaceSection>
+          ) : employee.status === "active" ? (
             <SurfaceSection title="Clock & breaks" description="Worked time is evidence from punches; pay still needs approval.">
               <AttendanceClockPanel
                 userId={user.id}
@@ -840,7 +844,7 @@ export default async function CandidateEmployeePage({
         <Card className="mb-4">
           <CardHeader>
             <CardTitle>Schedule</CardTitle>
-            {employmentLive ? (
+            {employee.status === "active" ? (
               <Link href={`/candidate/employee?${empQuery}view=pickup`} className="text-sm font-medium text-primary hover:underline">
                 Pick up shifts →
               </Link>
@@ -851,7 +855,9 @@ export default async function CandidateEmployeePage({
               Rostered shifts your employer has assigned or proposed — different from your general availability.
               {employmentEnded
                 ? " This employment has ended; responding to new proposals is closed."
-                : " Cancelled or changed shifts are marked. Swap/cover requests are approved on Schedule, never in chat."}
+                : gettingStarted
+                  ? " Your schedule opens after your employer makes you active."
+                  : " Cancelled or changed shifts are marked. Swap/cover requests are approved on Schedule, never in chat."}
             </p>
             {shiftSwapRequests.length ? (
               <ul className="mb-3 space-y-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
@@ -928,7 +934,7 @@ export default async function CandidateEmployeePage({
         </Card>
       ) : null}
 
-      {view === "pickup" && employee ? (
+      {view === "pickup" && employee && employee.status === "active" ? (
         <Card className="mb-4">
           <CardHeader>
             <CardTitle>Pick up shifts</CardTitle>
@@ -941,6 +947,9 @@ export default async function CandidateEmployeePage({
             <PickupShiftsList items={(pickup?.shifts ?? []).filter((x) => x.employmentId === employee.id)} approvalHours={pickup?.approvalHours ?? 38} />
           </CardContent>
         </Card>
+      ) : null}
+      {view === "pickup" && employee && gettingStarted ? (
+        <EmptyState title="Pick up shifts" description="Open shifts become available after your employer makes you active." />
       ) : null}
 
       {view === "pay" && employee ? (

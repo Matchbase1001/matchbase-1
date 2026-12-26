@@ -381,7 +381,7 @@ export async function requestShiftSwap(input: {
       }
     }
     if (!assignment || !employee) throw new UserFacingError("This assignment is not yours.");
-    if (employee.status !== "active" && employee.status !== "onboarding" && employee.status !== "pending") {
+    if (employee.status !== "active") {
       throw new UserFacingError("Employment is not active for swap requests.");
     }
     // The assignment is theirs (checked above). Choosing a teammate needs to see the team, which staff can't read with their own access.

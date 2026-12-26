@@ -168,10 +168,11 @@ export default async function RosterPage({
   const roles = [...new Set(rows.map((r) => r.shift.roleTitle))].sort((a, b) => a.localeCompare(b));
 
   const pendingLeave = (state.employees ?? [])
-    .filter((e) => e.orgId === ctx.org.id)
+    .filter((e) => e.orgId === ctx.org.id && e.status === "active")
     .flatMap((e) => (e.leave ?? []).filter((l) => l.status === "pending").map((l) => ({ employee: e, leave: l })));
 
-  const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending");
+  const activeEmployeeIds = new Set((state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status === "active").map((e) => e.id));
+  const pendingExtra = (state.extraHoursRequests ?? []).filter((r) => r.orgId === ctx.org.id && r.status === "pending" && activeEmployeeIds.has(r.employeeId));
 
   const weekShiftIds = new Set(
     allGaps

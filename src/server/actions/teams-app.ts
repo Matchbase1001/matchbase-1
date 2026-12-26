@@ -242,7 +242,7 @@ export async function teamsPeople(input: { workplaceId?: string }) {
     const monday = weekMondayParam(new Date().toISOString(), tz);
     const attendance = await getWorkforceRepo().listAttendanceEvents(ctx.org.id).catch(() => []);
     const people = (state.employees ?? [])
-      .filter((e) => e.orgId === ctx.org.id && e.status !== "ended" && (!chosen || atPlace(e, chosen.id)))
+      .filter((e) => e.orgId === ctx.org.id && e.status === "active" && (!chosen || atPlace(e, chosen.id)))
       .map((e) => {
         let week = 0;
         for (const a of state.shiftAssignments ?? []) {

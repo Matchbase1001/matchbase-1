@@ -9,9 +9,14 @@ export function isFormerEmployment(status: EmployeeStatus): boolean {
   return status === "ended" || status === "inactive";
 }
 
-/** Schedule accept, clocking, and new team messaging stay off when employment has ended. */
+/** Approved onto the workspace. Onboarding people stay in Onboarding until Make active. */
+export function isApprovedTeamMember(status: EmployeeStatus): boolean {
+  return status === "active";
+}
+
+/** Schedule accept, clocking, and new team messaging stay off until Make active, and after employment ends. */
 export function canUseActiveWorkplaceActions(status: EmployeeStatus): boolean {
-  return status === "active" || status === "pending" || status === "onboarding";
+  return isApprovedTeamMember(status);
 }
 
 export function employmentStatusLabel(status: EmployeeStatus): string {

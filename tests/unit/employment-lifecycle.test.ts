@@ -107,7 +107,8 @@ describe("employment lifecycle helpers", () => {
 
   it("disables workplace actions for former employment", () => {
     expect(canUseActiveWorkplaceActions("active")).toBe(true);
-    expect(canUseActiveWorkplaceActions("onboarding")).toBe(true);
+    expect(canUseActiveWorkplaceActions("onboarding")).toBe(false);
+    expect(canUseActiveWorkplaceActions("pending")).toBe(false);
     expect(canUseActiveWorkplaceActions("ended")).toBe(false);
     expect(canUseActiveWorkplaceActions("inactive")).toBe(false);
     expect(isFormerEmployment("ended")).toBe(true);

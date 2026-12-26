@@ -169,7 +169,7 @@ export default async function PayrollTimesheetsPage({
   const employees = (manage.payrollScope === "company" && workspaceFilter
     ? scoped.filter((employee) => !employee.workplaceIds.length || employee.workplaceIds.includes(workspaceFilter))
     : scoped
-  ).filter((e) => e.status !== "ended");
+  ).filter((e) => e.status === "active" || e.status === "ended" || e.status === "inactive");
   const employeeIds = new Set(employees.map((e) => e.id));
   const allRows = workforce.timesheets.filter((sheet) => employeeIds.has(sheet.employeeId));
 

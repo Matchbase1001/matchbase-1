@@ -60,15 +60,17 @@ export default async function RequestsPage({
   const manage = canWorkplace ? await loadManageWorkspace(ctx.org) : null;
   const scopedEmployees = workforce ? filterEmployeesForWorkspace(workforce.employees, manage?.workplace?.id) : [];
   const scopedIds = new Set(scopedEmployees.map((employee) => employee.id));
+  const activeEmployees = scopedEmployees.filter((employee) => employee.status === "active");
+  const activeIds = new Set(activeEmployees.map((employee) => employee.id));
   const workplaceRows = canWorkplace && workforce
     ? assembleRequestTracker({
         orgId: ctx.org.id,
-        employees: scopedEmployees,
-        swaps: workforce.shiftSwapRequests.filter((request) => scopedIds.has(request.fromEmployeeId) || Boolean(request.toEmployeeId && scopedIds.has(request.toEmployeeId))),
-        extraHours: workforce.extraHoursRequests.filter((request) => scopedIds.has(request.employeeId)),
-        corrections: workforce.attendanceCorrections.filter((request) => scopedIds.has(request.employeeId)),
+        employees: activeEmployees,
+        swaps: workforce.shiftSwapRequests.filter((request) => activeIds.has(request.fromEmployeeId) || Boolean(request.toEmployeeId && activeIds.has(request.toEmployeeId))),
+        extraHours: workforce.extraHoursRequests.filter((request) => activeIds.has(request.employeeId)),
+        corrections: workforce.attendanceCorrections.filter((request) => activeIds.has(request.employeeId)),
         onboardingTasks: (demoState?.onboardingTasks ?? []).filter((task) => scopedIds.has(task.employeeId)),
-        timesheets: workforce.timesheets.filter((sheet) => scopedIds.has(sheet.employeeId)),
+        timesheets: workforce.timesheets.filter((sheet) => activeIds.has(sheet.employeeId)),
         shifts: workforce.shiftDemands.filter((shift) => !manage?.workplace || shift.workplaceId === manage.workplace.id),
         maps,
         kinds: WORKPLACE_KINDS,

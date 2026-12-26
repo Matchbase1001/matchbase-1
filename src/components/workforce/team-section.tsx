@@ -123,9 +123,8 @@ export async function TeamSection({
     const orgName = await loadOrgName(orgId);
     const allowedUsers = new Set(
       snap.employees
-        .filter((employee) => employee.orgId === orgId && (!workplaceId || !employee.workplaceIds.length || employee.workplaceIds.includes(workplaceId)))
-        .map((employee) => employee.userId)
-        .filter(Boolean),
+        .filter((employee) => employee.orgId === orgId && employee.status === "active" && (!workplaceId || !employee.workplaceIds.length || employee.workplaceIds.includes(workplaceId)))
+        .flatMap((employee) => [employee.userId, employee.id].filter(Boolean) as string[]),
     );
     for (const p of messageableTeamOnSnapshot(snap, orgId, userId)) {
       if (workplaceId && p.id !== userId && !allowedUsers.has(p.id)) continue;

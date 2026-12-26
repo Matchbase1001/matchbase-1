@@ -28,7 +28,7 @@ async function me() {
 async function myOrgs(userId: string, candidateId?: string) {
   const employments = await listEmploymentsForUser(userId, { candidateId }).catch(() => []);
   const ctx = await requireEmployer("roster:view").catch(() => null);
-  const orgIds = new Set<string>([...employments.filter((e) => e.status === "active" || e.status === "onboarding").map((e) => e.orgId), ...(ctx?.memberships ?? []).map((m) => m.org.id)]);
+  const orgIds = new Set<string>([...employments.filter((e) => e.status === "active").map((e) => e.orgId), ...(ctx?.memberships ?? []).map((m) => m.org.id)]);
   const names = new Map<string, string>((ctx?.memberships ?? []).map((m) => [m.org.id, m.org.name]));
   return { orgIds: [...orgIds], employments, names, ctx };
 }
@@ -51,7 +51,7 @@ export async function myTeamChats(): Promise<ActionResult<{ rooms: unknown[]; an
     const user = await me();
     const { orgIds, employments } = await myOrgs(user.id, user.candidateId);
     // Make sure each workplace I work at has its room.
-    for (const e of employments.filter((x) => x.status === "active" || x.status === "onboarding")) {
+    for (const e of employments.filter((x) => x.status === "active")) {
       const places = await loadOrgWorkplaces(e.orgId).catch(() => []);
       for (const wp of e.workplaceIds) {
         const label = (places as { id: string; label?: string }[]).find((p) => p.id === wp)?.label ?? "Team";

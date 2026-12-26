@@ -112,7 +112,7 @@ export async function openTeamWorkplace(orgId: string, workplaceId: string, titl
     }
     const isManager = snap.members.some((m) => m.orgId === orgId && m.userId === user.id);
     const assigned = snap.employees.some(
-      (e) => e.orgId === orgId && e.userId === user.id && (e.status === "active" || e.status === "onboarding") && e.workplaceIds.includes(workplaceId),
+      (e) => e.orgId === orgId && e.userId === user.id && e.status === "active" && e.workplaceIds.includes(workplaceId),
     );
     if (!isManager && !assigned) throw new UserFacingError("You are not assigned to this workplace.");
 
@@ -134,7 +134,7 @@ export async function openTeamWorkplace(orgId: string, workplaceId: string, titl
 
     const members = new Set<string>([user.id]);
     for (const e of snap.employees) {
-      if (e.orgId === orgId && e.userId && (e.status === "active" || e.status === "onboarding") && e.workplaceIds.includes(workplaceId)) members.add(e.userId);
+      if (e.orgId === orgId && e.userId && e.status === "active" && e.workplaceIds.includes(workplaceId)) members.add(e.userId);
     }
     for (const m of snap.members) if (m.orgId === orgId) members.add(m.userId);
     const at = now();

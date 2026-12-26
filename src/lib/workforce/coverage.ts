@@ -216,9 +216,7 @@ export function internalOption(employee: Employee, shift: ShiftDemand, allAssign
   const add = (code: OptionCode, msg: string) => { codes.push(code); reasons.push(msg); };
   let unverified = false;
   if (new Date(employee.startDate).getTime() > new Date(shift.startsAt).getTime() || (employee.endDate && new Date(employee.endDate).getTime() < new Date(shift.endsAt).getTime())) add("employment_dates", "Employment dates do not cover this shift");
-  if (employee.status !== "active" && employee.status !== "onboarding") add("not_active", `Employee is ${employee.status}, not active`);
-  // New starters can be rostered while they finish onboarding (their first shifts are usually booked then).
-  if (employee.status === "onboarding") reasons.push("Still onboarding");
+  if (employee.status !== "active") add("not_active", `Employee is ${employee.status}, not active`);
   if (employee.workplaceIds.length && !employee.workplaceIds.includes(shift.workplaceId)) add("wrong_workplace", "Not assigned to this workplace");
   const missingSkills = shift.requiredSkills.filter((s) => !employee.skills.some((x) => x.toLowerCase() === s.toLowerCase()));
   if (missingSkills.length) add("missing_skill", `Missing required skill: ${missingSkills.join(", ")}`);

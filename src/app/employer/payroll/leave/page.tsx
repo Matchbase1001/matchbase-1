@@ -21,7 +21,7 @@ export default async function PayrollLeavePage({
   const tab = tabParam === "history" ? "history" : "current";
   const query = (q ?? "").trim().toLowerCase();
   const state = await payrollWorkspace(ctx.org, ctx.user);
-  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status !== "ended");
+  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status === "active");
   const now = Date.now();
 
   const allRows = employees

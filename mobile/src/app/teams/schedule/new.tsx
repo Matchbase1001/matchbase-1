@@ -77,7 +77,7 @@ export default function NewShift() {
           <ChipBar>
             <Chip label="Leave open" selected={!person} onPress={() => setPerson(null)} />
             {(people.data?.people ?? [])
-              .filter((p) => p.status === "active" || p.status === "onboarding")
+              .filter((p) => p.status === "active")
               .map((p) => (
                 <Chip key={p.id} label={p.name} selected={person === p.id} onPress={() => setPerson(p.id)} />
               ))}

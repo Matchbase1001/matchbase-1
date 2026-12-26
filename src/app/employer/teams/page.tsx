@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/ui/misc";
 import { employerNotificationSection, isEmployerInboxNotification } from "@/lib/chat/employer-notifications";
 import type { Notification } from "@/lib/domain/types";
 import type { Employee, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
-import { isFormerEmployment, isGettingStartedEmployment } from "@/lib/workforce/employment-lifecycle";
+import { isGettingStartedEmployment } from "@/lib/workforce/employment-lifecycle";
 import { assembleRequestTracker, type TrackedRequest } from "@/lib/workforce/request-tracker";
 import { workplaceAvailabilityReady } from "@/lib/workforce/workplace-selection";
 import { employerScheduleHref, employerTeamHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
@@ -76,10 +76,10 @@ export default async function TeamsHomePage() {
   const today = dayKey(now, tz);
   const scheduleHref = employerScheduleHref({ week: weekMondayParam(now.toISOString(), tz) });
 
-  const team = workforce.employees.filter((employee) => !isFormerEmployment(employee.status));
-  const activeCount = team.filter((employee) => employee.status === "active").length;
+  const team = workforce.employees.filter((employee) => employee.status === "active");
+  const activeCount = team.length;
   const missingAvailability = canPeople ? team.filter((employee) => !workplaceAvailabilityReady(employee)) : [];
-  const starters = canPeople ? team.filter((employee) => isGettingStartedEmployment(employee.status)) : [];
+  const starters = canPeople ? workforce.employees.filter((employee) => isGettingStartedEmployment(employee.status)) : [];
   const todaysShifts = canRoster
     ? workforce.shiftDemands
         .filter((shift) => shift.status !== "cancelled" && dayKey(new Date(shift.startsAt), shift.timezone || tz) === today)
@@ -397,12 +397,12 @@ function actionItems({
 function openWorkplaceRequests(orgId: string, workforce: OrgWorkforceBundle, mode: ReturnType<typeof dataMode>): TrackedRequest[] {
   return assembleRequestTracker({
     orgId,
-    employees: workforce.employees,
+    employees: workforce.employees.filter((employee) => employee.status === "active"),
     swaps: workforce.shiftSwapRequests,
     extraHours: workforce.extraHoursRequests,
     corrections: workforce.attendanceCorrections,
     onboardingTasks: mode === "demo" ? (db().onboardingTasks ?? []) : [],
-    timesheets: workforce.timesheets,
+    timesheets: workforce.timesheets.filter((sheet) => workforce.employees.some((employee) => employee.id === sheet.employeeId && employee.status === "active")),
     shifts: workforce.shiftDemands,
     maps: { employeeName: (id) => workforce.employees.find((employee) => employee.id === id)?.fullName },
     kinds: ["leave", "absence", "swap", "extra_hours", "attendance_correction", "onboarding_review", "payroll_enquiry"],

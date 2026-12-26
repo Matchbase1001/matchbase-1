@@ -34,7 +34,7 @@ export default async function PayrollExportPage({ searchParams }: { searchParams
     loadTimeWindow(ctx.org.id, periodBounds(period).fromIso, periodBounds(period).toIso),
   ]);
   const holidays = integrations.generic.settings.holidays ?? (await defaultHolidays());
-  const hours = buildPeriodHours({ period, employees: window.employees, timesheets: window.timesheets, holidays: new Set(holidays) });
+  const hours = buildPeriodHours({ period, employees: window.employees.filter((e) => e.status === "active" || e.status === "ended" || e.status === "inactive"), timesheets: window.timesheets, holidays: new Set(holidays) });
   const people: HubPerson[] = hours.map((h) => ({
     employeeId: h.employeeId,
     fullName: h.fullName,

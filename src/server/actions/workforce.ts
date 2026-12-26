@@ -165,8 +165,8 @@ export async function createShift(input: {
     if (input.employeeId) {
       employee = findEmployee(ctx.org.id, input.employeeId);
       if (!employee) throw new UserFacingError("Employee not found in this organisation.");
-      if (employee.status !== "active" && employee.status !== "onboarding") {
-        throw new UserFacingError("Only active or onboarding team members can be scheduled.");
+      if (employee.status !== "active") {
+        throw new UserFacingError("Only active team members can be scheduled. Make them active from Onboarding first.");
       }
       const unavailable = unavailabilityConflict({
         employeeName: employee.fullName,
@@ -2130,6 +2130,10 @@ export async function markEmployeeActive(employeeId: string): Promise<ActionResu
     revalidatePath("/employer/employees");
     revalidatePath(`/employer/employees/${employee.id}`);
     revalidatePath("/employer/teams");
+    revalidatePath("/employer/roster");
+    revalidatePath("/employer/payroll");
+    revalidatePath("/employer/messages/team");
+    revalidatePath("/employer/requests");
     revalidatePath("/candidate/employee");
   });
 }
@@ -4459,7 +4463,7 @@ async function autoRosterInputs(ctx: { org: Organisation }, weekMonday: string, 
   const breaks = workplaceBreakContext(ctx.org, place.id);
   const unpaidMinutesFor = (span: number) =>
     breaks.workplaceIndustry?.awardId ? planIndustryBreaks(span, breaks.workplaceIndustry, breaks.unpaidMealMinutes, false).unpaidMinutes : 0;
-  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && (e.status === "active" || e.status === "onboarding"));
+  const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status === "active");
   const result = buildAutoRoster({
     plan,
     weekMonday,
@@ -4777,7 +4781,7 @@ async function pickupCheck(state: ReturnType<typeof wf>, employee: Employee, shi
   const { freeWindows } = await import("@/lib/workforce/auto-roster");
   const { breakTotals } = await import("@/lib/workforce/break-totals");
   if (employee.orgId !== shift.orgId) return { ok: false as const, reason: "Not your workplace." };
-  if (employee.status !== "active" && employee.status !== "onboarding") return { ok: false as const, reason: "Your employment isn't active." };
+  if (employee.status !== "active") return { ok: false as const, reason: "Your employment isn't active." };
   if (employee.workplaceIds.length && !employee.workplaceIds.includes(shift.workplaceId)) return { ok: false as const, reason: "This shift is at another workspace." };
   const mine = (state.shiftAssignments ?? []).filter((a) => a.employeeId === employee.id && LIVE_STATUSES.has(a.status));
   if (mine.some((a) => a.shiftId === shift.id)) return { ok: false as const, reason: "You're already on this shift." };
@@ -4917,7 +4921,7 @@ export async function listPickupShifts(): Promise<ActionResult<{ shifts: PickupS
     const session = await getSessionUser();
     if (!session) throw new UserFacingError("Sign in required.");
     const state = wf();
-    const mine = (state.employees ?? []).filter((e) => ownsEmployee(e, session) && (e.status === "active" || e.status === "onboarding"));
+    const mine = (state.employees ?? []).filter((e) => ownsEmployee(e, session) && e.status === "active");
     const out: PickupShiftItem[] = [];
     const byShift = new Map<string, ShiftAssignment[]>();
     for (const a of state.shiftAssignments ?? []) byShift.set(a.shiftId, [...(byShift.get(a.shiftId) ?? []), a]);
@@ -4961,7 +4965,7 @@ export async function pickUpShift(input: { shiftId: string; employmentId?: strin
     const shift = state.shiftDemands?.find((s) => s.id === input.shiftId);
     if (!shift) throw new UserFacingError("Shift not found.");
     const employee = (state.employees ?? []).find(
-      (e) => e.orgId === shift.orgId && ownsEmployee(e, session) && (!input.employmentId || e.id === input.employmentId) && e.status !== "ended" && e.status !== "inactive",
+      (e) => e.orgId === shift.orgId && ownsEmployee(e, session) && (!input.employmentId || e.id === input.employmentId) && e.status === "active",
     );
     if (!employee) throw new UserFacingError("This shift isn't at your workplace.");
     const stretch = openStretch(state, shift);

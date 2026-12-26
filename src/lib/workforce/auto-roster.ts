@@ -177,7 +177,7 @@ function intersect(windows: Window[], keep: Window[]): Window[] {
 
 /** Free time for one person on one date, inside opening hours. Unknown availability counts as free. */
 export function freeWindows(person: AutoRosterPerson, date: string, weekday: Weekday, open: number, close: number, timeZone: string): Window[] {
-  if (person.status !== "active" && person.status !== "onboarding") return [];
+  if (person.status !== "active") return [];
   if (person.startDate && person.startDate.slice(0, 10) > date) return [];
   if (person.endDate && person.endDate.slice(0, 10) < date) return [];
   let windows: Window[] = [[open, close]];
