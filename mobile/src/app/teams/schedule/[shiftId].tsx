@@ -6,7 +6,7 @@ import { Alert, View } from "react-native";
 import { api, errorMessage } from "@/api/client";
 import { hoursLabel, mondayOf } from "@/api/roster";
 import { STATUS_LABEL, TEAMS_KEY, dayIn, timeIn, useShiftOptions, useTeamsOverview, useTeamsSchedule, type TeamsShift } from "@/api/teams";
-import { Badge, Button, Card, HStack, ListRow, Screen, Section, SkeletonList, Text, useToast, VStack } from "@/components/ui";
+import { Avatar, Badge, Button, Card, Hero, HeroChip, HStack, ListRow, Screen, Section, SkeletonList, Text, useToast, VStack } from "@/components/ui";
 import { useActiveWorkspaceId, useTeamsWorkspace } from "@/lib/area";
 import { space } from "@/theme";
 
@@ -45,28 +45,39 @@ export default function ShiftDetail() {
   return (
     <Screen>
       <VStack gap={space.lg}>
-        <Card>
-          <VStack gap={space.xs}>
-            <Text variant="title3">
-              {dayIn(shift.startsAt, tz)} · {timeIn(shift.startsAt, tz)} – {timeIn(shift.endsAt, tz)}
-            </Text>
-            <Text color="muted">{shift.roleTitle}</Text>
-            <HStack gap={space.xs}>
-              <Badge label={STATUS_LABEL[shift.status] ?? shift.status} tone={shift.status === "published" ? "positive" : "neutral"} showIcon={false} />
-              {shift.open ? <Badge label={`${shift.open} open`} tone="warning" showIcon={false} /> : null}
-            </HStack>
-          </VStack>
-        </Card>
+        <Hero>
+          <HStack gap={space.xs} wrap>
+            <HeroChip label={STATUS_LABEL[shift.status] ?? shift.status} dot={shift.status === "published" ? "#25CEAF" : undefined} />
+            {shift.open ? <HeroChip label={`${shift.open} open`} dot="#FBBF24" /> : null}
+          </HStack>
+          <Text variant="display" style={{ color: "#FFFFFF", marginTop: space.sm }} numberOfLines={1} adjustsFontSizeToFit>
+            {timeIn(shift.startsAt, tz)} – {timeIn(shift.endsAt, tz)}
+          </Text>
+          <Text variant="subhead" weight="600" style={{ color: "#FFFFFF" }}>
+            {dayIn(shift.startsAt, tz)} · {shift.roleTitle}
+          </Text>
+          <Text variant="footnote" color="heroMuted">
+            {shift.people.length} of {shift.headcount} on it{shift.status === "draft" ? " · not sent to staff yet" : ""}
+          </Text>
+        </Hero>
 
         <Section title="On this shift">
           {shift.people.length ? (
             shift.people.map((p) => (
               <Card key={p.assignmentId}>
-                <VStack gap={space.xs}>
-                  <Text variant="headline">{p.name}</Text>
-                  <Text color="muted" variant="footnote">
-                    {STATUS_LABEL[p.status] ?? p.status} · {hoursLabel(p.paidMinutes)} paid{p.unpaidBreakMinutes ? ` · ${p.unpaidBreakMinutes} min unpaid break` : ""}
-                  </Text>
+                <VStack gap={space.sm}>
+                  <HStack gap={space.md}>
+                    <Avatar name={p.name} size={40} tone={p.status === "confirmed" || p.status === "accepted" ? "intelligence" : "primary"} />
+                    <VStack gap={1} style={{ flex: 1 }}>
+                      <Text variant="headline" weight="700" numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      <Text color="muted" variant="footnote">
+                        {hoursLabel(p.paidMinutes)} paid{p.unpaidBreakMinutes ? ` · ${p.unpaidBreakMinutes} min unpaid break` : ""}
+                      </Text>
+                    </VStack>
+                    <Badge label={STATUS_LABEL[p.status] ?? p.status} tone={p.status === "confirmed" ? "positive" : p.status === "accepted" ? "primary" : "neutral"} showIcon={false} />
+                  </HStack>
                   {sched.canEdit && ["proposed", "accepted", "confirmed"].includes(p.status) ? (
                     <HStack gap={space.sm}>
                       <View style={{ flex: 1 }}>

@@ -2,11 +2,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { ChevronLeft, ChevronRight, Plus, Send, Sparkles } from "lucide-react-native";
 import { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
 import { api, errorMessage } from "@/api/client";
 import { dateLabel, hoursLabel, mondayOf } from "@/api/roster";
 import { dollars, STATUS_LABEL, TEAMS_KEY, timeIn, useTeamsOverview, useTeamsSchedule, type TeamsShift } from "@/api/teams";
-import { Badge, Button, Card, ErrorState, HStack, Screen, Section, SegmentedControl, SkeletonList, Text, useToast, VStack } from "@/components/ui";
+import { Badge, Card, ErrorState, Hero, HeroButton, HStack, Screen, Section, SegmentedControl, SkeletonList, Text, useToast, VStack } from "@/components/ui";
 import { RosterCalendar } from "@/components/teams/roster-calendar";
 import { useActiveWorkspaceId, useTeamsWorkspace } from "@/lib/area";
 import { space, useTheme } from "@/theme";
@@ -20,7 +20,6 @@ function addDays(date: string, n: number) {
 export default function TeamsSchedule() {
   const toast = useToast();
   const qc = useQueryClient();
-  const { colors } = useTheme();
   const remembered = useTeamsWorkspace();
   const overview = useTeamsOverview(remembered);
   const ws = useActiveWorkspaceId(overview.data?.workspace?.id);
@@ -46,62 +45,61 @@ export default function TeamsSchedule() {
   return (
     <Screen onRefresh={() => query.refetch()}>
       <VStack gap={space.lg}>
-        <HStack gap={space.sm} style={{ alignItems: "center", justifyContent: "space-between" }}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Previous week" onPress={() => setWeek((w) => addDays(w, -7))} hitSlop={12}>
-            <ChevronLeft color={colors.primary} />
-          </Pressable>
-          <Text variant="headline">Week of {dateLabel(d?.monday ?? week)}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Next week" onPress={() => setWeek((w) => addDays(w, 7))} hitSlop={12}>
-            <ChevronRight color={colors.primary} />
-          </Pressable>
-        </HStack>
-        {d ? (
-          <Text color="muted" variant="footnote">
-            {d.days.reduce((t, x) => t + x.shifts.length, 0)} shifts · {hoursLabel(d.paidMinutes)} paid{d.draftCount ? ` · ${d.draftCount} not published` : ""}
+        <Hero>
+          <HStack gap={space.sm} style={{ justifyContent: "space-between" }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Previous week" onPress={() => setWeek((w) => addDays(w, -7))} hitSlop={12} style={styles.navBtn}>
+              <ChevronLeft color="#FFFFFF" size={20} />
+            </Pressable>
+            <VStack gap={2} style={{ flex: 1, alignItems: "center" }}>
+              <Text variant="caption" weight="700" color="heroMuted">
+                ROSTER
+              </Text>
+              <Text variant="title3" weight="800" style={{ color: "#FFFFFF" }}>
+                Week of {dateLabel(d?.monday ?? week)}
+              </Text>
+            </VStack>
+            <Pressable accessibilityRole="button" accessibilityLabel="Next week" onPress={() => setWeek((w) => addDays(w, 7))} hitSlop={12} style={styles.navBtn}>
+              <ChevronRight color="#FFFFFF" size={20} />
+            </Pressable>
+          </HStack>
+          {d ? (
+            <HStack gap={space.sm} style={{ marginTop: space.lg }}>
+              <HeroStat value={String(d.days.reduce((t, x) => t + x.shifts.filter((y) => y.status !== "cancelled").length, 0))} label="shifts" />
+              <HeroStat value={hoursLabel(d.paidMinutes)} label="paid" />
+              <HeroStat value={d.cost && d.paidMinutes > 0 ? dollars(d.cost.totalCents) : "—"} label={d.sales?.wagePercent != null ? `${d.sales.wagePercent}% of sales` : "wages + super"} />
+            </HStack>
+          ) : null}
+          {d?.canEdit ? (
+            <HStack gap={space.sm} wrap style={{ marginTop: space.lg }}>
+              <HeroButton label="Auto-roster" solid icon={<Sparkles size={15} color="#04332B" />} onPress={() => router.push("/teams/schedule/auto")} />
+              <HeroButton label="Add shift" icon={<Plus size={15} color="#FFFFFF" />} onPress={() => router.push(`/teams/schedule/new?week=${d.monday}`)} />
+              {d.canPublish && d.draftCount ? (
+                <HeroButton
+                  label={`Publish ${d.draftCount}`}
+                  icon={<Send size={15} color="#FFFFFF" />}
+                  onPress={() =>
+                    Alert.alert("Publish this week?", `${d.draftCount} draft shifts will be published. Each person rostered gets one notification.`, [
+                      { text: "Cancel", style: "cancel" },
+                      { text: "Publish", onPress: () => publish.mutate() },
+                    ])
+                  }
+                />
+              ) : null}
+            </HStack>
+          ) : null}
+        </Hero>
+        {d?.cost?.missingRate.length ? (
+          <Text color="muted" variant="footnote" style={{ paddingHorizontal: space.xs }}>
+            {`${d.cost.missingRate.length} ${d.cost.missingRate.length === 1 ? "person has" : "people have"} no pay rate (${d.cost.missingRate
+              .map((m) => m.name)
+              .slice(0, 3)
+              .join(", ")}), so wages are an underestimate. Add it in People.`}
           </Text>
         ) : null}
-        {d?.cost && d.paidMinutes > 0 ? (
-          <Card>
-            <VStack gap={2}>
-              <Text color="muted" variant="footnote">
-                Estimated wages this week
-              </Text>
-              <Text variant="title3">
-                {dollars(d.cost.totalCents)} <Text color="muted" variant="footnote">{`${dollars(d.cost.wagesCents)} + ${dollars(d.cost.superCents)} super`}</Text>
-              </Text>
-              <Text color="muted" variant="footnote">
-                {d.cost.missingRate.length
-                  ? `${d.cost.missingRate.length} ${d.cost.missingRate.length === 1 ? "person has" : "people have"} no hourly rate (${d.cost.missingRate.map((m) => m.name).slice(0, 3).join(", ")}). Add it in People.`
-                  : "Includes award penalty rates and 12% super. An estimate, not approved pay."}
-              </Text>
-              {d.sales ? (
-                <Text variant="footnote">{`${d.sales.wagePercent != null ? `${d.sales.wagePercent}% of` : "Sales:"} about ${dollars(d.sales.forecastCents)} sales this week (Square)${d.sales.wagePercent != null && d.sales.wagePercent > 22 ? ". High: check quiet hours." : ""}`}</Text>
-              ) : null}
-            </VStack>
-          </Card>
-        ) : null}
-        {d?.canEdit ? (
-          <HStack gap={space.sm}>
-            <View style={{ flex: 1 }}>
-              <Button label="Add shift" icon={Plus} variant="secondary" size="small" onPress={() => router.push(`/teams/schedule/new?week=${d.monday}`)} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button label="Auto-roster" icon={Sparkles} variant="secondary" size="small" onPress={() => router.push("/teams/schedule/auto")} />
-            </View>
-          </HStack>
-        ) : null}
-        {d?.canPublish && d.draftCount ? (
-          <Button
-            label={`Publish week (${d.draftCount})`}
-            icon={Send}
-            loading={publish.isPending}
-            onPress={() =>
-              Alert.alert("Publish this week?", `${d.draftCount} draft shifts will be published. Each person rostered gets one notification.`, [
-                { text: "Cancel", style: "cancel" },
-                { text: "Publish", onPress: () => publish.mutate() },
-              ])
-            }
-          />
+        {d?.draftCount ? (
+          <Text variant="footnote" color="muted" style={{ paddingHorizontal: space.xs }}>
+            {d.draftCount} draft shift{d.draftCount === 1 ? "" : "s"} not sent to staff yet. Check them below, then publish.
+          </Text>
         ) : null}
         {query.isPending && ws ? <SkeletonList rows={4} /> : null}
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
@@ -117,15 +115,18 @@ export default function TeamsSchedule() {
           />
         ) : null}
         {d && view === "calendar" ? <RosterCalendar days={d.days} timezone={d.timezone} /> : null}
-        {view === "list" && d?.days.map((day) => (
-          <Section key={day.date} title={`${dateLabel(day.date)}${day.shifts.length ? ` · ${day.shifts.length}` : ""}`}>
-            {day.shifts.length ? day.shifts.map((s) => <ShiftCard key={s.shiftId} shift={s} tz={d.timezone} />) : (
-              <Text color="muted" variant="footnote">
-                No shifts
-              </Text>
-            )}
-          </Section>
-        ))}
+        {view === "list" &&
+          d?.days.map((day) => (
+            <Section key={day.date} title={`${dateLabel(day.date)}${day.shifts.length ? ` · ${day.shifts.length}` : ""}`}>
+              {day.shifts.length ? (
+                day.shifts.map((s) => <ShiftCard key={s.shiftId} shift={s} tz={d.timezone} />)
+              ) : (
+                <Text color="muted" variant="footnote">
+                  No shifts
+                </Text>
+              )}
+            </Section>
+          ))}
       </VStack>
     </Screen>
   );
@@ -134,11 +135,7 @@ export default function TeamsSchedule() {
 function ShiftCard({ shift, tz }: { shift: TeamsShift; tz: string }) {
   const { colors } = useTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => router.push(`/teams/schedule/${shift.shiftId}`)}
-      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-    >
+    <Pressable accessibilityRole="button" onPress={() => router.push(`/teams/schedule/${shift.shiftId}`)} style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
       <Card>
         <VStack gap={space.xs}>
           <HStack gap={space.sm} style={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -163,3 +160,21 @@ function ShiftCard({ shift, tz }: { shift: TeamsShift; tz: string }) {
     </Pressable>
   );
 }
+
+function HeroStat({ value, label }: { value: string; label: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text variant="headline" weight="800" style={{ color: "#FFFFFF" }} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text variant="caption" color="heroMuted" numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  navBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
+  stat: { flex: 1, backgroundColor: "rgba(255,255,255,0.1)", borderRadius: 16, paddingVertical: 10, paddingHorizontal: 10, gap: 2 },
+});
