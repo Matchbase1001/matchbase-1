@@ -6,7 +6,7 @@ const STEPS = [
   { label: "Open the Retail Team Member vacancy", href: "/employer/jobs/job_flagship" },
   { label: "Change a requirement and watch matching recalculate", href: "/employer/jobs/job_flagship?tab=requirements" },
   { label: "Open Jonah Kim and request a clarification", href: "/employer/candidates/app_sam_flagship" },
-  { label: "Switch to Jonah (user menu) and answer it", href: "/candidate/messages" },
+  { label: "Switch to Jonah (user menu) and answer it", href: "/candidate/messages?view=hiring" },
   { label: "Return and see the updated compatibility", href: "/employer/candidates/app_sam_flagship" },
 ];
 

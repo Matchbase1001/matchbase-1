@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { cookies } from "next/headers";
 import { Bell, CheckCircle2 } from "lucide-react";
 import { ClarificationCard } from "@/components/candidate/clarification-card";
 import { MessagesInbox, type InboxChat } from "@/components/candidate/messages-inbox";
@@ -7,8 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { messagePreview } from "@/lib/chat/message";
+import { PRODUCT_PREF_KEY } from "@/lib/products/types";
 import { formatDate, isPast, relativeTime } from "@/lib/utils";
-import { redirectUnlessActiveTeam } from "@/server/auth/candidate-teams";
+import { redirectUnlessActiveTeam, userHasActiveTeam } from "@/server/auth/candidate-teams";
 import { getSessionUser } from "@/server/auth/session";
 import { redirect } from "next/navigation";
 import { listConversations } from "@/server/services/chat";
@@ -26,6 +27,18 @@ import { loadCandidateMessagesExtras } from "@/server/queries/candidate-messages
 export const metadata: Metadata = { title: "Messages" };
 
 const STATUS_TEXT = { answered: "Answered", declined: "Not answered", expired: "Expired", cancelled: "Withdrawn by employer", pending: "Waiting" } as const;
+
+function candidateMessagesHref(
+  view: "team" | "hiring",
+  sp: { about?: string; aboutId?: string; conversationId?: string; employment?: string },
+) {
+  const params = new URLSearchParams({ view });
+  if (sp.employment) params.set("employment", sp.employment);
+  if (sp.conversationId) params.set("conversationId", sp.conversationId);
+  if (sp.about) params.set("about", sp.about);
+  if (sp.aboutId) params.set("aboutId", sp.aboutId);
+  return `/candidate/messages?${params.toString()}`;
+}
 
 export default async function MessagesPage({
   searchParams,
@@ -48,21 +61,60 @@ export default async function MessagesPage({
         ? await loadSupabaseCandidate(user.id, user.candidateId)
         : null;
   const sp = await searchParams;
-  const view = sp.view === "team" || sp.about ? "team" : "hiring";
-  if (view === "team") await redirectUnlessActiveTeam(user);
-  const wantsEnquiry = !!(sp.about && sp.aboutId);
-  const enquiry = wantsEnquiry
-    ? await loadAuthorisedRecordEnquiry({
-        actorUserId: user.id,
-        side: "employee",
-        permissions: [],
-        isOrgMember: false,
-        about: sp.about,
-        aboutId: sp.aboutId,
-      })
-    : null;
+  const explicitView = sp.view === "team" || sp.view === "hiring" ? sp.view : null;
+  if (!explicitView) {
+    const productPref = (await cookies()).get(PRODUCT_PREF_KEY)?.value;
+    const openTeam = !!sp.about || productPref === "teams";
+    if (openTeam && (await userHasActiveTeam(user))) redirect(candidateMessagesHref("team", sp));
+    if (candidate) redirect(candidateMessagesHref("hiring", sp));
+    redirect(candidateMessagesHref("team", sp));
+  }
+  const view = explicitView === "team" || sp.about || !candidate ? "team" : "hiring";
+  if (view === "team" || !candidate) {
+    await redirectUnlessActiveTeam(user);
+    const wantsEnquiry = !!(sp.about && sp.aboutId);
+    const enquiry = wantsEnquiry
+      ? await loadAuthorisedRecordEnquiry({
+          actorUserId: user.id,
+          side: "employee",
+          permissions: [],
+          isOrgMember: false,
+          about: sp.about,
+          aboutId: sp.aboutId,
+        })
+      : null;
+    return (
+      <>
+        <header className="mb-4">
+          <h1 className="text-2xl font-semibold tracking-tight text-navy">Messages</h1>
+        </header>
+        <section className="flex min-h-[calc(100dvh-14rem)] flex-col gap-3" aria-labelledby="team-h">
+          <h2 id="team-h" className="sr-only">Team</h2>
+          {enquiry?.ok ? (
+            <RecordEnquiryCard card={enquiry.card} recipientName={enquiry.recipient?.name} />
+          ) : wantsEnquiry ? (
+            <RecordEnquiryUnavailable
+              aboutLabel={
+                sp.about && sp.about in ENQUIRY_ABOUT_LABEL
+                  ? ENQUIRY_ABOUT_LABEL[sp.about as keyof typeof ENQUIRY_ABOUT_LABEL]
+                  : undefined
+              }
+            />
+          ) : null}
+          <div className="min-h-0 flex-1">
+            <TeamSection
+              userId={user.id}
+              conversationId={sp.conversationId}
+              preferOpenUserId={enquiry?.ok ? enquiry.preferOpenUserId : undefined}
+              layout="page"
+            />
+          </div>
+        </section>
+      </>
+    );
+  }
 
-  const extras = await loadCandidateMessagesExtras(user.id, candidate?.id);
+  const extras = await loadCandidateMessagesExtras(user.id, candidate.id);
   const mine = extras.clarifications;
   const pending = mine.filter((c) => c.status === "pending");
   const history = mine.filter((c) => c.status !== "pending").slice(0, 30);
@@ -71,9 +123,7 @@ export default async function MessagesPage({
   const notifications = extras.notifications.filter((n) => n.kind !== "message");
   const invitations = extras.invitations;
 
-  const chats = candidate
-    ? (await listConversations({ candidateId: candidate.id })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    : [];
+  const chats = (await listConversations({ candidateId: candidate.id })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
   const inbox: InboxChat[] = [];
   for (const c of chats) {
@@ -97,45 +147,11 @@ export default async function MessagesPage({
     });
   }
 
-  const showTeam = view === "team" || !candidate;
-  const showHiring = view === "hiring" && !!candidate;
   return (
     <>
-      <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-navy">Messages</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Team is a job you already have. Hiring stays separate.</p>
-        </div>
-        <nav aria-label="Message views" className="inline-flex rounded-full bg-surface-subtle p-1">
-          <Link href="/candidate/messages?view=team" aria-current={showTeam && !showHiring ? "page" : undefined} className={`rounded-full px-3.5 py-1.5 text-sm font-medium ${showTeam && !showHiring ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Team</Link>
-          {candidate ? <Link href="/candidate/messages?view=hiring" aria-current={showHiring ? "page" : undefined} className={`rounded-full px-3.5 py-1.5 text-sm font-medium ${showHiring ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Hiring</Link> : null}
-        </nav>
+      <header className="mb-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-navy">Messages</h1>
       </header>
-      {showTeam ? (
-        <section className="flex min-h-[calc(100dvh-14rem)] flex-col gap-3" aria-labelledby="team-h">
-          <h2 id="team-h" className="sr-only">Team</h2>
-          {enquiry?.ok ? (
-            <RecordEnquiryCard card={enquiry.card} recipientName={enquiry.recipient?.name} />
-          ) : wantsEnquiry ? (
-            <RecordEnquiryUnavailable
-              aboutLabel={
-                sp.about && sp.about in ENQUIRY_ABOUT_LABEL
-                  ? ENQUIRY_ABOUT_LABEL[sp.about as keyof typeof ENQUIRY_ABOUT_LABEL]
-                  : undefined
-              }
-            />
-          ) : null}
-          <div className="min-h-0 flex-1">
-            <TeamSection
-              userId={user.id}
-              conversationId={sp.conversationId}
-              preferOpenUserId={enquiry?.ok ? enquiry.preferOpenUserId : undefined}
-              layout="page"
-            />
-          </div>
-        </section>
-      ) : null}
-      {showHiring ? (
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           {invitations.length ? (
@@ -223,7 +239,6 @@ export default async function MessagesPage({
           </CardContent>
         </Card>
       </div>
-      ) : null}
     </>
   );
 }

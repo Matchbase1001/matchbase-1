@@ -66,7 +66,7 @@ export default async function CandidateApplicationsPage() {
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {a.pendingQuestions ? (
                     <Button asChild size="sm">
-                      <Link href="/candidate/messages">
+                      <Link href="/candidate/messages?view=hiring">
                         <MessageCircleQuestion /> Answer {a.pendingQuestions === 1 ? "1 question" : `${a.pendingQuestions} questions`}
                       </Link>
                     </Button>

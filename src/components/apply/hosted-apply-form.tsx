@@ -162,7 +162,7 @@ export function HostedApplyForm({
           </div>
         ) : (
           <Button asChild>
-            <Link href={done.questionsAsked ? "/candidate/messages" : "/candidate/applications"}>{done.questionsAsked ? "Answer the questions" : "View my applications"}</Link>
+            <Link href={done.questionsAsked ? "/candidate/messages?view=hiring" : "/candidate/applications"}>{done.questionsAsked ? "Answer the questions" : "View my applications"}</Link>
           </Button>
         )}
       </div>

@@ -92,7 +92,7 @@ export async function requestClarifications(args: {
       kind: "clarification_request",
       title: `${orgName ?? "An employer"} has a quick question`,
       body: created.length === 1 ? created[0].question : `${created.length} questions about your application for ${args.job.title}.`,
-      href: "/candidate/messages",
+      href: "/candidate/messages?view=hiring",
       idempotencyKey: `clarification.requested:${args.app.id}:${created.map((c) => c.id).join(",")}`,
     });
   }
