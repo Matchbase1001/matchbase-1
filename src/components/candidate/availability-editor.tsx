@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { WEEKDAYS, type DayAvailability, type Weekday, type WeeklyAvailability } from "@/lib/domain/types";
-import { DAY_LABELS, hm, inputToMinutes, isAllDay, minutesToInput } from "@/lib/domain/time";
+import { DAY_LABELS, fullyAvailableWeek, hm, inputToMinutes, isAllDay, isFullyAvailable, minutesToInput } from "@/lib/domain/time";
 import { availabilityHoursLabel, availabilityStatusLabel, availabilityWeekSummary } from "@/components/availability/presentation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form-controls";
@@ -47,13 +47,26 @@ export function AvailabilityEditor({
 }) {
   const [open, setOpen] = useState<Weekday | null>(null);
   const summary = availabilityWeekSummary(value);
+  const fullyAvailable = isFullyAvailable(value);
   const setDay = (d: Weekday, day: DayAvailability) => onChange({ ...value, days: { ...value.days, [d]: day } });
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        {summary.text}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {fullyAvailable ? "Available all day, every day" : summary.text}
+        </p>
+        <Button
+          type="button"
+          variant={fullyAvailable ? "primary" : "secondary"}
+          size="sm"
+          disabled={disabled}
+          aria-pressed={fullyAvailable}
+          onClick={() => onChange(fullyAvailableWeek(value))}
+        >
+          Fully available
+        </Button>
+      </div>
       <div className="overflow-hidden rounded-xl bg-surface ring-1 ring-border">
         <ul>
           {WEEKDAYS.map((d) => {

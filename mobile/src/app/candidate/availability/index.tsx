@@ -1,5 +1,5 @@
 import type { AvailabilityResponse, UpdateAvailabilityRequest, UpdateAvailabilityResponse } from "@contracts";
-import { summariseAvailability, totalAvailableHours } from "@domain/time";
+import { fullyAvailableWeek, isFullyAvailable, summariseAvailability, totalAvailableHours } from "@domain/time";
 import { WEEKDAYS, type WeeklyAvailability } from "@domain/types";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Stack } from "expo-router";
@@ -112,6 +112,12 @@ function AvailabilityEditor({ data }: { data: AvailabilityResponse }) {
         {dirty ? <Banner tone="warning" body="You have unsaved changes." /> : null}
       </Card>
 
+      <Button
+        label="Fully available"
+        variant={isFullyAvailable(draft) ? "primary" : "secondary"}
+        disabled={save.isPending}
+        onPress={() => setDraft(fullyAvailableWeek(draft))}
+      />
       <VStack gap={space.md}>
         {WEEKDAYS.map((d) => (
           <DayEditor key={d} day={d} value={draft.days[d]} onChange={(v) => setDraft({ ...draft, days: { ...draft.days, [d]: v } })} />

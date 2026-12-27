@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coversSlot, emptyAvailability, isAllDay, sanitizeAvailability } from "@/lib/domain/time";
+import { coversSlot, emptyAvailability, fullyAvailableWeek, isAllDay, isFullyAvailable, sanitizeAvailability } from "@/lib/domain/time";
 import { deleteStoredDocument, storeQualificationEvidence } from "@/server/services/storage";
 import { availability, hm } from "./fixtures";
 
@@ -21,6 +21,20 @@ describe("available all day", () => {
 
   it("does not treat a normal shift as all day", () => {
     expect(isAllDay({ status: "available", blocks: [{ start: hm(9), end: hm(17) }] })).toBe(false);
+  });
+
+  it("marks every day available all day and keeps the rest of the schedule", () => {
+    const raw = emptyAvailability("Australia/Sydney");
+    raw.minWeeklyHours = 10;
+    raw.maxWeeklyHours = 30;
+    raw.exceptions = [{ date: "2026-12-28", note: "Away", kind: "unavailable" }];
+    const next = fullyAvailableWeek(raw);
+    expect(isFullyAvailable(next)).toBe(true);
+    expect(next.timezone).toBe("Australia/Sydney");
+    expect(next.minWeeklyHours).toBe(10);
+    expect(next.maxWeeklyHours).toBe(30);
+    expect(next.exceptions).toEqual(raw.exceptions);
+    expect(isFullyAvailable(raw)).toBe(false);
   });
 });
 

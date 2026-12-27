@@ -54,6 +54,18 @@ export function isAllDay(day: DayAvailability): boolean {
   return day.status === "available" && day.blocks.length === 1 && day.blocks[0].start === 0 && day.blocks[0].end === 1440;
 }
 
+/** Every weekday is available from midnight to midnight. */
+export function isFullyAvailable(av: WeeklyAvailability): boolean {
+  return WEEKDAYS.every((day) => isAllDay(av.days[day]));
+}
+
+/** Mark every day available all day, keeping timezone, hours, confirmations, and exceptions. */
+export function fullyAvailableWeek(av: WeeklyAvailability): WeeklyAvailability {
+  const days = { ...av.days };
+  for (const day of WEEKDAYS) days[day] = { status: "available", blocks: [{ start: 0, end: 1440 }] };
+  return { ...av, days };
+}
+
 export function emptyAvailability(timezone = "UTC"): WeeklyAvailability {
   const days = {} as Record<Weekday, DayAvailability>;
   for (const d of WEEKDAYS) days[d] = { status: "unknown", blocks: [] };

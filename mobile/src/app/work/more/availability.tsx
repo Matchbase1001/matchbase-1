@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { WEEKDAYS, type WeeklyAvailability } from "@domain/types";
-import { emptyAvailability, summariseAvailability } from "@domain/time";
+import { emptyAvailability, fullyAvailableWeek, isFullyAvailable, summariseAvailability } from "@domain/time";
 import { Save } from "lucide-react-native";
 import { useState } from "react";
 import { api, errorMessage } from "@/api/client";
@@ -82,6 +82,12 @@ function Editor({ employment }: { employment: MyWork["employments"][number] }) {
           {summariseAvailability(draft)}
         </Text>
       </Card>
+      <Button
+        label="Fully available"
+        variant={isFullyAvailable(draft) ? "primary" : "secondary"}
+        disabled={save.isPending}
+        onPress={() => setDraft(fullyAvailableWeek(draft))}
+      />
       <Section>
         {WEEKDAYS.map((d) => (
           <DayEditor key={d} day={d} value={draft.days[d]} onChange={(v) => setDraft({ ...draft, days: { ...draft.days, [d]: v } })} />
