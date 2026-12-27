@@ -19,6 +19,7 @@ import {
   explicitTeamsDestination,
   isHiringPath,
   isJobSearchPath,
+  isSharedCandidateAccountPath,
   isTeamsManagePath,
   isTeamsMyWorkPath,
   productLastPathStorageKey,
@@ -75,7 +76,9 @@ export function useRememberProductPath(
     const query = search ? `?${search}` : "";
     const full = search ? `${pathname}?${search}` : pathname;
     if (scope === "candidate") {
-      if (product === "hiring" && isJobSearchPath(pathname, query)) {
+      if (isSharedCandidateAccountPath(pathname) && (product === "hiring" || product === "teams")) {
+        rememberProduct(product);
+      } else if (product === "hiring" && isJobSearchPath(pathname, query)) {
         rememberLastPath("hiring", userId, full);
         rememberProduct("hiring");
       } else if (product === "teams" && isTeamsMyWorkPath(pathname, query)) {

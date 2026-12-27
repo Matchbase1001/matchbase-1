@@ -2,10 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { brand } from "@/config/brand";
-import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
+import { ApplyNowButton } from "@/components/apply/apply-wizard";
 import { PremiumGate } from "@/components/premium/premium-gate";
-import { TwoWayFit } from "@/components/candidate/two-way-fit";
 import { JobPublicSummary } from "@/components/jobs/job-public-summary";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,12 +12,12 @@ import { CANDIDATE_STAGE } from "@/lib/domain/labels";
 import { prefillAnswers } from "@/lib/forms/questions";
 import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
+import { isBetaMode } from "@/server/beta/mode";
 import { hasPremium } from "@/server/premium/access";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { loadOrganisationBrief } from "@/server/queries/workplace";
 import { jobOpenForApplications } from "@/server/services/applications";
-import { jobFit } from "@/server/queries/candidate";
 
 export const metadata: Metadata = { title: "Job" };
 
@@ -27,6 +25,7 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
   const { id } = await params;
   const { user, candidate } = await requireCandidate();
   const premium = await hasPremium(user.id);
+  const beta = await isBetaMode();
   const live = dataMode() === "supabase";
   const state = live ? null : db();
   const job = live ? await getHiringRepo().getJobById(id) : state!.jobs.find((j) => j.id === id);
@@ -40,79 +39,56 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
   // Candidates can see listed jobs, plus unlisted ones they were invited to or already applied for.
   if (!(job.marketplaceVisible && job.status === "open") && !invited && !application) notFound();
   const orgName = live ? ((await loadOrganisationBrief(job.orgId))?.name ?? "Employer") : (state!.organisations.find((o) => o.id === job.orgId)?.name ?? "Employer");
-  const fit = jobFit(candidate, job);
   const open = jobOpenForApplications(job);
+  const canApply = !application && open.open;
+  const applyProps = {
+    job,
+    orgName,
+    questions: job.questions,
+    initialAnswers: prefillAnswers(job, job.questions, candidate),
+    savedResume: candidate.resume ? { fileName: candidate.resume.fileName } : null,
+  };
 
   return (
     <div className="space-y-6">
       <Link href="/candidate/jobs" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden /> All jobs
       </Link>
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className={application || !open.open ? "grid gap-6 lg:grid-cols-[1fr_380px]" : "grid gap-6"}>
         <div className="min-w-0 space-y-6">
-          <JobPublicSummary job={job} orgName={orgName} />
-          <TwoWayFit fit={fit} />
-          {premium ? (
+          <JobPublicSummary job={job} orgName={orgName} action={canApply ? <ApplyNowButton {...applyProps} /> : null} />
+          {beta ? null : premium ? (
             <Button asChild variant="secondary" size="sm">
               <Link href={`/candidate/premium/match/${job.id}`}>Open match insight</Link>
             </Button>
           ) : (
-            <PremiumGate title="AI match insights" body="Unlock a documented breakdown of how your experience lines up with this job. Your free fit summary above stays available." />
+            <PremiumGate title="AI match insights" body="Unlock a documented breakdown of how your experience lines up with this job." />
           )}
-          {!application && open.open ? (
-            <Card id="apply" className="scroll-mt-32">
-              <CardHeader>
-                <CardTitle>Apply with your profile</CardTitle>
-                <CardDescription>We&apos;ve filled in what your profile already says. Check it and add anything missing.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <HostedApplyForm
-                  mode="profile"
-                  slug={job.slug}
-                  jobId={job.id}
-                  questions={job.questions}
-                  orgName={orgName}
-                  siteUrl={brand.siteUrl}
-                  initialAnswers={prefillAnswers(job, job.questions, candidate)}
-                  savedResume={candidate.resume ? { fileName: candidate.resume.fileName } : null}
-                />
-              </CardContent>
-            </Card>
-          ) : null}
+          {canApply ? <ApplyNowButton className="w-full" {...applyProps} /> : null}
         </div>
-        <div className="lg:sticky lg:top-32 lg:self-start">
-          {application ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>You applied</CardTitle>
-                <CardDescription>On {formatDate(application.appliedAt)}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <Badge tone={CANDIDATE_STAGE[application.stage].tone}>{CANDIDATE_STAGE[application.stage].label}</Badge>
-                <p className="text-sm text-muted-foreground">{CANDIDATE_STAGE[application.stage].hint}</p>
-                <Button asChild variant="secondary" size="sm">
-                  <Link href="/candidate/applications">View applications</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : !open.open ? (
-            <Card>
-              <CardContent className="p-5 text-sm text-muted-foreground">{open.reason}</CardContent>
-            </Card>
-          ) : (
-            <Card>
-              <CardHeader>
-                <CardTitle>Interested?</CardTitle>
-                <CardDescription>Applying takes a minute — your saved profile fills in most of the form. Applying is always free.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button asChild className="w-full">
-                  <a href="#apply">Apply now</a>
-                </Button>
-              </CardContent>
-            </Card>
-          )}
-        </div>
+        {application || !open.open ? (
+          <div className="lg:sticky lg:top-32 lg:self-start">
+            {application ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>You applied</CardTitle>
+                  <CardDescription>On {formatDate(application.appliedAt)}</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <Badge tone={CANDIDATE_STAGE[application.stage].tone}>{CANDIDATE_STAGE[application.stage].label}</Badge>
+                  <p className="text-sm text-muted-foreground">{CANDIDATE_STAGE[application.stage].hint}</p>
+                  <Button asChild variant="secondary" size="sm">
+                    <Link href="/candidate/applications">View applications</Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : !open.open ? (
+              <Card>
+                <CardContent className="p-5 text-sm text-muted-foreground">{open.reason}</CardContent>
+              </Card>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

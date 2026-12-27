@@ -1,8 +1,4 @@
-import { redirect } from "next/navigation";
-import { isBetaMode } from "@/server/beta/mode";
-
-/** Beta mode keeps Find work in the product, but nobody can open it. */
-export default async function JobsLayout({ children }: { children: React.ReactNode }) {
-  if (await isBetaMode()) redirect("/candidate/dashboard");
+/** Find work stays open during beta so candidates can browse published roles. */
+export default function JobsLayout({ children }: { children: React.ReactNode }) {
   return children;
 }

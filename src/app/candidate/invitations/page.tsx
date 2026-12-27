@@ -3,7 +3,7 @@ import Link from "next/link";
 import { InvitationActions } from "@/components/candidate/candidate-actions";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
-import { SectionSubnav } from "@/components/shell/section-subnav";
+import { FindWorkSubnav } from "@/components/shell/find-work-subnav";
 import { formatSalaryRange } from "@/lib/matching/units";
 import { formatDate } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
@@ -48,7 +48,7 @@ export default async function InvitationsPage() {
 
   return (
     <>
-      <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
+      <FindWorkSubnav />
       <PageHeader
         eyebrow="Job search"
         title="You're invited"

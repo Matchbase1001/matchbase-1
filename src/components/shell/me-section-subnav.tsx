@@ -1,8 +1,19 @@
-import { ME_VIEWS, SectionSubnav } from "@/components/shell/section-subnav";
+import { cookies } from "next/headers";
+import { ME_VIEWS, SectionSubnav, TEAMS_ME_VIEWS } from "@/components/shell/section-subnav";
+import { PRODUCT_PREF_KEY } from "@/lib/products/types";
 import { isBetaMode } from "@/server/beta/mode";
 
-/** Me tabs. Verify stays visible during private beta, but it cannot be opened. */
+/** Me tabs. Hiring and Teams keep separate items; Settings and Privacy stay on both. */
 export async function MeSectionSubnav({ className }: { className?: string }) {
   const beta = await isBetaMode();
-  return <SectionSubnav label="Me" items={ME_VIEWS} className={className} disabledHrefs={beta ? ["/candidate/verify", "/candidate/preferences"] : []} />;
+  const product = (await cookies()).get(PRODUCT_PREF_KEY)?.value;
+  const teams = product === "teams";
+  return (
+    <SectionSubnav
+      label="Me"
+      items={teams ? TEAMS_ME_VIEWS : ME_VIEWS}
+      className={className}
+      disabledHrefs={!teams && beta ? ["/candidate/verify", "/candidate/preferences"] : []}
+    />
+  );
 }

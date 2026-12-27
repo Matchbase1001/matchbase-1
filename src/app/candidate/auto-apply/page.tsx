@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/misc";
-import { SectionSubnav } from "@/components/shell/section-subnav";
+import { FindWorkSubnav } from "@/components/shell/find-work-subnav";
 import { AutoApplyPanel } from "@/components/candidate/auto-apply-panel";
 import { requireCandidate } from "@/server/auth/session";
 import { dataMode } from "@/server/db/mode";
@@ -30,7 +30,7 @@ export default async function AutoApplyPage() {
       : null;
     return (
       <>
-        <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
+        <FindWorkSubnav />
         <PageHeader
           eyebrow="Job search"
           title="Apply with a policy"
@@ -51,7 +51,7 @@ export default async function AutoApplyPage() {
     });
   return (
     <>
-      <SectionSubnav label="Find work" items={[{ href: "/candidate/jobs", label: "Jobs" }, { href: "/candidate/applications", label: "Applications" }, { href: "/candidate/invitations", label: "Invitations" }, { href: "/candidate/auto-apply", label: "Application assistant" }]} />
+      <FindWorkSubnav />
       <PageHeader
         eyebrow="Job search"
         title="Apply with a policy"

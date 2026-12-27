@@ -4,9 +4,12 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowLeft, ArrowRight, Check, Eye, FileText, Rocket, Save } from "lucide-react";
-import type { Job, Requirement } from "@/lib/domain/types";
+import type { ApplicationQuestion, Job, Requirement } from "@/lib/domain/types";
 import type { JobDetailsInput } from "@/lib/jobs/schema";
 import { salaryFromDetails } from "@/lib/jobs/details";
+import { applicationSetupProblems, setResumeRequired } from "@/lib/forms/application-setup";
+import { buildDefaultQuestions } from "@/lib/forms/questions";
+import { ApplicationSetupEditor } from "./application-setup-editor";
 import { JOB_PRESETS } from "@/lib/jobs/presets";
 import { locationHasPostcode } from "@/lib/geo/au-localities";
 import { createJob } from "@/server/actions/jobs";
@@ -20,8 +23,8 @@ import { cleanDetails } from "./job-details-editor";
 import { JobPublicSummary } from "./job-public-summary";
 import { RequirementsEditor, type RequirementIssueLike } from "./requirements-editor";
 
-/** Details (+ requirements) → candidate preview → post. */
-const STEPS = ["Job details", "Preview"] as const;
+/** Details (+ requirements) → application questions → candidate preview → post. */
+const STEPS = ["Job details", "Application", "Preview"] as const;
 
 function detailProblems(v: JobDetailsInput): string[] {
   const p: string[] = [];
@@ -53,6 +56,7 @@ function detailProblems(v: JobDetailsInput): string[] {
 export function NewJobWizard({
   initialDetails,
   initialRequirements,
+  initialQuestions,
   canPublish,
   publishBlocked = false,
   copiedFrom,
@@ -62,6 +66,7 @@ export function NewJobWizard({
 }: {
   initialDetails: JobDetailsInput;
   initialRequirements: Requirement[];
+  initialQuestions?: ApplicationQuestion[];
   canPublish: boolean;
   /** The organisation's business details haven't been checked yet, so only drafts are allowed. */
   publishBlocked?: boolean;
@@ -76,6 +81,18 @@ export function NewJobWizard({
   const [step, setStep] = useState(0);
   const [details, setDetails] = useState(initialDetails);
   const [reqs, setReqs] = useState(initialRequirements);
+  const [questions, setQuestions] = useState<ApplicationQuestion[]>(() => {
+    const seeded = initialQuestions?.length
+      ? initialQuestions
+      : buildDefaultQuestions({
+          id: draftId ?? "new",
+          requirements: initialRequirements,
+          location: { lat: Number(initialDetails.lat) || 0, lng: Number(initialDetails.lng) || 0, label: initialDetails.locationLabel, city: initialDetails.city ?? "", country: initialDetails.country },
+          salary: salaryFromDetails(initialDetails),
+        });
+    const resume = seeded.find((q) => q.type === "file");
+    return setResumeRequired(seeded, resume?.required ?? true, draftId ?? "new");
+  });
   const [issues, setIssues] = useState<RequirementIssueLike[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [pending, start] = useTransition();
@@ -90,6 +107,14 @@ export function NewJobWizard({
     setPresetKey(key);
     setDetails(preset.details(details));
     setReqs(preset.requirements());
+    setQuestions(
+      buildDefaultQuestions({
+        id: draftId ?? "new",
+        requirements: preset.requirements(),
+        location: { lat: Number(details.lat) || 0, lng: Number(details.lng) || 0, label: details.locationLabel, city: details.city ?? "", country: details.country },
+        salary: salaryFromDetails(preset.details(details)),
+      }),
+    );
     setIssues([]);
     setProblems([]);
     toast.success("Setup applied. Check the pay and dates, then preview.");
@@ -118,6 +143,15 @@ export function NewJobWizard({
         return;
       }
     }
+    if (to > 1) {
+      const p = applicationSetupProblems(questions);
+      setProblems(p);
+      if (p.length) {
+        setStep(1);
+        window.scrollTo({ top: 0 });
+        return;
+      }
+    }
     setProblems([]);
     setStep(to);
     window.scrollTo({ top: 0 });
@@ -125,11 +159,19 @@ export function NewJobWizard({
 
   const submit = (publish: boolean) =>
     start(async () => {
+      const questionProblems = applicationSetupProblems(questions);
+      if (questionProblems.length) {
+        setProblems(questionProblems);
+        setStep(1);
+        toast.error(questionProblems[0]);
+        return;
+      }
       const res = await createJob(
         cleanDetails(details),
         reqs.map((r, i) => ({ ...r, order: i })),
         publish,
         draftId,
+        questions,
       );
       if (!res.ok) {
         setIssues(res.issues ?? []);
@@ -172,9 +214,9 @@ export function NewJobWizard({
 
       {copiedFrom ? <p className="text-[13px] text-muted-foreground">Prefilled from “{copiedFrom}”. Nothing changes on the original job.</p> : null}
 
-      {problems.length && step === 0 ? (
+      {problems.length && step < 2 ? (
         <div role="alert" className="rounded-lg border border-danger-fg/30 bg-danger-bg p-3 text-sm text-danger-fg">
-          <p className="mb-1 font-medium">Fill in the required details before reviewing:</p>
+          <p className="mb-1 font-medium">{step === 0 ? "Fill in the required details before reviewing:" : "Check the application questions:"}</p>
           <ul className="list-disc space-y-0.5 pl-4">
             {problems.map((p) => (
               <li key={p}>{p}</li>
@@ -216,7 +258,7 @@ export function NewJobWizard({
           <Card>
             <CardHeader>
               <CardTitle>Job details</CardTitle>
-              <CardDescription>What candidates will see on the advertisement and in their two-way fit summary.</CardDescription>
+              <CardDescription>What candidates will see on the advertisement.</CardDescription>
             </CardHeader>
             <CardContent>
               <JobDetailsForm value={details} onChange={setDetails} disabled={pending} />
@@ -234,6 +276,18 @@ export function NewJobWizard({
       ) : null}
 
       {step === 1 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Application</CardTitle>
+            <CardDescription>Choose what candidates must provide when they apply. Resume is mandatory unless you switch it off.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ApplicationSetupEditor questions={questions} onChange={setQuestions} country={details.country} jobKey={draftId ?? "new"} disabled={pending} />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {step === 2 ? (
         <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
           <Card>
             <CardHeader>
@@ -261,8 +315,7 @@ export function NewJobWizard({
                   <FileText className="size-4 text-primary" aria-hidden /> Post job
                 </CardTitle>
                 <CardDescription>
-                  Posting makes this advertisement public on its application link and lists it in Jobs for candidates. A hosted application form is generated from your requirements; you can edit its
-                  questions afterwards.
+                  Posting makes this advertisement public on its application link and lists it in Jobs for candidates. Applicants answer the questions you set on the Application step.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
@@ -291,7 +344,7 @@ export function NewJobWizard({
       ) : null}
 
       <div className="flex items-center justify-between border-t border-border pt-4">
-        <Button variant="ghost" onClick={() => (step === 0 ? router.push("/employer/jobs") : go(0))} disabled={pending}>
+        <Button variant="ghost" onClick={() => (step === 0 ? router.push("/employer/jobs") : go(step - 1))} disabled={pending}>
           <ArrowLeft /> {step === 0 ? "Cancel" : "Back"}
         </Button>
         <div className="flex items-center gap-2">
@@ -306,6 +359,11 @@ export function NewJobWizard({
               disabled={pending}
               aria-disabled={incomplete ? true : undefined}
             >
+              Application <ArrowRight />
+            </Button>
+          ) : null}
+          {step === 1 ? (
+            <Button onClick={() => go(2)} disabled={pending}>
               Review job <ArrowRight />
             </Button>
           ) : null}

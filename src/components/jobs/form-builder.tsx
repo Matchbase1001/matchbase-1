@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, GitBranch, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, GitBranch, Save, Trash2 } from "lucide-react";
 import { WEEKDAYS, type ApplicationQuestion, type QuestionType, type Weekday } from "@/lib/domain/types";
 import { DAY_LABELS } from "@/lib/domain/time";
 import { updateQuestions } from "@/server/actions/jobs";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Field, Input, Select } from "@/components/ui/form-controls";
 import { Switch } from "@/components/ui/primitives";
+import { ApplicationSetupEditor } from "./application-setup-editor";
 
 const TYPE_LABELS: Record<QuestionType, string> = {
   short_text: "Short text",
@@ -25,7 +26,7 @@ const TYPE_LABELS: Record<QuestionType, string> = {
   file: "File upload",
 };
 
-export function FormBuilder({ jobId, initial, canEdit }: { jobId: string; initial: ApplicationQuestion[]; canEdit: boolean }) {
+export function FormBuilder({ jobId, initial, canEdit, country }: { jobId: string; initial: ApplicationQuestion[]; canEdit: boolean; country: string }) {
   const [qs, setQs] = useState(() => [...initial].sort((a, b) => a.order - b.order));
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -40,6 +41,7 @@ export function FormBuilder({ jobId, initial, canEdit }: { jobId: string; initia
 
   return (
     <div className="space-y-3">
+      <ApplicationSetupEditor questions={qs} onChange={setQs} country={country} jobKey={jobId} disabled={!canEdit} />
       {qs.map((q, i) => {
         const parents = qs.filter((p) => p.id !== q.id && (p.type === "yes_no" || p.type === "single_choice"));
         const parent = q.showIf ? qs.find((p) => p.id === q.showIf!.questionId) : undefined;
@@ -171,12 +173,6 @@ export function FormBuilder({ jobId, initial, canEdit }: { jobId: string; initia
       })}
       {canEdit ? (
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => setQs([...qs, { id: `${jobId}-q${Math.random().toString(36).slice(2, 8)}`, label: "New question", type: "short_text", required: false, order: qs.length }])}
-          >
-            <Plus /> Add question
-          </Button>
           <Button
             disabled={!dirty || pending}
             onClick={() =>

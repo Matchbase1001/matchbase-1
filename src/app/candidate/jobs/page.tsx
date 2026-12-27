@@ -7,7 +7,7 @@ import { JobsLocationFilter } from "@/components/candidate/jobs-location-filter"
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
-import { SectionSubnav } from "@/components/shell/section-subnav";
+import { FindWorkSubnav } from "@/components/shell/find-work-subnav";
 import { UrlSelect } from "@/components/ui/url-filters";
 import { ARRANGEMENT_LABELS, formatEmploymentTypes } from "@/lib/domain/labels";
 import { expandSkillTerms, matchedSkill } from "@/lib/domain/skill-match";
@@ -18,12 +18,14 @@ import { hasPremium } from "@/server/premium/access";
 import { brand } from "@/config/brand";
 import { jobFit } from "@/server/queries/candidate";
 import { loadCandidateJobSearch } from "@/server/queries/hiring-data";
+import { isBetaMode } from "@/server/beta/mode";
 
 export const metadata: Metadata = { title: "Jobs" };
 
 export default async function CandidateJobsPage({ searchParams }: PageProps<"/candidate/jobs">) {
   const { user, candidate } = await requireCandidate();
   const premium = await hasPremium(user.id);
+  const beta = await isBetaMode();
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
   const location = typeof sp.location === "string" ? sp.location.trim() : "";
@@ -56,26 +58,24 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
 
   return (
     <>
-      <SectionSubnav
-        label="Find work"
-        items={[
-          { href: "/candidate/jobs", label: "Jobs" },
-          { href: "/candidate/applications", label: "Applications" },
-          { href: "/candidate/invitations", label: "Invitations" },
-          { href: "/candidate/auto-apply", label: "Application assistant" },
-        ]}
+      <FindWorkSubnav />
+      <PageHeader
+        eyebrow="Job search"
+        title={beta ? "Open roles" : "Roles that fit both ways"}
+        description={beta ? `Open roles on ${brand.name}.` : `Open roles on ${brand.name}, ranked by their requirements and your preferences.`}
       />
-      <PageHeader eyebrow="Job search" title="Roles that fit both ways" description={`Open roles on ${brand.name}, ranked by their requirements and your preferences.`} />
-      <div className="mb-6">
-        {premium ? (
-          <Link href="/candidate/premium/discover" className="text-sm font-medium text-primary hover:underline">
-            Advanced discovery
-          </Link>
-        ) : (
-          <PremiumGate title="Advanced job filters" body="Premium adds pay, industry, skill, and saved-search filters. This list stays available without them." />
-        )}
-      </div>
-      {recs.length ? (
+      {beta ? null : (
+        <div className="mb-6">
+          {premium ? (
+            <Link href="/candidate/premium/discover" className="text-sm font-medium text-primary hover:underline">
+              Advanced discovery
+            </Link>
+          ) : (
+            <PremiumGate title="Advanced job filters" body="Premium adds pay, industry, skill, and saved-search filters. This list stays available without them." />
+          )}
+        </div>
+      )}
+      {!beta && recs.length ? (
         <Card className="mb-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -127,15 +127,17 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
             Search
           </button>
         </form>
-        <UrlSelect
-          param="fit"
-          value={fit}
-          label="Fit"
-          options={[
-            { value: "", label: "All jobs" },
-            { value: "good", label: "Hide essential mismatches" },
-          ]}
-        />
+        {beta ? null : (
+          <UrlSelect
+            param="fit"
+            value={fit}
+            label="Fit"
+            options={[
+              { value: "", label: "All jobs" },
+              { value: "good", label: "Hide essential mismatches" },
+            ]}
+          />
+        )}
       </div>
       {rows.length === 0 ? (
         <EmptyState title="No jobs match your search" description="Try a different search or location." />
@@ -162,14 +164,24 @@ export default async function CandidateJobsPage({ searchParams }: PageProps<"/ca
                       {formatSalaryRange(job.salary)}
                     </p>
                   ) : null}
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    <Badge tone={h.tone}>{h.label}</Badge>
-                    {related ? <Badge tone="neutral">{related}</Badge> : null}
-                    <Badge tone="intelligence">
-                      {f.candidateSide.alignedCount}/{f.candidateSide.dimensions.length} of your preferences
-                    </Badge>
-                  </div>
-                  <p className="mt-2 line-clamp-2 text-[13px] text-muted-foreground">{f.candidateSide.summary}</p>
+                  {beta ? (
+                    related ? (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        <Badge tone="neutral">{related}</Badge>
+                      </div>
+                    ) : null
+                  ) : (
+                    <>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        <Badge tone={h.tone}>{h.label}</Badge>
+                        {related ? <Badge tone="neutral">{related}</Badge> : null}
+                        <Badge tone="intelligence">
+                          {f.candidateSide.alignedCount}/{f.candidateSide.dimensions.length} of your preferences
+                        </Badge>
+                      </div>
+                      <p className="mt-2 line-clamp-2 text-[13px] text-muted-foreground">{f.candidateSide.summary}</p>
+                    </>
+                  )}
                 </Link>
               </li>
             );

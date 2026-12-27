@@ -7,12 +7,13 @@ import { CandidateInterviewResponse } from "@/components/interviews/interview-ac
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader } from "@/components/ui/misc";
-import { SectionSubnav } from "@/components/shell/section-subnav";
+import { FindWorkSubnav } from "@/components/shell/find-work-subnav";
 import { CANDIDATE_STAGE } from "@/lib/domain/labels";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { requireCandidate } from "@/server/auth/session";
 import { hasPremium } from "@/server/premium/access";
 import { loadCandidateApplicationRows } from "@/server/queries/hiring-data";
+import { isBetaMode } from "@/server/beta/mode";
 
 export const metadata: Metadata = { title: "Applications" };
 
@@ -21,20 +22,13 @@ const INTERVIEW_FORMAT: Record<string, string> = { video: "Video call", phone: "
 export default async function CandidateApplicationsPage() {
   const { user, candidate } = await requireCandidate();
   const premium = await hasPremium(user.id);
+  const beta = await isBetaMode();
   const apps = await loadCandidateApplicationRows(candidate);
 
   return (
     <>
-      <SectionSubnav
-        label="Find work"
-        items={[
-          { href: "/candidate/jobs", label: "Jobs" },
-          { href: "/candidate/applications", label: "Applications" },
-          { href: "/candidate/invitations", label: "Invitations" },
-          { href: "/candidate/auto-apply", label: "Application assistant" },
-        ]}
-      />
-      {premium ? null : (
+      <FindWorkSubnav />
+      {premium || beta ? null : (
         <div className="mb-4">
           <PremiumGate title="Tailored applications" body="Premium can prepare a separate resume and cover letter for a job without changing the application you already sent." />
         </div>

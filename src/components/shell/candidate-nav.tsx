@@ -25,9 +25,10 @@ import {
 import { LogoMark } from "@/components/brand/logo";
 import { ProductIdentity, SwitchProductControl, TeamsResponsibilitySwitch } from "@/components/shell/product-switcher";
 import { Tooltip } from "@/components/ui/primitives";
-import { ME_VIEWS, useVerificationTone, verifyToneStyle } from "@/components/shell/section-subnav";
+import { ME_VIEWS, TEAMS_ME_VIEWS, useVerificationTone, verifyToneStyle } from "@/components/shell/section-subnav";
 import type { ProductId } from "@/lib/products/types";
-import { TEAMS_LOCKED_MESSAGE } from "@/lib/products/routing";
+import { isSharedCandidateAccountPath, TEAMS_LOCKED_MESSAGE } from "@/lib/products/routing";
+import { PRODUCT_PREF_KEY } from "@/lib/products/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -40,11 +41,37 @@ import { cn } from "@/lib/utils";
 export type CandidateStage = "seeking" | "getting_started" | "working";
 export type CandidateSection = "jobsearch" | "myjob";
 
-export const sectionForPath = (pathname: string, search = ""): CandidateSection => {
+/** Live product cookie, so Settings and Privacy keep the side the person just used. */
+function readCandidateProductPref(fallback: ProductId): ProductId {
+  if (typeof document === "undefined") return fallback;
+  const cookie = document.cookie
+    .split("; ")
+    .find((part) => part.startsWith(`${PRODUCT_PREF_KEY}=`))
+    ?.slice(PRODUCT_PREF_KEY.length + 1);
+  if (cookie === "teams" || cookie === "hiring") return cookie;
+  try {
+    const stored = window.localStorage.getItem(PRODUCT_PREF_KEY);
+    if (stored === "teams" || stored === "hiring") return stored;
+  } catch {
+    /* storage can be blocked */
+  }
+  return fallback;
+}
+
+function useCandidateProductPref(fallback: ProductId): ProductId {
+  return useSyncExternalStore(
+    () => () => undefined,
+    () => readCandidateProductPref(fallback),
+    () => fallback,
+  );
+}
+
+export const sectionForPath = (pathname: string, search = "", product?: ProductId | null): CandidateSection => {
   const params = new URLSearchParams(search.replace(/^\?/, ""));
   if (pathname.startsWith("/candidate/employee")) return "myjob";
   if (pathname.startsWith("/candidate/notifications") && params.get("section") === "my_job") return "myjob";
   if (pathname.startsWith("/candidate/messages") && params.get("view") === "team") return "myjob";
+  if (product === "teams" && isSharedCandidateAccountPath(pathname)) return "myjob";
   return "jobsearch";
 };
 
@@ -62,7 +89,7 @@ interface Dest {
   disabled?: boolean;
 }
 
-function jobSearchDestinations(badges: { messages: number; invitations: number }, betaMode = false): Dest[] {
+function jobSearchDestinations(badges: { messages: number; invitations: number }): Dest[] {
   return [
     { href: "/candidate/dashboard", label: "Home", icon: House, prefixes: ["/candidate/dashboard"] },
     {
@@ -71,7 +98,6 @@ function jobSearchDestinations(badges: { messages: number; invitations: number }
       icon: BriefcaseBusiness,
       prefixes: ["/candidate/jobs", "/candidate/applications", "/candidate/invitations", "/candidate/auto-apply"],
       badge: badges.invitations,
-      disabled: betaMode,
     },
     {
       href: "/candidate/messages?view=hiring",
@@ -271,6 +297,7 @@ export function CandidateSidebar({
   canManageTeams = false,
   teamsUnlocked = false,
   betaMode = false,
+  productPref = "hiring",
 }: {
   name: string;
   subtitle: string;
@@ -283,16 +310,20 @@ export function CandidateSidebar({
   canAccessHiring?: boolean;
   /** Active employment on an employer team. Offers and applications do not count. */
   teamsUnlocked?: boolean;
+  /** Last candidate product, used so Settings and Privacy keep the current side. */
+  productPref?: ProductId;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const verificationTone = useVerificationTone();
   const collapsed = useSyncExternalStore(subscribeSidebar, getSidebarCollapsed, () => false);
-  const section = sectionForPath(pathname, searchParams.toString());
+  const liveProductPref = useCandidateProductPref(productPref);
+  const section = sectionForPath(pathname, searchParams.toString(), teamsUnlocked ? liveProductPref : "hiring");
   const showMyWorkNav = teamsUnlocked && section === "myjob";
   const inTeamsChrome = showMyWorkNav;
   const product: ProductId = inTeamsChrome ? "teams" : "hiring";
-  const meActiveHref = ME_VIEWS.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const meViews = inTeamsChrome ? TEAMS_ME_VIEWS : ME_VIEWS;
+  const meActiveHref = meViews.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   const itemClass = (active: boolean) =>
     cn(
@@ -386,14 +417,14 @@ export function CandidateSidebar({
           </Suspense>
         ) : (
           <ul className="space-y-0.5">
-            {jobSearchDestinations(badges, betaMode)
+            {jobSearchDestinations(badges)
               .filter((d) => d.label !== "Me")
               .map((d) => renderItem(d.href, d.href, d.label, d.icon, isDestActive(d, pathname, searchParams), d.badge, d.disabled))}
           </ul>
         )}
         <p className={cn("mt-6 mb-1.5 px-2.5 text-[11px] font-semibold tracking-wider text-sidebar-muted/80 uppercase", collapsed && "sr-only")}>Me</p>
         <ul className="space-y-0.5">
-          {ME_VIEWS.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href, i.href === "/candidate/profile" ? badges.profile : i.href === "/candidate/availability" ? badges.availability : undefined, betaMode && (i.href === "/candidate/verify" || i.href === "/candidate/preferences")))}
+          {meViews.map((i) => renderItem(i.href, i.href, i.label, ME_ICONS[i.href] ?? CircleUserRound, meActiveHref === i.href, i.href === "/candidate/profile" ? badges.profile : i.href === "/candidate/availability" ? badges.availability : undefined, !inTeamsChrome && betaMode && (i.href === "/candidate/verify" || i.href === "/candidate/preferences")))}
         </ul>
       </nav>
       <div className="space-y-1 border-t border-sidebar-border p-2.5">
@@ -461,10 +492,11 @@ function CandidateSidebarMyJobItems({
 }
 
 /** Phone and tablet product switch. Desktop uses the sidebar control. */
-export function CandidateProductBar({ userId, teamsUnlocked = false }: { userId: string; teamsUnlocked?: boolean }) {
+export function CandidateProductBar({ userId, teamsUnlocked = false, productPref = "hiring" }: { userId: string; teamsUnlocked?: boolean; productPref?: ProductId }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const section = sectionForPath(pathname, searchParams.toString());
+  const liveProductPref = useCandidateProductPref(productPref);
+  const section = sectionForPath(pathname, searchParams.toString(), teamsUnlocked ? liveProductPref : "hiring");
   const product: ProductId = teamsUnlocked && section === "myjob" ? "teams" : "hiring";
   return (
     <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2 lg:hidden">
@@ -486,16 +518,22 @@ export function CandidateNav({
   stage = "seeking",
   canManageTeams = false,
   betaMode = false,
+  productPref = "hiring",
+  teamsUnlocked = false,
 }: {
   badges: CandidateBadges;
   stage?: CandidateStage;
   canManageTeams?: boolean;
   betaMode?: boolean;
+  productPref?: ProductId;
+  teamsUnlocked?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const section = sectionForPath(pathname, searchParams.toString());
+  const liveProductPref = useCandidateProductPref(productPref);
+  const section = sectionForPath(pathname, searchParams.toString(), teamsUnlocked ? liveProductPref : "hiring");
   const employed = stage === "working" || stage === "getting_started";
+  void betaMode;
   return (
     <div className="-mb-px hidden items-stretch gap-2 md:flex lg:hidden">
       {employed && canManageTeams ? (
@@ -515,7 +553,7 @@ export function CandidateNav({
             <MyJobTabs />
           </Suspense>
         ) : (
-          jobSearchDestinations(badges, betaMode).map((n) => {
+          jobSearchDestinations(badges).map((n) => {
             const active = isDestActive(n, pathname, searchParams);
             if (n.disabled) {
               return (
@@ -544,13 +582,15 @@ export function CandidateNav({
  * Rendered at layout root — NOT inside the header, whose backdrop-filter
  * would otherwise become the containing block and trap the fixed bar.
  */
-export function CandidateBottomBar({ badges, stage = "seeking", betaMode = false }: { badges: CandidateBadges; stage?: CandidateStage; betaMode?: boolean }) {
+export function CandidateBottomBar({ badges, stage = "seeking", betaMode = false, productPref = "hiring", teamsUnlocked = false }: { badges: CandidateBadges; stage?: CandidateStage; betaMode?: boolean; productPref?: ProductId; teamsUnlocked?: boolean }) {
   void stage;
+  void betaMode;
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const section = sectionForPath(pathname, searchParams.toString());
+  const liveProductPref = useCandidateProductPref(productPref);
+  const section = sectionForPath(pathname, searchParams.toString(), teamsUnlocked ? liveProductPref : "hiring");
   const employment = searchParams.get("employment");
-  const NAV = section === "myjob" ? myJobBottomDestinations(badges, employment) : jobSearchDestinations(badges, betaMode);
+  const NAV = section === "myjob" ? myJobBottomDestinations(badges, employment) : jobSearchDestinations(badges);
   return (
     <nav aria-label="Candidate" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
       <ul className="grid" style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}>

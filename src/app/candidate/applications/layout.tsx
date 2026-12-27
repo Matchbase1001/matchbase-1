@@ -1,8 +1,4 @@
-import { redirect } from "next/navigation";
-import { isBetaMode } from "@/server/beta/mode";
-
-/** Beta mode keeps applications with Find work, closed until beta is turned off. */
-export default async function ApplicationsLayout({ children }: { children: React.ReactNode }) {
-  if (await isBetaMode()) redirect("/candidate/dashboard");
+/** Applications stay with Find work during beta. */
+export default function ApplicationsLayout({ children }: { children: React.ReactNode }) {
   return children;
 }

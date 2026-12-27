@@ -42,6 +42,7 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
           draftId={draft.id}
           initialDetails={{ ...details, title: draft.title === UNTITLED_DRAFT ? "" : details.title }}
           initialRequirements={draft.requirements}
+          initialQuestions={draft.questions}
           canPublish={ctx.can("jobs:publish")}
           publishBlocked={!canPublishPublicly(ctx.org)}
           orgName={ctx.org.name}
@@ -100,6 +101,7 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
         key={source?.id ?? "blank"}
         initialDetails={details}
         initialRequirements={requirements}
+        initialQuestions={source?.questions}
         canPublish={ctx.can("jobs:publish")}
         publishBlocked={!canPublishPublicly(ctx.org)}
         copiedFrom={source?.title}

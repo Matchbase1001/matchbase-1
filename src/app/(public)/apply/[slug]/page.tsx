@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { brand } from "@/config/brand";
 import { ApplyAccountPrompt } from "@/components/apply/apply-account-prompt";
 import { BetaApply } from "@/components/apply/beta-apply";
-import { HostedApplyForm } from "@/components/apply/hosted-apply-form";
+import { ApplyNowButton } from "@/components/apply/apply-wizard";
 import { JobPublicSummary } from "@/components/jobs/job-public-summary";
 import { isBetaMode } from "@/server/beta/mode";
 import { getSessionUser } from "@/server/auth/session";
@@ -22,9 +21,8 @@ export async function generateMetadata({ params }: PageProps<"/apply/[slug]">): 
   return { title: job ? `Apply: ${job.title}` : "Job not found", robots: { index: false } };
 }
 
-export default async function ApplyPage({ params, searchParams }: PageProps<"/apply/[slug]">) {
+export default async function ApplyPage({ params }: PageProps<"/apply/[slug]">) {
   const { slug } = await params;
-  const sp = await searchParams;
   const advert = await findJob(slug);
   if (!advert) notFound();
   const { job } = advert;
@@ -67,32 +65,12 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
       ) : !isCandidate ? (
         <ApplyAccountPrompt jobTitle={job.title} slug={job.slug} />
       ) : beta ? (
-        <BetaApply
-          slug={job.slug}
-          jobId={job.id}
-          jobTitle={job.title}
-          orgName={org.name}
-          questions={job.questions}
-          siteUrl={brand.siteUrl}
-          source={typeof sp.source === "string" ? sp.source : undefined}
-          signedIn
-          alreadyApplied={alreadyApplied}
-          savedResume={profileResume ? { fileName: profileResume.fileName } : null}
-        />
+        <BetaApply job={job} slug={job.slug} jobTitle={job.title} orgName={org.name} questions={job.questions} signedIn alreadyApplied={alreadyApplied} savedResume={profileResume ? { fileName: profileResume.fileName } : null} />
       ) : (
         <div className="rounded-3xl border border-card-border bg-surface shadow-card p-5 shadow-xs sm:p-8">
           <h2 className="mb-1 text-lg font-semibold">Apply for this role</h2>
-          <p className="mb-6 text-sm text-muted-foreground">Your saved profile is sent with this application. You do not need to finish every profile section first.</p>
-          <HostedApplyForm
-            slug={job.slug}
-            jobId={job.id}
-            questions={job.questions}
-            source={typeof sp.source === "string" ? sp.source : undefined}
-            orgName={org.name}
-            siteUrl={brand.siteUrl}
-            mode="profile"
-            savedResume={profileResume ? { fileName: profileResume.fileName } : null}
-          />
+          <p className="mb-6 text-sm text-muted-foreground">Apply now to read the role and answer what this employer asked for.</p>
+          <ApplyNowButton job={job} orgName={org.name} questions={job.questions} savedResume={profileResume ? { fileName: profileResume.fileName } : null} />
         </div>
       )}
     </div>

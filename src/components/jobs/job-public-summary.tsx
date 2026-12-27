@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { BriefcaseBusiness, CalendarClock, Clock, MapPin, Wallet } from "lucide-react";
 import type { Job } from "@/lib/domain/types";
 import { ARRANGEMENT_LABELS, formatEmploymentTypes } from "@/lib/domain/labels";
@@ -5,14 +6,19 @@ import { formatSalaryRange } from "@/lib/matching/units";
 import { formatDate } from "@/lib/utils";
 
 /** Candidate-facing job description, including the requirements used for matching. */
-export function JobPublicSummary({ job, orgName }: { job: Job; orgName: string }) {
+export function JobPublicSummary({ job, orgName, action }: { job: Job; orgName: string; action?: ReactNode }) {
   const essentials = job.requirements.filter((r) => r.kind === "essential");
   const preferred = job.requirements.filter((r) => r.kind === "preferred");
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-sm font-medium text-primary">{orgName}</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{job.title}</h1>
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-primary">{orgName}</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{job.title}</h1>
+          </div>
+          {action ? <div className="shrink-0">{action}</div> : null}
+        </div>
         <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-muted-foreground">
           <li className="flex items-center gap-1.5">
             <MapPin className="size-4" aria-hidden /> {job.location.label} · {ARRANGEMENT_LABELS[job.arrangement]}

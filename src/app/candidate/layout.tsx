@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { cookies } from "next/headers";
 import { env } from "@/config/env";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
@@ -11,6 +12,7 @@ import { candidateNotificationSection } from "@/lib/chat/candidate-notifications
 import { isConversationUnread } from "@/lib/chat/inbox";
 import { memberHasHiringAccess, memberHasTeamsManageAccess, orgProductEntitlements } from "@/lib/products/access";
 import { hasWorkPortalMembership, redirectEmployerAwayFromCandidateShell, TEAMS_MANAGE_HOME, TEAMS_MY_WORK_HOME } from "@/lib/products/routing";
+import { PRODUCT_PREF_KEY, type ProductId } from "@/lib/products/types";
 import { getEmployerContext, getSessionUser } from "@/server/auth/session";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
@@ -50,6 +52,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     availability: 0,
   };
   const beta = await isBetaMode();
+  const productPref: ProductId = (await cookies()).get(PRODUCT_PREF_KEY)?.value === "teams" ? "teams" : "hiring";
   let stage: CandidateStage = "seeking";
   let hasLiveEmployment = false;
   let teamsUnlocked = false;
@@ -185,6 +188,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
           canAccessHiring={canAccessHiring}
           teamsUnlocked={teamsUnlocked}
           betaMode={beta}
+          productPref={productPref}
         />
       </Suspense>
       <div className="min-w-0 flex-1">
@@ -218,11 +222,11 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
             </div>
           </div>
           <Suspense fallback={null}>
-            <CandidateProductBar userId={user.id} teamsUnlocked={teamsUnlocked} />
+            <CandidateProductBar userId={user.id} teamsUnlocked={teamsUnlocked} productPref={productPref} />
           </Suspense>
           <div className="mx-auto max-w-6xl px-2 sm:px-4">
             <Suspense fallback={null}>
-              <CandidateNav badges={badges} stage={stage} canManageTeams={canManageTeams} betaMode={beta} />
+              <CandidateNav badges={badges} stage={stage} canManageTeams={canManageTeams} betaMode={beta} productPref={productPref} teamsUnlocked={teamsUnlocked} />
             </Suspense>
           </div>
         </header>
@@ -235,7 +239,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
         </main>
       </div>
       <Suspense fallback={null}>
-        <CandidateBottomBar badges={badges} stage={stage} betaMode={beta} />
+        <CandidateBottomBar badges={badges} stage={stage} betaMode={beta} productPref={productPref} teamsUnlocked={teamsUnlocked} />
       </Suspense>
     </div>
     </VerificationToneProvider>

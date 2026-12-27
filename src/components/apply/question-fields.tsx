@@ -66,13 +66,13 @@ export function QuestionFields({
                   </p>
                 ) : null}
                 {profileNote}
-                <div className="flex gap-2">
+                <div className="inline-flex rounded-xl border border-border bg-surface p-1">
                   {[true, false].map((opt) => (
                     <label
                       key={String(opt)}
                       className={cn(
-                        "flex h-9 cursor-pointer items-center gap-2 rounded-md border px-4 text-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-primary",
-                        v === opt ? "border-primary bg-primary-soft font-medium text-primary" : "border-border hover:border-border-strong",
+                        "flex h-8 min-w-16 cursor-pointer items-center justify-center rounded-lg px-4 text-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-primary",
+                        v === opt ? "bg-primary font-medium text-primary-foreground shadow-xs" : "text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
                       )}
                     >
                       <input type="radio" className="sr-only" name={id} checked={v === opt} disabled={disabled} onChange={() => set(q.id, opt)} />

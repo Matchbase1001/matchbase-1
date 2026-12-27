@@ -24,4 +24,12 @@ describe("sectionForPath", () => {
     expect(sectionForPath("/candidate/jobs")).toBe("jobsearch");
     expect(sectionForPath("/candidate/profile")).toBe("jobsearch");
   });
+
+  it("keeps Settings and Privacy on the current product", () => {
+    expect(sectionForPath("/candidate/settings")).toBe("jobsearch");
+    expect(sectionForPath("/candidate/privacy", "", "hiring")).toBe("jobsearch");
+    expect(sectionForPath("/candidate/settings", "", "teams")).toBe("myjob");
+    expect(sectionForPath("/candidate/privacy", "", "teams")).toBe("myjob");
+    expect(sectionForPath("/candidate/profile", "", "teams")).toBe("jobsearch");
+  });
 });

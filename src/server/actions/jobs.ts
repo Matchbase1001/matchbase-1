@@ -136,11 +136,36 @@ export async function updateRequirements(jobId: string, requirements: Requiremen
  * Saves the new-job wizard. Drafts may be half-finished; publishing needs the full details.
  * With `draftId`, the existing draft is updated (and published, if asked) instead of creating another job.
  */
+const questionSchema = z.object({
+  id: z.string().min(1).max(80),
+  label: z.string().trim().min(2).max(200),
+  help: z.string().trim().max(300).optional(),
+  type: z.enum(["short_text", "long_text", "single_choice", "multi_choice", "yes_no", "number", "date", "time_range", "availability_grid", "file"]),
+  required: z.boolean(),
+  options: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  attribute: z.string().optional(),
+  showIf: z.object({ questionId: z.string(), equals: z.union([z.string(), z.boolean()]) }).optional(),
+  day: z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]).optional(),
+  order: z.number().int().min(0),
+});
+
+function checkedQuestions(questions: ApplicationQuestion[]): ApplicationQuestion[] {
+  const parsed = z.array(questionSchema).max(40).safeParse(questions);
+  if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the application questions.");
+  for (const q of parsed.data) {
+    const issues = [q.label, q.help ?? "", ...(q.options ?? [])].flatMap(checkCriterionText);
+    if (issues.length) throw new UserFacingError(`“${q.label}”: ${issues[0].message}`);
+    if (q.showIf && !parsed.data.some((o) => o.id === q.showIf!.questionId)) throw new UserFacingError(`“${q.label}” depends on a question that no longer exists.`);
+  }
+  return parsed.data.map((q, i) => ({ ...q, order: i })) as ApplicationQuestion[];
+}
+
 export async function createJob(
   details: JobDetailsInput,
   requirements: Requirement[],
   publish: boolean,
   draftId?: string,
+  questions?: ApplicationQuestion[],
 ): Promise<ActionResult<{ jobId: string; slug: string }> & { issues?: RequirementIssue[] }> {
   const validated = validateRequirements(requirements);
   if (!validated.ok) return { ok: false, error: "Please fix the highlighted requirements.", issues: validated.issues };
@@ -173,8 +198,11 @@ export async function createJob(
         updatedAt: now,
         publishedAt: publish ? now : undefined,
       } satisfies Partial<Job>);
-      const additions = buildDefaultQuestions(job).filter((q) => q.attribute && !existingAttrs.has(q.attribute));
-      if (additions.length) job.questions = [...job.questions, ...additions].map((q, i) => ({ ...q, order: i }));
+      if (questions) job.questions = checkedQuestions(questions);
+      else {
+        const additions = buildDefaultQuestions(job).filter((q) => q.attribute && !existingAttrs.has(q.attribute));
+        if (additions.length) job.questions = [...job.questions, ...additions].map((q, i) => ({ ...q, order: i }));
+      }
       invalidateJob(job.id);
       await saveJob(job);
       await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: publish ? "job.published" : "job.updated", targetType: "job", targetId: job.id, detail: job.title });
@@ -200,7 +228,7 @@ export async function createJob(
       publishedAt: publish ? now : undefined,
       hiringManagerId: createdByHiringManager ? ctx.user.id : undefined,
     };
-    job.questions = buildDefaultQuestions(job);
+    job.questions = questions ? checkedQuestions(questions) : buildDefaultQuestions(job);
     if (isLive()) {
       // A database trigger assigns the job to a hiring manager who creates it.
       await getHiringRepo().upsertJob(job);
@@ -365,31 +393,11 @@ export async function setMarketplaceVisibility(jobId: string, visible: boolean):
   });
 }
 
-const questionSchema = z.object({
-  id: z.string().min(1).max(80),
-  label: z.string().trim().min(2).max(200),
-  help: z.string().trim().max(300).optional(),
-  type: z.enum(["short_text", "long_text", "single_choice", "multi_choice", "yes_no", "number", "date", "time_range", "availability_grid", "file"]),
-  required: z.boolean(),
-  options: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
-  attribute: z.string().optional(),
-  showIf: z.object({ questionId: z.string(), equals: z.union([z.string(), z.boolean()]) }).optional(),
-  day: z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]).optional(),
-  order: z.number().int().min(0),
-});
-
 export async function updateQuestions(jobId: string, questions: ApplicationQuestion[]): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("jobs:edit");
     const job = await getOrgJob(ctx, jobId);
-    const parsed = z.array(questionSchema).max(40).safeParse(questions);
-    if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Please check the questions.");
-    for (const q of parsed.data) {
-      const issues = [q.label, q.help ?? "", ...(q.options ?? [])].flatMap(checkCriterionText);
-      if (issues.length) throw new UserFacingError(`“${q.label}”: ${issues[0].message}`);
-      if (q.showIf && !parsed.data.some((o) => o.id === q.showIf!.questionId)) throw new UserFacingError(`“${q.label}” depends on a question that no longer exists.`);
-    }
-    job.questions = parsed.data.map((q, i) => ({ ...q, order: i })) as ApplicationQuestion[];
+    job.questions = checkedQuestions(questions);
     job.updatedAt = new Date().toISOString();
     await saveJob(job);
     await recordAuditEvent({ orgId: ctx.org.id, actorId: ctx.user.id, action: "job.form_updated", targetType: "job", targetId: job.id });

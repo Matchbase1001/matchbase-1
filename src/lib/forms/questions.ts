@@ -79,7 +79,7 @@ export function buildDefaultQuestions(job: Pick<Job, "id" | "requirements" | "lo
     else if (r.spec.type === "single_choice") q(id, { ...base, type: "single_choice", options: r.spec.options });
   }
   q("about", { label: "Anything else you'd like us to know?", type: "long_text", required: false });
-  q("resume", { label: "Resume (PDF or DOCX, optional)", type: "file", required: false });
+  q("resume", { label: "Resume", help: "PDF or DOCX, up to 4 MB.", type: "file", required: true });
   return qs.map((x, i) => ({ ...x, order: i }));
 }
 

@@ -127,7 +127,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
             <h2 className="text-lg font-semibold">Hosted application form</h2>
             <p className="text-sm text-muted-foreground">Questions linked to requirements feed the matching engine directly. Conditional questions only appear when relevant.</p>
           </div>
-          <FormBuilder jobId={job.id} initial={job.questions} canEdit={ctx.can("jobs:edit")} />
+          <FormBuilder jobId={job.id} initial={job.questions} canEdit={ctx.can("jobs:edit")} country={job.location.country} />
         </div>
         <div className="space-y-4">
           <Card>

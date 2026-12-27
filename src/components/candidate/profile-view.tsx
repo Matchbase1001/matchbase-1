@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { BadgeCheck, MessageCircle } from "lucide-react";
-import type { Candidate, CoverPresetId } from "@/lib/domain/types";
+import type { Candidate } from "@/lib/domain/types";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS, SEARCH_STATUS_LABELS } from "@/lib/domain/labels";
 import { summariseAvailability } from "@/lib/domain/time";
-import { coerceCoverPreset } from "@/lib/profile/covers";
 import { identityIsVerified } from "@/lib/profile/identity-outcome";
 import { profileCompletion, shareableExperience, shareableQualification } from "@/lib/profile/passport";
 import { passportCounts } from "@/lib/profile/verification-centre";
@@ -21,7 +20,6 @@ export function CandidateProfileView({
   candidate,
   email,
   photoUrl,
-  coverImageUrl,
   preview,
   editable,
   discoverable,
@@ -84,8 +82,6 @@ export function CandidateProfileView({
   const currentRole = current
     ? `${current.title}${audience === "discoverable" ? "" : current.employer ? ` · ${current.employer}` : ""}`
     : undefined;
-  const coverPreset: CoverPresetId | undefined =
-    candidate.cover?.kind === "upload" ? undefined : candidate.cover?.kind === "preset" ? (coerceCoverPreset(candidate.cover.id) ?? "dusk") : "dusk";
   const completion = profileCompletion(candidate);
   const location = audience === "discoverable" ? candidate.location.city : candidate.location.label || candidate.location.city;
 
@@ -94,8 +90,6 @@ export function CandidateProfileView({
       name={name}
       headline={candidate.headline}
       photoUrl={audience === "discoverable" ? undefined : photoUrl}
-      coverPreset={coverPreset}
-      coverImageUrl={coverImageUrl}
       editable={editable}
       location={location}
       status={candidate.searchStatus ? SEARCH_STATUS_LABELS[candidate.searchStatus] : undefined}

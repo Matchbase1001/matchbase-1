@@ -107,9 +107,20 @@ export function isTeamsManagePath(pathname: string, search = ""): boolean {
   return /^\/employer\/(teams|roster|employees|timesheets|time|payroll|search|workspaces|sales)(\/|$)/.test(pathname);
 }
 
+/** Settings and Privacy stay reachable from both candidate products. */
+export function isSharedCandidateAccountPath(pathname: string): boolean {
+  return (
+    pathname === "/candidate/settings" ||
+    pathname.startsWith("/candidate/settings/") ||
+    pathname === "/candidate/privacy" ||
+    pathname.startsWith("/candidate/privacy/")
+  );
+}
+
 /** Personal Job Search (candidate) — independent of employer products. */
 export function isJobSearchPath(pathname: string, search = ""): boolean {
   if (pathname.startsWith("/candidate/employee")) return false;
+  if (isSharedCandidateAccountPath(pathname)) return false;
   if (pathname.startsWith("/candidate/messages") && new URLSearchParams(search.replace(/^\?/, "")).get("view") === "team") return false;
   if (pathname.startsWith("/candidate/notifications") && new URLSearchParams(search.replace(/^\?/, "")).get("section") === "my_job") return false;
   return pathname.startsWith("/candidate/");

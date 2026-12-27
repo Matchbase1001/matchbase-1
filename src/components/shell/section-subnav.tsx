@@ -26,12 +26,18 @@ export function verifyToneStyle(tone: AccountVerificationTone | null) {
   return tone ? VERIFY_TONE[tone] : null;
 }
 
-/** The candidate's Me section: profile editing and account tools. */
+/** Hiring Me: profile editing and job-search account tools. */
 export const ME_VIEWS = [
   { href: "/candidate/profile", label: "Profile" },
   { href: "/candidate/verify", label: "Verify" },
   { href: "/candidate/availability", label: "Availability" },
   { href: "/candidate/preferences", label: "Preferences" },
+  { href: "/candidate/privacy", label: "Privacy" },
+  { href: "/candidate/settings", label: "Settings" },
+];
+
+/** Teams Me: account tools shared with Hiring. Workplace tabs stay in the Teams nav. */
+export const TEAMS_ME_VIEWS = [
   { href: "/candidate/privacy", label: "Privacy" },
   { href: "/candidate/settings", label: "Settings" },
 ];
