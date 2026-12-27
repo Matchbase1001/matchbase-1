@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCustomQuestion, setAvailability, setResumeRequired, setWorkRights } from "@/lib/forms/application-setup";
+import { addCustomQuestion, ensureStandardApplicationQuestions, setAvailability, setResumeRequired, setWorkRights } from "@/lib/forms/application-setup";
 import { buildDefaultQuestions, validateAnswers } from "@/lib/forms/questions";
 import type { Job } from "@/lib/domain/types";
 
@@ -50,5 +50,11 @@ describe("application setup", () => {
   it("can leave right to work optional", () => {
     const questions = setWorkRights(buildDefaultQuestions(job), true, false, "Australia", job.id);
     expect(questions.find((q) => q.attribute === "work_rights")?.required).toBe(false);
+  });
+
+  it("starts a job application with availability and resume", () => {
+    const questions = ensureStandardApplicationQuestions([], "job_new");
+    expect(questions.find((q) => q.type === "availability_grid")?.required).toBe(true);
+    expect(questions.find((q) => q.type === "file")?.required).toBe(true);
   });
 });

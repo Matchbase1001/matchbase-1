@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, FileText, Rocket, Save } from "lucid
 import type { ApplicationQuestion, Job, Requirement } from "@/lib/domain/types";
 import type { JobDetailsInput } from "@/lib/jobs/schema";
 import { salaryFromDetails } from "@/lib/jobs/details";
-import { applicationSetupProblems, setResumeRequired } from "@/lib/forms/application-setup";
+import { applicationSetupProblems, ensureStandardApplicationQuestions } from "@/lib/forms/application-setup";
 import { buildDefaultQuestions } from "@/lib/forms/questions";
 import { ApplicationSetupEditor } from "./application-setup-editor";
 import { JOB_PRESETS } from "@/lib/jobs/presets";
@@ -21,10 +21,9 @@ import { cn } from "@/lib/utils";
 import { JobDetailsForm } from "./job-details-form";
 import { cleanDetails } from "./job-details-editor";
 import { JobPublicSummary } from "./job-public-summary";
-import { RequirementsEditor, type RequirementIssueLike } from "./requirements-editor";
 
-/** Details (+ requirements) → application questions → candidate preview → post. */
-const STEPS = ["Job details", "Application", "Preview"] as const;
+/** Details → job application → candidate preview → post. */
+const STEPS = ["Job details", "Job Application", "Preview"] as const;
 
 function detailProblems(v: JobDetailsInput): string[] {
   const p: string[] = [];
@@ -55,7 +54,7 @@ function detailProblems(v: JobDetailsInput): string[] {
 
 export function NewJobWizard({
   initialDetails,
-  initialRequirements,
+  initialRequirements = [],
   initialQuestions,
   canPublish,
   publishBlocked = false,
@@ -65,7 +64,7 @@ export function NewJobWizard({
   presetKeys = [],
 }: {
   initialDetails: JobDetailsInput;
-  initialRequirements: Requirement[];
+  initialRequirements?: Requirement[];
   initialQuestions?: ApplicationQuestion[];
   canPublish: boolean;
   /** The organisation's business details haven't been checked yet, so only drafts are allowed. */
@@ -80,20 +79,20 @@ export function NewJobWizard({
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [details, setDetails] = useState(initialDetails);
-  const [reqs, setReqs] = useState(initialRequirements);
   const [questions, setQuestions] = useState<ApplicationQuestion[]>(() => {
+    const jobKey = draftId ?? "new";
     const seeded = initialQuestions?.length
       ? initialQuestions
-      : buildDefaultQuestions({
-          id: draftId ?? "new",
-          requirements: initialRequirements,
-          location: { lat: Number(initialDetails.lat) || 0, lng: Number(initialDetails.lng) || 0, label: initialDetails.locationLabel, city: initialDetails.city ?? "", country: initialDetails.country },
-          salary: salaryFromDetails(initialDetails),
-        });
-    const resume = seeded.find((q) => q.type === "file");
-    return setResumeRequired(seeded, resume?.required ?? true, draftId ?? "new");
+      : initialRequirements.length
+        ? buildDefaultQuestions({
+            id: jobKey,
+            requirements: initialRequirements,
+            location: { lat: Number(initialDetails.lat) || 0, lng: Number(initialDetails.lng) || 0, label: initialDetails.locationLabel, city: initialDetails.city ?? "", country: initialDetails.country },
+            salary: salaryFromDetails(initialDetails),
+          })
+        : [];
+    return ensureStandardApplicationQuestions(seeded, jobKey);
   });
-  const [issues, setIssues] = useState<RequirementIssueLike[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [pending, start] = useTransition();
   const [presetKey, setPresetKey] = useState("");
@@ -102,36 +101,27 @@ export function NewJobWizard({
   const applyPreset = (key: string) => {
     const preset = JOB_PRESETS.find((p) => p.key === key);
     if (!preset) return;
-    const edited = details.title.trim() !== "" || reqs !== initialRequirements;
-    if (edited && !window.confirm(`Replace this job's details and requirements with the "${preset.label}" setup?`)) return;
+    const edited = details.title.trim() !== "" || questions.length > 2;
+    if (edited && !window.confirm(`Replace this job's details and application with the "${preset.label}" setup?`)) return;
     setPresetKey(key);
     setDetails(preset.details(details));
-    setReqs(preset.requirements());
     setQuestions(
-      buildDefaultQuestions({
-        id: draftId ?? "new",
-        requirements: preset.requirements(),
-        location: { lat: Number(details.lat) || 0, lng: Number(details.lng) || 0, label: details.locationLabel, city: details.city ?? "", country: details.country },
-        salary: salaryFromDetails(preset.details(details)),
-      }),
+      ensureStandardApplicationQuestions(
+        buildDefaultQuestions({
+          id: draftId ?? "new",
+          requirements: preset.requirements(),
+          location: { lat: Number(details.lat) || 0, lng: Number(details.lng) || 0, label: details.locationLabel, city: details.city ?? "", country: details.country },
+          salary: salaryFromDetails(preset.details(details)),
+        }),
+        draftId ?? "new",
+      ),
     );
-    setIssues([]);
     setProblems([]);
     toast.success("Setup applied. Check the pay and dates, then preview.");
   };
 
-  const pay = salaryFromDetails(details);
-  const ctx = {
-    currency: details.currency,
-    period: details.period,
-    country: details.country,
-    location: { lat: Number(details.lat), lng: Number(details.lng), label: details.locationLabel },
-    salaryMin: pay?.min,
-    salaryMax: pay?.max,
-  };
-  const essentials = reqs.filter((r) => r.kind === "essential");
-  const preferred = reqs.filter((r) => r.kind === "preferred");
   const incomplete = detailProblems(details).length > 0;
+  const previewQuestions = questions.filter((q) => !q.showIf);
 
   const go = (to: number) => {
     if (to > 0) {
@@ -166,16 +156,8 @@ export function NewJobWizard({
         toast.error(questionProblems[0]);
         return;
       }
-      const res = await createJob(
-        cleanDetails(details),
-        reqs.map((r, i) => ({ ...r, order: i })),
-        publish,
-        draftId,
-        questions,
-      );
+      const res = await createJob(cleanDetails(details), [], publish, draftId, questions);
       if (!res.ok) {
-        setIssues(res.issues ?? []);
-        if (res.issues?.length) setStep(0);
         toast.error(res.error);
         return;
       }
@@ -231,7 +213,7 @@ export function NewJobWizard({
             <Card>
               <CardHeader>
                 <CardTitle>Start from a ready-made setup</CardTitle>
-                <CardDescription>Fills in the details, requirements and application questions for a role. Everything stays editable.</CardDescription>
+                <CardDescription>Fills in the details and application for a role. Everything stays editable.</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -264,25 +246,17 @@ export function NewJobWizard({
               <JobDetailsForm value={details} onChange={setDetails} disabled={pending} />
             </CardContent>
           </Card>
-          <div className="rounded-xl border border-intelligence/30 bg-intelligence-soft p-4 text-[13px] text-intelligence-text">
-            <p className="font-semibold">How matching uses these</p>
-            <p className="mt-1">
-              Essential requirements are checked first. Anyone with unknown information is asked a targeted question rather than rejected. Preferred criteria then rank applicants who meet the
-              essentials. Only job-related criteria are allowed; protected characteristics are blocked.
-            </p>
-          </div>
-          <RequirementsEditor value={reqs} onChange={setReqs} ctx={ctx} issues={issues} disabled={pending} />
         </div>
       ) : null}
 
       {step === 1 ? (
         <Card>
           <CardHeader>
-            <CardTitle>Application</CardTitle>
-            <CardDescription>Choose what candidates must provide when they apply. Resume is mandatory unless you switch it off.</CardDescription>
+            <CardTitle>Job Application</CardTitle>
+            <CardDescription>Availability and resume are already on the application. Add any other requirement, then mark each item mandatory or optional.</CardDescription>
           </CardHeader>
           <CardContent>
-            <ApplicationSetupEditor questions={questions} onChange={setQuestions} country={details.country} jobKey={draftId ?? "new"} disabled={pending} />
+            <ApplicationSetupEditor questions={questions} onChange={setQuestions} jobKey={draftId ?? "new"} disabled={pending} />
           </CardContent>
         </Card>
       ) : null}
@@ -298,14 +272,19 @@ export function NewJobWizard({
             </CardHeader>
             <CardContent>
               <div className="rounded-xl border border-border bg-background p-5 sm:p-6">
-                <JobPublicSummary job={previewJob(details, reqs)} orgName={orgName} />
+                <JobPublicSummary job={previewJob(details)} orgName={orgName} />
               </div>
-              {!essentials.length || !preferred.length ? (
-                <p className="mt-3 text-[13px] text-muted-foreground">
-                  {!essentials.length ? "No essential requirements: every applicant will be ranked on preferred criteria only. " : ""}
-                  {!preferred.length ? "No preferred criteria: applicants who meet the essentials won't be ranked further." : ""}
-                </p>
-              ) : null}
+              <div className="mt-4 rounded-xl border border-border bg-surface p-4">
+                <h2 className="text-sm font-semibold">Job Application</h2>
+                <ul className="mt-2 space-y-1.5 text-sm">
+                  {previewQuestions.map((q) => (
+                    <li key={q.id} className="flex items-start justify-between gap-3">
+                      <span>{q.label}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{q.required ? "Mandatory" : "Optional"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </CardContent>
           </Card>
           <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
@@ -315,7 +294,7 @@ export function NewJobWizard({
                   <FileText className="size-4 text-primary" aria-hidden /> Post job
                 </CardTitle>
                 <CardDescription>
-                  Posting makes this advertisement public on its application link and lists it in Jobs for candidates. Applicants answer the questions you set on the Application step.
+                  Posting makes this advertisement public on its application link and lists it in Jobs for candidates. Applicants answer the items you set on Job Application.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
@@ -359,7 +338,7 @@ export function NewJobWizard({
               disabled={pending}
               aria-disabled={incomplete ? true : undefined}
             >
-              Application <ArrowRight />
+              Job Application <ArrowRight />
             </Button>
           ) : null}
           {step === 1 ? (
@@ -378,7 +357,7 @@ export function NewJobWizard({
   );
 }
 
-function previewJob(d: JobDetailsInput, requirements: Requirement[]): Job {
+function previewJob(d: JobDetailsInput): Job {
   return {
     id: "preview",
     orgId: "",
@@ -400,7 +379,7 @@ function previewJob(d: JobDetailsInput, requirements: Requirement[]): Job {
     startDate: d.startDate || undefined,
     deadline: d.deadline || undefined,
     status: "open",
-    requirements,
+    requirements: [],
     requirementsVersion: 1,
     questions: [],
     marketplaceVisible: true,

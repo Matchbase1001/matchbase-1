@@ -44,6 +44,17 @@ export function followUpFor(questions: ApplicationQuestion[], questionId: string
   return questions.find((q) => q.showIf?.questionId === questionId);
 }
 
+/** Availability and resume stay on every job application. Employers only choose whether each is mandatory. */
+export function ensureStandardApplicationQuestions(questions: ApplicationQuestion[], jobKey: string): ApplicationQuestion[] {
+  const withAvailability = availabilityQuestion(questions) ? questions : setAvailability(questions, true, true, jobKey);
+  return setResumeRequired(withAvailability, resumeQuestion(withAvailability)?.required ?? true, jobKey);
+}
+
+/** Extra application items, excluding the set availability and resume inputs and yes-description follow-ups. */
+export function extraApplicationQuestions(questions: ApplicationQuestion[]) {
+  return questions.filter((q) => q.type !== "file" && q.type !== "availability_grid" && q.attribute !== "availability" && !q.showIf);
+}
+
 function insertBeforeResume(questions: ApplicationQuestion[], next: ApplicationQuestion[]): ApplicationQuestion[] {
   const resumeAt = questions.findIndex((q) => q.type === "file");
   const at = resumeAt === -1 ? questions.length : resumeAt;

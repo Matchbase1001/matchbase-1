@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { NewJobWizard } from "@/components/jobs/new-job-wizard";
-import { newRequirement, REQUIREMENT_TEMPLATES } from "@/components/jobs/requirement-templates";
 import { NoAccess, PageHeader } from "@/components/ui/misc";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { emptyJobDetails, jobPayBasis, jobToDetails } from "@/lib/jobs/details";
@@ -56,21 +55,7 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
 
   const currency = jobs[0] ? jobPayBasis(jobs[0]).currency : "AUD";
   const details = source ? { ...jobToDetails(source), title: `${source.title} (copy)`, reference: "", startDate: "", deadline: "" } : emptyJobDetails(currency);
-  const workRights = REQUIREMENT_TEMPLATES.find((t) => t.key === "work_rights")!;
-  const requirements = source
-    ? source.requirements
-    : [
-        newRequirement(
-          workRights,
-          {
-            currency: details.currency,
-            period: details.period,
-            country: details.country,
-            location: { lat: Number(details.lat), lng: Number(details.lng), label: details.locationLabel },
-          },
-          0,
-        ),
-      ];
+  const requirements = source ? source.requirements : [];
 
   return (
     <>
@@ -79,7 +64,7 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
         title="Shape the role"
         description={
           canPublishPublicly(ctx.org)
-            ? "Define the job, then what matters for it. Matching starts as soon as applications arrive."
+            ? "Define the job, then what the application asks for."
             : "Define the job and save it as a draft. Business verification is required before it can be posted as an active job."
         }
         breadcrumbs={[{ label: "Jobs", href: "/employer/jobs" }, { label: "New job" }]}

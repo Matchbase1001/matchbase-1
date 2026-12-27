@@ -7,16 +7,14 @@ import {
   CUSTOM_ANSWER_TYPES,
   addCustomQuestion,
   availabilityQuestion,
-  customQuestions,
+  extraApplicationQuestions,
   followUpFor,
   removeQuestion,
   resumeQuestion,
   setAvailability,
   setResumeRequired,
-  setWorkRights,
   setYesDescription,
   updateCustomQuestion,
-  workRightsQuestion,
 } from "@/lib/forms/application-setup";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
@@ -25,20 +23,18 @@ import { Switch } from "@/components/ui/primitives";
 export function ApplicationSetupEditor({
   questions,
   onChange,
-  country,
   jobKey,
   disabled,
 }: {
   questions: ApplicationQuestion[];
   onChange: (next: ApplicationQuestion[]) => void;
-  country: string;
+  country?: string;
   jobKey: string;
   disabled?: boolean;
 }) {
-  const workRights = workRightsQuestion(questions);
   const availability = availabilityQuestion(questions);
   const resume = resumeQuestion(questions);
-  const customs = customQuestions(questions);
+  const extras = extraApplicationQuestions(questions);
   const [creating, setCreating] = useState(false);
   const [label, setLabel] = useState("");
   const [type, setType] = useState<QuestionType>("yes_no");
@@ -78,42 +74,28 @@ export function ApplicationSetupEditor({
   return (
     <div className="space-y-4">
       <StandardRow
-        title={`Right to work in ${country}`}
-        description="Ask whether the candidate can legally work here."
-        included={!!workRights}
-        required={workRights?.required ?? true}
-        disabled={disabled}
-        onInclude={(include) => onChange(setWorkRights(questions, include, workRights?.required ?? true, country, jobKey))}
-        onRequired={(next) => onChange(setWorkRights(questions, true, next, country, jobKey))}
-      />
-      <StandardRow
         title="Availability"
-        description="Candidates set their weekly schedule during the application."
-        included={!!availability}
+        description="Candidates set their weekly schedule on the application."
         required={availability?.required ?? true}
         disabled={disabled}
-        onInclude={(include) => onChange(setAvailability(questions, include, availability?.required ?? true, jobKey))}
         onRequired={(next) => onChange(setAvailability(questions, true, next, jobKey))}
       />
       <StandardRow
-        title="Resume upload"
-        description="On by default. Switch mandatory off if a resume is optional for this job."
-        included
+        title="Resume"
+        description="Candidates upload a resume with the application."
         required={resume?.required ?? true}
         disabled={disabled}
-        lockInclude
-        onInclude={() => undefined}
         onRequired={(next) => onChange(setResumeRequired(questions, next, jobKey))}
       />
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-sm font-semibold">Your questions</p>
-            <p className="text-xs text-muted-foreground">Add anything specific to this role. Mandatory questions must be answered before the application can be submitted.</p>
+            <p className="text-sm font-semibold">Requirements</p>
+            <p className="text-xs text-muted-foreground">Add anything else this application should ask. Mark it mandatory only if you need the answer.</p>
           </div>
           <Button type="button" variant="secondary" disabled={disabled} onClick={() => setCreating(true)}>
-            <Plus /> Create questions
+            <Plus /> Add requirement
           </Button>
         </div>
 
@@ -153,7 +135,7 @@ export function ApplicationSetupEditor({
             ) : null}
             <div className="flex gap-2">
               <Button type="button" disabled={disabled} onClick={create}>
-                Add question
+                Add requirement
               </Button>
               <Button
                 type="button"
@@ -169,9 +151,9 @@ export function ApplicationSetupEditor({
           </div>
         ) : null}
 
-        {customs.length ? (
+        {extras.length ? (
           <ul className="space-y-2">
-            {customs.map((q) => {
+            {extras.map((q) => {
               const followUp = followUpFor(questions, q.id);
               return (
                 <li key={q.id} className="rounded-xl border border-border bg-surface p-4">
@@ -208,7 +190,7 @@ export function ApplicationSetupEditor({
             })}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No extra questions yet.</p>
+          <p className="text-sm text-muted-foreground">No extra requirements yet.</p>
         )}
       </div>
     </div>
@@ -218,20 +200,14 @@ export function ApplicationSetupEditor({
 function StandardRow({
   title,
   description,
-  included,
   required,
   disabled,
-  lockInclude,
-  onInclude,
   onRequired,
 }: {
   title: string;
   description: string;
-  included: boolean;
   required: boolean;
   disabled?: boolean;
-  lockInclude?: boolean;
-  onInclude: (include: boolean) => void;
   onRequired: (required: boolean) => void;
 }) {
   return (
@@ -241,16 +217,9 @@ function StandardRow({
           <p className="text-sm font-semibold">{title}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          {lockInclude ? null : (
-            <label className="flex items-center gap-2">
-              <Switch checked={included} disabled={disabled} onCheckedChange={onInclude} /> Ask this
-            </label>
-          )}
-          <label className="flex items-center gap-2">
-            <Switch checked={included && required} disabled={disabled || !included} onCheckedChange={onRequired} /> Mandatory
-          </label>
-        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={required} disabled={disabled} onCheckedChange={onRequired} /> Mandatory
+        </label>
       </div>
     </div>
   );
