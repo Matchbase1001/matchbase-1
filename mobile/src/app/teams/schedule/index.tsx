@@ -6,7 +6,8 @@ import { Alert, Pressable, View } from "react-native";
 import { api, errorMessage } from "@/api/client";
 import { dateLabel, hoursLabel, mondayOf } from "@/api/roster";
 import { dollars, STATUS_LABEL, TEAMS_KEY, timeIn, useTeamsOverview, useTeamsSchedule, type TeamsShift } from "@/api/teams";
-import { Badge, Button, Card, ErrorState, HStack, Screen, Section, SkeletonList, Text, useToast, VStack } from "@/components/ui";
+import { Badge, Button, Card, ErrorState, HStack, Screen, Section, SegmentedControl, SkeletonList, Text, useToast, VStack } from "@/components/ui";
+import { RosterCalendar } from "@/components/teams/roster-calendar";
 import { useActiveWorkspaceId, useTeamsWorkspace } from "@/lib/area";
 import { space, useTheme } from "@/theme";
 
@@ -24,6 +25,7 @@ export default function TeamsSchedule() {
   const overview = useTeamsOverview(remembered);
   const ws = useActiveWorkspaceId(overview.data?.workspace?.id);
   const [week, setWeek] = useState(() => mondayOf(new Date()));
+  const [view, setView] = useState<"calendar" | "list">("calendar");
   const query = useTeamsSchedule(ws, week);
   const publish = useMutation({
     mutationFn: () => api.post<{ published: number; notified: number }>("/employer/roster/publish-week", { week: query.data?.monday ?? week, workplaceId: ws }),
@@ -103,7 +105,19 @@ export default function TeamsSchedule() {
         ) : null}
         {query.isPending && ws ? <SkeletonList rows={4} /> : null}
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
-        {d?.days.map((day) => (
+        {d ? (
+          <SegmentedControl
+            accessibilityLabel="Roster view"
+            value={view}
+            onChange={setView}
+            segments={[
+              { value: "calendar", label: "Calendar" },
+              { value: "list", label: "List" },
+            ]}
+          />
+        ) : null}
+        {d && view === "calendar" ? <RosterCalendar days={d.days} timezone={d.timezone} /> : null}
+        {view === "list" && d?.days.map((day) => (
           <Section key={day.date} title={`${dateLabel(day.date)}${day.shifts.length ? ` · ${day.shifts.length}` : ""}`}>
             {day.shifts.length ? day.shifts.map((s) => <ShiftCard key={s.shiftId} shift={s} tz={d.timezone} />) : (
               <Text color="muted" variant="footnote">

@@ -3,9 +3,11 @@ import { usePathname, useRouter } from "expo-router";
 import { useTeamsWorkspace } from "@/lib/area";
 import { AlertTriangle, CalendarCog, Send, Sparkles, Users } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { Alert } from "react-native";
 import { api, errorMessage } from "@/api/client";
 import { clock, dateLabel, hoursLabel, mondayOf, useStaffingPlan, type AutoRosterPreview } from "@/api/roster";
+import { TEAMS_KEY, useTeamsSchedule, type TeamsShift } from "@/api/teams";
+import { RosterCalendar } from "@/components/teams/roster-calendar";
+import { Alert } from "react-native";
 import { Banner, Button, Card, Chip, ChipBar, ErrorState, HStack, Screen, Section, SkeletonList, Text, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
 
@@ -36,6 +38,7 @@ export default function AutoRosterScreen() {
     enabled: Boolean(planQuery.data),
     queryFn: () => api.get<AutoRosterPreview>(`/employer/auto-roster?week=${week}${wp ? `&workplaceId=${encodeURIComponent(wp)}` : ""}`),
   });
+  const roster = useTeamsSchedule(wp, week);
   const apply = useMutation({
     mutationFn: () => api.post<{ created: number; filled?: number; uncovered: number; short: number }>("/employer/auto-roster", { week, workplaceId: wp }),
     onSuccess: (r) => {
@@ -44,6 +47,7 @@ export default function AutoRosterScreen() {
         [filled ? `Put ${filled} ${filled === 1 ? "person" : "people"} on your open shifts` : null, r.created ? `added ${r.created} draft shifts` : null].filter(Boolean).join(" and ") + ". Check them, then publish.",
       );
       void qc.invalidateQueries({ queryKey: previewKey });
+      void qc.invalidateQueries({ queryKey: TEAMS_KEY });
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
@@ -52,6 +56,7 @@ export default function AutoRosterScreen() {
     onSuccess: (r) => {
       toast.success(`Published ${r.published} shifts · ${r.notified} people notified`);
       void qc.invalidateQueries({ queryKey: previewKey });
+      void qc.invalidateQueries({ queryKey: TEAMS_KEY });
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
@@ -85,7 +90,7 @@ export default function AutoRosterScreen() {
   for (const s of p?.shifts ?? []) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);
 
   return (
-    <Screen onRefresh={() => Promise.all([planQuery.refetch(), preview.refetch()])}>
+    <Screen onRefresh={() => Promise.all([planQuery.refetch(), preview.refetch(), roster.refetch()])}>
       <VStack gap={space.lg}>
         {plan.workplaces.length > 1 ? (
           <ChipBar>
@@ -217,13 +222,44 @@ export default function AutoRosterScreen() {
                 ))}
               </Section>
             ))}
-            {!p.shifts.length ? <Text color="muted">No new shifts needed: the week is covered, or nobody is free for the times still needed.</Text> : null}
+            {!p.shifts.length && !fills.length ? <Text color="muted">Nothing more to add. Check the roster below, then publish.</Text> : null}
             <Text variant="footnote" color="muted">
-              Drafts aren&apos;t sent to staff until you publish. Edit single shifts on the website roster.
+              Drafts aren&apos;t sent to staff until you publish. Check the roster below first; tap a shift to change it.
             </Text>
           </>
         ) : null}
+        <WeekRoster days={roster.data?.days} timezone={roster.data?.timezone} loading={roster.isPending && Boolean(wp)} />
+        {p?.canPublish && p.draftCount ? (
+          <Button
+            label={`Looks good · publish ${p.draftCount} shift${p.draftCount === 1 ? "" : "s"}`}
+            icon={Send}
+            loading={publish.isPending}
+            disabled={publish.isPending}
+            onPress={() =>
+              Alert.alert("Publish this week?", `${p.draftCount} draft shifts will be published. Each person rostered gets one notification.`, [
+                { text: "Cancel", style: "cancel" },
+                { text: "Publish", onPress: () => publish.mutate() },
+              ])
+            }
+          />
+        ) : null}
       </VStack>
     </Screen>
+  );
+}
+
+/** The week as it stands on the roster, as a calendar: who works which day, drafts outlined. Tap a cell to change it. */
+function WeekRoster({ days, timezone, loading }: { days?: { date: string; shifts: TeamsShift[] }[]; timezone?: string; loading: boolean }) {
+  if (loading) return <SkeletonList rows={2} />;
+  return (
+    <VStack gap={space.sm}>
+      <Text variant="title3" weight="800" accessibilityRole="header" style={{ paddingHorizontal: space.xs }}>
+        Roster for this week
+      </Text>
+      <Text variant="footnote" color="muted" style={{ paddingHorizontal: space.xs }}>
+        Check who&apos;s on each day before you publish. Tap a shift to change it; swipe sideways for the whole week.
+      </Text>
+      <RosterCalendar days={days ?? []} timezone={timezone ?? "Australia/Melbourne"} />
+    </VStack>
   );
 }
