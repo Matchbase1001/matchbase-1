@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 
 /** Matchbase Teams for employers (/api/v1/employer/teams/*) and staff (/employee/work). */
@@ -168,6 +168,17 @@ export const TEAMS_KEY = ["teams"] as const;
 export function useTeamsOverview(workplaceId?: string) {
   return useQuery({ queryKey: [...TEAMS_KEY, "overview", workplaceId ?? ""], queryFn: () => api.get<TeamsOverview>(`/employer/teams/overview${q(workplaceId)}`) });
 }
+/** Several weeks at once (for the month calendar). Shares the cache with useTeamsSchedule. */
+export function useTeamsScheduleWeeks(workplaceId: string | undefined, weeks: string[]) {
+  return useQueries({
+    queries: weeks.map((week) => ({
+      queryKey: [...TEAMS_KEY, "schedule", workplaceId ?? "", week],
+      enabled: Boolean(workplaceId),
+      queryFn: () => api.get<TeamsSchedule>(`/employer/teams/schedule${q(workplaceId, `week=${week}`)}`),
+    })),
+  });
+}
+
 export function useTeamsSchedule(workplaceId: string | undefined, week: string) {
   return useQuery({
     queryKey: [...TEAMS_KEY, "schedule", workplaceId ?? "", week],
