@@ -9,6 +9,7 @@ import { requireEmployer } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
 import type { DemoState } from "@/server/demo/state";
 import { db } from "@/server/demo/store";
+import { photoSrcByEmployee } from "@/server/queries/employee-photos";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { markLivePayrollState } from "@/server/payroll/live-als";
 import { OPERATIONAL_COVERAGE_STATUSES } from "@/lib/workforce/coverage";
@@ -165,6 +166,8 @@ export default async function RosterPage({
     assignments,
     filters: { role: roleFilter, q: qFilter, status: statusFilter, gapsOnly },
   });
+  const photos = await photoSrcByEmployee(employees);
+  for (const row of model.employees) row.photoUrl = photos[row.id];
 
   const roles = [...new Set(rows.map((r) => r.shift.roleTitle))].sort((a, b) => a.localeCompare(b));
 

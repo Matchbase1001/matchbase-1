@@ -330,7 +330,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/empl
                   return (
                     <li key={app.id} className="flex items-center gap-3 py-2.5">
                       <span className="w-6 text-right text-xs font-semibold text-muted-foreground tabular-nums">{rank}</span>
-                      <Avatar name={c.fullName} />
+                      <Avatar name={c.fullName} src={c.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(c.photo.uploadedAt)}` : undefined} />
                       <div className="min-w-0 flex-1">
                         <Link href={`/employer/candidates/${app.id}`} className="text-sm font-medium hover:text-primary hover:underline">
                           {c.fullName}

@@ -31,6 +31,8 @@ export function authSnapshotFromDemo(state: DemoState): TeamAuthSnapshot {
       id: e.id,
       orgId: e.orgId,
       userId: e.userId,
+      candidateId: e.candidateId,
+      email: e.email,
       status: e.status,
       workplaceIds: e.workplaceIds,
       fullName: e.fullName,

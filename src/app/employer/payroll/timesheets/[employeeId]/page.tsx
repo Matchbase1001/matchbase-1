@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AuthorizationError, requireEmployer } from "@/server/auth/session";
 import { payrollWorkspace } from "@/server/payroll/live-workspace";
+import { photoSrcForEmployee } from "@/server/queries/employee-photos";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
 import { timesheetFilter } from "@/lib/payroll/display";
 import { buildWeekGrid, weekDates, weekMondayDate, weekRangeHeading } from "@/lib/payroll/timesheet-week";
@@ -82,10 +83,12 @@ export default async function EmployeeTimesheetWeekPage({
   const mondays = [...new Set(entries.map((t) => weekMondayDate(t.startsAt, t.timezone || tz)))].sort();
   if (!mondays.includes(monday)) mondays.unshift(monday);
 
+  const photoUrl = await photoSrcForEmployee(employee);
   const weekView = (
     <TimesheetWeekView
       employeeId={employee.id}
       employeeName={employee.fullName}
+      photoUrl={photoUrl}
       statusLabel={statusLabel === "Empty" ? "Draft" : statusLabel}
       approvedLine={approvedLine}
       grid={grid}

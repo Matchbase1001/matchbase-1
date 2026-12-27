@@ -105,6 +105,7 @@ function HoursCell({
 export function TimesheetWeekView({
   employeeId,
   employeeName,
+  photoUrl,
   statusLabel,
   approvedLine,
   grid,
@@ -119,6 +120,7 @@ export function TimesheetWeekView({
 }: {
   employeeId: string;
   employeeName: string;
+  photoUrl?: string;
   statusLabel: string;
   approvedLine?: string;
   grid: WeekGrid;
@@ -263,7 +265,7 @@ export function TimesheetWeekView({
 
       <div className="mt-5 flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <Avatar name={employeeName} className="size-10" />
+          <Avatar name={employeeName} src={photoUrl} className="size-10" />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-[16px] font-semibold text-[#172b4d] dark:text-foreground">{employeeName}</p>

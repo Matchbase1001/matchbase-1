@@ -49,3 +49,18 @@ export function employeePhotoSrcs<T extends PhotoPerson>(
   }
   return srcs;
 }
+
+/** Photo URL keyed by employee id and login user id, for chat and directory rows. */
+export function photoSrcByPersonId(
+  employees: readonly { id: string; userId?: string }[],
+  photoByEmployeeId: Record<string, string>,
+): Record<string, string> {
+  const srcs: Record<string, string> = {};
+  for (const employee of employees) {
+    const src = photoByEmployeeId[employee.id];
+    if (!src) continue;
+    srcs[employee.id] = src;
+    if (employee.userId) srcs[employee.userId] = src;
+  }
+  return srcs;
+}

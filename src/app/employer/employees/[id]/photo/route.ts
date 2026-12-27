@@ -1,34 +1,38 @@
 import { NextResponse } from "next/server";
-import { findLinkedCandidate } from "@/lib/workforce/employee-photo";
-import { getEmployerContext } from "@/server/auth/session";
-import { dataMode, getHiringRepo, getWorkforceRepo } from "@/server/db";
-import { db } from "@/server/demo/store";
-import { readDocument } from "@/server/services/storage";
-import { wf } from "@/server/services/workforce";
-import type { Candidate } from "@/lib/domain/types";
+import { canUseTeamChat } from "@/lib/chat/team-auth";
 import type { Employee } from "@/lib/domain/workforce";
+import { getEmployerContext, getSessionUser } from "@/server/auth/session";
+import { createSupabaseWorkforceRepo, dataMode, getWorkforceRepo } from "@/server/db";
+import { db } from "@/server/demo/store";
+import { loadEmployeeProfilePhoto } from "@/server/queries/employee-photos";
+import { loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
+import { readStoredFile } from "@/server/services/storage";
+import { wf } from "@/server/services/workforce";
+import { serviceClient } from "@/server/supabase/clients";
 
 const notFound = () => new NextResponse("Not found", { status: 404 });
 
 /**
  * Profile photo for someone employed by this organisation.
- * Served only to employers who can view People. Initials stay the fallback when there is no photo.
+ * Employers who can view People, and teammates who share the team, can load it.
+ * Initials stay the fallback when there is no photo.
  */
 export async function GET(_req: Request, { params }: RouteContext<"/employer/employees/[id]/photo">) {
   const { id } = await params;
-  const ctx = await getEmployerContext();
-  if (!ctx || !ctx.can("employees:view")) return notFound();
+  const session = await getSessionUser();
+  if (!session) return notFound();
 
-  const employee = await loadEmployee(ctx.org.id, id);
+  const employee = await loadEmployeeById(id);
   if (!employee) return notFound();
-  const candidate = await loadLinkedCandidate(employee);
-  const photo = candidate?.photo;
-  if (!photo || !candidate || !photo.storageKey.startsWith(`${candidate.id}/`)) return notFound();
-  const bytes = readDocument(photo.storageKey);
+  if (!(await canViewEmployeePhoto(employee, session.user.id))) return notFound();
+
+  const linked = await loadEmployeeProfilePhoto(employee);
+  if (!linked?.photo || !linked.photo.storageKey.startsWith(`${linked.candidateId}/`)) return notFound();
+  const bytes = await readStoredFile(linked.photo.storageKey);
   if (!bytes) return notFound();
   return new NextResponse(new Uint8Array(bytes), {
     headers: {
-      "content-type": photo.mimeType,
+      "content-type": linked.photo.mimeType,
       "content-disposition": "inline",
       "cache-control": "private, no-store",
       "x-content-type-options": "nosniff",
@@ -36,26 +40,23 @@ export async function GET(_req: Request, { params }: RouteContext<"/employer/emp
   });
 }
 
-async function loadEmployee(orgId: string, employeeId: string): Promise<Employee | null> {
-  if (dataMode() === "demo") {
-    return (wf(db()).employees ?? []).find((e) => e.id === employeeId && e.orgId === orgId) ?? null;
-  }
-  return getWorkforceRepo().getEmployee(orgId, employeeId);
+async function canViewEmployeePhoto(employee: Employee, userId: string): Promise<boolean> {
+  const employer = await getEmployerContext();
+  if (employer && employer.org.id === employee.orgId && employer.can("employees:view")) return true;
+  const snap = await loadTeamAuthSnapshot(employee.orgId);
+  return canUseTeamChat(snap, employee.orgId, userId);
 }
 
-async function loadLinkedCandidate(employee: Employee): Promise<Candidate | null> {
+async function loadEmployeeById(employeeId: string): Promise<Employee | null> {
   if (dataMode() === "demo") {
-    return findLinkedCandidate(db().candidates, employee) ?? null;
+    return (wf(db()).employees ?? []).find((employee) => employee.id === employeeId) ?? null;
   }
-  const hiring = getHiringRepo();
-  if (employee.candidateId) {
-    const byId = await hiring.getCandidate(employee.candidateId);
-    if (byId) return byId;
+  const employer = await getEmployerContext();
+  if (employer) {
+    const owned = await getWorkforceRepo().getEmployee(employer.org.id, employeeId);
+    if (owned) return owned;
   }
-  if (employee.userId) {
-    const byUser = await hiring.getCandidateByUserId(employee.userId);
-    if (byUser) return byUser;
-  }
-  if (employee.email.trim()) return hiring.getCandidateByEmail(employee.email);
-  return null;
+  const { data, error } = await serviceClient().from("employees").select("id, org_id").eq("id", employeeId).maybeSingle();
+  if (error || !data) return null;
+  return createSupabaseWorkforceRepo({ useServiceRole: true }).getEmployee(String(data.org_id), employeeId);
 }

@@ -11,6 +11,7 @@ import { formatDate } from "@/lib/utils";
 import { assertJobAccess, requireEmployer } from "@/server/auth/session";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { attachCandidatePhoto } from "@/server/queries/candidate-photo";
 import { getMatch, matchApplication } from "@/server/services/matching";
 
 export const metadata: Metadata = { title: "Compare candidates" };
@@ -100,7 +101,7 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
   if (!job) notFound();
   const cols = [];
   for (const app of apps) {
-    const cand = live ? await hiring.getCandidate(app.candidateId) : state!.candidates.find((c) => c.id === app.candidateId);
+    const cand = live ? await attachCandidatePhoto(await hiring.getCandidate(app.candidateId)) : state!.candidates.find((c) => c.id === app.candidateId);
     if (!cand) notFound();
     cols.push({
       app,
@@ -128,7 +129,7 @@ export default async function ComparePage({ searchParams }: PageProps<"/employer
                 {cols.map(({ app, cand }) => (
                   <TH key={app.id} className="normal-case">
                     <Link href={`/employer/candidates/${app.id}`} className="flex items-center gap-2 py-1 text-sm font-semibold text-foreground hover:text-primary">
-                      <Avatar name={cand.fullName} className="size-7 text-[11px]" />
+                      <Avatar name={cand.fullName} src={cand.photo ? `/employer/candidates/${app.id}/photo?v=${encodeURIComponent(cand.photo.uploadedAt)}` : undefined} className="size-7 text-[11px]" />
                       <span className="truncate">{cand.fullName}</span>
                     </Link>
                   </TH>

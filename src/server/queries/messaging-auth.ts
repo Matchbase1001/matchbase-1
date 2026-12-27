@@ -7,6 +7,7 @@ import { serviceClient, userClient } from "@/server/supabase/clients";
 import { authSnapshotFromDemo } from "@/server/services/team-chat";
 import { wf } from "@/server/services/workforce";
 import { requestCache } from "@/server/request-cache";
+import { loadCandidatePhoto } from "@/server/queries/candidate-photo";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 
 export type HiringChatContext = {
@@ -112,6 +113,7 @@ export const loadHiringChatContext = requestCache(async (orgId: string, candidat
       userId: cand.user_id ? String(cand.user_id) : undefined,
       preferredName: String(cand.preferred_name ?? ""),
       fullName: String(cand.full_name ?? ""),
+      photo: await loadCandidatePhoto(String(cand.id)),
     },
     org: { id: String(org.id), name: String(org.name) },
     application,
@@ -221,6 +223,8 @@ export const loadTeamAuthSnapshot = requestCache(async (orgId?: string): Promise
       id: e.id,
       orgId: e.orgId,
       userId: e.userId ?? (me && e.candidateId && e.candidateId === me.candidateId ? me.id : undefined),
+      candidateId: e.candidateId,
+      email: e.email,
       status: e.status,
       workplaceIds: e.workplaceIds,
       fullName: e.fullName,

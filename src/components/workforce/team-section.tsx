@@ -10,7 +10,7 @@ import {
 } from "@/server/services/team-chat";
 import { teamPersonName } from "@/lib/chat/team-auth";
 import { loadOrgName, loadOrgWorkplaces, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
-import { teamSenderAvatar } from "@/server/queries/team-avatar";
+import { teamPhotoSrcByPerson } from "@/server/queries/team-avatar";
 import { TeamChatPanel, type TeamConvoProp, type TeamPersonProp, type TeamWorkplaceProp } from "./team-chat-panel";
 
 function groupFallbackTitle(memberUserIds: string[], userId: string, nameOf: (id: string) => string) {
@@ -69,6 +69,7 @@ export async function TeamSection({
   }
 
   const nameOf = (id: string) => teamPersonName(snap, id);
+  const photos = await teamPhotoSrcByPerson(snap.employees);
 
   const conversations: TeamConvoProp[] = convos.map((c) => {
     const { page, hasEarlier } = sliceTeamMessages(c.messages);
@@ -94,6 +95,7 @@ export async function TeamSection({
               ? "No login yet"
               : peer?.roleTitle || "Direct message",
       memberUserIds: c.memberUserIds,
+      avatarUrl: c.kind === "direct" && peerId ? photos[peerId] : undefined,
       preview: messagePreview(last),
       previewOwn: last?.senderUserId === userId,
       updatedAt: c.updatedAt,
@@ -111,7 +113,7 @@ export async function TeamSection({
           peerReadAt: everyoneElseReadAt(c.memberUserIds, c.lastReadBy, userId),
           memberIds: c.memberUserIds,
           lastReadBy: c.lastReadBy,
-          avatarUrl: teamSenderAvatar(m.senderUserId),
+          avatarUrl: photos[m.senderUserId],
         }),
       ),
     };
@@ -134,7 +136,7 @@ export async function TeamSection({
     );
     for (const p of messageableTeamOnSnapshot(snap, orgId, userId)) {
       if (workplaceId && p.id !== userId && !allowedUsers.has(p.id)) continue;
-      people.push({ orgId, orgName, userId: p.id, name: p.name, role: p.role, hasLogin: p.hasLogin, reachable: true });
+      people.push({ orgId, orgName, userId: p.id, name: p.name, role: p.role, hasLogin: p.hasLogin, reachable: true, photoUrl: photos[p.id] });
     }
     const wpIds = new Set<string>();
     for (const e of snap.employees) {

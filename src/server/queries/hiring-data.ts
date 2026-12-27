@@ -10,6 +10,7 @@ import { newId } from "@/server/util/ids";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { mapLimit } from "@/server/db/paging";
 import { candidateApplications, type CandidateApplicationRow } from "@/server/queries/candidate";
+import { attachCandidatePhoto, attachCandidatePhotos } from "@/server/queries/candidate-photo";
 import { getJobMatches, getMatch, matchApplication, outcomeCounts } from "@/server/services/matching";
 import { summariseJob, userName as demoUserName, type DashboardSource, type JobSummary } from "@/server/queries/employer";
 import type { ApplicationsSource } from "@/server/queries/applications";
@@ -28,7 +29,7 @@ async function loadCandidatesByIds(ids: string[]): Promise<Candidate[]> {
   if (!unique.length) return [];
   const repo = getHiringRepo();
   if (dataMode() === "demo") {
-    return (await Promise.all(unique.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c);
+    return attachCandidatePhotos((await Promise.all(unique.map((id) => repo.getCandidate(id)))).filter((c): c is Candidate => !!c));
   }
   const sb = await userClient();
   const chunks: string[][] = [];
@@ -39,7 +40,7 @@ async function loadCandidatesByIds(ids: string[]): Promise<Candidate[]> {
     if (error) throw new StorageError(`Could not load candidates: ${error.message}`, "unavailable", { cause: error });
     return (data ?? []).map((row) => mapCandidateRow(row as Record<string, unknown>));
   });
-  return pages.flat();
+  return attachCandidatePhotos(pages.flat());
 }
 
 export async function listOrgJobs(ctx: EmployerContext): Promise<Job[]> {
@@ -346,7 +347,7 @@ export async function loadApplicationReview(ctx: EmployerContext, applicationId:
   const application = await repo.getApplication(ctx.org.id, applicationId);
   if (!application) notFound();
   const job = assertJobAccess(ctx, (await repo.getJob(ctx.org.id, application.jobId)) ?? undefined);
-  const candidate = await repo.getCandidate(application.candidateId);
+  const candidate = await attachCandidatePhoto(await repo.getCandidate(application.candidateId));
   if (!candidate) notFound();
   const [clarifications, interviews, candidateApps, jobs, members] = await Promise.all([
     repo.listClarifications(ctx.org.id, { applicationId: application.id }),
@@ -400,7 +401,7 @@ export async function findViewableApplication(ctx: EmployerContext, applicationI
   if (!application) return null;
   const job = await repo.getJob(ctx.org.id, application.jobId);
   if (!canSeeJob(ctx, job ?? undefined)) return null;
-  return { application, candidate: await repo.getCandidate(application.candidateId) };
+  return { application, candidate: await attachCandidatePhoto(await repo.getCandidate(application.candidateId)) };
 }
 
 /** Records that a member opened an applicant's private file. */

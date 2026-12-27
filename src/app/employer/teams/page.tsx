@@ -15,6 +15,7 @@ import { cn, formatDate } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
+import { photoSrcByEmployee } from "@/server/queries/employee-photos";
 import { listNotificationsForUser, loadOrgWorkforce, type OrgWorkforceBundle } from "@/server/queries/workplace";
 import { loadManageWorkspace } from "@/server/queries/manage-workspace";
 import { teamsOverview } from "@/server/actions/teams-app";
@@ -98,6 +99,7 @@ export default async function TeamsHomePage() {
   // Who's 10+ minutes into today's shift without clocking in (also sends the late alerts, at most every 5 minutes).
   const overview = manage.workplace ? await teamsOverview({ workplaceId: manage.workplace.id }) : null;
   const late = overview?.ok ? ((overview.data as { late?: { employeeId: string; name: string; mobile: string | null; startsAt: string; minutesLate: number }[] }).late ?? []) : [];
+  const latePhotos = await photoSrcByEmployee(workforce.employees.filter((employee) => late.some((row) => row.employeeId === employee.id)));
 
   type OverviewPerson = { name: string; clock?: string; paidMinutes?: number };
   const overviewData = overview?.ok ? (overview.data as { todayShifts?: { open?: number; people: OverviewPerson[] }[]; approvals?: { shifts: number; leave: number; timesheets: number } }) : null;
@@ -153,7 +155,7 @@ export default async function TeamsHomePage() {
           <ul className="divide-y divide-border">
             {late.map((l) => (
               <li key={`${l.employeeId}-${l.startsAt}`} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
-                <Avatar name={l.name} className="size-9 bg-danger-bg text-danger-fg" />
+                <Avatar name={l.name} src={latePhotos[l.employeeId]} className="size-9 bg-danger-bg text-danger-fg" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{l.name}</span>
                   <span className="block text-muted-foreground">

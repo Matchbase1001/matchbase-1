@@ -33,6 +33,7 @@ export interface ApplicationRow {
   id: string;
   candidateId: string;
   candidateName: string;
+  photoUrl?: string;
   location: string;
   headline: string;
   jobId: string;
@@ -178,6 +179,7 @@ export function queryApplications(ctx: EmployerContext, f: ApplicationFilters, s
       id: a.id,
       candidateId: c.id,
       candidateName: c.fullName,
+      photoUrl: c.photo ? `/employer/candidates/${a.id}/photo?v=${encodeURIComponent(c.photo.uploadedAt)}` : undefined,
       location: c.location.label,
       headline: c.headline,
       jobId: job.id,

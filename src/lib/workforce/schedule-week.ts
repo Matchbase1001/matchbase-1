@@ -39,6 +39,7 @@ export type ScheduleEmployeeRow = {
   hourlyRateCents?: number;
   workplaceIds: string[];
   availability?: WeeklyAvailability;
+  photoUrl?: string;
   cells: Record<string, ScheduleChip[]>;
 };
 

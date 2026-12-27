@@ -213,7 +213,7 @@ function Applications(props: AstryxApplicationsProps) {
       width: proportional(4),
       renderCell: (r) => (
         <HStack gap={3} vAlign="center">
-          <Avatar name={r.candidateName} size="sm" tooltip={false} />
+          <Avatar name={r.candidateName} src={r.photoUrl} size="sm" tooltip={false} />
           <StackItem size="fill">
             <VStack gap={0.5}>
               <Link as={NextLink} href={`/employer/candidates/${r.id}`}>
@@ -540,7 +540,7 @@ function ApplicantCard({ row: r, showJob, isSelected, onSelect }: { row: AstryxA
         {r.markedForReview ? <Badge variant="blue" icon={<Icon icon={Flag} size="sm" />} label="Marked for review" /> : null}
         <HStack gap={3} vAlign="start">
           <CheckboxInput label={`Select ${r.candidateName}`} isLabelHidden value={isSelected} onChange={onSelect} />
-          <Avatar name={r.candidateName} size="sm" tooltip={false} />
+          <Avatar name={r.candidateName} src={r.photoUrl} size="sm" tooltip={false} />
           <StackItem size="fill">
             <VStack gap={0.5}>
               <Link as={NextLink} href={`/employer/candidates/${r.id}`}>

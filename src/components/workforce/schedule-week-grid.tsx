@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { Clock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { cn, initials } from "@/lib/utils";
+import { Avatar } from "@/components/ui/misc";
+import { cn } from "@/lib/utils";
 import type { WeeklyAvailability } from "@/lib/domain/types";
 import {
   chipTone,
@@ -620,9 +621,7 @@ export function ScheduleWeekGrid({
           model.employees.map((row) => (
             <div key={row.id} className="grid min-w-[960px] grid-cols-[15rem_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0">
               <div className="flex items-center gap-2 border-r border-border px-3 py-2.5 text-left">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-[11px] font-semibold text-foreground">
-                  {initials(row.fullName)}
-                </span>
+                <Avatar name={row.fullName} src={row.photoUrl} className="size-8 text-[11px]" />
                 <span className="min-w-0">
                   <span className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium text-foreground">{row.fullName}</span>

@@ -10,6 +10,8 @@ export type TeamAuthEmployee = {
   id?: string;
   orgId: string;
   userId?: string;
+  candidateId?: string;
+  email?: string;
   status: string;
   workplaceIds: string[];
   fullName: string;

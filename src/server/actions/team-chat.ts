@@ -39,7 +39,7 @@ import { buildThreadMessage, everyoneElseReadAt, type ThreadMessage } from "@/li
 import type { ChatMessage } from "@/lib/domain/types";
 import type { TeamConversation } from "@/lib/domain/workforce";
 import { loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
-import { teamSenderAvatar } from "@/server/queries/team-avatar";
+import { teamPhotoSrcByPerson } from "@/server/queries/team-avatar";
 
 function teamMessageHref(isManagerSide: boolean, conversationId: string) {
   return isManagerSide ? employerTeamMessagesHref({ conversationId }) : employeeTeamHref({ conversationId });
@@ -301,6 +301,7 @@ export async function loadEarlierTeamMessages(
       snap.employees.find((e) => e.userId === id || e.id === id)?.fullName ??
       "Teammate";
     const peerReadAt = everyoneElseReadAt(c.memberUserIds, c.lastReadBy, user.id);
+    const photos = await teamPhotoSrcByPerson(snap.employees);
     return {
       messages: page.map((m) =>
         buildThreadMessage({
@@ -314,7 +315,7 @@ export async function loadEarlierTeamMessages(
           peerReadAt,
           memberIds: c.memberUserIds,
           lastReadBy: c.lastReadBy,
-          avatarUrl: teamSenderAvatar(m.senderUserId),
+          avatarUrl: photos[m.senderUserId],
         }),
       ),
       hasEarlier,

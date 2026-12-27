@@ -5,6 +5,7 @@ import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { unreadTeamCount, canAccessRoomOnSnapshot } from "@/server/services/team-chat";
 import { loadHiringChatContext, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
+import { teamPhotoSrcByPerson } from "@/server/queries/team-avatar";
 import { listConversations, listTeamConversationsForOrg } from "@/server/services/chat";
 
 export type { DockConversation, DockSide } from "@/lib/chat/messaging-dock";
@@ -71,22 +72,25 @@ export async function messagingDockFor(ctx: EmployerContext): Promise<{
   }
 
   const teamRooms = teamRoomsAll.filter((c) => canAccessRoomOnSnapshot(snap, c, ctx.user.id));
+  const teamPhotos = await teamPhotoSrcByPerson(snap.employees);
   for (const c of teamRooms) {
     const nameOf = (id: string) =>
       snap.users.find((u) => u.id === id)?.name ??
       snap.employees.find((e) => e.userId === id || e.id === id)?.fullName ??
       "Teammate";
+    const peerId = c.memberUserIds.find((m) => m !== ctx.user.id);
     const title =
       c.kind === "workplace"
         ? (c.title ?? "Workplace")
         : c.kind === "group"
           ? (c.title ?? "Group")
-          : nameOf(c.memberUserIds.find((m) => m !== ctx.user.id) ?? ctx.user.id);
+          : nameOf(peerId ?? ctx.user.id);
     const last = c.messages[c.messages.length - 1];
     workplace.push({
       id: c.id,
       side: "workplace",
       title,
+      avatarUrl: c.kind === "direct" && peerId ? teamPhotos[peerId] : undefined,
       subtitle: c.kind === "workplace" ? "Team room" : c.kind === "group" ? "Group" : "Direct message",
       unread: unreadTeamCount(c, ctx.user.id) > 0,
       starred: false,
