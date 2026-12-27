@@ -3,7 +3,7 @@ import { MapPin, Sparkles } from "lucide-react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Badge, HStack, Text } from "@/components/ui";
 import { haptic } from "@/lib/haptics";
-import { radius, space, useTheme } from "@/theme";
+import { elevation, radius, space, useTheme } from "@/theme";
 
 export function JobCard({ job, onPress }: { job: JobListItem; onPress: () => void }) {
   const { colors } = useTheme();
@@ -16,7 +16,7 @@ export function JobCard({ job, onPress }: { job: JobListItem; onPress: () => voi
       }}
       accessibilityRole="button"
       accessibilityLabel={`${job.title} at ${job.orgName}. ${job.location}. ${job.salaryLabel}. Essentials: ${job.fit.headline.label}. ${preferences}.${job.applied ? " Applied." : ""}`}
-      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface, borderColor: colors.border }]}
+      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface }, elevation(colors)]}
     >
       <View style={styles.titleRow}>
         <View style={{ flex: 1, gap: 2 }}>
@@ -50,6 +50,6 @@ export function JobCard({ job, onPress }: { job: JobListItem; onPress: () => voi
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.sm },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: space.sm },
   titleRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
 });

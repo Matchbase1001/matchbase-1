@@ -41,7 +41,7 @@ export function SegmentedControl<T extends string>({ segments, value, onChange, 
 }
 
 const styles = StyleSheet.create({
-  track: { flexDirection: "row", borderRadius: radius.sm + 1, padding: 2 },
-  segment: { flex: 1, minHeight: 34, alignItems: "center", justifyContent: "center", borderRadius: radius.sm - 1, paddingHorizontal: 6 },
+  track: { flexDirection: "row", borderRadius: radius.md, padding: 3 },
+  segment: { flex: 1, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: radius.md - 3, paddingHorizontal: 6 },
   selected: { shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
 });

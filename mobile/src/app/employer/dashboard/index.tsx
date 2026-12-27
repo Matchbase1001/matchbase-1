@@ -6,7 +6,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useEmployerDashboard } from "@/api/queries";
 import { Kpi, KpiGrid } from "@/components/employer/kpi";
-import { Card, DemoBanner, EmptyState, ErrorState, ListRow, Screen, Section, SegmentedControl, SkeletonList, Text, VStack } from "@/components/ui";
+import { Card, DemoBanner, EmptyState, ErrorState, Hero, HeroButton, HeroChip, HStack, ListRow, ProgressRing, Screen, Section, SegmentedControl, SkeletonList, Text, VStack } from "@/components/ui";
 import { formatDate, formatDateTime, pluralise } from "@/lib/format";
 import { radius, space, useTheme } from "@/theme";
 
@@ -34,6 +34,24 @@ function Body({ d }: { d: EmployerDashboard }) {
   return (
     <VStack>
       {d.isDemo ? <DemoBanner body={`${d.orgName} is a demo organisation with seeded data. Figures are illustrative.`} /> : null}
+      <Hero>
+        <HeroChip label={`${d.orgName} · last ${d.periodDays} days`} />
+        <HStack gap={space.lg} style={{ marginTop: space.md, alignItems: "center" }}>
+          <ProgressRing value={t.applications ? t.meets / t.applications : 0} label={String(t.meets)} sublabel="meet all" />
+          <VStack gap={4} style={{ flex: 1 }}>
+            <Text variant="title2" weight="800" style={{ color: "#FFFFFF" }}>
+              {t.readyForReview ? `${t.readyForReview} ready for review` : "You're all caught up"}
+            </Text>
+            <Text variant="footnote" color="heroMuted">
+              {pluralise(t.applications, "application")} · {t.shortlisted} shortlisted · {t.upcomingInterviews} interview{t.upcomingInterviews === 1 ? "" : "s"} coming up
+            </Text>
+          </VStack>
+        </HStack>
+        <HStack gap={space.sm} wrap style={{ marginTop: space.lg }}>
+          <HeroButton label="Review applicants" solid icon={<Users size={15} color="#04332B" />} onPress={() => router.navigate("/employer/jobs")} />
+          <HeroButton label="Interviews" icon={<CalendarClock size={15} color="#FFFFFF" />} onPress={() => router.navigate("/employer/interviews")} />
+        </HStack>
+      </Hero>
       <KpiGrid>
         <Kpi icon={Briefcase} label="Active jobs" value={String(t.activeJobs)} onPress={() => router.navigate("/employer/jobs")} />
         <Kpi icon={FileText} label={`Applications (${d.periodDays} days)`} value={String(t.applications)} />

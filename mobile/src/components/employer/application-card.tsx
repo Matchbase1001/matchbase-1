@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Badge, HStack, Text } from "@/components/ui";
 import { ESSENTIAL_TONE, relativeTime } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
-import { radius, space, useTheme } from "@/theme";
+import { elevation, radius, space, useTheme } from "@/theme";
 
 export function preferenceText(score: number | null, coverage: number): string {
   if (score === null) return "No preferred criteria";
@@ -22,7 +22,7 @@ export function ApplicationCard({ app, onPress }: { app: ApplicationListItem; on
       }}
       accessibilityRole="button"
       accessibilityLabel={`${app.candidateName}. ${app.essentialLabel}. ${pref}. Stage ${app.stageLabel}.${app.missingCount ? ` ${app.missingCount} unknown.` : ""}`}
-      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface, borderColor: colors.border }]}
+      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface }, elevation(colors)]}
     >
       <View style={styles.top}>
         <View style={{ flex: 1, gap: 2 }}>
@@ -64,6 +64,6 @@ export function ApplicationCard({ app, onPress }: { app: ApplicationListItem; on
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.sm },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: space.sm },
   top: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
 });

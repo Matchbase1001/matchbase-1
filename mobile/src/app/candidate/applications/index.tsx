@@ -9,7 +9,7 @@ import { keys, useCandidateApplications } from "@/api/queries";
 import { Badge, Button, EmptyState, ErrorState, HStack, SkeletonList, Text, useRefresh, useToast } from "@/components/ui";
 import { formatDate, formatDateTime, pluralise } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
-import { radius, space, useTheme } from "@/theme";
+import { elevation, radius, space, useTheme } from "@/theme";
 
 export default function Applications() {
   const { colors } = useTheme();
@@ -63,7 +63,7 @@ function ApplicationCard({ app }: { app: CandidateApplication }) {
     ]);
   };
   return (
-    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <View style={[styles.card, { backgroundColor: colors.surface }, elevation(colors)]}>
       <Pressable
         onPress={() => {
           haptic.tap();
@@ -109,5 +109,5 @@ function ApplicationCard({ app }: { app: CandidateApplication }) {
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: space.md },
 });

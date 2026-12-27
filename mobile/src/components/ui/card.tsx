@@ -1,11 +1,16 @@
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
-import { radius, space, useTheme } from "@/theme";
+import { elevation, radius, space, useTheme } from "@/theme";
 import { Text } from "./text";
 
+/** Rounded surface with a soft lift. The outer view carries the shadow; the inner one clips pressed rows to the corners. */
 export function Card({ children, style, padded = true }: { children: ReactNode; style?: ViewStyle; padded?: boolean }) {
   const { colors } = useTheme();
-  return <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }, padded && styles.padded, style]}>{children}</View>;
+  return (
+    <View style={[styles.card, { backgroundColor: colors.surface }, elevation(colors), style]}>
+      <View style={[styles.clip, padded && styles.padded]}>{children}</View>
+    </View>
+  );
 }
 
 /**
@@ -20,8 +25,8 @@ export function Section({ title, footer, children, action }: { title?: string; f
       {title || action ? (
         <View style={styles.header}>
           {title ? (
-            <Text variant="footnote" color="muted" weight="600" accessibilityRole="header" style={styles.headerText}>
-              {title.toUpperCase()}
+            <Text variant="headline" weight="800" accessibilityRole="header" style={styles.headerText}>
+              {title}
             </Text>
           ) : (
             <View />
@@ -47,11 +52,12 @@ export function Section({ title, footer, children, action }: { title?: string; f
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
+  card: { borderRadius: radius.lg },
+  clip: { borderRadius: radius.lg, overflow: "hidden" },
   padded: { padding: space.lg, gap: space.md },
   section: { gap: space.sm },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", paddingHorizontal: space.lg },
-  headerText: { letterSpacing: 0.3 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", paddingHorizontal: space.xs, gap: space.sm },
+  headerText: { letterSpacing: -0.2, flexShrink: 1 },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
-  footer: { paddingHorizontal: space.lg },
+  footer: { paddingHorizontal: space.xs },
 });

@@ -2,15 +2,17 @@ import type { LucideIcon } from "lucide-react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/components/ui";
 import { haptic } from "@/lib/haptics";
-import { radius, space, useTheme } from "@/theme";
+import { elevation, radius, space, useTheme } from "@/theme";
 
 export function Kpi({ label, value, hint, icon: Icon, tone = "primary", onPress }: { label: string; value: string; hint?: string; icon: LucideIcon; tone?: "primary" | "intelligence" | "warning"; onPress?: () => void }) {
   const { colors } = useTheme();
   const tint = tone === "intelligence" ? colors.intelligence : tone === "warning" ? colors.warningFg : colors.primary;
   const body = (pressed: boolean) => (
-    <View style={[styles.card, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface, borderColor: colors.border }]}>
-      <Icon size={18} color={tint} />
-      <Text variant="title2" maxFontSizeMultiplier={1.4}>
+    <View style={[styles.card, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface }, elevation(colors)]}>
+      <View style={[styles.icon, { backgroundColor: tone === "intelligence" ? colors.intelligenceSoft : tone === "warning" ? colors.warningBg : colors.primarySoft }]}>
+        <Icon size={17} color={tint} strokeWidth={2.2} />
+      </View>
+      <Text variant="title2" weight="800" maxFontSizeMultiplier={1.4}>
         {value}
       </Text>
       <Text variant="footnote" color="muted" numberOfLines={2}>
@@ -52,5 +54,6 @@ export function KpiGrid({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space.md },
   cell: { flexBasis: "47%", flexGrow: 1 },
-  card: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: 4, minHeight: 112 },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: 4, minHeight: 112 },
+  icon: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", marginBottom: 4 },
 });

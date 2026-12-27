@@ -1,12 +1,12 @@
 import { Text as RNText, type TextProps as RNTextProps } from "react-native";
 import { type, useTheme, type Palette, type TextVariant } from "@/theme";
 
-type ColorKey = "foreground" | "muted" | "primary" | "intelligenceText" | "dangerFg" | "positiveFg" | "warningFg" | "primaryForeground";
+type ColorKey = "foreground" | "muted" | "primary" | "intelligenceText" | "dangerFg" | "positiveFg" | "warningFg" | "primaryForeground" | "heroMuted" | "mint";
 
 export interface TextProps extends RNTextProps {
   variant?: TextVariant;
   color?: ColorKey;
-  weight?: "400" | "500" | "600" | "700";
+  weight?: "400" | "500" | "600" | "700" | "800";
   center?: boolean;
 }
 

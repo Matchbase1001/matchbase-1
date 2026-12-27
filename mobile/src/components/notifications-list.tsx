@@ -8,7 +8,7 @@ import { keys, useNotifications } from "@/api/queries";
 import { Banner, Button, EmptyState, ErrorState, SkeletonList, Text, useRefresh, useToast } from "@/components/ui";
 import { relativeTime } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
-import { radius, space, useTheme } from "@/theme";
+import { elevation, radius, space, useTheme } from "@/theme";
 
 function hrefFor(link: NotificationLink | null): string | null {
   if (!link) return null;
@@ -71,7 +71,7 @@ export function NotificationsList() {
           onPress={() => open(n)}
           accessibilityRole="button"
           accessibilityLabel={`${n.read ? "" : "Unread. "}${n.title}. ${n.body}. ${relativeTime(n.createdAt)}`}
-          style={({ pressed }) => [styles.item, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface, borderColor: colors.border }]}
+          style={({ pressed }) => [styles.item, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface }, elevation(colors)]}
         >
           <View style={[styles.dot, { backgroundColor: n.read ? "transparent" : colors.primary }]} />
           <View style={{ flex: 1, gap: 2 }}>
@@ -96,6 +96,6 @@ export function NotificationsList() {
 }
 
 const styles = StyleSheet.create({
-  item: { flexDirection: "row", gap: space.md, padding: space.lg, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth },
+  item: { flexDirection: "row", gap: space.md, padding: space.lg, borderRadius: radius.lg },
   dot: { width: 8, height: 8, borderRadius: 4, marginTop: 7 },
 });

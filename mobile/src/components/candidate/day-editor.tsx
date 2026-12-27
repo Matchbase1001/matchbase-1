@@ -4,7 +4,7 @@ import { Plus, Trash } from "lucide-react-native";
 import { Pressable, StyleSheet, Switch, View } from "react-native";
 import { Chip, Stepper, Text } from "@/components/ui";
 import { haptic } from "@/lib/haptics";
-import { radius, space, useTheme } from "@/theme";
+import { elevation, radius, space, useTheme } from "@/theme";
 
 const MAX_BLOCKS = 6;
 
@@ -23,7 +23,7 @@ export function DayEditor({ day, value, onChange }: { day: Weekday; value: DayAv
   const setBlock = (i: number, b: TimeBlock) => onChange({ ...value, blocks: value.blocks.map((x, j) => (j === i ? b : x)) });
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+    <View style={[styles.card, { backgroundColor: colors.surface }, elevation(colors)]}>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <Text variant="headline">{label}</Text>
@@ -100,7 +100,7 @@ export function DayEditor({ day, value, onChange }: { day: Weekday; value: DayAv
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.md },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: space.md },
   header: { flexDirection: "row", alignItems: "center", gap: space.md },
   block: { borderRadius: radius.sm, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.sm },
   blockHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },

@@ -58,7 +58,7 @@ export function Button({ label, onPress, variant = "primary", icon: Icon, loadin
 const styles = StyleSheet.create({
   base: { borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center" },
   regular: { minHeight: 50, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  small: { minHeight: 36, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.sm },
+  small: { minHeight: 38, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill },
   full: { alignSelf: "stretch" },
   inner: { flexDirection: "row", alignItems: "center", gap: space.sm },
 });

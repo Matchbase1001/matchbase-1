@@ -6,7 +6,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View 
 import { api, errorMessage } from "@/api/client";
 import { CHAT_KEY, useChatThread, whenLabel } from "@/api/chat";
 import { ErrorState, SkeletonList, Text, useToast } from "@/components/ui";
-import { space, useTheme } from "@/theme";
+import { elevation, space, useTheme } from "@/theme";
 import { t } from "@/lib/i18n";
 
 /** One chat room: messages oldest first, and a box to write. */
@@ -50,12 +50,13 @@ export default function ChatThread() {
             <View
               style={{
                 maxWidth: "82%",
-                borderRadius: 16,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
+                borderRadius: 20,
+                borderBottomRightRadius: m.mine ? 6 : 20,
+                borderBottomLeftRadius: m.mine ? 20 : 6,
+                paddingHorizontal: 14,
+                paddingVertical: 9,
                 backgroundColor: m.announcement ? colors.warningBg : m.mine ? colors.primary : colors.surface,
-                borderWidth: m.mine || m.announcement ? 0 : 1,
-                borderColor: colors.border,
+                ...(m.mine || m.announcement ? null : elevation(colors)),
               }}
             >
               {m.pinned ? (
@@ -77,7 +78,7 @@ export default function ChatThread() {
           </View>
         ))}
       </ScrollView>
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm, padding: space.md, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm, padding: space.md, backgroundColor: colors.surface, ...elevation(colors, 2) }}>
         <TextInput
           value={text}
           onChangeText={setText}

@@ -8,7 +8,7 @@ import { Badge, Button, Chip, ChipBar, EmptyState, ErrorState, HStack, SkeletonL
 import { pluralise } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { useDebounced } from "@/lib/hooks";
-import { radius, space, useTheme } from "@/theme";
+import { elevation, radius, space, useTheme } from "@/theme";
 
 type Status = EmployerJobSummary["status"] | "all";
 const STATUS_TONE = { open: "positive", paused: "warning", draft: "neutral", closed: "neutral" } as const;
@@ -69,7 +69,7 @@ function JobRow({ job }: { job: EmployerJobSummary }) {
       }}
       accessibilityRole="button"
       accessibilityLabel={`${job.title}, ${STATUS_LABEL[job.status]}. ${pluralise(job.applications, "application")}, ${job.meets} meet essentials, ${job.missingInfo} missing information.`}
-      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface, borderColor: colors.border }]}
+      style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.surfaceSubtle : colors.surface }, elevation(colors)]}
     >
       <View style={{ flexDirection: "row", gap: space.sm, alignItems: "flex-start" }}>
         <View style={{ flex: 1, gap: 2 }}>
@@ -101,5 +101,5 @@ function JobRow({ job }: { job: EmployerJobSummary }) {
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.lg, gap: space.sm },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: space.sm },
 });

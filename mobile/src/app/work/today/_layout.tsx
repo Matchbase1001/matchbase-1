@@ -6,7 +6,7 @@ export default function WorkTodayStack() {
   const options = useStackOptions();
   return (
     <Stack screenOptions={options}>
-      <Stack.Screen name="index" options={{ title: t("Today") }} />
+      <Stack.Screen name="index" options={{ title: t("Today"), headerShown: false }} />
     </Stack>
   );
 }

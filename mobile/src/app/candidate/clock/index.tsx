@@ -65,12 +65,13 @@ export function ClockContent() {
   );
 }
 
-function EmploymentClock({ employment: e }: { employment: ClockEmployment }) {
+/** Clock in, out and breaks for one employment: location check, saving, toasts, the last error. */
+export function usePunch(e: ClockEmployment) {
   const toast = useToast();
   const qc = useQueryClient();
   const [step, setStep] = useState<string | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
-  const permDenied = lastError?.toLowerCase().includes("location is turned off");
+  const permDenied = !!lastError?.toLowerCase().includes("location is turned off");
 
   const punch = useMutation({
     mutationFn: async (args: { kind: Kind; breakPaid?: boolean }) => {
@@ -99,8 +100,13 @@ function EmploymentClock({ employment: e }: { employment: ClockEmployment }) {
     },
     onSettled: () => setStep(null),
   });
+  return { punch: (kind: Kind, breakPaid?: boolean) => punch.mutate({ kind, breakPaid }), busy: punch.isPending, step, lastError, permDenied };
+}
 
-  const busy = punch.isPending;
+export function EmploymentClock({ employment: e }: { employment: ClockEmployment }) {
+  const p = usePunch(e);
+  const punch = { mutate: (a: { kind: Kind; breakPaid?: boolean }) => p.punch(a.kind, a.breakPaid) };
+  const { busy, step, lastError, permDenied } = p;
   const inShift = e.state === "clocked_in";
   const onBreak = e.state === "on_break";
   const area = e.areas[0];

@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react-native";
 import type { ComponentProps } from "react";
 import type { ColorValue } from "react-native";
 import type Tabs from "expo-router/js-tabs";
-import { useTheme } from "@/theme";
+import { elevation, useTheme } from "@/theme";
 
 type TabOptions = NonNullable<ComponentProps<typeof Tabs>["screenOptions"]>;
 
@@ -12,8 +12,10 @@ export function useTabOptions(): TabOptions {
     headerShown: false,
     tabBarActiveTintColor: colors.primary,
     tabBarInactiveTintColor: colors.muted,
-    tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
-    tabBarLabelStyle: { fontWeight: "600" },
+    tabBarStyle: { backgroundColor: colors.surface, borderTopWidth: 0, ...elevation(colors, 2) },
+    tabBarActiveBackgroundColor: colors.primarySoft,
+    tabBarItemStyle: { borderRadius: 16, marginHorizontal: 6 },
+    tabBarLabelStyle: { fontWeight: "700" },
     tabBarBadgeStyle: { backgroundColor: colors.dangerFg, color: "#FFFFFF" },
   };
 }
