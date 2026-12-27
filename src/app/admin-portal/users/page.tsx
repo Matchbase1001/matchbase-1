@@ -14,7 +14,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   await requirePortalReady();
   const state = await portalRecords();
-  const type = sp.type === "candidate" || sp.type === "employer" || sp.type === "staff" ? sp.type : "";
+  const type = sp.type === "admin" || sp.type === "staff" ? "admin" : sp.type === "candidate" || sp.type === "employer" ? sp.type : "";
   const status = sp.status === "active" || sp.status === "suspended" ? sp.status : "";
   const rows = state.users
     .map((user) => {
@@ -40,9 +40,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           defaultValue={type}
           options={[
             { value: "", label: "All types" },
+            { value: "admin", label: "Admin" },
             { value: "candidate", label: "Candidate" },
             { value: "employer", label: "Employer" },
-            { value: "staff", label: "Staff" },
           ]}
         />
         <FilterSelect

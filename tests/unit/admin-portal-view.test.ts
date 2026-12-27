@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canRestoreListing, identityLabel, pageOf, userKinds } from "@/lib/admin-portal/view";
+import { canRestoreListing, identityLabel, isAdminAccount, kindLabel, pageOf, userKinds } from "@/lib/admin-portal/view";
 import type { Candidate, Job, Organisation, OrgMember, User } from "@/lib/domain/types";
 
 const user = (overrides: Partial<User> = {}): User => ({
@@ -25,6 +25,16 @@ describe("admin portal view", () => {
       [{ userId: "usr_1", orgId: "org_1" } as OrgMember],
     );
     expect(kinds).toEqual(["candidate", "employer"]);
+  });
+
+  it("calls only the sole portal admin account Admin", () => {
+    const admin = user({ email: "admin@matchbase.com.au", platformRole: "portal_admin" });
+    expect(isAdminAccount(admin)).toBe(true);
+    expect(userKinds(admin, [], [])).toEqual(["admin"]);
+    expect(kindLabel("admin")).toBe("Admin");
+    expect(isAdminAccount(user({ email: "other@matchbase.com.au", platformRole: "portal_admin" }))).toBe(false);
+    expect(userKinds(user({ email: "admin@matchbase.com.au", platformRole: "platform_admin" }), [], [])).toEqual([]);
+    expect(isAdminAccount(user({ email: "admin@matchbase.demo", platformRole: "portal_admin" }))).toBe(false);
   });
 
   it("calls identity verified only when the provider recorded a pass", () => {

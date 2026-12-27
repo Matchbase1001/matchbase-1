@@ -5,8 +5,16 @@ import { VERIFICATION_LABEL, verificationStatus as employmentStatus } from "@/li
 
 export const PAGE_SIZE = 20;
 
-export type AccountKind = "candidate" | "employer" | "staff";
+export type AccountKind = "admin" | "candidate" | "employer";
 export type AccountStatus = "active" | "suspended";
+
+/** The only account that can have the Admin account type. */
+export const ADMIN_ACCOUNT_EMAIL = "admin@matchbase.com.au";
+
+/** The only Admin account type: the portal admin on the reserved address. */
+export function isAdminAccount(user: Pick<User, "email" | "platformRole">): boolean {
+  return user.platformRole === "portal_admin" && user.email.trim().toLowerCase() === ADMIN_ACCOUNT_EMAIL;
+}
 
 const BUSINESS_STATUS: Record<ReturnType<typeof verificationStatus>, string> = {
   unverified: "Unverified",
@@ -30,7 +38,7 @@ export function employerOrgs(userId: string, orgs: Organisation[], members: { us
 
 export function userKinds(user: User, candidates: { userId?: string }[], members: { userId: string }[]): AccountKind[] {
   const kinds: AccountKind[] = [];
-  if (user.platformRole) kinds.push("staff");
+  if (isAdminAccount(user)) kinds.push("admin");
   if (user.candidateId || candidates.some((candidate) => candidate.userId === user.id)) kinds.push("candidate");
   if (members.some((member) => member.userId === user.id)) kinds.push("employer");
   return kinds;
@@ -87,7 +95,7 @@ export function pendingEmploymentEvidence(candidates: Candidate[]) {
 }
 
 export function kindLabel(kind: AccountKind): string {
+  if (kind === "admin") return "Admin";
   if (kind === "candidate") return "Candidate";
-  if (kind === "employer") return "Employer";
-  return "Staff";
+  return "Employer";
 }
