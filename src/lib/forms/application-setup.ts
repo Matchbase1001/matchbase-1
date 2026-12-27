@@ -59,7 +59,6 @@ export function setWorkRights(questions: ApplicationQuestion[], include: boolean
     : {
         id: `${jobKey}-work-rights`,
         label: `Do you have the right to work in ${country}?`,
-        help: "We only ask this because it is a legal requirement for the role.",
         type: "yes_no",
         required,
         attribute: "work_rights",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
 import { Upload } from "lucide-react";
 import type { AnswerValue, ApplicationQuestion, WeeklyAvailability } from "@/lib/domain/types";
 import { emptyAvailability, inputToMinutes } from "@/lib/domain/time";
@@ -26,7 +26,6 @@ export function QuestionFields({
   savedResume,
   resumeChoice,
   onResumeChoice,
-  fromProfile = [],
 }: {
   questions: ApplicationQuestion[];
   answers: Record<string, AnswerValue>;
@@ -39,8 +38,6 @@ export function QuestionFields({
   savedResume?: { fileName: string } | null;
   resumeChoice?: ProfileResumeChoice;
   onResumeChoice?: (choice: ProfileResumeChoice) => void;
-  /** Question ids filled from the saved profile. The candidate can still change them. */
-  fromProfile?: string[];
 }) {
   const set = (id: string, v: AnswerValue) => onChange({ ...answers, [id]: v });
   const visible = visibleQuestions(questions, answers);
@@ -51,21 +48,20 @@ export function QuestionFields({
         const id = `q-${q.id}`;
         const error = errors[q.id];
         const v = answers[q.id];
-        const profileNote = fromProfile.includes(q.id) ? <ProfileNote /> : null;
+        const help = shownHelp(q.help);
         switch (q.type) {
           case "yes_no":
             return (
-              <fieldset key={q.id} className="space-y-2" aria-describedby={q.help ? `${id}-help` : undefined}>
+              <fieldset key={q.id} className="space-y-2" aria-describedby={help ? `${id}-help` : undefined}>
                 <legend className="text-sm font-medium">
                   {q.label}
                   {q.required ? <Required /> : null}
                 </legend>
-                {q.help ? (
+                {help ? (
                   <p id={`${id}-help`} className="text-xs text-muted-foreground">
-                    {q.help}
+                    {help}
                   </p>
                 ) : null}
-                {profileNote}
                 <div className="inline-flex rounded-xl border border-border bg-surface p-1">
                   {[true, false].map((opt) => (
                     <label
@@ -93,8 +89,7 @@ export function QuestionFields({
                   {q.label}
                   {q.required ? <Required /> : null}
                 </legend>
-                {q.help ? <p className="text-xs text-muted-foreground">{q.help}</p> : null}
-                {profileNote}
+                {help ? <p className="text-xs text-muted-foreground">{help}</p> : null}
                 <div className="grid gap-2 sm:grid-cols-2">
                   {(q.options ?? []).map((o) => (
                     <label key={o} className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm hover:border-border-strong">
@@ -118,8 +113,7 @@ export function QuestionFields({
                   {q.label}
                   {q.required ? <Required /> : null}
                 </legend>
-                {q.help ? <p className="text-xs text-muted-foreground">{q.help}</p> : null}
-                {profileNote}
+                {help ? <p className="text-xs text-muted-foreground">{help}</p> : null}
                 <AvailabilityEditor
                   idPrefix={id}
                   value={(v as WeeklyAvailability | undefined) ?? emptyAvailability(Intl.DateTimeFormat().resolvedOptions().timeZone)}
@@ -139,8 +133,7 @@ export function QuestionFields({
                   {q.label}
                   {q.required ? <Required /> : null}
                 </legend>
-                {q.help ? <p className="text-xs text-muted-foreground">{q.help}</p> : null}
-                {profileNote}
+                {help ? <p className="text-xs text-muted-foreground">{help}</p> : null}
                 <div className="flex flex-wrap items-center gap-2">
                   <label htmlFor={`${id}-s`} className="text-[13px] text-muted-foreground">
                     From
@@ -166,11 +159,7 @@ export function QuestionFields({
                   htmlFor={id}
                   required={q.required}
                   error={error}
-                  hint={
-                    <>
-                      PDF or DOCX, up to 4 MB. Stored privately and only shared with this employer. {resumeChoice === "saved" ? <ProfileNote /> : profileNote}
-                    </>
-                  }
+                  hint="PDF or DOCX, up to 4 MB. Stored privately and only shared with this employer."
                 >
                   <ResumeSourcePicker
                     id={id}
@@ -186,7 +175,7 @@ export function QuestionFields({
               );
             }
             return (
-              <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={<>PDF or DOCX, up to 4 MB. Stored privately and only shared with this employer. {profileNote}</>}>
+              <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint="PDF or DOCX, up to 4 MB. Stored privately and only shared with this employer.">
                 <Input
                   id={id}
                   type="file"
@@ -200,13 +189,13 @@ export function QuestionFields({
             );
           case "long_text":
             return (
-              <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={fieldHint(q.help, profileNote)}>
+              <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={help}>
                 <Textarea id={id} rows={4} maxLength={4000} value={typeof v === "string" ? v : ""} disabled={disabled} onChange={(e) => set(q.id, e.target.value)} />
               </Field>
             );
           default:
             return (
-              <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={fieldHint(q.help, profileNote)}>
+              <Field key={q.id} label={q.label} htmlFor={id} required={q.required} error={error} hint={help}>
                 <Input
                   id={id}
                   type={q.type === "number" ? "number" : q.type === "date" ? "date" : "text"}
@@ -286,18 +275,11 @@ function ResumeSourcePicker({
   );
 }
 
-function ProfileNote() {
-  return <span className="block text-xs text-muted-foreground">From your profile. Change it if this job is different.</span>;
-}
+const HIDDEN_HELP = "We only ask this because it is a legal requirement for the role.";
 
-function fieldHint(help: string | undefined, profileNote: ReactNode) {
-  if (!help && !profileNote) return undefined;
-  return (
-    <>
-      {help ? <span>{help}</span> : null}
-      {profileNote}
-    </>
-  );
+function shownHelp(help: string | undefined) {
+  if (!help || help === HIDDEN_HELP) return undefined;
+  return help;
 }
 
 function Required() {

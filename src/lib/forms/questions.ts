@@ -17,7 +17,6 @@ export function buildDefaultQuestions(job: Pick<Job, "id" | "requirements" | "lo
   if (attrs.has("work_rights")) {
     q("work-rights", {
       label: `Do you have the right to work in ${job.location.country}?`,
-      help: "We only ask this because it is a legal requirement for the role.",
       type: "yes_no",
       required: true,
       attribute: "work_rights",

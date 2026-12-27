@@ -18,10 +18,6 @@ const MAX_RESUME_BYTES = 4 * 1024 * 1024;
 
 type Done = { statusUrl?: string; questionsAsked: number; bookingPath?: string };
 
-function blankAnswer(value: AnswerValue | undefined) {
-  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
-}
-
 export function HostedApplyForm({
   slug,
   jobId,
@@ -228,7 +224,6 @@ export function HostedApplyForm({
                 }
               : undefined
           }
-          fromProfile={mode === "profile" ? Object.keys(initialAnswers).filter((id) => !blankAnswer(initialAnswers[id])) : []}
         />
       </section>
       {mode === "public" ? (

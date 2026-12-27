@@ -13,10 +13,6 @@ import { QuestionFields, type ProfileResumeChoice } from "./question-fields";
 
 const MAX_RESUME_BYTES = 4 * 1024 * 1024;
 
-function blankAnswer(value: AnswerValue | undefined) {
-  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
-}
-
 export function ApplyWizard({
   open,
   onOpenChange,
@@ -151,7 +147,6 @@ export function ApplyWizard({
                 setResumeChoice(choice);
                 if (choice !== "upload") setFile(null);
               }}
-              fromProfile={Object.keys(initialAnswers).filter((id) => !blankAnswer(initialAnswers[id]) && questions.find((q) => q.id === id)?.type !== "availability_grid")}
             />
             {!ready ? (
               <p className="text-xs text-muted-foreground">
