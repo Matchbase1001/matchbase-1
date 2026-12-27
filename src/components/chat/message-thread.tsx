@@ -494,99 +494,106 @@ export function MessageThread({
                       </div>
                     </form>
                   ) : (
-                    <div className={cn("flex w-fit max-w-[min(28rem,85%)] items-end gap-1.5", right && "ml-auto flex-row-reverse")}>
-                    <div className="relative">
+                    <div className={cn("flex w-fit max-w-full items-center gap-1.5", right && "ml-auto flex-row-reverse")}>
+                    <div
+                      className={cn(
+                        "w-fit min-w-0 max-w-[min(28rem,85%)] px-3.5 py-2 text-sm leading-relaxed",
+                        right ? "rounded-3xl rounded-br-md bg-navy text-navy-foreground" : "rounded-3xl rounded-bl-md bg-neutral-bg text-foreground",
+                        m.delivery === "failed" && "opacity-80 ring-1 ring-danger-fg/40",
+                      )}
+                      onClick={() => setRevealed((current) => (current === m.id ? null : m.id))}
+                    >
+                      {m.forwarded ? <p className={cn("mb-1 text-[11px] font-medium", right ? "text-primary-foreground/80" : "text-muted-foreground")}>Forwarded</p> : null}
+                      {m.replyTo ? (
+                        <p className={cn("mb-1 border-l-2 pl-2 text-xs", right ? "border-primary-foreground/50 text-primary-foreground/80" : "border-border-strong text-muted-foreground")}>
+                          <span className="font-medium">{m.replyTo.senderName}</span> {m.replyTo.body}
+                        </p>
+                      ) : null}
+                      {m.attachments.map((file) =>
+                        file.kind === "image" ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img key={file.id} src={file.href} alt={file.fileName} className="mb-1 max-h-48 rounded-lg object-cover" />
+                        ) : (
+                          <a key={file.id} href={file.href} className={cn("mb-1 block text-xs font-medium underline", right ? "text-primary-foreground" : "text-primary")}>{file.fileName}</a>
+                        ),
+                      )}
+                      {m.body ? <p className="whitespace-pre-line">{m.body}</p> : null}
+                    </div>
+                    {m.delivery === "sending" ? null : m.delivery === "failed" ? (
+                      <Button type="button" variant="ghost" size="sm" className="shrink-0" disabled={busy} onClick={() => void retry(m.id)}>
+                        <RotateCcw className="size-3.5" aria-hidden /> Retry
+                      </Button>
+                    ) : (
                       <div
                         className={cn(
-                          "w-fit min-w-0 px-3.5 py-2 text-sm leading-relaxed",
-                          right ? "rounded-3xl rounded-br-md bg-navy text-navy-foreground" : "rounded-3xl rounded-bl-md bg-surface-subtle",
-                          m.delivery === "failed" && "opacity-80 ring-1 ring-danger-fg/40",
+                          "flex shrink-0 items-center overflow-hidden transition-[max-width,opacity] duration-150",
+                          "pointer-events-none max-w-0 opacity-0",
+                          "group-focus-within:pointer-events-auto group-focus-within:max-w-32 group-focus-within:opacity-100",
+                          "group-hover:pointer-events-auto group-hover:max-w-32 group-hover:opacity-100",
+                          "group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:max-w-32 group-has-[[data-state=open]]:opacity-100",
+                          revealed === m.id && "pointer-events-auto max-w-32 opacity-100",
                         )}
-                        onClick={() => setRevealed((current) => (current === m.id ? null : m.id))}
                       >
-                        {m.forwarded ? <p className={cn("mb-1 text-[11px] font-medium", right ? "text-primary-foreground/80" : "text-muted-foreground")}>Forwarded</p> : null}
-                        {m.replyTo ? (
-                          <p className={cn("mb-1 border-l-2 pl-2 text-xs", right ? "border-primary-foreground/50 text-primary-foreground/80" : "border-border-strong text-muted-foreground")}>
-                            <span className="font-medium">{m.replyTo.senderName}</span> {m.replyTo.body}
-                          </p>
-                        ) : null}
-                        {m.attachments.map((file) =>
-                          file.kind === "image" ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img key={file.id} src={file.href} alt={file.fileName} className="mb-1 max-h-48 rounded-lg object-cover" />
-                          ) : (
-                            <a key={file.id} href={file.href} className={cn("mb-1 block text-xs font-medium underline", right ? "text-primary-foreground" : "text-primary")}>{file.fileName}</a>
-                          ),
-                        )}
-                        {m.body ? <p className="whitespace-pre-line">{m.body}</p> : null}
-                      </div>
-                      {m.delivery === "sending" ? null : m.delivery === "failed" ? (
-                        <Button type="button" variant="ghost" size="sm" className="shrink-0" disabled={busy} onClick={() => void retry(m.id)}>
-                          <RotateCcw className="size-3.5" aria-hidden /> Retry
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label="Message options"><MoreHorizontal /></Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align={right ? "end" : "start"}>
+                            {m.own ? (
+                              <DropdownMenuItem onSelect={() => setEditingById((prev) => ({ ...prev, [conversationId]: { messageId: m.id, draft: m.body } }))}>
+                                <Pencil /> Edit
+                              </DropdownMenuItem>
+                            ) : null}
+                            {m.own ? (
+                              <DropdownMenuItem onSelect={() => setUnsendId(m.id)}>Unsend</DropdownMenuItem>
+                            ) : null}
+                            <DropdownMenuItem
+                              onSelect={() => {
+                                if (!forwardTargets.length) {
+                                  toast.message("No other chats to forward to.");
+                                  return;
+                                }
+                                setForwardingId(m.id);
+                              }}
+                            >
+                              <Forward /> Forward
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => void onPin(m.id).then(fail)}>
+                              <Pin /> {m.pinned ? "Unpin" : "Pin"}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Reply to ${m.own ? "yourself" : m.senderName}`}
+                          onClick={() =>
+                            setDrafts((d) =>
+                              patchDraft(d, conversationId, {
+                                reply: { id: m.id, senderName: m.own ? "yourself" : m.senderName, body: m.body.trim() || m.attachments[0]?.fileName || "Attachment" },
+                              }),
+                            )
+                          }
+                        >
+                          <Reply />
                         </Button>
-                      ) : (
-                        <div className={cn("pointer-events-none absolute bottom-full z-10 mb-1 flex items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100", right ? "right-0" : "left-0", revealed === m.id && "pointer-events-auto opacity-100")}>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button type="button" variant="ghost" size="icon-sm" aria-label="Message options"><MoreHorizontal /></Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align={right ? "end" : "start"}>
-                              {m.own ? (
-                                <DropdownMenuItem onSelect={() => setEditingById((prev) => ({ ...prev, [conversationId]: { messageId: m.id, draft: m.body } }))}>
-                                  <Pencil /> Edit
-                                </DropdownMenuItem>
-                              ) : null}
-                              {m.own ? (
-                                <DropdownMenuItem onSelect={() => setUnsendId(m.id)}>Unsend</DropdownMenuItem>
-                              ) : null}
-                              <DropdownMenuItem
-                                onSelect={() => {
-                                  if (!forwardTargets.length) {
-                                    toast.message("No other chats to forward to.");
-                                    return;
-                                  }
-                                  setForwardingId(m.id);
-                                }}
-                              >
-                                <Forward /> Forward
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onSelect={() => void onPin(m.id).then(fail)}>
-                                <Pin /> {m.pinned ? "Unpin" : "Pin"}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={`Reply to ${m.own ? "yourself" : m.senderName}`}
-                            onClick={() =>
-                              setDrafts((d) =>
-                                patchDraft(d, conversationId, {
-                                  reply: { id: m.id, senderName: m.own ? "yourself" : m.senderName, body: m.body.trim() || m.attachments[0]?.fileName || "Attachment" },
-                                }),
-                              )
-                            }
-                          >
-                            <Reply />
-                          </Button>
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <Button type="button" variant="ghost" size="icon-sm" aria-label="React"><Smile /></Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="flex w-auto gap-1 p-1" align={right ? "end" : "start"}>
-                              {REACTION_EMOJIS.map((emoji) => (
-                                <button key={emoji} type="button" className="rounded-md px-2 py-1 text-xl hover:bg-neutral-bg" aria-label={emoji === "👍" ? "Thumbs up" : "Heart"} onClick={() => void onReact(m.id, emoji).then(fail)}>
-                                  {emoji}
-                                </button>
-                              ))}
-                            </PopoverContent>
-                          </Popover>
-                        </div>
-                      )}
-                    </div>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label="React"><Smile /></Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="flex w-auto gap-1 p-1" align={right ? "end" : "start"}>
+                            {REACTION_EMOJIS.map((emoji) => (
+                              <button key={emoji} type="button" className="rounded-md px-2 py-1 text-xl hover:bg-neutral-bg" aria-label={emoji === "👍" ? "Thumbs up" : "Heart"} onClick={() => void onReact(m.id, emoji).then(fail)}>
+                                {emoji}
+                              </button>
+                            ))}
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+                    )}
                     {m.unsent || m.delivery === "failed" ? null : (
-                      <div className={cn("flex shrink-0 flex-col pb-0.5", right ? "items-end" : "items-start")}>
+                      <div className={cn("flex shrink-0 flex-col", right ? "items-end" : "items-start")}>
                         {m.unreadBy ? (
                           <span className="text-[13px] font-semibold leading-none text-warning-fg" aria-label={`${m.unreadBy} haven't read this`}>
                             {m.unreadBy}
@@ -713,7 +720,7 @@ export function MessageThread({
           placeholder="Message"
           className={cn(
             "max-h-32 min-h-10 w-full resize-none overflow-y-auto px-3.5 pt-2.5 text-sm outline-none placeholder:text-muted-foreground",
-            fill ? "rounded-2xl bg-surface-subtle" : "bg-transparent",
+            fill ? "rounded-2xl bg-neutral-bg" : "bg-transparent",
           )}
           onChange={(e) => {
             const text = e.target.value;
