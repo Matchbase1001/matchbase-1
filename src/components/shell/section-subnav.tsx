@@ -59,13 +59,13 @@ export function SectionSubnav({
   // Longest matching href wins, so a nested page highlights only its own item.
   const activeHref = items.filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
-    <nav aria-label={label} className={cn("relative mb-6 flex gap-1 overflow-x-auto rounded-xl border border-border/70 bg-surface/60 px-1.5 pt-1.5 backdrop-blur-sm", className)}>
+    <nav aria-label={label} className={cn("relative mb-6 flex items-center gap-1 overflow-x-auto rounded-xl border border-border/70 bg-surface/60 p-1.5 backdrop-blur-sm", className)}>
       {items.map((i) => {
         const active = i.href === activeHref;
         const tone = i.href === "/candidate/verify" ? verifyToneStyle(verificationTone) : null;
         const disabled = disabledHrefs.includes(i.href);
         const classNameForItem = cn(
-          "-mb-px flex shrink-0 items-center gap-1.5 rounded-lg border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors",
+          "flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border-b-2 px-3 text-sm font-medium leading-none whitespace-nowrap transition-colors",
           active
             ? "border-primary bg-primary-soft/60 text-foreground"
             : "border-transparent text-muted-foreground hover:bg-surface-subtle hover:text-foreground",
