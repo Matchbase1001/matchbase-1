@@ -5,7 +5,7 @@ import { Faq, Section } from "./sections";
 
 export function CoveragePreview() {
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5 sm:p-7">
+    <div className="rounded-3xl border border-card-border bg-surface shadow-card p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm font-semibold text-navy">A better way to fill Sunday</p>
         <span className="rounded-full bg-primary-soft px-3 py-1 text-xs text-primary">Illustrative workflow</span>

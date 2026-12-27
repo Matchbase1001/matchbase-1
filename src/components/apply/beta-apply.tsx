@@ -64,7 +64,7 @@ export function BetaApply({
 
   if (alreadyApplied) {
     return (
-      <div className="space-y-3 rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
+      <div className="space-y-3 rounded-3xl border border-card-border bg-surface shadow-card p-5 shadow-xs sm:p-8">
         <p className="text-sm font-medium">You have already applied for this job.</p>
         <Button asChild variant="secondary">
           <Link href="/candidate/applications">View your application</Link>
@@ -74,7 +74,7 @@ export function BetaApply({
   }
 
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
+    <div className="rounded-3xl border border-card-border bg-surface shadow-card p-5 shadow-xs sm:p-8">
       {step === "start" ? (
         <Button type="button" className="w-full sm:w-auto" onClick={() => setStep("form")}>
           Apply now

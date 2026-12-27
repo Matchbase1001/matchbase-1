@@ -24,7 +24,7 @@ export function LeaveIntroBanner() {
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
   return (
-    <div className="relative mb-5 overflow-hidden rounded-2xl border border-border bg-surface/90 shadow-xs">
+    <div className="relative mb-5 overflow-hidden rounded-3xl border border-card-border bg-surface shadow-card shadow-xs">
       <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
         <div
           className="flex h-[100px] w-full shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#deebff] via-[#e6fcff] to-[#e3fcef] sm:w-[160px]"

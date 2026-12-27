@@ -36,7 +36,7 @@ export function WorkspaceCreateWizard({ firstWorkspace = false }: { firstWorkspa
   };
 
   return (
-    <div className="mx-auto max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-xs">
+    <div className="mx-auto max-w-lg rounded-3xl border border-card-border bg-surface shadow-card p-6 shadow-xs">
       <p className="text-sm font-semibold text-primary">Matchbase Teams</p>
       <h1 className="mt-1 text-2xl font-semibold tracking-tight text-navy">
         {firstWorkspace ? "Create your first workspace" : "Create a workspace"}

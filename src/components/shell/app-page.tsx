@@ -37,14 +37,13 @@ export function SidebarHero({
   return (
     <section
       className={cn(
-        "relative mb-8 overflow-hidden rounded-2xl border border-sidebar-border bg-sidebar text-sidebar-foreground",
+        "hero-on-dark relative mb-8 overflow-hidden rounded-3xl bg-hero text-white [--color-sidebar-muted:#bfd3f7] [--color-sidebar-border:rgb(255_255_255/0.16)] [--color-sidebar-accent:rgb(255_255_255/0.12)]",
         className,
       )}
     >
-      <div
-        aria-hidden
-        className="absolute inset-0 opacity-50 bg-[linear-gradient(125deg,transparent_18%,color-mix(in_oklab,var(--primary)_50%,transparent)_48%,transparent_78%)]"
-      />
+      {/* The logo's blue and mint circles, kept to the top-right corner. */}
+      <div aria-hidden className="pointer-events-none absolute -top-28 -right-24 size-72 rounded-full bg-[#0a6bf0] opacity-45" />
+      <div aria-hidden className="pointer-events-none absolute top-16 -right-6 size-24 rounded-full bg-mint opacity-25" />
       <div className="relative">{children}</div>
     </section>
   );
@@ -123,8 +122,8 @@ export function MetricTile({
     </>
   );
   const cls = cn(
-    "rounded-2xl border border-border bg-surface/80 px-4 py-4 backdrop-blur-sm transition-all",
-    href && "group hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface",
+    "rounded-3xl border border-card-border bg-surface shadow-card px-4 py-4 backdrop-blur-sm transition-all",
+    href && "group hover:-translate-y-0.5 hover:shadow-card-hover",
     alert && "border-warning-fg/35",
     className,
   );
@@ -162,7 +161,7 @@ export function SurfaceSection({
   iconClassName?: string;
 }) {
   return (
-    <section id={id} className={cn("rounded-2xl border border-border bg-surface p-5 sm:p-6", className)}>
+    <section id={id} className={cn("rounded-3xl border border-card-border bg-surface shadow-card p-5 sm:p-6", className)}>
       {title || description || action ? (
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">

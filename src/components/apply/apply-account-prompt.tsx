@@ -11,7 +11,7 @@ export function ApplyAccountPrompt({ jobTitle, slug }: { jobTitle: string; slug:
   const signup = `/signup?next=${encodeURIComponent(`/apply/${slug}`)}`;
 
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
+    <div className="rounded-3xl border border-card-border bg-surface shadow-card p-5 shadow-xs sm:p-8">
       <Button type="button" className="w-full sm:w-auto" onClick={() => setOpen(true)}>
         Apply now
       </Button>

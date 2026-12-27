@@ -106,7 +106,7 @@ export function PremiumIntroDialog({
     >
       <RDialog.Portal>
         <RDialog.Overlay className="fixed inset-0 z-50 bg-navy/50 backdrop-blur-[2px] dark:bg-black/70" />
-        <RDialog.Content className="fixed top-1/2 left-1/2 z-50 flex max-h-[min(92vh,820px)] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl focus-visible:outline-none">
+        <RDialog.Content className="fixed top-1/2 left-1/2 z-50 flex max-h-[min(92vh,820px)] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-3xl border border-card-border bg-surface shadow-card shadow-2xl focus-visible:outline-none">
           <RDialog.Close asChild>
             <Button variant="ghost" size="icon-sm" className="absolute top-3 right-3 z-10" aria-label="Close">
               <X />
@@ -183,7 +183,7 @@ export function PremiumIntroDialog({
 
 function Stage({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-56 items-center justify-center rounded-2xl border border-border bg-surface px-5 py-6 md:min-h-72" aria-hidden>
+    <div className="flex min-h-56 items-center justify-center rounded-3xl border border-card-border bg-surface shadow-card px-5 py-6 md:min-h-72" aria-hidden>
       {children}
     </div>
   );

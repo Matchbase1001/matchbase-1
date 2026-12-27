@@ -44,7 +44,7 @@ export function ProfileHero({
   const preset = coverPreset ?? "dusk";
 
   return (
-    <article className="rounded-2xl border border-border bg-surface">
+    <article className="rounded-3xl border border-card-border bg-surface shadow-card">
       <div className="relative h-36 overflow-hidden rounded-t-2xl sm:h-52">
         {coverImageUrl ? (
           <img src={coverImageUrl} alt="" className="h-full w-full object-cover" />

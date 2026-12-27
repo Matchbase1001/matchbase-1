@@ -51,7 +51,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
 
   if (job.status !== "open") {
     return (
-      <div className="rounded-2xl border border-border bg-surface p-8 text-center">
+      <div className="rounded-3xl border border-card-border bg-surface shadow-card p-8 text-center">
         <p className="text-sm font-medium text-primary">{org.name}</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">{job.title}</h1>
         <p className="mt-3 text-sm text-muted-foreground">This job is no longer accepting applications.</p>
@@ -80,7 +80,7 @@ export default async function ApplyPage({ params, searchParams }: PageProps<"/ap
           savedResume={profileResume ? { fileName: profileResume.fileName } : null}
         />
       ) : (
-        <div className="rounded-2xl border border-border bg-surface p-5 shadow-xs sm:p-8">
+        <div className="rounded-3xl border border-card-border bg-surface shadow-card p-5 shadow-xs sm:p-8">
           <h2 className="mb-1 text-lg font-semibold">Apply for this role</h2>
           <p className="mb-6 text-sm text-muted-foreground">Your saved profile is sent with this application. You do not need to finish every profile section first.</p>
           <HostedApplyForm

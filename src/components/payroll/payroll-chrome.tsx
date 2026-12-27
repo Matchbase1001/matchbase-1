@@ -147,7 +147,7 @@ export function XeroPageHeader({
 /** Content panel matching Workplace surface sections. */
 export function XeroPanel({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("overflow-hidden rounded-2xl border border-border bg-surface/90 shadow-xs backdrop-blur-sm", className)}>
+    <div className={cn("overflow-hidden rounded-3xl border border-card-border bg-surface shadow-card shadow-xs backdrop-blur-sm", className)}>
       {children}
     </div>
   );

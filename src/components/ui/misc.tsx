@@ -4,7 +4,7 @@ import { cn, initials } from "@/lib/utils";
 import { ChevronRight } from "lucide-react";
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden className={cn("animate-skeleton rounded-md bg-neutral-bg", className)} />;
+  return <div aria-hidden className={cn("animate-skeleton rounded-lg bg-neutral-bg", className)} />;
 }
 
 export function Avatar({ name, className, tone = "neutral", src }: { name: string; className?: string; tone?: "neutral" | "primary" | "intelligence"; /** Real profile photo when one exists; initials are the fallback. */ src?: string }) {
@@ -23,7 +23,7 @@ export function Avatar({ name, className, tone = "neutral", src }: { name: strin
 
 export function EmptyState({ icon, title, description, action, className }: { icon?: React.ReactNode; title: string; description?: React.ReactNode; action?: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border-strong bg-surface/80 px-6 py-14 text-center backdrop-blur-sm", className)}>
+    <div className={cn("flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-border-strong bg-surface/80 px-6 py-14 text-center", className)}>
       {icon ? <div className="flex size-11 items-center justify-center rounded-xl bg-primary-soft text-primary [&_svg]:size-5">{icon}</div> : null}
       <div>
         <p className="text-base font-semibold text-navy">{title}</p>

@@ -37,7 +37,7 @@ export function Kpi({
     </>
   );
   const cls =
-    "block rounded-2xl border border-border bg-surface/80 p-4 backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring";
+    "block rounded-3xl border border-card-border bg-surface shadow-card p-4 backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface focus-visible:outline-2 focus-visible:outline-ring";
   return href ? (
     <Link href={href} className={cls}>
       {body}

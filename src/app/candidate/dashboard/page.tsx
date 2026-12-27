@@ -372,7 +372,7 @@ function initials(name: string) {
 
 function SummaryCard({ href, icon: Icon, label, value, sub, subTone }: { href: string; icon: typeof Send; label: string; value: number; sub: string; subTone: "positive" | "warning" | "muted" }) {
   return (
-    <Link href={href} className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-surface/90 p-4 transition-colors hover:border-primary/40">
+    <Link href={href} className="flex items-start justify-between gap-3 rounded-3xl border border-card-border bg-surface shadow-card p-4 transition-colors hover:border-primary/40">
       <span>
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="grid size-8 place-items-center rounded-lg bg-primary-soft text-primary">

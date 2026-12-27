@@ -5,6 +5,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { ArrowLeft, ArrowRight, Banknote, CalendarClock, ClipboardList, Clock, MapPin, MessageSquare, Settings, UserRound } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/ui/misc";
+import { BrandHero, HeroChip, HeroLink } from "@/components/ui/hero";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -515,7 +516,34 @@ export default async function CandidateEmployeePage({
             ))}
           {employee ? (
             <div className="space-y-3">
-              <SurfaceSection
+              {!lifecycle?.former && !onLeave && nextShift && nextDemand ? (
+                <BrandHero className="mb-3">
+                  <HeroChip dot={shiftHasStarted(nextShift.startsAt) ? "amber" : undefined}>{startsInLabel(nextShift.startsAt)}</HeroChip>
+                  <p className="mt-4 text-4xl font-bold tracking-tight tabular-nums sm:text-5xl">
+                    {fmtTime(nextShift.startsAt, shiftTz)} – {fmtTime(nextShift.endsAt, shiftTz)}
+                  </p>
+                  <p className="mt-2 text-base font-semibold">
+                    {new Date(nextShift.startsAt).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: shiftTz })} · {nextDemand.workplaceLabel}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-[#bfd3f7]">
+                    <MapPin className="size-3.5" aria-hidden />
+                    {nextDemand.roleTitle} · {shiftTz.replace(/_/g, " ")} · {nextShift.status}
+                  </p>
+                  {employmentLive ? (
+                    <div className="mt-6 flex flex-wrap gap-2">
+                      {shiftIsSoon(nextShift.startsAt) ? (
+                        <HeroLink href="#clock" solid>
+                          Clock in
+                        </HeroLink>
+                      ) : null}
+                      <HeroLink href={`/candidate/employee?${empQuery}view=schedule`} solid={!shiftIsSoon(nextShift.startsAt)}>
+                        Open schedule
+                      </HeroLink>
+                    </div>
+                  ) : null}
+                </BrandHero>
+              ) : (
+                <SurfaceSection
                 title={lifecycle?.former ? "Employment ended" : onLeave ? "On leave" : gettingStarted ? "Getting started" : "Next shift"}
                 description={lifecycle?.former ? "Historical roster only — new shift actions are closed." : onLeave ? "Approved leave is in effect." : undefined}
               >
@@ -554,6 +582,7 @@ export default async function CandidateEmployeePage({
                   </p>
                 )}
               </SurfaceSection>
+              )}
 
               {managerContact ? (
                 <SurfaceSection title="Manager">
@@ -571,6 +600,7 @@ export default async function CandidateEmployeePage({
 
               {employmentLive ? (
                 <SurfaceSection
+                  id="clock"
                   title="Clock & breaks"
                   description={
                     requiresClocking
@@ -1421,4 +1451,23 @@ function ShiftActivityDay({
       {!assignments.length && !events.length ? <p className="text-sm text-muted-foreground">No shift activity recorded for this day.</p> : null}
     </div>
   );
+}
+
+/** "Next shift · starts in 1h 20m", or "Your shift has started". */
+function startsInLabel(startsAt: string): string {
+  const mins = Math.round((new Date(startsAt).getTime() - Date.now()) / 60_000);
+  if (mins <= 0) return "Your shift has started";
+  if (mins >= 48 * 60) return `Next shift · in ${Math.round(mins / (24 * 60))} days`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `Next shift · starts in ${h ? `${h}h${m ? ` ${m}m` : ""}` : `${m}m`}`;
+}
+
+function shiftHasStarted(startsAt: string): boolean {
+  return new Date(startsAt).getTime() <= Date.now();
+}
+
+/** Clock-in is offered from 2 hours before the start. */
+function shiftIsSoon(startsAt: string): boolean {
+  return new Date(startsAt).getTime() - Date.now() <= 2 * 60 * 60 * 1000;
 }

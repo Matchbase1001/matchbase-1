@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarDays, ChevronRight, CircleCheck, Clock, Layers, Megaphone, Send, UserPlus, Users, Zap, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronRight, CircleCheck, Clock, Layers, Megaphone, Phone, Send, TriangleAlert, UserPlus, Users, Zap, type LucideIcon } from "lucide-react";
 import { MetricTile, MetricTileGrid, SurfaceSection } from "@/components/shell/app-page";
-import { PageHeader } from "@/components/ui/misc";
+import { Avatar, PageHeader } from "@/components/ui/misc";
+import { BrandHero, HeroChip, HeroLink, HeroRing } from "@/components/ui/hero";
 import { employerNotificationSection, isEmployerInboxNotification } from "@/lib/chat/employer-notifications";
 import type { Notification } from "@/lib/domain/types";
 import type { Employee, ShiftAssignment, ShiftDemand, Timesheet } from "@/lib/domain/workforce";
@@ -98,39 +99,82 @@ export default async function TeamsHomePage() {
   const overview = manage.workplace ? await teamsOverview({ workplaceId: manage.workplace.id }) : null;
   const late = overview?.ok ? ((overview.data as { late?: { employeeId: string; name: string; mobile: string | null; startsAt: string; minutesLate: number }[] }).late ?? []) : [];
 
+  type OverviewPerson = { name: string; clock?: string; paidMinutes?: number };
+  const overviewData = overview?.ok ? (overview.data as { todayShifts?: { open?: number; people: OverviewPerson[] }[]; approvals?: { shifts: number; leave: number; timesheets: number } }) : null;
+  const todayPeople = (overviewData?.todayShifts ?? []).flatMap((shift) => shift.people);
+  const rosteredToday = new Set(todayPeople.map((p) => p.name)).size;
+  const onNow = todayPeople.filter((p) => p.clock === "clocked_in" || p.clock === "on_break").length;
+  const onBreak = todayPeople.filter((p) => p.clock === "on_break").length;
+  const openSpots = (overviewData?.todayShifts ?? []).reduce((sum, shift) => sum + (shift.open ?? 0), 0);
+  const approvalCount = overviewData?.approvals ? overviewData.approvals.shifts + overviewData.approvals.leave + overviewData.approvals.timesheets : openRequests.length;
+
   return (
     <>
-      <PageHeader
-        eyebrow="Matchbase Teams"
-        title="Team overview"
-        description={`${ctx.org.name}. Shifts, requests, new starters and time that need a decision. Hiring stays in Hire people.`}
-      />
+      <PageHeader eyebrow="Matchbase Teams" title={manage.workplace?.label ?? "Team overview"} description={`${ctx.org.name} · ${new Date().toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: tz })}`} />
+
+      {canRoster ? (
+        <BrandHero>
+          <HeroChip dot={late.length ? "amber" : rosteredToday ? "mint" : undefined}>
+            {late.length ? `${late.length} late · check in with them` : rosteredToday ? "Today · everyone accounted for" : "Today"}
+          </HeroChip>
+          <div className="mt-5 flex flex-wrap items-center gap-6">
+            <HeroRing value={rosteredToday ? onNow / rosteredToday : 0} label={`${onNow}/${rosteredToday}`} sublabel="on shift" />
+            <div className="min-w-0 flex-1">
+              <p className="text-3xl font-bold tracking-tight sm:text-4xl">{onNow ? `${onNow} working now` : rosteredToday ? "No one in yet" : "No one rostered today"}</p>
+              <p className="mt-1.5 text-sm text-[#bfd3f7]">
+                {todaysShifts.length} shift{todaysShifts.length === 1 ? "" : "s"} today · {rosteredToday} rostered{onBreak ? ` · ${onBreak} on break` : ""}
+              </p>
+              {openSpots ? <p className="mt-1 text-sm font-semibold text-amber-300">{openSpots} open spot{openSpots === 1 ? "" : "s"} to fill</p> : null}
+            </div>
+          </div>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <HeroLink href={scheduleHref} solid icon={<CalendarDays aria-hidden />}>
+              Roster
+            </HeroLink>
+            {canRequests ? (
+              <HeroLink href="/employer/requests?tab=workplace" icon={<CircleCheck aria-hidden />}>
+                {approvalCount ? `Approve ${approvalCount}` : "Requests"}
+              </HeroLink>
+            ) : null}
+            <HeroLink href="/employer/messages/team" icon={<Megaphone aria-hidden />}>
+              Announce
+            </HeroLink>
+          </div>
+        </BrandHero>
+      ) : null}
 
       {late.length ? (
-        <SurfaceSection className="mb-6 border-warning-fg/40">
-          <h2 className="text-base font-semibold">Not clocked in · {late.length}</h2>
-          <p className="mb-3 text-[13px] text-muted-foreground">Rostered now, 10+ minutes in, and no clock-in yet. They&apos;ve been sent a reminder.</p>
+        <section className="mb-6 overflow-hidden rounded-3xl border border-card-border bg-surface shadow-card">
+          <div className="flex items-center gap-2 bg-danger-bg px-5 py-3 text-sm font-semibold text-danger-fg">
+            <TriangleAlert className="size-4" aria-hidden />
+            {late.length} not clocked in
+            <span className="font-normal">· they&apos;ve been sent a reminder</span>
+          </div>
           <ul className="divide-y divide-border">
             {late.map((l) => (
-              <li key={`${l.employeeId}-${l.startsAt}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                <span>
-                  <span className="font-medium">{l.name}</span>
-                  <span className="text-muted-foreground"> · {l.minutesLate} min since their {new Date(l.startsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz })} start</span>
+              <li key={`${l.employeeId}-${l.startsAt}`} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
+                <Avatar name={l.name} className="size-9 bg-danger-bg text-danger-fg" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{l.name}</span>
+                  <span className="block text-muted-foreground">
+                    {l.minutesLate} min since their {new Date(l.startsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz })} start
+                  </span>
                 </span>
-                <span className="flex gap-3">
+                <span className="flex gap-2">
                   {l.mobile ? (
-                    <a href={`tel:${l.mobile.replace(/\s+/g, "")}`} className="font-medium text-primary hover:underline">
-                      Call {l.mobile}
+                    <a href={`tel:${l.mobile.replace(/\s+/g, "")}`} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary-soft px-3 font-semibold text-primary hover:bg-primary/15">
+                      <Phone className="size-4" aria-hidden />
+                      Call
                     </a>
                   ) : null}
-                  <Link href={employerTeamHref({ employeeId: l.employeeId })} className="font-medium text-primary hover:underline">
+                  <Link href={employerTeamHref({ employeeId: l.employeeId })} className="inline-flex h-9 items-center rounded-full px-3 font-semibold text-primary hover:bg-primary-soft">
                     Open
                   </Link>
                 </span>
               </li>
             ))}
           </ul>
-        </SurfaceSection>
+        </section>
       ) : null}
 
       <MetricTileGrid>

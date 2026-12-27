@@ -27,7 +27,7 @@ export function WelcomeToCompanyDialog({
     >
       <RDialog.Portal>
         <RDialog.Overlay className="fixed inset-0 z-50 bg-navy/50 backdrop-blur-[2px] dark:bg-black/70" />
-        <RDialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface px-6 py-8 text-center shadow-2xl focus-visible:outline-none">
+        <RDialog.Content className="fixed top-1/2 left-1/2 z-50 w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-card-border bg-surface shadow-card px-6 py-8 text-center shadow-2xl focus-visible:outline-none">
           <div className="welcome-tick mx-auto mb-5 flex size-20 items-center justify-center" aria-hidden>
             <svg className="size-20" viewBox="0 0 52 52" fill="none">
               <circle

@@ -22,7 +22,7 @@ export default async function PremiumPage() {
   const premium = await hasPremium(user.id);
   return (
     <div className="space-y-12">
-      <section className="rounded-2xl border border-border bg-surface px-6 py-10 sm:px-10">
+      <section className="rounded-3xl border border-card-border bg-surface shadow-card px-6 py-10 sm:px-10">
         <p className="flex items-center gap-2 text-sm font-semibold text-primary"><Sparkles className="size-4" aria-hidden /> Matchbase Premium</p>
         <h1 className="mt-3 max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl">Your next opportunity deserves more.</h1>
         <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground">Unlock smarter job matching, personalised career insights and powerful tools designed to help you stand out, apply with confidence and move your career forward.</p>
