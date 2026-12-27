@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/form-controls";
 import { Switch } from "@/components/ui/primitives";
 import { ConfirmDialog, Sheet, SheetContent } from "@/components/ui/overlay";
 import { AUTO_ROSTER_WEEKDAYS, dayName, emptyStaffingPlan, type AutoRosterResult, type StaffingPlan } from "@/lib/workforce/auto-roster";
+import type { OpenShiftFill, OpenShiftGap } from "@/lib/workforce/fill-open-shifts";
 import type { Weekday } from "@/lib/domain/types";
 import { hoursLabel } from "@/lib/workforce/break-totals";
 import { applyAutoRoster, clearDraftRosterWeek, previewAutoRoster, publishRosterWeek, saveStaffingPlan } from "@/server/actions/workforce";
@@ -32,7 +33,7 @@ function dateLabel(date: string) {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
 
-type Preview = AutoRosterResult & { workplaceLabel: string; planReady: boolean };
+type Preview = AutoRosterResult & { workplaceLabel: string; planReady: boolean; fills: OpenShiftFill[]; gaps: OpenShiftGap[] };
 
 export function AutoRosterPanel({
   weekMonday,
@@ -40,6 +41,7 @@ export function AutoRosterPanel({
   workplaceLabel,
   initialPlan,
   draftCount,
+  openPlaces = 0,
   canEdit,
   canPublish,
 }: {
@@ -48,6 +50,8 @@ export function AutoRosterPanel({
   workplaceLabel: string;
   initialPlan: StaffingPlan | null;
   draftCount: number;
+  /** Places still open on shifts already in this week. */
+  openPlaces?: number;
   canEdit: boolean;
   canPublish: boolean;
 }) {
@@ -74,9 +78,17 @@ export function AutoRosterPanel({
         <div className="min-w-[14rem] flex-1">
           <h2 className="text-base font-semibold">Auto-roster</h2>
           <p className="text-sm text-muted-foreground">
-            {planReady
-              ? `${workplaceLabel}: staff needed is set for ${openDays.length} day${openDays.length === 1 ? "" : "s"} · shifts ${hoursLabel(plan.minShiftMinutes)}–${hoursLabel(plan.maxShiftMinutes)}`
-              : "Set your opening hours and how many people you need, then build the week automatically."}
+            {[
+              openPlaces ? `${openPlaces} open place${openPlaces === 1 ? "" : "s"} on this week's shifts to fill` : null,
+              planReady
+                ? `staff needed is set for ${openDays.length} day${openDays.length === 1 ? "" : "s"} · shifts ${hoursLabel(plan.minShiftMinutes)}–${hoursLabel(plan.maxShiftMinutes)}`
+                : openPlaces
+                  ? null
+                  : "Add shifts, or set your opening hours and how many people you need, then build the week automatically",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            .
           </p>
         </div>
         {canEdit ? (
@@ -86,9 +98,9 @@ export function AutoRosterPanel({
           </Button>
         ) : null}
         {canEdit ? (
-          <Button size="sm" variant="intelligence" disabled={pending || !planReady} onClick={build}>
+          <Button size="sm" variant="intelligence" disabled={pending || (!planReady && !openPlaces)} onClick={build}>
             <Sparkles className="size-4" aria-hidden />
-            {pending && !preview ? "Building…" : "Build this week"}
+            {pending && !preview ? "Building…" : !planReady && openPlaces ? `Fill ${openPlaces} open place${openPlaces === 1 ? "" : "s"}` : "Build this week"}
           </Button>
         ) : null}
         {canPublish && draftCount > 0 ? (
@@ -127,7 +139,12 @@ export function AutoRosterPanel({
             start(async () => {
               const res = await applyAutoRoster({ weekMonday, workplaceId });
               if (res.ok) {
-                toast.success(`Added ${(res.data?.created ?? 0)} draft shifts. Check them, then press Publish week.`);
+                const filled = res.data?.filled ?? 0;
+                const created = res.data?.created ?? 0;
+                toast.success(
+                  [filled ? `Put ${filled} ${filled === 1 ? "person" : "people"} on your open shifts` : null, created ? `added ${created} draft shifts` : null].filter(Boolean).join(" and ") +
+                    ". Check them, then publish.",
+                );
                 setPreview(null);
                 router.refresh();
               } else toast.error(res.error);
@@ -197,12 +214,53 @@ function PreviewView({ preview, pending, onApply, onCancel }: { preview: Preview
 
   return (
     <div className="mt-4 space-y-4 border-t border-border pt-4" data-testid="auto-roster-preview">
+      {preview.fills.length || preview.gaps.length ? (
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Your open shifts</p>
+          {preview.fills.length ? (
+            <ul className="divide-y divide-border rounded-xl border border-border text-sm">
+              {preview.fills.map((f) => (
+                <li key={`${f.shiftId}-${f.employeeId}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 tabular-nums">
+                  <span className="w-44 truncate font-medium">{f.name}</span>
+                  <span className="w-56">
+                    {new Date(f.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: f.timezone })} ·{" "}
+                    {new Date(f.startsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: f.timezone })}–
+                    {new Date(f.endsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: f.timezone })}
+                  </span>
+                  <span className="text-muted-foreground">{f.roleTitle}</span>
+                  <span className={f.basis === "available" ? "ml-auto text-xs font-medium text-positive-fg" : "ml-auto text-xs font-medium text-warning-fg"}>
+                    {f.basis === "available" ? "Available" : "Availability not set · they can accept or decline"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {preview.gaps.length ? (
+            <div className="rounded-xl border border-warning-fg/30 bg-warning-bg p-3 text-sm text-warning-fg" role="alert">
+              <p className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="size-4" aria-hidden /> Still open
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {preview.gaps.slice(0, 10).map((g) => (
+                  <li key={g.shiftId} className="tabular-nums">
+                    {new Date(g.startsAt).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: g.timezone })} ·{" "}
+                    {g.roleTitle} · {g.missing} more needed · {g.why}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {preview.planReady ? (
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="New shifts" value={String(preview.shifts.length)} />
         <Stat label="Staff needed covered" value={`${coverPct}%`} tone={coverPct < 100 ? "warning" : undefined} />
         <Stat label="Paid hours added" value={hoursLabel(paidTotal)} />
         <Stat label="Below minimum hours" value={String(short.length)} tone={short.length ? "warning" : undefined} />
       </div>
+      ) : null}
 
       {preview.uncovered.length ? (
         <div className="rounded-md border border-warning-fg/30 bg-warning-bg p-3 text-sm text-warning-fg" role="alert">
@@ -225,7 +283,7 @@ function PreviewView({ preview, pending, onApply, onCancel }: { preview: Preview
           <p className="flex items-center gap-2 font-medium">
             <Users className="size-4" aria-hidden /> Below their minimum weekly hours
           </p>
-          <p className="mt-0.5">The week doesn&apos;t need enough hours, or they aren&apos;t free enough. No extra shifts were added.</p>
+          <p className="mt-0.5">They aren&apos;t free on enough open days, or shifts can&apos;t be long enough. Check their availability or the longest shift length.</p>
           <ul className="mt-1 space-y-0.5 tabular-nums">
             {short.slice(0, 15).map((p) => (
               <li key={p.id}>
@@ -238,7 +296,7 @@ function PreviewView({ preview, pending, onApply, onCancel }: { preview: Preview
         </div>
       ) : null}
 
-      {byDay.length ? (
+      {!preview.planReady ? null : byDay.length ? (
         <div className="max-h-[28rem] space-y-3 overflow-y-auto pr-1">
           {byDay.map(([date, shifts]) => (
             <div key={date}>
@@ -255,6 +313,7 @@ function PreviewView({ preview, pending, onApply, onCancel }: { preview: Preview
                     <span className="text-muted-foreground">
                       {hoursLabel(s.paidMinutes)} paid{s.unpaidMinutes ? ` · ${s.unpaidMinutes} min unpaid break` : ""}
                     </span>
+                    {s.forHours ? <span className="ml-auto text-xs font-medium text-intelligence-text">To reach their minimum hours</span> : null}
                   </li>
                 ))}
               </ul>
@@ -266,14 +325,18 @@ function PreviewView({ preview, pending, onApply, onCancel }: { preview: Preview
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={pending || !preview.shifts.length} onClick={onApply}>
-          {pending ? "Adding…" : `Add ${preview.shifts.length} shifts as drafts`}
+        <Button size="sm" disabled={pending || (!preview.shifts.length && !preview.fills.length)} onClick={onApply}>
+          {pending
+            ? "Adding…"
+            : [preview.fills.length ? `Put ${preview.fills.length} ${preview.fills.length === 1 ? "person" : "people"} on shifts` : null, preview.shifts.length ? `add ${preview.shifts.length} shifts` : null]
+                .filter(Boolean)
+                .join(" and ") || "Nothing to add"}
         </Button>
         <Button size="sm" variant="ghost" onClick={onCancel} disabled={pending}>
           Close
         </Button>
         <p className="w-full text-xs text-muted-foreground">
-          Drafts aren&apos;t sent to staff. Change any shift on the roster, then press Publish week. People without a minimum still get hours when the
+          Drafts aren&apos;t sent to staff until you press Publish week. People put on an already published shift get a notification to accept it. Change anyone on the roster. People without a minimum still get hours when the
           week needs them, up to their maximum. <Link className="underline" href="/employer/employees">Set minimum hours on each person</Link>.
         </p>
       </div>

@@ -9,6 +9,7 @@ import {
   createShift,
   decideLeave,
   declineAcceptedAssignment,
+  removeFromShift,
   deleteShift,
   requestLeave,
   setShiftStatus,
@@ -51,6 +52,7 @@ export const teamsRoutes = [
         minWeeklyHours: z.number().min(0).max(80).nullable().optional(),
         maxWeeklyHours: z.number().min(0).max(80).nullable().optional(),
         hourlyRateCents: z.number().int().min(0).max(100_000).nullable().optional(),
+        annualSalaryCents: z.number().int().min(0).max(100_000_000).nullable().optional(),
         mobile: z.string().trim().max(40).optional(),
       }),
     );
@@ -61,6 +63,12 @@ export const teamsRoutes = [
   route("POST", "/employer/teams/assignments/:id/confirm", async (c) => {
     const { version } = await parseBody(c.req, versionBody);
     unwrap(await confirmAssignment(c.params.id!, version));
+    return { ok: true };
+  }),
+  route("POST", "/employer/teams/assignments/:id/remove", async (c) => {
+    const { version, replaceWith } = await parseBody(c.req, z.object({ version: z.number().int().optional(), replaceWith: z.string().min(1).max(80).optional() }));
+    const { shiftId } = unwrap(await removeFromShift({ assignmentId: c.params.id!, expectedVersion: version }));
+    if (replaceWith) unwrap(await assignInternal(shiftId, replaceWith, undefined, true));
     return { ok: true };
   }),
   route("POST", "/employer/teams/assignments/:id/decline", async (c) => {

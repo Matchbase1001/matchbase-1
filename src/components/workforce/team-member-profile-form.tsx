@@ -25,6 +25,8 @@ export function TeamMemberProfileForm({
     employmentTypes: string[];
     maxWeeklyHours?: number;
     minWeeklyHours?: number;
+    /** Present when the viewer may see pay. */
+    pay?: { hourlyRateCents?: number; annualSalaryCents?: number; canEdit: boolean };
     teamAccess?: "user" | "admin";
     userId?: string;
   };
@@ -49,6 +51,22 @@ export function TeamMemberProfileForm({
       ? "Maximum hours can't be less than minimum hours."
       : null;
   const [workplaceIds, setWorkplaceIds] = useState<string[]>(employee.workplaceIds);
+  const pay = employee.pay;
+  const [payType, setPayType] = useState<"hourly" | "salary">(pay?.annualSalaryCents ? "salary" : "hourly");
+  const [hourly, setHourly] = useState(pay?.hourlyRateCents != null ? (pay.hourlyRateCents / 100).toFixed(2) : "");
+  const [annual, setAnnual] = useState(pay?.annualSalaryCents != null ? String(Math.round(pay.annualSalaryCents / 100)) : "");
+  const dollarsToCents = (v: string) => {
+    const n = Number(v.replace(/[$,\s]/g, ""));
+    return v.trim() === "" ? null : Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN;
+  };
+  const hourlyCents = dollarsToCents(hourly);
+  const annualCents = dollarsToCents(annual);
+  const payError =
+    pay?.canEdit && payType === "hourly" && Number.isNaN(hourlyCents)
+      ? "Enter the hourly rate in dollars, e.g. 28.50."
+      : pay?.canEdit && payType === "salary" && (Number.isNaN(annualCents) || (annualCents != null && annualCents < 1_000_00))
+        ? "Enter the yearly salary in dollars, e.g. 65000."
+        : null;
 
   return (
     <div className="space-y-4">
@@ -86,6 +104,11 @@ export function TeamMemberProfileForm({
               employmentType: employmentType as "full_time" | "part_time" | "casual",
               maxWeeklyHours: maxWeeklyHours === "" ? null : Number(maxWeeklyHours),
               minWeeklyHours: minWeeklyHours === "" ? null : Number(minWeeklyHours),
+              ...(pay?.canEdit
+                ? payType === "salary"
+                  ? { annualSalaryCents: annualCents ?? null }
+                  : { hourlyRateCents: hourlyCents ?? null, annualSalaryCents: null }
+                : {}),
             });
             if (res.ok) {
               toast.success("Profile saved");
@@ -138,6 +161,50 @@ export function TeamMemberProfileForm({
         <Field label="Maximum hours / week" htmlFor="tm-hours" hint="Leave blank for no limit. The auto-roster never goes over this." error={hoursError ?? undefined}>
           <Input id="tm-hours" type="number" min={0} max={80} step={0.5} value={maxWeeklyHours} onChange={(e) => setMaxWeeklyHours(e.target.value)} />
         </Field>
+        {pay ? (
+          <fieldset className="space-y-2 rounded-xl border border-border p-3">
+            <legend className="px-1 text-[13px] font-medium">Pay</legend>
+            <div role="radiogroup" aria-label="How they're paid" className="flex gap-1 rounded-lg bg-neutral-bg p-1">
+              {(["hourly", "salary"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={payType === k}
+                  disabled={!pay.canEdit}
+                  onClick={() => setPayType(k)}
+                  className={`flex-1 rounded-md px-2 py-1.5 text-[13px] font-medium ${payType === k ? "bg-surface shadow-xs" : "text-muted-foreground"}`}
+                >
+                  {k === "hourly" ? "Hourly rate" : "Annual salary"}
+                </button>
+              ))}
+            </div>
+            {payType === "hourly" ? (
+              <Field
+                label="Base hourly rate ($)"
+                htmlFor="tm-rate"
+                hint="Before casual loading. Saturday, Sunday, after-6pm, public holiday and overtime rates are added from the award."
+                error={payError ?? undefined}
+              >
+                <Input id="tm-rate" inputMode="decimal" placeholder="e.g. 28.50" value={hourly} onChange={(e) => setHourly(e.target.value)} readOnly={!pay.canEdit} />
+              </Field>
+            ) : (
+              <Field
+                label="Annual salary ($)"
+                htmlFor="tm-salary"
+                hint={
+                  annualCents && !Number.isNaN(annualCents)
+                    ? `About $${Math.round(annualCents / 52 / 100).toLocaleString("en-AU")} a week before tax, plus super. Paid the same each week; no hourly rates.`
+                    : "Paid the same each week (salary ÷ 52), plus super. Usually for full-time staff."
+                }
+                error={payError ?? undefined}
+              >
+                <Input id="tm-salary" inputMode="decimal" placeholder="e.g. 65000" value={annual} onChange={(e) => setAnnual(e.target.value)} readOnly={!pay.canEdit} />
+              </Field>
+            )}
+            {!pay.canEdit ? <p className="text-xs text-muted-foreground">You can see pay but not change it.</p> : null}
+          </fieldset>
+        ) : null}
         <fieldset>
           <legend className="mb-2 text-[13px] font-medium">Workplaces</legend>
           <ul className="space-y-1.5">
@@ -159,7 +226,7 @@ export function TeamMemberProfileForm({
           </ul>
         </fieldset>
 
-        <Button type="submit" size="sm" disabled={pending || Boolean(hoursError)}>
+        <Button type="submit" size="sm" disabled={pending || Boolean(hoursError) || Boolean(payError)}>
           {pending ? "Saving…" : "Save details"}
         </Button>
       </form>

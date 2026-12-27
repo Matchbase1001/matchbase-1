@@ -304,6 +304,7 @@ export async function teamsPerson(input: { employeeId: string }) {
       reliability: reliabilityFor({ employeeId: e.id, assignments: state.shiftAssignments ?? [], attendance: await getWorkforceRepo().listAttendanceEvents(ctx.org.id).catch(() => []), timesheets: state.timesheets ?? [] }),
       /** Base hourly rate in cents; only for managers who can see payroll. */
       hourlyRateCents: ctx.can("payroll:view") ? (e.hourlyRateCents ?? null) : undefined,
+      annualSalaryCents: ctx.can("payroll:view") && e.payArrangement === "salaried" && e.salaryCentsWeekly ? e.salaryCentsWeekly * 52 : null,
       canEditRate: ctx.can("payroll:manage_data"),
       hasLogin: Boolean(e.userId),
       fromApplication: Boolean(e.sourceApplicationId),
@@ -490,7 +491,7 @@ export async function myWorkSummary() {
         const thisWeek = mondayOf(zonedParts(new Date(), tz).date);
         const expiring = expiringCredentials([e], zonedParts(new Date(), tz).date);
         // Pay preview: this week's and next week's rostered shifts priced at their rate with award penalties (before tax).
-        const payWeeks = e.hourlyRateCents
+        const payWeeks = e.hourlyRateCents || (e.payArrangement === "salaried" && e.salaryCentsWeekly)
           ? [thisWeek, addDaysToDate(thisWeek, 7)].map((weekStart) => {
               const mine = mineAssigned
                 .filter((a) => a.status === "accepted" || a.status === "confirmed")

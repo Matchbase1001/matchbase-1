@@ -93,6 +93,8 @@ export function strictDatedCoverage(av: WeeklyAvailability | undefined, shift: I
   const reasons: string[] = [];
   const codes: string[] = [];
   let sawUnknown = false, sawUnavailable = false;
+  // A "can't work" time inside the shift rules the person out for that part, even where the rest of the day is unknown.
+  let hardBlocked = false;
 
   // Split into availability-local days using true midnights.
   let cursor = new Date(shift.startsAt).getTime();
@@ -114,7 +116,11 @@ export function strictDatedCoverage(av: WeeklyAvailability | undefined, shift: I
 
     const exceptions = Array.isArray(av.exceptions) ? av.exceptions : [];
     const confirmations = Array.isArray(av.confirmations) ? av.confirmations : [];
-    const ex = exceptions.find((x) => x.date === p.date && x.kind !== undefined && x.kind !== "note_only");
+    // "Can't work 2–4pm" blocks only those hours; the rest of the day follows the usual availability.
+    const isTimed = (x: (typeof exceptions)[number]) => x.kind === "unavailable" && x.startsAtMinutes != null && x.endsAtMinutes != null;
+    const timedBlocks = exceptions.filter((x) => x.date === p.date && isTimed(x)).map((x) => [x.startsAtMinutes!, x.endsAtMinutes!] as const);
+    const coveredBefore = covered.length;
+    const ex = exceptions.find((x) => x.date === p.date && x.kind !== undefined && x.kind !== "note_only" && !isTimed(x));
     const legacy = exceptions.some((x) => x.date === p.date && (x.kind === undefined || x.kind === "note_only"));
     if (ex?.kind === "unavailable" || ex?.kind === "leave") { sawUnavailable = true; reasons.push(`${p.date}: on ${ex.kind}`); codes.push(`exception_${ex.kind}`); }
     else if (ex?.kind === "available" && ex.startsAtMinutes !== undefined && ex.endsAtMinutes !== undefined) intersect(ex.startsAtMinutes, ex.endsAtMinutes);
@@ -146,12 +152,41 @@ export function strictDatedCoverage(av: WeeklyAvailability | undefined, shift: I
         }
       }
     }
+    if (timedBlocks.length) {
+      const blockedHere = timedBlocks.filter(([bs, be]) => bs < segEndMin && be > segStartMin);
+      if (blockedHere.length) {
+        hardBlocked = true;
+        reasons.push(`${p.date}: can't work ${blockedHere.map(([bs, be]) => `${hhmm(bs)}–${hhmm(be)}`).join(", ")}`);
+        codes.push("exception_unavailable");
+        if (covered.length === coveredBefore) sawUnavailable = true;
+        const pieces = covered.splice(coveredBefore);
+        for (const piece of pieces) {
+          let parts: InstantInterval[] = [piece];
+          for (const [bs, be] of blockedHere) {
+            const cutS = localInstant(p.date, bs, tz).getTime();
+            const cutE = localInstant(p.date, be, tz).getTime();
+            parts = parts.flatMap((x) => {
+              const a = new Date(x.startsAt).getTime();
+              const b = new Date(x.endsAt).getTime();
+              if (cutE <= a || cutS >= b) return [x];
+              const out: InstantInterval[] = [];
+              if (cutS > a) out.push({ startsAt: x.startsAt, endsAt: new Date(cutS).toISOString() });
+              if (cutE < b) out.push({ startsAt: new Date(cutE).toISOString(), endsAt: x.endsAt });
+              return out;
+            });
+          }
+          covered.push(...parts);
+        }
+        if (covered.length === coveredBefore) sawUnavailable = true;
+      }
+    }
     cursor = segEnd;
   }
 
   const coveredIntervals = mergeIntervals(covered);
   const coveredMs = coveredIntervals.reduce((a, i) => a + intervalMs(i), 0);
-  const status: DatedCoverageStatus = coveredMs >= totalMs ? "fully_covers" : coveredMs > 0 ? "partly_covers" : sawUnknown ? "needs_confirmation" : "unavailable";
+  const status: DatedCoverageStatus =
+    coveredMs >= totalMs ? "fully_covers" : coveredMs > 0 ? "partly_covers" : sawUnknown && !hardBlocked ? "needs_confirmation" : "unavailable";
   void sawUnavailable;
   return { status, coveredMs, totalMs, coveredIntervals, reasons: [...new Set(reasons)], codes: [...new Set(codes)] };
 }
@@ -258,4 +293,10 @@ export function internalOption(employee: Employee, shift: ShiftDemand, allAssign
   else status = "eligible_full";
   const costCentsEstimate = hourlyRateCents ? Math.round((coverage.coveredMs / 3_600_000) * hourlyRateCents) : undefined;
   return { employeeId: employee.id, name: employee.fullName, status, coverage, reasons: [...new Set(reasons)], codes, ...(costCentsEstimate !== undefined ? { costCentsEstimate } : {}) };
+}
+
+function hhmm(m: number): string {
+  const h = Math.floor(m / 60) % 24;
+  const mm = m % 60;
+  return `${h % 12 === 0 ? 12 : h % 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
 }
