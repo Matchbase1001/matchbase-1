@@ -131,6 +131,8 @@ export interface AutoRosterShift {
   spanMinutes: number;
   unpaidMinutes: number;
   paidMinutes: number;
+  /** Added to reach the person's minimum weekly hours, beyond the staff needed. */
+  forHours?: boolean;
 }
 
 export interface AutoRosterResult {
@@ -297,7 +299,12 @@ export function buildAutoRoster(input: {
         if (busy(p.id).has(di)) continue;
         const win = free.get(p.id)![di]!.find(([a, b]) => a <= startMin && b > startMin);
         if (!win) continue;
-        let end = Math.min(win[1], close, startMin + plan.maxShiftMinutes, Math.max(runEnd, startMin + minLen));
+        const usedBefore = used.get(p.id) ?? 0;
+        const shortBefore = p.minWeeklyHours != null ? Math.max(0, p.minWeeklyHours * 60 - usedBefore) : 0;
+        // Someone below their minimum hours works a longer shift (up to the longest allowed), not only the gap.
+        let want = Math.max(runEnd - startMin, minLen);
+        if (shortBefore > 0) while (want + SLOT <= plan.maxShiftMinutes && paidOf(want) < shortBefore) want += SLOT;
+        let end = Math.min(win[1], close, startMin + plan.maxShiftMinutes, startMin + want);
         let start = startMin;
         if (end - start < minLen) start = Math.max(win[0], open, end - minLen);
         const cap = p.maxWeeklyHours != null ? p.maxWeeklyHours * 60 - (used.get(p.id) ?? 0) : Infinity;
@@ -334,6 +341,50 @@ export function buildAutoRoster(input: {
       for (let s = best.start / SLOT; s < best.end / SLOT; s++) cover[di]![s]! += 1;
       used.set(best.person.id, (used.get(best.person.id) ?? 0) + best.paid);
       busy(best.person.id).add(di);
+    }
+  }
+
+  // Top up: anyone still below their minimum weekly hours gets shifts on days they're free,
+  // busiest days first, so contracted hours are met even where the staff needed is already covered.
+  const dayLoad = AUTO_ROSTER_WEEKDAYS.map((_, di) => need[di]!.reduce((t, n) => t + n, 0));
+  const byLoad = [...dayLoad.keys()].sort((a, b) => dayLoad[b]! - dayLoad[a]! || a - b);
+  const shortOf = (p: AutoRosterPerson) => (p.minWeeklyHours != null ? Math.max(0, p.minWeeklyHours * 60 - (used.get(p.id) ?? 0)) : 0);
+  for (const p of [...eligible].filter((x) => shortOf(x) > 0).sort((a, b) => shortOf(b) - shortOf(a) || a.name.localeCompare(b.name))) {
+    for (const di of byLoad) {
+      if (shortOf(p) <= 0) break;
+      const wd = AUTO_ROSTER_WEEKDAYS[di]!;
+      const day = plan.days[wd];
+      if (day.open == null || day.close == null || busy(p.id).has(di)) continue;
+      const minLen = Math.min(plan.minShiftMinutes, day.close - day.open);
+      const cap = p.maxWeeklyHours != null ? p.maxWeeklyHours * 60 - (used.get(p.id) ?? 0) : Infinity;
+      let placed: { start: number; end: number } | null = null;
+      for (const [a, b] of free.get(p.id)![di]!) {
+        // Start where the day is thinnest compared with what's needed, else at the window start.
+        let start = a;
+        let gap = -Infinity;
+        for (let s = Math.ceil(a / SLOT); s * SLOT + minLen <= b; s++) {
+          const g = need[di]![s]! - cover[di]![s]!;
+          if (g > gap) {
+            gap = g;
+            start = s * SLOT;
+          }
+        }
+        let want = minLen;
+        while (want + SLOT <= plan.maxShiftMinutes && start + want + SLOT <= b && paidOf(want) < shortOf(p)) want += SLOT;
+        let end = Math.min(b, start + want);
+        while (end - start >= minLen && paidOf(end - start) > cap) end -= SLOT;
+        if (end - start >= minLen) {
+          placed = { start, end };
+          break;
+        }
+      }
+      if (!placed) continue;
+      const span = placed.end - placed.start;
+      const paid = paidOf(span);
+      shifts.push({ employeeId: p.id, name: p.name, date: dates[di]!, weekday: wd, startMinutes: placed.start, endMinutes: placed.end, spanMinutes: span, unpaidMinutes: span - paid, paidMinutes: paid, forHours: true });
+      for (let s = placed.start / SLOT; s < placed.end / SLOT; s++) cover[di]![s]! += 1;
+      used.set(p.id, (used.get(p.id) ?? 0) + paid);
+      busy(p.id).add(di);
     }
   }
 

@@ -118,6 +118,13 @@ export default async function TeamMemberPage({ params, searchParams }: { params:
         employmentTypes: employee.employmentTypes,
         maxWeeklyHours: employee.maxWeeklyHours,
         minWeeklyHours: employee.conditions?.contractedMinHoursPerWeek,
+        pay: ctx.can("payroll:view")
+          ? {
+              hourlyRateCents: employee.hourlyRateCents,
+              annualSalaryCents: employee.payArrangement === "salaried" && employee.salaryCentsWeekly ? employee.salaryCentsWeekly * 52 : undefined,
+              canEdit: ctx.can("payroll:manage_data"),
+            }
+          : undefined,
         teamAccess: employee.teamAccess,
         userId: employee.userId,
         status: employee.status,

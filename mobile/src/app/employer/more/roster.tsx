@@ -206,6 +206,7 @@ export default function AutoRosterScreen() {
                         </Text>
                         <Text color="muted" variant="footnote">
                           {hoursLabel(s.paidMinutes)} paid{s.unpaidMinutes ? ` · ${s.unpaidMinutes} min unpaid break` : ""}
+                          {s.forHours ? " · to reach their minimum hours" : ""}
                         </Text>
                       </VStack>
                       <Text variant="subhead">

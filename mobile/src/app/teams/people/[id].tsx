@@ -49,14 +49,18 @@ function PersonView({ p }: { p: TeamsPerson }) {
   const [max, setMax] = useState(p.maxWeeklyHours ?? 38);
   const [rate, setRate] = useState(p.hourlyRateCents != null ? (p.hourlyRateCents / 100).toFixed(2) : "");
   const rateCents = rate.trim() === "" ? null : Math.round(Number(rate.replace(/[$,\s]/g, "")) * 100);
-  const badRate = rateCents != null && (!Number.isFinite(rateCents) || rateCents <= 0 || rateCents > 100_000);
+  const [payType, setPayType] = useState<"hourly" | "salary">(p.annualSalaryCents ? "salary" : "hourly");
+  const [salary, setSalary] = useState(p.annualSalaryCents != null ? String(Math.round(p.annualSalaryCents / 100)) : "");
+  const salaryCents = salary.trim() === "" ? null : Math.round(Number(salary.replace(/[$,\s]/g, "")) * 100);
+  const badSalary = payType === "salary" && salaryCents != null && (!Number.isFinite(salaryCents) || salaryCents < 1_000_00 || salaryCents > 100_000_000);
+  const badRate = payType === "hourly" && rateCents != null && (!Number.isFinite(rateCents) || rateCents <= 0 || rateCents > 100_000);
   const save = useMutation({
     mutationFn: () =>
       api.patch(`/employer/teams/people/${p.id}`, {
         employmentType: type,
         minWeeklyHours: hasMin ? min : null,
         maxWeeklyHours: hasMax ? max : null,
-        ...(p.canEditRate ? { hourlyRateCents: rateCents } : {}),
+        ...(p.canEditRate ? (payType === "salary" ? { annualSalaryCents: salaryCents } : { hourlyRateCents: rateCents, annualSalaryCents: null }) : {}),
       }),
     onSuccess: () => {
       toast.success("Saved");
@@ -128,19 +132,48 @@ function PersonView({ p }: { p: TeamsPerson }) {
                   </Text>
                 ) : null}
                 {p.canEditRate ? (
-                  <TextField
-                    label="Base hourly rate ($)"
-                    value={rate}
-                    onChangeText={setRate}
-                    keyboardType="decimal-pad"
-                    placeholder="e.g. 26.55"
-                    help="Before casual loading and penalty rates. Used for the roster's wage estimate."
-                    error={badRate ? "Enter an amount like 26.55" : undefined}
-                  />
+                  <>
+                    <SegmentedControl
+                      accessibilityLabel="How they're paid"
+                      value={payType}
+                      onChange={setPayType}
+                      segments={[
+                        { value: "hourly", label: "Hourly rate" },
+                        { value: "salary", label: "Annual salary" },
+                      ]}
+                    />
+                    {payType === "hourly" ? (
+                      <TextField
+                        label="Base hourly rate ($)"
+                        value={rate}
+                        onChangeText={setRate}
+                        keyboardType="decimal-pad"
+                        placeholder="e.g. 26.55"
+                        help="Before casual loading. Saturday, Sunday, after-6pm, public holiday and overtime rates are added from the award."
+                        error={badRate ? "Enter an amount like 26.55" : undefined}
+                      />
+                    ) : (
+                      <TextField
+                        label="Annual salary ($)"
+                        value={salary}
+                        onChangeText={setSalary}
+                        keyboardType="decimal-pad"
+                        placeholder="e.g. 65000"
+                        help={
+                          salaryCents && !badSalary
+                            ? `About $${Math.round(salaryCents / 52 / 100).toLocaleString("en-AU")} a week before tax, plus super. Paid the same each week.`
+                            : "Paid the same each week (salary ÷ 52), plus super."
+                        }
+                        error={badSalary ? "Enter a yearly amount like 65000" : undefined}
+                      />
+                    )}
+                  </>
+                ) : p.annualSalaryCents ? (
+                  <Text color="muted" variant="footnote">{`Salary $${Math.round(p.annualSalaryCents / 100).toLocaleString("en-AU")} a year`}</Text>
                 ) : p.hourlyRateCents != null ? (
                   <Text color="muted" variant="footnote">{`Base rate $${(p.hourlyRateCents / 100).toFixed(2)} an hour`}</Text>
                 ) : null}
-                <Button label="Save" icon={Save} loading={save.isPending} disabled={bad || badRate || save.isPending} onPress={() => save.mutate()} />
+                <Button label="Save" icon={Save} loading={save.isPending} disabled={bad || badRate || badSalary || save.isPending} onPress={() => save.mutate()} />
               </VStack>
             </Card>
           </Section>

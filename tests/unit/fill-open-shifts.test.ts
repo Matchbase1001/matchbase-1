@@ -81,3 +81,23 @@ describe("fill open shifts", () => {
     expect(fills[0]!.employeeId).toBe("few");
   });
 });
+
+describe("can't-work hours", () => {
+  const blocked = (base = emptyAvailability(TZ)) => {
+    base.exceptions = [{ date: "2027-02-06", kind: "unavailable", startsAtMinutes: hm(14), endsAtMinutes: hm(16) } as never];
+    return base;
+  };
+  it("someone who can't work 2–4pm isn't put on a shift that covers it", () => {
+    const { fills } = fillOpenShifts({ shifts: [shift()], employees: [emp({ id: "a", availability: blocked(availableSat()) })], assignments: [] });
+    expect(fills).toEqual([]);
+  });
+  it("…even when they haven't set the rest of their availability", () => {
+    const { fills } = fillOpenShifts({ shifts: [shift()], employees: [emp({ id: "a", availability: blocked() })], assignments: [] });
+    expect(fills).toEqual([]);
+  });
+  it("but they can still take a morning shift that day", () => {
+    const morning = shift({ startsAt: sat(hm(9)), endsAt: sat(hm(13)) });
+    const { fills } = fillOpenShifts({ shifts: [morning], employees: [emp({ id: "a", availability: blocked(availableSat()) })], assignments: [] });
+    expect(fills.map((f) => [f.employeeId, f.basis])).toEqual([["a", "available"]]);
+  });
+});

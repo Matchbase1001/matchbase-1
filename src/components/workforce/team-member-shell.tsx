@@ -30,6 +30,7 @@ export function TeamMemberShell({
     employmentTypes: string[];
     maxWeeklyHours?: number;
     minWeeklyHours?: number;
+    pay?: { hourlyRateCents?: number; annualSalaryCents?: number; canEdit: boolean };
     teamAccess?: "user" | "admin";
     userId?: string;
     status: string;

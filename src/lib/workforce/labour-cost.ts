@@ -11,7 +11,7 @@
  * and Restaurant awards; allowances and junior rates are not included.
  */
 import type { Employee, ShiftBreak, Timesheet } from "@/lib/domain/workforce";
-import { AWARD_HOUR_RULES, buildPeriodHours, PAY_CATEGORIES, type AwardHourRules, type PayCategory } from "@/lib/payroll/export/hours";
+import { AWARD_HOUR_RULES, buildPeriodHours, PAY_CATEGORIES, type AwardHourRules, type EmployeePeriodHours, type PayCategory } from "@/lib/payroll/export/hours";
 import { addDaysToDate } from "./intervals";
 
 /** Superannuation guarantee rate from 1 July 2025. */
@@ -99,8 +99,23 @@ export function estimateLabourCost(args: {
   const byId = new Map(args.employees.map((e) => [e.id, e]));
   const out: LabourCost = { wagesCents: 0, superCents: 0, totalCents: 0, byShift: {}, byDay: {}, paidMinutes: 0, missingRate: [] };
   for (const h of hours) {
-    const rate = byId.get(h.employeeId)?.hourlyRateCents;
+    const person = byId.get(h.employeeId);
+    const rate = person?.hourlyRateCents;
     out.paidMinutes += h.totalMinutes;
+    // Salaried: the week's salary, spread over their shifts by length. No penalty rates on top.
+    if (person?.payArrangement === "salaried" && person.salaryCentsWeekly) {
+      const total = h.shifts.reduce((t, s) => t + s.payableMinutes, 0) || 1;
+      let left = person.salaryCentsWeekly;
+      h.shifts.forEach((s, i) => {
+        const cents = i === h.shifts.length - 1 ? left : Math.round((person.salaryCentsWeekly! * s.payableMinutes) / total);
+        left -= cents;
+        const shiftId = s.timesheetId.split("::")[0]!;
+        out.byShift[shiftId] = (out.byShift[shiftId] ?? 0) + cents;
+        out.byDay[s.date] = (out.byDay[s.date] ?? 0) + cents;
+        out.wagesCents += cents;
+      });
+      continue;
+    }
     if (!rate) {
       out.missingRate.push({ employeeId: h.employeeId, name: h.fullName });
       continue;
@@ -129,3 +144,84 @@ export const rulesForIndustry = (industry: string | undefined | null) => AWARD_H
 
 /** "$1,234" (whole dollars) for summaries. */
 export const dollars = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-AU")}`;
+
+export interface PayLine {
+  category: PayCategory;
+  minutes: number;
+  /** Percent of the base rate, e.g. 125 for Saturday. */
+  percent: number;
+  /** Rate for this kind of hour, in cents (base × percent). */
+  rateCents: number;
+  amountCents: number;
+}
+
+export interface PersonPay {
+  employeeId: string;
+  fullName: string;
+  casual: boolean;
+  /** Base (ordinary, before casual loading) hourly rate; null when none is set. */
+  baseRateCents: number | null;
+  /** Annual salary in cents when the person is salaried (then pay is the salary for the period, not hours × rate). */
+  annualSalaryCents: number | null;
+  totalMinutes: number;
+  lines: PayLine[];
+  grossCents: number;
+  superCents: number;
+}
+
+/**
+ * Pay for approved hours: each kind of hour (weekday, evening, Saturday, Sunday,
+ * public holiday, overtime) priced at the person's base rate times the award
+ * percentage, casual loading included for casuals. Before tax; super on top.
+ * People with no base rate are returned with no lines so the page can ask for one.
+ */
+export function payForHours(args: {
+  hours: readonly EmployeePeriodHours[];
+  employees: readonly Employee[];
+  /** Award rules for the timesheet behind each shift (by its workplace). */
+  rulesForTimesheet: (timesheetId: string) => AwardHourRules;
+  /** Days in the pay period, for salaried pay (weekly salary × days ÷ 7). */
+  periodDays?: number;
+}): PersonPay[] {
+  const byId = new Map(args.employees.map((e) => [e.id, e]));
+  return args.hours.map((h) => {
+    const person = byId.get(h.employeeId);
+    const rate = person?.hourlyRateCents ?? null;
+    const salaried = person?.payArrangement === "salaried" && person.salaryCentsWeekly ? person.salaryCentsWeekly : null;
+    const out: PersonPay = {
+      employeeId: h.employeeId,
+      fullName: h.fullName,
+      casual: h.casual,
+      baseRateCents: rate,
+      annualSalaryCents: salaried ? salaried * 52 : null,
+      totalMinutes: h.totalMinutes,
+      lines: [],
+      grossCents: 0,
+      superCents: 0,
+    };
+    if (salaried) {
+      out.grossCents = Math.round((salaried * (args.periodDays ?? 7)) / 7);
+      out.superCents = Math.round((out.grossCents * SUPER_GUARANTEE_PERCENT) / 100);
+      return out;
+    }
+    if (!rate) return out;
+    const lines = new Map<string, PayLine>();
+    for (const s of h.shifts) {
+      const table = PENALTY_PERCENT[keyOf(args.rulesForTimesheet(s.timesheetId))];
+      const pct = h.casual ? table.casual : table.permanent;
+      for (const [c, m] of Object.entries(s.categoryMinutes) as [PayCategory, number][]) {
+        if (!m) continue;
+        const key = `${c}|${pct[c]}`;
+        const line = lines.get(key) ?? { category: c, minutes: 0, percent: pct[c], rateCents: Math.round((rate * pct[c]) / 100), amountCents: 0 };
+        line.minutes += m;
+        lines.set(key, line);
+      }
+    }
+    out.lines = [...lines.values()]
+      .map((l) => ({ ...l, amountCents: Math.round((rate * l.percent * l.minutes) / 100 / 60) }))
+      .sort((a, b) => PAY_CATEGORIES.indexOf(a.category) - PAY_CATEGORIES.indexOf(b.category) || a.percent - b.percent);
+    out.grossCents = out.lines.reduce((t, l) => t + l.amountCents, 0);
+    out.superCents = Math.round((out.grossCents * SUPER_GUARANTEE_PERCENT) / 100);
+    return out;
+  });
+}

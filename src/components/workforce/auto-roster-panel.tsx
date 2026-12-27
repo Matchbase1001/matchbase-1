@@ -283,7 +283,7 @@ function PreviewView({ preview, pending, onApply, onCancel }: { preview: Preview
           <p className="flex items-center gap-2 font-medium">
             <Users className="size-4" aria-hidden /> Below their minimum weekly hours
           </p>
-          <p className="mt-0.5">The week doesn&apos;t need enough hours, or they aren&apos;t free enough. No extra shifts were added.</p>
+          <p className="mt-0.5">They aren&apos;t free on enough open days, or shifts can&apos;t be long enough. Check their availability or the longest shift length.</p>
           <ul className="mt-1 space-y-0.5 tabular-nums">
             {short.slice(0, 15).map((p) => (
               <li key={p.id}>
@@ -313,6 +313,7 @@ function PreviewView({ preview, pending, onApply, onCancel }: { preview: Preview
                     <span className="text-muted-foreground">
                       {hoursLabel(s.paidMinutes)} paid{s.unpaidMinutes ? ` · ${s.unpaidMinutes} min unpaid break` : ""}
                     </span>
+                    {s.forHours ? <span className="ml-auto text-xs font-medium text-intelligence-text">To reach their minimum hours</span> : null}
                   </li>
                 ))}
               </ul>

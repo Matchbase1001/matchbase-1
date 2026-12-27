@@ -51,6 +51,7 @@ export const teamsRoutes = [
         minWeeklyHours: z.number().min(0).max(80).nullable().optional(),
         maxWeeklyHours: z.number().min(0).max(80).nullable().optional(),
         hourlyRateCents: z.number().int().min(0).max(100_000).nullable().optional(),
+        annualSalaryCents: z.number().int().min(0).max(100_000_000).nullable().optional(),
         mobile: z.string().trim().max(40).optional(),
       }),
     );

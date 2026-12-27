@@ -97,6 +97,8 @@ export interface TeamsPerson {
   minWeeklyHours: number | null;
   maxWeeklyHours: number | null;
   hourlyRateCents?: number | null;
+  /** Set when the person is on an annual salary. */
+  annualSalaryCents?: number | null;
   canEditRate?: boolean;
   reliability?: { score: number | null; label: string; shifts: number; noShows: number; late: number; lateDrops: number };
   hasLogin: boolean;

@@ -54,14 +54,15 @@ describe("auto-roster", () => {
       existing: [],
       unpaidMinutesFor: unpaid,
     });
-    // Not enough hours for both minimums: hours go to whoever is furthest below, casual gets none.
+    // Minimums come first: the casual gets nothing, and the part-timer is topped up past the staff needed to reach 20 hours.
     expect(r.shifts.some((s) => s.name === "Casual")).toBe(false);
-    expect(r.shifts.filter((s) => s.name === "FullTime")).toHaveLength(4);
-    expect(r.shifts.filter((s) => s.name === "PartTime")).toHaveLength(1);
-    const ft = r.people.find((x) => x.id === "FullTime")!;
-    expect(ft.addedPaidMinutes).toBe(4 * 450);
-    expect(ft.shortMinutes).toBe(38 * 60 - 4 * 450);
-    expect(r.people.find((x) => x.id === "PartTime")!.shortMinutes).toBe(20 * 60 - 450);
+    const paid = (id: string) => r.shifts.filter((s) => s.name === id).reduce((t, s) => t + s.paidMinutes, 0);
+    expect(paid("PartTime")).toBeGreaterThanOrEqual(20 * 60);
+    expect(r.people.find((x) => x.id === "PartTime")!.shortMinutes).toBe(0);
+    // The full-timer works every open day; 5 × 7.5h is as close to 38h as 8-hour days allow.
+    expect(r.shifts.filter((s) => s.name === "FullTime")).toHaveLength(5);
+    expect(paid("FullTime")).toBe(5 * 450);
+    expect(r.people.find((x) => x.id === "FullTime")!.shortMinutes).toBe(38 * 60 - 5 * 450);
   });
 
   it("a full-timer gets the whole week when there is no competition", () => {
@@ -158,5 +159,66 @@ describe("auto-roster", () => {
     const perDay = new Map<string, number>();
     for (const s of r.shifts) perDay.set(`${s.employeeId}${s.date}`, (perDay.get(`${s.employeeId}${s.date}`) ?? 0) + 1);
     expect([...perDay.values()].every((n) => n === 1)).toBe(true);
+  });
+});
+
+describe("auto-roster follows each person's hours", () => {
+  it("A gets their 38 hours, B at least 15, and the casual only covers what's still needed", () => {
+    const p = plan((x) => {
+      x.minShiftMinutes = h(3);
+      x.maxShiftMinutes = h(8);
+      for (const d of ["mon", "tue", "wed", "thu", "fri", "sat"] as const) x.days[d] = { open: h(9), close: h(18), needs: [{ start: h(10), end: h(17), people: 2 }] };
+    });
+    const r = buildAutoRoster({
+      plan: p,
+      weekMonday: WEEK,
+      timeZone: TZ,
+      workplaceId: "wp1",
+      people: [person("A", { minWeeklyHours: 38, maxWeeklyHours: 38 }), person("B", { minWeeklyHours: 15, maxWeeklyHours: 38 }), person("C", { maxWeeklyHours: 38 })],
+      existing: [],
+      unpaidMinutesFor: unpaid,
+    });
+    const hours = (n: string) => r.shifts.filter((s) => s.name === n).reduce((t, s) => t + s.paidMinutes, 0) / 60;
+    expect(hours("A")).toBeGreaterThanOrEqual(37);
+    expect(hours("A")).toBeLessThanOrEqual(38);
+    expect(hours("B")).toBeGreaterThanOrEqual(15);
+    expect(hours("C")).toBeLessThanOrEqual(38);
+    for (const s of r.shifts) {
+      expect(s.spanMinutes).toBeGreaterThanOrEqual(h(3));
+      expect(s.spanMinutes).toBeLessThanOrEqual(h(8));
+    }
+  });
+
+  it("tops up someone below their minimum even when the staff needed is already covered", () => {
+    const p = plan((x) => {
+      x.minShiftMinutes = h(4);
+      x.maxShiftMinutes = h(8);
+      for (const d of ["mon", "tue", "wed", "thu", "fri"] as const) x.days[d] = { open: h(9), close: h(17), needs: [{ start: h(12), end: h(15), people: 1 }] };
+    });
+    const r = buildAutoRoster({
+      plan: p,
+      weekMonday: WEEK,
+      timeZone: TZ,
+      workplaceId: "wp1",
+      people: [person("B", { minWeeklyHours: 15, maxWeeklyHours: 38 }), person("C")],
+      existing: [],
+      unpaidMinutesFor: unpaid,
+    });
+    const b = r.shifts.filter((s) => s.name === "B").reduce((t, s) => t + s.paidMinutes, 0);
+    expect(b).toBeGreaterThanOrEqual(15 * 60);
+    expect(r.people.find((x) => x.id === "B")!.shortMinutes).toBe(0);
+  });
+});
+
+describe("auto-roster respects can't-work hours", () => {
+  it("doesn't roster someone across the hours they blocked", () => {
+    const p = plan((x) => {
+      x.minShiftMinutes = h(3);
+      x.maxShiftMinutes = h(8);
+      x.days.mon = { open: h(9), close: h(18), needs: [{ start: h(9), end: h(18), people: 1 }] };
+    });
+    const av = { timezone: TZ, days: {}, exceptions: [{ date: "2027-02-01", kind: "unavailable", startsAtMinutes: h(14), endsAtMinutes: h(16) }] } as never;
+    const r = buildAutoRoster({ plan: p, weekMonday: WEEK, timeZone: TZ, workplaceId: "wp1", people: [person("A", { availability: av, minWeeklyHours: 38 })], existing: [], unpaidMinutesFor: unpaid });
+    for (const s of r.shifts.filter((x) => x.name === "A" && x.date === "2027-02-01")) expect(s.endMinutes <= h(14) || s.startMinutes >= h(16)).toBe(true);
   });
 });

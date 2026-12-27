@@ -95,7 +95,7 @@ export interface StaffingPlanResponse {
 export interface AutoRosterPreview {
   workplaceLabel: string;
   planReady: boolean;
-  shifts: { employeeId: string; name: string; date: string; startMinutes: number; endMinutes: number; paidMinutes: number; unpaidMinutes: number }[];
+  shifts: { employeeId: string; name: string; date: string; startMinutes: number; endMinutes: number; paidMinutes: number; unpaidMinutes: number; forHours?: boolean }[];
   uncovered: { date: string; startMinutes: number; endMinutes: number; missing: number }[];
   people: { id: string; name: string; minWeeklyHours?: number; shortMinutes: number; existingPaidMinutes: number; addedPaidMinutes: number }[];
   totals: { neededPersonMinutes: number; coveredPersonMinutes: number; shiftCount: number };
