@@ -385,7 +385,7 @@ export function MessageThread({
     <div className={cn("relative flex flex-col gap-3", fill && "min-h-0 flex-1")}>
       <ol
         ref={listRef}
-        className={cn("flex flex-col gap-1", fill ? "min-h-0 flex-1 overflow-y-auto px-4 py-4" : "min-h-72 px-1")}
+        className={cn("flex flex-col gap-1 overflow-x-hidden", fill ? "min-h-0 flex-1 overflow-y-auto px-4 py-4" : "min-h-72 px-1")}
         aria-label="Messages"
         onScroll={() => {
           const list = listRef.current;
@@ -494,10 +494,11 @@ export function MessageThread({
                       </div>
                     </form>
                   ) : (
-                    <div className={cn("flex w-fit max-w-full items-center gap-1.5", right && "ml-auto flex-row-reverse")}>
+                    <div className={cn("flex w-full", right ? "justify-end" : "justify-start")}>
+                    <div className="relative flex max-w-[min(28rem,calc(100%-6.75rem))] items-end gap-1.5">
                     <div
                       className={cn(
-                        "w-fit min-w-0 max-w-[min(28rem,85%)] px-3.5 py-2 text-sm leading-relaxed",
+                        "w-fit min-w-0 max-w-full px-3.5 py-2 text-sm leading-relaxed",
                         right ? "rounded-3xl rounded-br-md bg-navy text-navy-foreground" : "rounded-3xl rounded-bl-md bg-neutral-bg text-foreground",
                         m.delivery === "failed" && "opacity-80 ring-1 ring-danger-fg/40",
                       )}
@@ -519,6 +520,19 @@ export function MessageThread({
                       )}
                       {m.body ? <p className="whitespace-pre-line">{m.body}</p> : null}
                     </div>
+                    {m.unsent || m.delivery === "failed" ? null : (
+                      <div className={cn("flex shrink-0 flex-col", right ? "items-end" : "items-start")}>
+                        {m.unreadBy ? (
+                          <span className="text-[13px] font-semibold leading-none text-warning-fg" aria-label={`${m.unreadBy} haven't read this`}>
+                            {m.unreadBy}
+                          </span>
+                        ) : null}
+                        <time dateTime={m.at} className="text-[11px] leading-tight text-muted-foreground">
+                          {m.delivery === "sending" ? "Sending…" : sentClock(m.at)}
+                        </time>
+                        {m.editedAt && m.delivery !== "sending" ? <span className="text-[10px] text-muted-foreground">Edited</span> : null}
+                      </div>
+                    )}
                     {m.delivery === "sending" ? null : m.delivery === "failed" ? (
                       <Button type="button" variant="ghost" size="sm" className="shrink-0" disabled={busy} onClick={() => void retry(m.id)}>
                         <RotateCcw className="size-3.5" aria-hidden /> Retry
@@ -526,12 +540,13 @@ export function MessageThread({
                     ) : (
                       <div
                         className={cn(
-                          "flex shrink-0 items-center overflow-hidden transition-[max-width,opacity] duration-150",
-                          "pointer-events-none max-w-0 opacity-0",
-                          "group-focus-within:pointer-events-auto group-focus-within:max-w-32 group-focus-within:opacity-100",
-                          "group-hover:pointer-events-auto group-hover:max-w-32 group-hover:opacity-100",
-                          "group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:max-w-32 group-has-[[data-state=open]]:opacity-100",
-                          revealed === m.id && "pointer-events-auto max-w-32 opacity-100",
+                          "absolute top-1/2 z-10 flex -translate-y-1/2 items-center rounded-full border border-border bg-surface px-0.5 shadow-sm transition-opacity",
+                          "pointer-events-none opacity-0",
+                          "group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                          "group-hover:pointer-events-auto group-hover:opacity-100",
+                          "group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100",
+                          right ? "right-full mr-1.5" : "left-full ml-1.5",
+                          revealed === m.id && "pointer-events-auto opacity-100",
                         )}
                       >
                         <DropdownMenu>
@@ -592,19 +607,7 @@ export function MessageThread({
                         </Popover>
                       </div>
                     )}
-                    {m.unsent || m.delivery === "failed" ? null : (
-                      <div className={cn("flex shrink-0 flex-col", right ? "items-end" : "items-start")}>
-                        {m.unreadBy ? (
-                          <span className="text-[13px] font-semibold leading-none text-warning-fg" aria-label={`${m.unreadBy} haven't read this`}>
-                            {m.unreadBy}
-                          </span>
-                        ) : null}
-                        <time dateTime={m.at} className="text-[11px] leading-tight text-muted-foreground">
-                          {m.delivery === "sending" ? "Sending…" : sentClock(m.at)}
-                        </time>
-                        {m.editedAt && m.delivery !== "sending" ? <span className="text-[10px] text-muted-foreground">Edited</span> : null}
-                      </div>
-                    )}
+                    </div>
                     </div>
                   )}
                   {m.reactions.length ? (
