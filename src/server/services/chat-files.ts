@@ -1,7 +1,7 @@
 import "server-only";
 import type { ChatAttachment } from "@/lib/chat/message";
 import { canSeeJob, getEmployerContext } from "@/server/auth/session";
-import { getMessagingRepo } from "@/server/db";
+import { getMessagingRepo, getTeamMessagingRepo } from "@/server/db";
 import { canAccessRoomOnSnapshot } from "@/server/services/team-chat";
 import { loadHiringChatContext, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
 
@@ -28,7 +28,7 @@ export async function findChatAttachment(
     return attachment;
   }
 
-  const team = await repo.getTeamConversation(conversationId);
+  const team = await getTeamMessagingRepo().getTeamConversation(conversationId);
   if (!team) return null;
   const snap = await loadTeamAuthSnapshot(team.orgId);
   if (!canAccessRoomOnSnapshot(snap, team, user.id)) return null;

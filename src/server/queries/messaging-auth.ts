@@ -7,6 +7,7 @@ import { serviceClient, userClient } from "@/server/supabase/clients";
 import { authSnapshotFromDemo } from "@/server/services/team-chat";
 import { wf } from "@/server/services/workforce";
 import { requestCache } from "@/server/request-cache";
+import { listEmploymentsForUser } from "@/server/queries/workplace";
 
 export type HiringChatContext = {
   candidate: Pick<Candidate, "id" | "userId" | "preferredName" | "fullName" | "photo">;
@@ -127,48 +128,82 @@ export const loadHiringChatContext = requestCache(async (orgId: string, candidat
   };
 });
 
+async function sessionUser() {
+  const { getSessionUser } = await import("@/server/auth/session");
+  return (await getSessionUser())?.user ?? null;
+}
+
+/** True when this signed-in person is active staff or a manager at the organisation. */
+async function sessionBelongsToOrg(orgId: string, user: { id: string; candidateId?: string | null }): Promise<boolean> {
+  const svc = serviceClient();
+  const [emp, mem] = await Promise.all([
+    svc.from("employees").select("id, user_id, candidate_id").eq("org_id", orgId).eq("status", "active"),
+    svc.from("org_members").select("user_id").eq("org_id", orgId).eq("user_id", user.id).limit(1),
+  ]);
+  if ((mem.data ?? []).length) return true;
+  return (emp.data ?? []).some(
+    (row) => String(row.user_id ?? "") === user.id || (!!user.candidateId && String(row.candidate_id ?? "") === user.candidateId),
+  );
+}
+
+function mergeTeamAuthSnapshots(parts: TeamAuthSnapshot[]): TeamAuthSnapshot {
+  const members = new Map<string, TeamAuthSnapshot["members"][number]>();
+  const employees = new Map<string, TeamAuthSnapshot["employees"][number]>();
+  const users = new Map<string, TeamAuthSnapshot["users"][number]>();
+  for (const part of parts) {
+    for (const member of part.members) members.set(`${member.orgId}:${member.userId}`, member);
+    for (const employee of part.employees) employees.set(employee.id ?? `${employee.orgId}:${employee.userId ?? employee.fullName}`, employee);
+    for (const user of part.users) users.set(user.id, user);
+  }
+  return { members: [...members.values()], employees: [...employees.values()], users: [...users.values()] };
+}
+
 /** Team-chat auth snapshot from the active data mode. */
 export const loadTeamAuthSnapshot = requestCache(async (orgId?: string): Promise<TeamAuthSnapshot> => {
   if (dataMode() === "demo") {
     return authSnapshotFromDemo(wf(db()));
   }
 
+  const me = await sessionUser();
+  // Employee Messages opens without an organisation id. Staff are not org
+  // members, so discover their teams from employment and membership first.
+  if (!orgId) {
+    if (!me) return { members: [], employees: [], users: [] };
+    const employments = await listEmploymentsForUser(me.id, { candidateId: me.candidateId });
+    const svc = serviceClient();
+    const { data: memberships, error: memErr } = await svc.from("org_members").select("org_id").eq("user_id", me.id);
+    if (memErr) throw new StorageError(`Failed to load org members: ${memErr.message}`, "unavailable");
+    const orgIds = [
+      ...new Set([
+        ...employments.filter((employment) => employment.status === "active").map((employment) => employment.orgId),
+        ...(memberships ?? []).map((row) => String(row.org_id)),
+      ]),
+    ];
+    if (!orgIds.length) return { members: [], employees: [], users: [] };
+    return mergeTeamAuthSnapshots(await Promise.all(orgIds.map((id) => loadTeamAuthSnapshot(id))));
+  }
+
   let sb = await userClient();
   let repo = getWorkforceRepo();
   // Staff can't read their teammates' records with their own access, so for one organisation
   // that they belong to (as staff or a manager), read the team with server access.
-  if (orgId) {
-    const { getSessionUser } = await import("@/server/auth/session");
-    const me = (await getSessionUser())?.user.id;
-    if (me) {
-      const svc = serviceClient();
-      const [emp, mem] = await Promise.all([
-        svc.from("employees").select("id").eq("org_id", orgId).eq("user_id", me).eq("status", "active").limit(1),
-        svc.from("org_members").select("user_id").eq("org_id", orgId).eq("user_id", me).limit(1),
-      ]);
-      if ((emp.data ?? []).length || (mem.data ?? []).length) {
-        sb = svc;
-        const { createSupabaseWorkforceRepo } = await import("@/server/db/supabase-workforce-repo");
-        repo = createSupabaseWorkforceRepo({ useServiceRole: true });
-      }
-    }
+  if (me && (await sessionBelongsToOrg(orgId, me))) {
+    sb = serviceClient();
+    const { createSupabaseWorkforceRepo } = await import("@/server/db/supabase-workforce-repo");
+    repo = createSupabaseWorkforceRepo({ useServiceRole: true });
   }
 
-  const memberQuery = sb.from("org_members").select("org_id, user_id");
-  const { data: members, error: memErr } = orgId ? await memberQuery.eq("org_id", orgId) : await memberQuery;
+  const { data: members, error: memErr } = await sb.from("org_members").select("org_id, user_id").eq("org_id", orgId);
   if (memErr) throw new StorageError(`Failed to load org members: ${memErr.message}`, "unavailable");
 
-  const employeeRows = orgId
-    ? await repo.listEmployees(orgId)
-    : (
-        await Promise.all(
-          [...new Set((members ?? []).map((m) => String(m.org_id)))].map((id) => repo.listEmployees(id)),
-        )
-      ).flat();
+  const employeeRows = await repo.listEmployees(orgId);
 
   const userIds = new Set<string>();
   for (const m of members ?? []) userIds.add(String(m.user_id));
-  for (const e of employeeRows) if (e.userId) userIds.add(e.userId);
+  for (const e of employeeRows) {
+    if (e.userId) userIds.add(e.userId);
+    else if (me && e.candidateId && e.candidateId === me.candidateId) userIds.add(me.id);
+  }
 
   const users: TeamAuthSnapshot["users"] = [];
   if (userIds.size) {
@@ -185,7 +220,7 @@ export const loadTeamAuthSnapshot = requestCache(async (orgId?: string): Promise
     employees: employeeRows.map((e) => ({
       id: e.id,
       orgId: e.orgId,
-      userId: e.userId,
+      userId: e.userId ?? (me && e.candidateId && e.candidateId === me.candidateId ? me.id : undefined),
       status: e.status,
       workplaceIds: e.workplaceIds,
       fullName: e.fullName,
@@ -202,7 +237,8 @@ export async function loadOrgWorkplaces(
     const org = db().organisations.find((o) => o.id === orgId);
     return (org?.workplaces ?? []).map((w) => ({ id: w.id, label: w.label }));
   }
-  const sb = await userClient();
+  const me = await sessionUser();
+  const sb = me && (await sessionBelongsToOrg(orgId, me)) ? serviceClient() : await userClient();
   const { data, error } = await sb.from("org_workplaces").select("id, label, location, timezone, industry").eq("org_id", orgId);
   if (error) {
     // Some schemas embed workplaces on organisations; fall back empty rather than invent.
@@ -221,7 +257,8 @@ export async function loadOrgName(orgId: string): Promise<string> {
   if (dataMode() === "demo") {
     return db().organisations.find((o) => o.id === orgId)?.name ?? "Employer";
   }
-  const sb = await userClient();
+  const me = await sessionUser();
+  const sb = me && (await sessionBelongsToOrg(orgId, me)) ? serviceClient() : await userClient();
   const { data, error } = await sb.from("organisations").select("name").eq("id", orgId).maybeSingle();
   if (error) throw new StorageError(`Failed to load organisation: ${error.message}`, "unavailable");
   return data?.name ? String(data.name) : "Employer";

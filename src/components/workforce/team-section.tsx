@@ -1,5 +1,5 @@
 import { buildThreadMessage, everyoneElseReadAt, messagePreview } from "@/lib/chat/message";
-import { dataMode, getMessagingRepo, getWorkforceRepo } from "@/server/db";
+import { dataMode, getTeamMessagingRepo, getWorkforceRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
 import {
   canAccessRoomOnSnapshot,
@@ -45,10 +45,16 @@ export async function TeamSection({
   layout?: "page" | "embedded";
 }) {
   const snap = await loadTeamAuthSnapshot(onlyOrgId);
-  const repo = getMessagingRepo();
-  const allConvos = onlyOrgId
-    ? await repo.listTeamConversations({ orgId: onlyOrgId })
-    : await repo.listTeamConversations();
+  const repo = getTeamMessagingRepo();
+  const visibleOrgIds = onlyOrgId
+    ? [onlyOrgId]
+    : [
+        ...new Set([
+          ...snap.employees.filter((employee) => employee.userId === userId && employee.status === "active").map((employee) => employee.orgId),
+          ...snap.members.filter((member) => member.userId === userId).map((member) => member.orgId),
+        ]),
+      ];
+  const allConvos = (await Promise.all(visibleOrgIds.map((orgId) => repo.listTeamConversations({ orgId })))).flat();
   const convos = allConvos
     .filter((c) => canAccessRoomOnSnapshot(snap, c, userId))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));

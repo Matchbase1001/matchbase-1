@@ -121,6 +121,27 @@ export function getMessagingRepo(): MessagingRepo {
   return cachedMessaging.repo;
 }
 
+let cachedTeamMessaging: { mode: DataMode; repo: MessagingRepo } | null = null;
+
+/**
+ * Team chat reads and writes after the caller has already checked employment
+ * or membership. Live staff are not org members, and group rooms are not
+ * covered by the user-scoped conversation policy, so this uses server access.
+ */
+export function getTeamMessagingRepo(): MessagingRepo {
+  const mode = dataMode();
+  if (cachedTeamMessaging?.mode === mode) return cachedTeamMessaging.repo;
+
+  if (mode === "demo") {
+    cachedTeamMessaging = { mode, repo: demoMessagingRepo };
+    return cachedTeamMessaging.repo;
+  }
+
+  assertProductionStorageConfigured();
+  cachedTeamMessaging = { mode, repo: createSupabaseMessagingRepo({ useServiceRole: true }) };
+  return cachedTeamMessaging.repo;
+}
+
 /**
  * Returns the notifications / audit repository for the active data mode.
  * supabase → service-role writes; never falls back to the demo store.

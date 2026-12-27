@@ -68,7 +68,7 @@ export default async function MessagesPage({
   const history = mine.filter((c) => c.status !== "pending").slice(0, 30);
   const org = extras.orgName;
   const job = extras.jobTitle;
-  const notifications = extras.notifications;
+  const notifications = extras.notifications.filter((n) => n.kind !== "message");
   const invitations = extras.invitations;
 
   const chats = candidate
@@ -112,7 +112,7 @@ export default async function MessagesPage({
         </nav>
       </header>
       {showTeam ? (
-        <section className="mb-6 space-y-3" aria-labelledby="team-h">
+        <section className="flex min-h-[calc(100dvh-14rem)] flex-col gap-3" aria-labelledby="team-h">
           <h2 id="team-h" className="sr-only">Team</h2>
           {enquiry?.ok ? (
             <RecordEnquiryCard card={enquiry.card} recipientName={enquiry.recipient?.name} />
@@ -125,11 +125,14 @@ export default async function MessagesPage({
               }
             />
           ) : null}
-          <TeamSection
-            userId={user.id}
-            conversationId={sp.conversationId}
-            preferOpenUserId={enquiry?.ok ? enquiry.preferOpenUserId : undefined}
-          />
+          <div className="min-h-0 flex-1">
+            <TeamSection
+              userId={user.id}
+              conversationId={sp.conversationId}
+              preferOpenUserId={enquiry?.ok ? enquiry.preferOpenUserId : undefined}
+              layout="page"
+            />
+          </div>
         </section>
       ) : null}
       {showHiring ? (

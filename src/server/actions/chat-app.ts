@@ -8,7 +8,7 @@
  */
 import type { TeamConversation } from "@/lib/domain/workforce";
 import { getSessionUser, requireEmployer } from "@/server/auth/session";
-import { getMessagingRepo } from "@/server/db";
+import { getTeamMessagingRepo } from "@/server/db";
 import { loadOrgWorkplaces, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
 import { listEmploymentsForUser } from "@/server/queries/workplace";
 import { canAccessRoomOnSnapshot, messageableTeamOnSnapshot } from "@/server/services/team-chat";
@@ -58,7 +58,7 @@ export async function myTeamChats(): Promise<ActionResult<{ rooms: unknown[]; an
         await openTeamWorkplace(e.orgId, wp, label).catch(() => undefined);
       }
     }
-    const repo = getMessagingRepo();
+    const repo = getTeamMessagingRepo();
     const rooms = [];
     const announcements = [];
     const people = [];
@@ -95,7 +95,7 @@ export async function myTeamChats(): Promise<ActionResult<{ rooms: unknown[]; an
 export async function teamChatMessages(input: { conversationId: string; before?: string }) {
   return run(async () => {
     const user = await me();
-    const repo = getMessagingRepo();
+    const repo = getTeamMessagingRepo();
     let c = await repo.getTeamConversation(input.conversationId);
     if (!c && (await joinWorkplaceRoomIfEligible(input.conversationId, user.id))) c = await repo.getTeamConversation(input.conversationId);
     const snap = await loadTeamAuthSnapshot(c?.orgId);
@@ -148,7 +148,7 @@ export async function postAnnouncement(input: { workplaceId: string; body: strin
     const clientId = `ann_${Date.now().toString(36)}`;
     const sent = await sendTeamMessage(room.data!.conversationId, `${ANNOUNCE}${body}`, clientId);
     if (!sent.ok) throw new UserFacingError(sent.error);
-    const c = await getMessagingRepo().getTeamConversation(room.data!.conversationId);
+    const c = await getTeamMessagingRepo().getTeamConversation(room.data!.conversationId);
     const msg = c?.messages.find((m) => m.clientId === clientId);
     if (msg && !msg.pinned) await togglePinTeamMessage(c!.id, msg.id).catch(() => undefined);
     return { conversationId: room.data!.conversationId };

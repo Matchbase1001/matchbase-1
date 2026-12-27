@@ -23,7 +23,7 @@ import {
 } from "@/server/services/team-chat";
 import { MESSAGING_DENIAL } from "@/lib/chat/messaging-denial";
 import { getSessionUser } from "@/server/auth/session";
-import { dataMode, getMessagingRepo } from "@/server/db";
+import { getTeamMessagingRepo } from "@/server/db";
 import { joinWorkplaceRoomIfEligible } from "@/server/services/team-chat-join";
 import {
   chatAttachmentFolderId,
@@ -54,7 +54,7 @@ async function me() {
 }
 
 async function mine(conversationId: string, userId: string): Promise<{ c: TeamConversation; snap: Awaited<ReturnType<typeof loadTeamAuthSnapshot>> }> {
-  const repo = getMessagingRepo();
+  const repo = getTeamMessagingRepo();
   let c = await repo.getTeamConversation(conversationId);
   if (!c && (await joinWorkplaceRoomIfEligible(conversationId, userId))) c = await repo.getTeamConversation(conversationId);
   const snap = await loadTeamAuthSnapshot(c?.orgId);
@@ -79,7 +79,7 @@ export async function openTeamDirect(orgId: string, otherUserId: string): Promis
       throw new UserFacingError("That person is not an active coworker or team member here.");
     }
     const key = directRoomKey(orgId, user.id, otherUserId);
-    const repo = getMessagingRepo();
+    const repo = getTeamMessagingRepo();
     const existing = (await repo.listTeamConversations({ orgId })).find(
       (c) => c.kind === "direct" && directRoomKey(c.orgId, c.memberUserIds[0]!, c.memberUserIds[1]!) === key,
     );
@@ -118,7 +118,7 @@ export async function openTeamWorkplace(orgId: string, workplaceId: string, titl
 
     // Checked above that this person belongs here. A newcomer can't see the room until they're a member,
     // so finding it and adding them is done with server access.
-    const repo = dataMode() === "demo" ? getMessagingRepo() : (await import("@/server/db/supabase-messaging-repo")).createSupabaseMessagingRepo({ useServiceRole: true });
+    const repo = getTeamMessagingRepo();
     const existing = (await repo.listTeamConversations({ orgId })).find(
       (c) => c.kind === "workplace" && c.orgId === orgId && c.workplaceId === workplaceId,
     );
@@ -187,7 +187,7 @@ export async function openTeamGroup(input: {
       createdAt: at,
       updatedAt: at,
     };
-    await getMessagingRepo().upsertTeamConversation(c);
+    await getTeamMessagingRepo().upsertTeamConversation(c);
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
     revalidatePath("/employer/messages/team");
@@ -211,7 +211,7 @@ export async function addTeamGroupMembers(conversationId: string, memberUserIds:
     }
     if (!adding.length) throw new UserFacingError("Choose a teammate who is not already in the group.");
     if (c.memberUserIds.length + adding.length > 50) throw new UserFacingError("A group can include up to 50 people.");
-    await getMessagingRepo().updateTeamConversationMeta(c.id, {
+    await getTeamMessagingRepo().updateTeamConversationMeta(c.id, {
       memberUserIds: [...c.memberUserIds, ...adding],
       updatedAt: now(),
     });
@@ -239,7 +239,7 @@ export async function sendTeamMessage(conversationId: string, body: string, clie
       at,
       clientId: clientId || undefined,
     };
-    const repo = getMessagingRepo();
+    const repo = getTeamMessagingRepo();
     const result = await repo.appendTeamMessage(c.id, message);
     if (!result.created) return;
 
@@ -280,7 +280,7 @@ export async function markTeamRead(conversationId: string): Promise<ActionResult
   return run(async (): Promise<undefined> => {
     const user = await me();
     const { c } = await mine(conversationId, user.id);
-    await getMessagingRepo().updateTeamConversationMeta(c.id, {
+    await getTeamMessagingRepo().updateTeamConversationMeta(c.id, {
       lastReadBy: { ...c.lastReadBy, [user.id]: now() },
       updatedAt: c.updatedAt,
     });
@@ -367,7 +367,7 @@ async function postTeamMessage(
       replyToId,
       attachments: stored.length ? stored : undefined,
     };
-    const repo = getMessagingRepo();
+    const repo = getTeamMessagingRepo();
     const result = await repo.appendTeamMessage(c.id, message);
     if (!result.created) {
       for (const item of stored) await deleteChatAttachment(item.storageKey);
@@ -442,7 +442,7 @@ function changeTeamMessage(
     } catch (err) {
       throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be updated.");
     }
-    await getMessagingRepo().updateTeamMessage(c.id, draft);
+    await getTeamMessagingRepo().updateTeamMessage(c.id, draft);
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
   });
@@ -470,7 +470,7 @@ export async function unsendTeamMessage(conversationId: string, messageId: strin
     } catch (err) {
       throw new UserFacingError(err instanceof Error ? err.message : "That message couldn't be unsent.");
     }
-    await getMessagingRepo().updateTeamMessage(c.id, draft);
+    await getTeamMessagingRepo().updateTeamMessage(c.id, draft);
     for (const item of removed) await deleteChatAttachment(item.storageKey);
     revalidatePath("/candidate/messages");
     revalidatePath("/employer/messages");
@@ -502,7 +502,7 @@ export async function forwardTeamMessage(conversationId: string, messageId: stri
       if (copied) copies.push({ ...item, id: newId("att"), storageKey: copied.storageKey });
     }
     const at = now();
-    await getMessagingRepo().appendTeamMessage(target.id, {
+    await getTeamMessagingRepo().appendTeamMessage(target.id, {
       id: newId("msg"),
       senderUserId: user.id,
       body: source.body,
@@ -510,7 +510,7 @@ export async function forwardTeamMessage(conversationId: string, messageId: stri
       forwarded: true,
       attachments: copies.length ? copies : undefined,
     });
-    await getMessagingRepo().updateTeamConversationMeta(target.id, {
+    await getTeamMessagingRepo().updateTeamConversationMeta(target.id, {
       lastReadBy: { ...target.lastReadBy, [user.id]: at },
       updatedAt: at,
     });
