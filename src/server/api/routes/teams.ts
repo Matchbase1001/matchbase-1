@@ -9,6 +9,7 @@ import {
   createShift,
   decideLeave,
   declineAcceptedAssignment,
+  removeFromShift,
   deleteShift,
   requestLeave,
   setShiftStatus,
@@ -62,6 +63,12 @@ export const teamsRoutes = [
   route("POST", "/employer/teams/assignments/:id/confirm", async (c) => {
     const { version } = await parseBody(c.req, versionBody);
     unwrap(await confirmAssignment(c.params.id!, version));
+    return { ok: true };
+  }),
+  route("POST", "/employer/teams/assignments/:id/remove", async (c) => {
+    const { version, replaceWith } = await parseBody(c.req, z.object({ version: z.number().int().optional(), replaceWith: z.string().min(1).max(80).optional() }));
+    const { shiftId } = unwrap(await removeFromShift({ assignmentId: c.params.id!, expectedVersion: version }));
+    if (replaceWith) unwrap(await assignInternal(shiftId, replaceWith, undefined, true));
     return { ok: true };
   }),
   route("POST", "/employer/teams/assignments/:id/decline", async (c) => {

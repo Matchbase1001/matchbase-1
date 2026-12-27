@@ -4909,6 +4909,53 @@ async function announceOpenShift(state: ReturnType<typeof wf>, shift: ShiftDeman
   return sent;
 }
 
+/**
+ * Employer: take someone off a shift (to swap in someone else). Their place opens up.
+ * If the shift is already published they're told they're no longer on it; drafts were
+ * never sent, so nobody is told. Roster timesheets not yet in a pay run go back.
+ */
+export async function removeFromShift(input: { assignmentId: string; expectedVersion?: number }): Promise<ActionResult<{ shiftId: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("roster:edit");
+    const state = wf();
+    const a = (state.shiftAssignments ?? []).find((x) => x.id === input.assignmentId && x.orgId === ctx.org.id);
+    if (!a) throw new UserFacingError("This person isn't on the shift any more.");
+    if (input.expectedVersion != null && a.version !== input.expectedVersion) throw new UserFacingError("This changed since you looked. Reload and try again.");
+    if (!LIVE_STATUSES.has(a.status)) throw new UserFacingError("This person is already off the shift.");
+    const shift = findShift(ctx.org.id, a.shiftId);
+    const employee = findEmployee(ctx.org.id, a.employeeId);
+    a.status = "withdrawn";
+    a.version++;
+    a.updatedAt = now();
+    if (shift) {
+      shift.revision++;
+      shift.updatedAt = now();
+    }
+    for (const t of state.timesheets ?? []) {
+      if (t.assignmentId !== a.id || t.source !== "roster" || t.consumedByPayRunId || t.reservedByPayRunId || t.status === "returned") continue;
+      t.status = "returned";
+      t.returnReason = "Taken off the shift by the employer";
+      t.updatedAt = now();
+      t.version++;
+    }
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.removed_from_shift", a.id, `${employee?.fullName ?? a.employeeId} · ${a.startsAt}`);
+    if (employee && shift?.status === "published") {
+      const tz = shift.timezone || "Australia/Sydney";
+      notifyEmployee(employee, {
+        kind: "shift",
+        title: "Shift change",
+        body: `You're no longer on the ${shift.roleTitle} shift on ${new Date(a.startsAt).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz })}.`,
+        href: employeeScheduleHref({ employment: employee.id }),
+        section: "my_job",
+      });
+    }
+    commit();
+    revalidatePath("/employer/roster");
+    revalidatePath("/candidate/employee");
+    return { shiftId: a.shiftId };
+  });
+}
+
 /** Staff: cancel a published shift you can't work, up to 24 hours before it starts. It opens for pick up. */
 export async function cancelMyShift(input: { assignmentId: string; reason?: string }): Promise<ActionResult<{ notified: number }>> {
   return run(async () => {
