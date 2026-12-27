@@ -13,6 +13,7 @@ import {
   ShiftActions,
 } from "@/components/workforce/actions";
 import { employerTeamHref, employerTeamMessagesHref } from "@/lib/workforce/workplace-hrefs";
+import { displayTimeZone } from "@/lib/workforce/intervals";
 
 export type ScheduleDrawerAssignment = {
   id: string;
@@ -62,7 +63,7 @@ export type ScheduleDrawerShift = {
 
 const fmt = (iso: string, tz: string) =>
   new Intl.DateTimeFormat("en-AU", {
-    timeZone: tz,
+    timeZone: displayTimeZone(tz),
     weekday: "short",
     day: "numeric",
     month: "short",

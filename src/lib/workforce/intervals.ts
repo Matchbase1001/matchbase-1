@@ -23,6 +23,17 @@ export function mergeIntervals(list: InstantInterval[]): InstantInterval[] {
   return out;
 }
 
+/** A zone the browser and server can format. Invalid or empty values fall back to Sydney. */
+export function displayTimeZone(timeZone: string | undefined): string {
+  const zone = timeZone?.trim() || "Australia/Sydney";
+  try {
+    Intl.DateTimeFormat("en-AU", { timeZone: zone });
+    return zone;
+  } catch {
+    return "Australia/Sydney";
+  }
+}
+
 /** Parts of an instant in an IANA timezone. weekday: 0=Mon … 6=Sun. */
 export function zonedParts(instant: string | Date, timeZone: string): { date: string; minutes: number; weekday: number } {
   const d = typeof instant === "string" ? new Date(instant) : instant;

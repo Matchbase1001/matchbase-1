@@ -112,14 +112,16 @@ export function strictDatedCoverage(av: WeeklyAvailability | undefined, shift: I
       covered.push({ startsAt: localInstant(p.date, s, tz).toISOString(), endsAt: localInstant(p.date, e, tz).toISOString() });
     };
 
-    const ex = av.exceptions.find((x) => x.date === p.date && x.kind !== undefined && x.kind !== "note_only");
-    const legacy = av.exceptions.some((x) => x.date === p.date && (x.kind === undefined || x.kind === "note_only"));
+    const exceptions = Array.isArray(av.exceptions) ? av.exceptions : [];
+    const confirmations = Array.isArray(av.confirmations) ? av.confirmations : [];
+    const ex = exceptions.find((x) => x.date === p.date && x.kind !== undefined && x.kind !== "note_only");
+    const legacy = exceptions.some((x) => x.date === p.date && (x.kind === undefined || x.kind === "note_only"));
     if (ex?.kind === "unavailable" || ex?.kind === "leave") { sawUnavailable = true; reasons.push(`${p.date}: on ${ex.kind}`); codes.push(`exception_${ex.kind}`); }
     else if (ex?.kind === "available" && ex.startsAtMinutes !== undefined && ex.endsAtMinutes !== undefined) intersect(ex.startsAtMinutes, ex.endsAtMinutes);
     else {
       const weekday = WEEKDAYS[p.weekday]!;
       // Confirmations: latest non-expired confirmation for this weekday covering any part takes precedence.
-      const confs = av.confirmations
+      const confs = confirmations
         .filter((c) => c.day === weekday && (!c.expiresAt || new Date(c.expiresAt).getTime() > cursor))
         .sort((a, b) => b.confirmedAt.localeCompare(a.confirmedAt));
       const conf = confs.find((c) => c.start < segEndMin && c.end > segStartMin);
@@ -127,19 +129,20 @@ export function strictDatedCoverage(av: WeeklyAvailability | undefined, shift: I
         if (conf.available) intersect(conf.start, conf.end);
         else { sawUnavailable = true; reasons.push(`${p.date}: confirmed unavailable for this time`); codes.push("confirmed_unavailable"); }
       } else {
-        const day = av.days[weekday];
+        const day = av.days?.[weekday];
         if (legacy || !day || day.status === "unknown") { sawUnknown = true; reasons.push(`${p.date}: availability not confirmed`); codes.push("availability_unknown"); }
         else if (day.status === "unavailable") { sawUnavailable = true; reasons.push(`${p.date}: unavailable`); codes.push("weekly_unavailable"); }
         else {
+          const blocks = Array.isArray(day.blocks) ? day.blocks : [];
           let any = false;
-          for (const b of day.blocks) {
+          for (const b of blocks) {
             if (b.end === null) {
               if (b.start < segEndMin) { sawUnknown = true; reasons.push(`${p.date}: finish time unconfirmed`); codes.push("open_ended_block"); }
               continue;
             }
             if (b.start < segEndMin && b.end > segStartMin) { intersect(b.start, b.end); any = true; }
           }
-          if (!any && !day.blocks.some((b) => b.end === null)) { sawUnavailable = true; reasons.push(`${p.date}: outside stated availability`); codes.push("outside_availability"); }
+          if (!any && !blocks.some((b) => b.end === null)) { sawUnavailable = true; reasons.push(`${p.date}: outside stated availability`); codes.push("outside_availability"); }
         }
       }
     }
@@ -217,16 +220,18 @@ export function internalOption(employee: Employee, shift: ShiftDemand, allAssign
   let unverified = false;
   if (new Date(employee.startDate).getTime() > new Date(shift.startsAt).getTime() || (employee.endDate && new Date(employee.endDate).getTime() < new Date(shift.endsAt).getTime())) add("employment_dates", "Employment dates do not cover this shift");
   if (employee.status !== "active") add("not_active", `Employee is ${employee.status}, not active`);
-  if (employee.workplaceIds.length && !employee.workplaceIds.includes(shift.workplaceId)) add("wrong_workplace", "Not assigned to this workplace");
-  const missingSkills = shift.requiredSkills.filter((s) => !employee.skills.some((x) => x.toLowerCase() === s.toLowerCase()));
+  const workplaceIds = employee.workplaceIds ?? [];
+  if (workplaceIds.length && !workplaceIds.includes(shift.workplaceId)) add("wrong_workplace", "Not assigned to this workplace");
+  const employeeSkills = employee.skills ?? [];
+  const missingSkills = (shift.requiredSkills ?? []).filter((s) => !employeeSkills.some((x) => x.toLowerCase() === s.toLowerCase()));
   if (missingSkills.length) add("missing_skill", `Missing required skill: ${missingSkills.join(", ")}`);
-  for (const q of shift.requiredQualifications) {
-    const fact = employee.qualifications.find((x) => x.name.toLowerCase() === q.toLowerCase());
+  for (const q of shift.requiredQualifications ?? []) {
+    const fact = (employee.qualifications ?? []).find((x) => x.name.toLowerCase() === q.toLowerCase());
     if (!fact) add("qualification_missing", `Required qualification not on record: ${q}`);
     else if (fact.expiresAt && new Date(fact.expiresAt).getTime() < new Date(shift.startsAt).getTime()) add("qualification_expired", `Qualification expired: ${q}`);
     else if (!fact.expiresAt) { unverified = true; add("qualification_unverified", `Qualification currency unverified: ${q}`); }
   }
-  if (employee.leave.find((l) => l.status === "approved" && overlaps(l, shift))) add("approved_leave", "Approved leave covers this shift");
+  if ((employee.leave ?? []).find((l) => l.status === "approved" && overlaps(l, shift))) add("approved_leave", "Approved leave covers this shift");
   // Declined/withdrawn assignments are not conflicts.
   const conflict = allAssignments.find((a) => a.employeeId === employee.id && a.shiftId !== shift.id && a.status !== "declined" && a.status !== "withdrawn" && overlaps(a, shift));
   if (conflict) add("conflict", "Already assigned to an overlapping shift");

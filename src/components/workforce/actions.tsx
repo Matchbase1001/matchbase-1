@@ -45,7 +45,7 @@ import {
   updateShift,
 } from "@/server/actions/workforce";
 import { submitSandboxPayment } from "@/server/actions/payroll-sandbox";
-import { zonedParts } from "@/lib/workforce/intervals";
+import { displayTimeZone, zonedParts } from "@/lib/workforce/intervals";
 
 type Res = { ok: boolean; error?: string };
 
@@ -254,8 +254,9 @@ export function EditShiftForm({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
-  const startZ = zonedParts(shift.startsAt, shift.timezone);
-  const endZ = zonedParts(shift.endsAt, shift.timezone);
+  const timeZone = displayTimeZone(shift.timezone);
+  const startZ = zonedParts(shift.startsAt, timeZone);
+  const endZ = zonedParts(shift.endsAt, timeZone);
   const pad = (n: number) => String(n).padStart(2, "0");
   const [date, setDate] = useState(startZ.date);
   const [from, setFrom] = useState(`${pad(Math.floor(startZ.minutes / 60))}:${pad(startZ.minutes % 60)}`);

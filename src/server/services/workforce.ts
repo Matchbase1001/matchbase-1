@@ -91,7 +91,8 @@ export function queueGapAlerts(state: DemoState, orgId: string, opts?: { assignm
 }
 
 export function internalOptions(state: DemoState, shift: ShiftDemand): InternalOption[] {
-  wf(state);
+  // Live Schedule passes a workforce slice with no demo organisations.
+  // Demo backfill belongs on the demo store load, not on this read.
   const assignments = (state.shiftAssignments ?? []).filter((a) => a.orgId === shift.orgId);
   return (state.employees ?? []).filter((e) => e.orgId === shift.orgId).map((e) => internalOption(e, shift, assignments));
 }

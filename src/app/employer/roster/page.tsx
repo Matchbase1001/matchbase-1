@@ -10,6 +10,7 @@ import { dataMode } from "@/server/db";
 import type { DemoState } from "@/server/demo/state";
 import { db } from "@/server/demo/store";
 import { loadOrgWorkforce } from "@/server/queries/workplace";
+import { markLivePayrollState } from "@/server/payroll/live-als";
 import { OPERATIONAL_COVERAGE_STATUSES } from "@/lib/workforce/coverage";
 import { internalOptions, shiftGaps, wf } from "@/server/services/workforce";
 import {
@@ -100,14 +101,14 @@ export default async function RosterPage({
     state = wf(db());
   } else {
     const workforce = await loadOrgWorkforce(ctx.org.id);
-    state = {
+    state = markLivePayrollState({
       employees: workforce.employees,
       shiftDemands: workforce.shiftDemands,
       shiftAssignments: workforce.shiftAssignments,
       shiftSwapRequests: workforce.shiftSwapRequests,
       extraHoursRequests: workforce.extraHoursRequests,
       timesheets: workforce.timesheets,
-    } as DemoState;
+    } as DemoState);
   }
   const tz = ctx.org.settings?.timezone || "Australia/Sydney";
   const weekMonday = sp.week || (sp.date ? weekMondayParam(`${sp.date}T12:00:00Z`, tz) : weekMondayParam(new Date().toISOString(), tz));

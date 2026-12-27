@@ -170,6 +170,9 @@ function satAvailability(start: number, end: number) {
  * needs 3 on Saturday 09:00–17:00 Sydney, Ava covers fully, Ben 09:00–13:00.
  */
 export function ensureWorkforce(state: DemoState, now: Date = new Date()): DemoState {
+  // Live workforce slices have employees and shifts, and no demo organisations.
+  // Seeding Northwind onto that slice would throw and take down Schedule.
+  if (!Array.isArray(state.organisations)) return state;
   state.employees ??= [];
   state.shiftDemands ??= [];
   state.shiftAssignments ??= [];
