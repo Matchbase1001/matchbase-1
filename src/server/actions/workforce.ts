@@ -4464,6 +4464,17 @@ async function autoRosterInputs(ctx: { org: Organisation }, weekMonday: string, 
   const unpaidMinutesFor = (span: number) =>
     breaks.workplaceIndustry?.awardId ? planIndustryBreaks(span, breaks.workplaceIndustry, breaks.unpaidMealMinutes, false).unpaidMinutes : 0;
   const employees = (state.employees ?? []).filter((e) => e.orgId === ctx.org.id && e.status === "active");
+  // First, people for the open places on shifts already in this week (made by hand, copied or published).
+  const { fillOpenShifts } = await import("@/lib/workforce/fill-open-shifts");
+  const weekEnd = addDaysToDate(weekMonday, 6);
+  const weekShifts = [...shifts.values()].filter((s) => {
+    if (s.workplaceId !== place.id) return false;
+    const day = zonedParts(s.startsAt, s.timezone || place.timeZone).date;
+    return day >= weekMonday && day <= weekEnd;
+  });
+  const orgAssignments = (state.shiftAssignments ?? []).filter((a) => a.orgId === ctx.org.id && shifts.has(a.shiftId));
+  const { fills, gaps } = fillOpenShifts({ shifts: weekShifts, employees, assignments: orgAssignments });
+  for (const f of fills) existing.push({ employeeId: f.employeeId, workplaceId: place.id, startsAt: f.startsAt, endsAt: f.endsAt });
   const result = buildAutoRoster({
     plan,
     weekMonday,
@@ -4485,7 +4496,13 @@ async function autoRosterInputs(ctx: { org: Organisation }, weekMonday: string, 
     existing,
     unpaidMinutesFor,
   });
-  return { place, plan, result, employees };
+  const planReady = Object.values(plan.days).some((d) => d.needs.length > 0);
+  // Without a staffing plan there is nothing extra to build, only the open places to fill.
+  if (!planReady) {
+    result.shifts = [];
+    result.uncovered = [];
+  }
+  return { place, plan, result, employees, fills, gaps, planReady };
 }
 
 /** Save the opening hours, staff needed and shift-length rules for one workspace. */
@@ -4513,7 +4530,7 @@ export async function saveStaffingPlan(input: { workplaceId?: string; plan: unkn
 export async function previewAutoRoster(input: { weekMonday: string; workplaceId?: string }) {
   return run(async () => {
     const ctx = await requireEmployer("roster:view");
-    const { result, place, plan } = await autoRosterInputs(ctx, input.weekMonday, input.workplaceId);
+    const { result, place, fills, gaps, planReady } = await autoRosterInputs(ctx, input.weekMonday, input.workplaceId);
     const weekEnd = addDaysToDate(input.weekMonday, 6);
     const draftCount = (wf().shiftDemands ?? []).filter((x) => {
       if (x.orgId !== ctx.org.id || x.status !== "draft" || x.workplaceId !== place.id) return false;
@@ -4523,7 +4540,9 @@ export async function previewAutoRoster(input: { weekMonday: string; workplaceId
     return {
       ...result,
       workplaceLabel: place.label,
-      planReady: Object.values(plan.days).some((d) => d.needs.length > 0),
+      planReady,
+      fills,
+      gaps,
       draftCount,
       canEdit: ctx.can("roster:edit"),
       canPublish: ctx.can("roster:publish"),
@@ -4532,14 +4551,48 @@ export async function previewAutoRoster(input: { weekMonday: string; workplaceId
 }
 
 /** Add the auto-roster to the week as draft shifts. Nobody is notified until the week is published. */
-export async function applyAutoRoster(input: { weekMonday: string; workplaceId?: string }): Promise<ActionResult<{ created: number; uncovered: number; short: number }>> {
+export async function applyAutoRoster(input: { weekMonday: string; workplaceId?: string }): Promise<ActionResult<{ created: number; filled: number; uncovered: number; short: number }>> {
   return run(async () => {
     const ctx = await requireEmployer("roster:edit");
     const { autoShiftInstants } = await import("@/lib/workforce/auto-roster");
-    const { result, place, plan, employees } = await autoRosterInputs(ctx, input.weekMonday, input.workplaceId);
-    if (!result.shifts.length) throw new UserFacingError(result.uncovered.length ? "Nobody is free for the times still needed this week." : "This week is already covered.");
+    const { result, place, plan, employees, fills, gaps } = await autoRosterInputs(ctx, input.weekMonday, input.workplaceId);
+    if (!result.shifts.length && !fills.length) {
+      if (gaps.length) throw new UserFacingError(`Nobody is free for ${gaps.length === 1 ? "the open shift" : `the ${gaps.length} open shifts`} this week (${gaps[0]!.why}).`);
+      throw new UserFacingError(result.uncovered.length ? "Nobody is free for the times still needed this week." : "There are no open shifts to fill this week. Add a shift, or set Staff needed to build the week.");
+    }
     const state = wf();
     const byId = new Map(employees.map((e) => [e.id, e]));
+    // Put people on the open places of existing shifts. Published shifts tell the person now; drafts wait for Publish week.
+    const told = new Set<string>();
+    for (const f of fills) {
+      const shift = (state.shiftDemands ?? []).find((x) => x.id === f.shiftId);
+      if (!shift) continue;
+      const employee = byId.get(f.employeeId);
+      const planned = await personBreakPlan(ctx.org, place.id, employee, f.startsAt, f.endsAt, shift.timezone || place.timeZone);
+      state.shiftAssignments!.unshift({
+        id: newId("asn"),
+        orgId: ctx.org.id,
+        shiftId: f.shiftId,
+        employeeId: f.employeeId,
+        startsAt: f.startsAt,
+        endsAt: f.endsAt,
+        status: "proposed",
+        version: 1,
+        ...planned,
+        createdAt: now(),
+        updatedAt: now(),
+      });
+      if (shift.status === "published" && employee && !told.has(employee.id)) {
+        told.add(employee.id);
+        notifyEmployee(employee, {
+          kind: "roster",
+          title: "New shift for you",
+          body: `${ctx.org.name} added you to a shift. Open your schedule to accept it.`,
+          href: employeeScheduleHref({ employment: employee.id, shiftId: shift.id, week: input.weekMonday }),
+          section: "my_job",
+        });
+      }
+    }
     for (const s of result.shifts) {
       const { startsAt, endsAt } = autoShiftInstants(s, place.timeZone);
       const employee = byId.get(s.employeeId);
@@ -4580,10 +4633,11 @@ export async function applyAutoRoster(input: { weekMonday: string; workplaceId?:
         updatedAt: now(),
       });
     }
-    workforceAudit(ctx.org.id, ctx.user.id, "roster.auto_rostered", place.id, `${input.weekMonday}: ${result.shifts.length} draft shifts`);
+    workforceAudit(ctx.org.id, ctx.user.id, "roster.auto_rostered", place.id, `${input.weekMonday}: ${fills.length} people on open shifts, ${result.shifts.length} new draft shifts`);
     commit();
     revalidatePath("/employer/roster");
-    return { created: result.shifts.length, uncovered: result.uncovered.length, short: result.people.filter((p) => p.shortMinutes > 0).length };
+    revalidatePath("/candidate/employee");
+    return { created: result.shifts.length, filled: fills.length, uncovered: result.uncovered.length + gaps.length, short: result.people.filter((p) => p.shortMinutes > 0).length };
   });
 }
 

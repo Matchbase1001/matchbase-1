@@ -37,9 +37,12 @@ export default function AutoRosterScreen() {
     queryFn: () => api.get<AutoRosterPreview>(`/employer/auto-roster?week=${week}${wp ? `&workplaceId=${encodeURIComponent(wp)}` : ""}`),
   });
   const apply = useMutation({
-    mutationFn: () => api.post<{ created: number; uncovered: number; short: number }>("/employer/auto-roster", { week, workplaceId: wp }),
+    mutationFn: () => api.post<{ created: number; filled?: number; uncovered: number; short: number }>("/employer/auto-roster", { week, workplaceId: wp }),
     onSuccess: (r) => {
-      toast.success(`Added ${r.created} draft shifts. Check them, then publish.`);
+      const filled = r.filled ?? 0;
+      toast.success(
+        [filled ? `Put ${filled} ${filled === 1 ? "person" : "people"} on your open shifts` : null, r.created ? `added ${r.created} draft shifts` : null].filter(Boolean).join(" and ") + ". Check them, then publish.",
+      );
       void qc.invalidateQueries({ queryKey: previewKey });
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -71,6 +74,13 @@ export default function AutoRosterScreen() {
   const p = preview.data;
   const short = p?.people.filter((x) => x.shortMinutes > 0) ?? [];
   const coverPct = p && p.totals.neededPersonMinutes ? Math.round((p.totals.coveredPersonMinutes / p.totals.neededPersonMinutes) * 100) : 100;
+  const fills = p?.fills ?? [];
+  const gaps = p?.gaps ?? [];
+  const when = (iso: string, tz: string) =>
+    `${new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: tz })} · ${new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz })}`;
+  const applyLabel = [fills.length ? `Put ${fills.length} ${fills.length === 1 ? "person" : "people"} on shifts` : null, p?.planReady && p.shifts.length ? `add ${p.shifts.length} shifts` : null]
+    .filter(Boolean)
+    .join(" and ");
   const byDay = new Map<string, AutoRosterPreview["shifts"]>();
   for (const s of p?.shifts ?? []) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);
 
@@ -93,8 +103,44 @@ export default function AutoRosterScreen() {
         {preview.isPending ? <SkeletonList rows={3} /> : null}
         {preview.isError ? <ErrorState error={preview.error} onRetry={() => preview.refetch()} /> : null}
 
+        {p && (fills.length || gaps.length) ? (
+          <Section title="Your open shifts">
+            {fills.map((f) => (
+              <Card key={`${f.shiftId}-${f.employeeId}`}>
+                <HStack gap={space.sm} style={{ justifyContent: "space-between", alignItems: "center" }}>
+                  <VStack gap={2} style={{ flex: 1 }}>
+                    <Text variant="headline" numberOfLines={1}>
+                      {f.name}
+                    </Text>
+                    <Text color="muted" variant="footnote">
+                      {when(f.startsAt, f.timezone)} · {f.roleTitle}
+                    </Text>
+                  </VStack>
+                  <Text variant="caption" weight="700" color={f.basis === "available" ? "positiveFg" : "warningFg"}>
+                    {f.basis === "available" ? "Available" : "Can accept or decline"}
+                  </Text>
+                </HStack>
+              </Card>
+            ))}
+            {gaps.length ? (
+              <Banner tone="warning" icon={AlertTriangle} title="Still open" body={gaps.slice(0, 8).map((g) => `${when(g.startsAt, g.timezone)} · ${g.roleTitle}: ${g.missing} more (${g.why})`).join("\n")} />
+            ) : null}
+          </Section>
+        ) : null}
+        {p && !p.planReady && p.canEdit && fills.length ? (
+          <Button label={applyLabel} icon={Sparkles} loading={apply.isPending} disabled={apply.isPending} onPress={() => apply.mutate()} />
+        ) : null}
+
         {p && !p.planReady ? (
-          <Banner icon={CalendarCog} title="Set staff needed first" body="Add your opening hours and how many people you need. Then the week can be built automatically.">
+          <Banner
+            icon={CalendarCog}
+            title={fills.length || gaps.length ? "Build whole weeks too" : "Set staff needed first"}
+            body={
+              fills.length || gaps.length
+                ? "Add your opening hours and how many people you need, and new shifts are made for you as well."
+                : "Add shifts, or your opening hours and how many people you need. Then the week can be filled automatically."
+            }
+          >
             <Button label="Staff needed" onPress={() => router.push(`${staffingPath}${wp ? `?workplaceId=${encodeURIComponent(wp)}` : ""}`)} />
           </Banner>
         ) : null}
@@ -115,8 +161,8 @@ export default function AutoRosterScreen() {
               </VStack>
             </Card>
 
-            {p.canEdit && p.shifts.length ? (
-              <Button label={`Add ${p.shifts.length} shifts as drafts`} icon={Sparkles} loading={apply.isPending} disabled={apply.isPending} onPress={() => apply.mutate()} />
+            {p.canEdit && (p.shifts.length || fills.length) ? (
+              <Button label={applyLabel} icon={Sparkles} loading={apply.isPending} disabled={apply.isPending} onPress={() => apply.mutate()} />
             ) : null}
             {p.canPublish && p.draftCount ? (
               <Button

@@ -99,6 +99,9 @@ export interface AutoRosterPreview {
   uncovered: { date: string; startMinutes: number; endMinutes: number; missing: number }[];
   people: { id: string; name: string; minWeeklyHours?: number; shortMinutes: number; existingPaidMinutes: number; addedPaidMinutes: number }[];
   totals: { neededPersonMinutes: number; coveredPersonMinutes: number; shiftCount: number };
+  /** People for the open places on shifts already in the week. */
+  fills?: { shiftId: string; employeeId: string; name: string; roleTitle: string; startsAt: string; endsAt: string; timezone: string; basis: "available" | "unconfirmed" }[];
+  gaps?: { shiftId: string; roleTitle: string; startsAt: string; endsAt: string; timezone: string; missing: number; why: string }[];
   draftCount: number;
   canEdit: boolean;
   canPublish: boolean;

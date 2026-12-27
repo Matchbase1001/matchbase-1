@@ -411,6 +411,13 @@ export default async function RosterPage({
         workplaceId={workplaceId}
         workplaceLabel={manage.workplace?.label ?? ctx.org.name}
         initialPlan={ctx.org.settings.staffingPlans?.[workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main"] ?? null}
+        openPlaces={(() => {
+          const place = workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main";
+          const live = new Set(["proposed", "accepted", "confirmed"]);
+          return (state.shiftDemands ?? [])
+            .filter((s) => s.orgId === ctx.org.id && s.status !== "cancelled" && s.workplaceId === place && shiftLocalDay(s) >= weekMonday && shiftLocalDay(s) <= weekEnd)
+            .reduce((t, s) => t + Math.max(0, (s.requiredHeadcount ?? 1) - (state.shiftAssignments ?? []).filter((a) => a.shiftId === s.id && live.has(a.status)).length), 0);
+        })()}
         draftCount={
           (state.shiftDemands ?? []).filter((s) => {
             if (s.orgId !== ctx.org.id || s.status !== "draft") return false;
