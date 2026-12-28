@@ -31,7 +31,7 @@ export interface ClientSession {
 let session: ClientSession | null = null;
 let onUnauthorized: (() => void) | null = null;
 let onSessionChange: ((next: ClientSession | null) => void) | null = null;
-let refreshing: Promise<boolean> | null = null;
+let refreshing: Promise<"ok" | "rejected" | "failed"> | null = null;
 
 export function setSession(next: ClientSession | null) {
   session = next;
@@ -56,33 +56,57 @@ export function setSessionChangeHandler(handler: ((next: ClientSession | null) =
   onSessionChange = handler;
 }
 
+/**
+ * What happened when the client tried to renew the access token.
+ * - ok: new tokens saved.
+ * - rejected: the server said the sign-in really has ended (refresh token revoked). Only this signs out.
+ * - failed: no answer, a timeout or a server error. Nothing is known about the session, so it is kept.
+ */
+type Renewal = "ok" | "rejected" | "failed";
+
 /** Exchanges the refresh token once, however many requests are waiting on it. */
-async function renew(): Promise<boolean> {
+async function renew(): Promise<Renewal> {
   const current = session;
-  if (!current?.refreshToken) return false;
-  refreshing ??= (async () => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
-        method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken: current.refreshToken }),
-      });
-      if (!res.ok) return false;
-      const body = (await res.json()) as { token: string; refreshToken?: string; expiresAt?: string };
-      session = { ...current, token: body.token, refreshToken: body.refreshToken ?? current.refreshToken, expiresAt: body.expiresAt };
-      onSessionChange?.(session);
-      return true;
-    } catch {
-      return false;
-    } finally {
-      setTimeout(() => (refreshing = null), 0);
+  if (!current?.refreshToken) return "rejected";
+  refreshing ??= (async (): Promise<Renewal> => {
+    // A slow network at wake-up is common: try twice before giving up for now.
+    for (let tryNo = 0; tryNo < 2; tryNo++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20_000);
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({ refreshToken: current.refreshToken }),
+          signal: controller.signal,
+        });
+        if (res.status === 401 || res.status === 400) return "rejected";
+        if (!res.ok) throw new Error(String(res.status));
+        const body = (await res.json()) as { token: string; refreshToken?: string; expiresAt?: string };
+        if (!body.token) throw new Error("no token");
+        // Someone else may have renewed in the meantime; keep the newest org choice.
+        session = { ...(session ?? current), token: body.token, refreshToken: body.refreshToken ?? current.refreshToken, expiresAt: body.expiresAt };
+        onSessionChange?.(session);
+        return "ok";
+      } catch {
+        if (tryNo === 0) await new Promise((r) => setTimeout(r, 1_500));
+      } finally {
+        clearTimeout(timer);
+      }
     }
-  })();
+    return "failed";
+  })().finally(() => setTimeout(() => (refreshing = null), 0));
   return refreshing;
 }
 
-function expiresSoon(s: ClientSession) {
-  return !!s.refreshToken && !!s.expiresAt && Date.parse(s.expiresAt) - Date.now() < 60_000;
+/** Renew a little before the access token runs out (it lasts about an hour). */
+function expiresSoon(s: ClientSession, withinMs = 5 * 60_000) {
+  return !!s.refreshToken && !!s.expiresAt && Date.parse(s.expiresAt) - Date.now() < withinMs;
+}
+
+/** Call when the app comes back to the foreground, so the first screen doesn't wait on an expired token. */
+export async function renewIfNeeded(): Promise<void> {
+  if (session && expiresSoon(session, 10 * 60_000)) await renew();
 }
 
 const TIMEOUT_MS = 15_000;
@@ -132,9 +156,16 @@ export async function request<T>(method: Method, path: string, body?: unknown, r
 
   if (!res.ok) {
     const error = (json as ApiErrorBody | null)?.error;
-    if (res.status === 401 && sentWithToken && sentWithToken === session?.token) {
-      if (!retried && (await renew())) return request<T>(method, path, body, true);
-      onUnauthorized?.();
+    if (res.status === 401 && sentWithToken && !path.startsWith("/auth/")) {
+      // Another request already renewed the token while this one was in flight: just retry.
+      if (!retried && session?.token && session.token !== sentWithToken) return request<T>(method, path, body, true);
+      if (!retried && sentWithToken === session?.token) {
+        const renewal = await renew();
+        if (renewal === "ok") return request<T>(method, path, body, true);
+        // Couldn't reach the server to renew: keep the sign-in and report a connection problem.
+        if (renewal === "failed") throw new ApiError(0, "unreachable", "Couldn't reach Matchbase to refresh your sign-in. Check your connection and try again.");
+      }
+      if (sentWithToken === session?.token) onUnauthorized?.();
     }
     if (!error)
       throw new ApiError(res.status, "internal", res.status === 404 ? `This server doesn't have the Matchbase mobile API (${API_BASE_URL}).` : "Something went wrong on the server. Try again.");

@@ -1,7 +1,8 @@
 import type { AppMode, DemoPersonaId, MeResponse, SessionResponse } from "@contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, errorMessage, setSession, setSessionChangeHandler, setUnauthorizedHandler, type ClientSession } from "@/api/client";
+import { AppState } from "react-native";
+import { api, ApiError, errorMessage, renewIfNeeded, setSession, setSessionChangeHandler, setUnauthorizedHandler, type ClientSession } from "@/api/client";
 import { getItem, KEYS, removeItem, setItem } from "./storage";
 
 type AuthState =
@@ -83,6 +84,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionChangeHandler(null);
     };
   }, [clearSession]);
+
+  // Coming back to the app after a while: renew the sign-in first, so screens don't race an expired token.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") void renewIfNeeded();
+    });
+    return () => sub.remove();
+  }, []);
 
   // Restore a saved session on launch.
   useEffect(() => {

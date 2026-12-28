@@ -114,13 +114,28 @@ async function login(c: ApiContext): Promise<SessionResponse> {
 const refreshSchema = z.object({ refreshToken: z.string().min(10).max(4096) });
 
 /** Live mode: exchanges a refresh token for a new access token. Demo tokens last seven days and are not refreshed. */
-async function refresh(c: ApiContext): Promise<SessionResponse> {
+/**
+ * Swap a refresh token for a new access token. Supabase replaces the refresh token as
+ * soon as this succeeds, so nothing after that point may fail the request: if it did,
+ * the app would keep the old (now used) token and be signed out on its next renewal.
+ * The profile is added when it loads, and left out when it doesn't (the app doesn't need it here).
+ * Only a token Supabase actually refuses answers 401; anything else is a 503 the app retries.
+ */
+async function refresh(c: ApiContext): Promise<Omit<SessionResponse, "me"> & { me?: MeResponse }> {
   if (!live()) throw new ApiError(400, "bad_request", "Demo sessions are not refreshed. Sign in again.");
   const { refreshToken } = await parseBody(c.req, refreshSchema);
   const { data, error } = await authClient().auth.refreshSession({ refresh_token: refreshToken });
-  if (error || !data.session) throw new ApiError(401, "unauthenticated", "Your session has ended. Sign in again.");
+  if (error || !data.session) {
+    const status = (error as { status?: number } | null)?.status;
+    // 400/401/403/404: the token was refused. 429 (rate limit), network errors and 5xx are temporary.
+    const refused = !error || (typeof status === "number" && status >= 400 && status < 500 && status !== 429);
+    if (refused) throw new ApiError(401, "unauthenticated", "Your session has ended. Sign in again.");
+    throw new ApiError(503, "internal", "Sign-in service is busy. Try again in a moment.");
+  }
   const s = data.session;
-  return { token: s.access_token, refreshToken: s.refresh_token, expiresAt: new Date((s.expires_at ?? 0) * 1000).toISOString(), me: await meFor(s.access_token) };
+  const session = { token: s.access_token, refreshToken: s.refresh_token, expiresAt: new Date((s.expires_at ?? 0) * 1000).toISOString() };
+  const me = await meFor(s.access_token).catch(() => undefined);
+  return me ? { ...session, me } : session;
 }
 
 function sessionFrom(s: { access_token: string; refresh_token: string; expires_at?: number }) {
