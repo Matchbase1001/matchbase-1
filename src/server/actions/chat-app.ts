@@ -73,7 +73,8 @@ export async function myTeamChats(): Promise<ActionResult<{ rooms: unknown[]; an
       for (const c of await repo.listTeamConversations({ orgId })) {
         if (!canAccessRoomOnSnapshot(snap, c, user.id)) continue;
         if (c.kind === "direct" && c.memberUserIds.some((u) => u !== user.id && blocked.has(u))) continue;
-        const live = c.messages.filter((m) => !m.unsentAt && (!blocked.has(m.senderUserId) || m.body.startsWith(ANNOUNCE)));
+        const annIds = new Set(c.messages.filter((m) => m.body.startsWith(ANNOUNCE)).map((m) => m.id));
+        const live = c.messages.filter((m) => !m.unsentAt && !(m.replyToId && annIds.has(m.replyToId)) && (!blocked.has(m.senderUserId) || m.body.startsWith(ANNOUNCE)));
         const last = live.at(-1);
         const readAt = c.lastReadBy?.[user.id] ?? "";
         rooms.push({
@@ -87,7 +88,15 @@ export async function myTeamChats(): Promise<ActionResult<{ rooms: unknown[]; an
         });
         if (c.kind === "workplace")
           for (const m of live.filter((x) => x.pinned && x.body.startsWith(ANNOUNCE)).slice(-3))
-            announcements.push({ conversationId: c.id, messageId: m.id, room: roomTitle(c, user.id, names), body: m.body.slice(ANNOUNCE.length), at: m.at, by: names.get(m.senderUserId) ?? "Manager" });
+            announcements.push({
+              conversationId: c.id,
+              messageId: m.id,
+              room: roomTitle(c, user.id, names),
+              body: m.body.slice(ANNOUNCE.length),
+              at: m.at,
+              by: names.get(m.senderUserId) ?? "Manager",
+              comments: c.messages.filter((x) => x.replyToId === m.id && !x.unsentAt).length,
+            });
       }
     }
     rooms.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -109,7 +118,8 @@ export async function teamChatMessages(input: { conversationId: string; before?:
     const blocked = new Set(await blockedBy(user.id));
     const otherUserId = c.kind === "direct" ? c.memberUserIds.find((u) => u !== user.id) : undefined;
     // Messages from people I blocked are hidden. Manager announcements still show: they're about work.
-    let list = c.messages.filter((m) => !m.unsentAt && (!blocked.has(m.senderUserId) || m.body.startsWith(ANNOUNCE)));
+    const annIds = new Set(c.messages.filter((m) => m.body.startsWith(ANNOUNCE)).map((m) => m.id));
+    let list = c.messages.filter((m) => !m.unsentAt && !(m.replyToId && annIds.has(m.replyToId)) && (!blocked.has(m.senderUserId) || m.body.startsWith(ANNOUNCE)));
     if (input.before) {
       const i = list.findIndex((m) => m.id === input.before);
       list = i > 0 ? list.slice(0, i) : [];
@@ -208,4 +218,66 @@ export async function blockChatUser(input: { userId: string; block: boolean }) {
     await setBlocked(user.id, input.userId, input.block);
     return { blocked: input.block };
   });
+}
+
+/** Bulletin board: every announcement in the workplaces I belong to, newest first, with comment counts. */
+export async function announcementBoard() {
+  return run(async () => {
+    const user = await me();
+    const { orgIds } = await myOrgs(user.id, user.candidateId);
+    const repo = getTeamMessagingRepo();
+    const items = [];
+    for (const orgId of orgIds) {
+      const snap = await loadTeamAuthSnapshot(orgId);
+      const names = nameMap(snap);
+      for (const c of await repo.listTeamConversations({ orgId })) {
+        if (c.kind !== "workplace" || !canAccessRoomOnSnapshot(snap, c, user.id)) continue;
+        for (const m of c.messages.filter((x) => !x.unsentAt && x.body.startsWith(ANNOUNCE))) {
+          const comments = c.messages.filter((x) => x.replyToId === m.id && !x.unsentAt);
+          items.push({
+            conversationId: c.id,
+            messageId: m.id,
+            room: roomTitle(c, user.id, names),
+            body: m.body.slice(ANNOUNCE.length),
+            at: m.at,
+            by: names.get(m.senderUserId) ?? "Manager",
+            pinned: !!m.pinned,
+            comments: comments.length,
+            lastCommentAt: comments.at(-1)?.at ?? null,
+          });
+        }
+      }
+    }
+    items.sort((a, b) => b.at.localeCompare(a.at));
+    const ctx = await requireEmployer("roster:edit").catch(() => null);
+    return { items: items.slice(0, 200), canAnnounce: !!ctx };
+  });
+}
+
+/** One announcement and its comments (oldest first). */
+export async function announcementThread(input: { conversationId: string; messageId: string }) {
+  return run(async () => {
+    const user = await me();
+    const repo = getTeamMessagingRepo();
+    let c = await repo.getTeamConversation(input.conversationId);
+    if (!c && (await joinWorkplaceRoomIfEligible(input.conversationId, user.id))) c = await repo.getTeamConversation(input.conversationId);
+    const snap = await loadTeamAuthSnapshot(c?.orgId);
+    if (!c || !canAccessRoomOnSnapshot(snap, c, user.id)) throw new UserFacingError("Announcement not found.");
+    const m = c.messages.find((x) => x.id === input.messageId && !x.unsentAt && x.body.startsWith(ANNOUNCE));
+    if (!m) throw new UserFacingError("Announcement not found.");
+    const names = nameMap(snap);
+    const blocked = new Set(await blockedBy(user.id));
+    const comments = c.messages.filter((x) => x.replyToId === m.id && !x.unsentAt && !blocked.has(x.senderUserId));
+    return {
+      conversationId: c.id,
+      room: roomTitle(c, user.id, names),
+      announcement: { id: m.id, body: m.body.slice(ANNOUNCE.length), at: m.at, by: names.get(m.senderUserId) ?? "Manager", mine: m.senderUserId === user.id },
+      comments: comments.map((x) => ({ id: x.id, senderUserId: x.senderUserId, body: x.body, at: x.at, mine: x.senderUserId === user.id, senderName: x.senderUserId === user.id ? "You" : (names.get(x.senderUserId) ?? "Team") })),
+    };
+  });
+}
+
+export async function commentOnAnnouncementApp(input: { conversationId: string; messageId: string; body: string; clientId: string }) {
+  const { commentOnAnnouncement } = await import("./team-chat");
+  return commentOnAnnouncement(input.conversationId, input.messageId, input.body, input.clientId);
 }

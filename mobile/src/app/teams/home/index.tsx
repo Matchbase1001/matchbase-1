@@ -5,6 +5,7 @@ import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CLOCK_LABEL, dayIn, timeIn, useTeamsOverview, type TeamsOverview, type TeamsShift } from "@/api/teams";
 import { WorkspaceBar } from "@/components/teams/workspace-bar";
+import { ClockLogCard } from "@/components/teams/clock-log";
 import { Avatar, Banner, Button, Card, ErrorState, Hero, HeroButton, HeroChip, HStack, ProgressRing, Screen, Skeleton, SkeletonScreen, Text, Tile, TileRow, VStack } from "@/components/ui";
 import { useAuth } from "@/auth/auth-provider";
 import { EmployerAreaSwitch, useTeamsWorkspace } from "@/lib/area";
@@ -71,6 +72,8 @@ export default function TeamsHome() {
                 ))}
               </Card>
             ) : null}
+
+            <ClockLogCard entries={d.clockLog ?? []} tz={d.workspace.timezone} />
 
             <TileRow>
               <Tile
@@ -199,6 +202,7 @@ function TodayHero({ d }: { d: TeamsOverview }) {
         <HeroButton label="Roster" solid icon={<CalendarDays size={15} color="#04332B" />} onPress={() => router.navigate("/teams/schedule")} />
         <HeroButton label={approvals ? `Approve ${approvals}` : "Approvals"} icon={<CheckCheck size={15} color="#FFFFFF" />} onPress={() => router.navigate("/teams/approvals")} />
         <HeroButton label="Announce" icon={<MessageCircle size={15} color="#FFFFFF" />} onPress={() => router.push("/chat/announce")} />
+        <HeroButton label="Board" onPress={() => router.push("/chat/board")} />
       </HStack>
     </Hero>
   );

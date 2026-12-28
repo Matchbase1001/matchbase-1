@@ -7,7 +7,7 @@ import { EmploymentClock, usePunch } from "@/app/candidate/clock";
 import { useClockStatus, type ClockEmployment } from "@/api/clock";
 import { hoursLabel, useMyShifts, type MyShift } from "@/api/roster";
 import { useMyWork } from "@/api/teams";
-import { useChats } from "@/api/chat";
+import { announcementHref, useChats } from "@/api/chat";
 import { useAuth } from "@/auth/auth-provider";
 import { openWeb } from "@/lib/web";
 import {
@@ -162,7 +162,7 @@ export default function Today() {
         ) : null}
 
         {announcement ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`${t("Announcement")} ${t("from")} ${announcement.by}: ${announcement.body}`} onPress={() => router.push(`/chat/${announcement.conversationId}`)}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${t("Announcement")} ${t("from")} ${announcement.by}: ${announcement.body}`} onPress={() => router.push(announcementHref(announcement))}>
             {({ pressed }) => (
               <Card style={pressed ? { opacity: 0.85 } : undefined}>
                 <HStack gap={space.md} style={{ alignItems: "flex-start" }}>
@@ -252,6 +252,9 @@ function ShiftHero({ employment: e, shift, now }: { employment: ClockEmployment;
     dot = "#FBBF24";
   } else if (inShift) {
     chip = shift ? t("On shift · ends in {span}", { span: span(new Date(shift.endsAt).getTime() - now) }) : since ? t("Clocked in since {time}", { time: since }) : t("Clocked in");
+    dot = colors.mint;
+  } else if (e.lastPunchKind === "clock_out" && e.lastPunchAt && now - new Date(e.lastPunchAt).getTime() < 3 * 3_600_000) {
+    chip = t("Clocked out at {time} · timesheet sent", { time: since ?? "" });
     dot = colors.mint;
   } else if (shift) {
     const startMs = new Date(shift.startsAt).getTime();

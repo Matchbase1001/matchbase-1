@@ -19,6 +19,7 @@ import { photoSrcByEmployee } from "@/server/queries/employee-photos";
 import { listNotificationsForUser, loadOrgWorkforce, type OrgWorkforceBundle } from "@/server/queries/workplace";
 import { loadManageWorkspace } from "@/server/queries/manage-workspace";
 import { teamsOverview } from "@/server/actions/teams-app";
+import { ClockLog, type ClockLogEntry } from "@/components/workforce/clock-log";
 import { filterEmployeesForWorkspace } from "@/lib/workforce/manage-workspace";
 import { WorkspaceCreateWizard } from "@/components/workforce/workspace-create-wizard";
 
@@ -99,7 +100,8 @@ export default async function TeamsHomePage() {
   // Who's 10+ minutes into today's shift without clocking in (also sends the late alerts, at most every 5 minutes).
   const overview = manage.workplace ? await teamsOverview({ workplaceId: manage.workplace.id }) : null;
   const late = overview?.ok ? ((overview.data as { late?: { employeeId: string; name: string; mobile: string | null; startsAt: string; minutesLate: number }[] }).late ?? []) : [];
-  const latePhotos = await photoSrcByEmployee(workforce.employees.filter((employee) => late.some((row) => row.employeeId === employee.id)));
+  const clockLog = overview?.ok ? ((overview.data as { clockLog?: ClockLogEntry[] }).clockLog ?? []) : [];
+  const latePhotos = await photoSrcByEmployee(workforce.employees.filter((employee) => late.some((row) => row.employeeId === employee.id) || clockLog.some((row) => row.employeeId === employee.id)));
 
   type OverviewPerson = { name: string; clock?: string; paidMinutes?: number };
   const overviewData = overview?.ok ? (overview.data as { todayShifts?: { open?: number; people: OverviewPerson[] }[]; approvals?: { shifts: number; leave: number; timesheets: number } }) : null;
@@ -178,6 +180,8 @@ export default async function TeamsHomePage() {
           </ul>
         </section>
       ) : null}
+
+      {manage.workplace && (canRoster || ctx.can("timesheets:approve")) ? <ClockLog entries={clockLog} timeZone={tz} photos={latePhotos} /> : null}
 
       <MetricTileGrid>
         {canPeople ? (

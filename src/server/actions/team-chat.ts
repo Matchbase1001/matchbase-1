@@ -416,6 +416,48 @@ async function postTeamMessage(
   });
 }
 
+/**
+ * Comment on (ask about) an announcement. The comment lives in the workplace room as a reply
+ * to the announcement, and is shown on the announcement board, not in the main chat. Only the
+ * person who announced it and others in that discussion are notified, not the whole team.
+ */
+export async function commentOnAnnouncement(conversationId: string, announcementId: string, body: string, clientId: string): Promise<ActionResult> {
+  return run(async (): Promise<undefined> => {
+    const user = await me();
+    const { c, snap } = await mine(conversationId, user.id);
+    const text = body.trim();
+    if (!text) throw new UserFacingError("Write a comment first.");
+    if (text.length > MAX_MESSAGE_CHARS) throw new UserFacingError("Comments can be up to 2,000 characters.");
+    const ann = c.messages.find((m) => m.id === announcementId && !m.unsentAt);
+    if (!ann || !ann.body.startsWith("📣 ")) throw new UserFacingError("That announcement is no longer there.");
+    const at = now();
+    const message: ChatMessage = { id: newId("msg"), senderUserId: user.id, body: text, at, clientId: clientId || undefined, replyToId: announcementId };
+    const repo = getTeamMessagingRepo();
+    const result = await repo.appendTeamMessage(c.id, message);
+    if (!result.created) return;
+    const people = new Set([ann.senderUserId, ...c.messages.filter((m) => m.replyToId === announcementId).map((m) => m.senderUserId)]);
+    people.delete(user.id);
+    for (const other of people) {
+      if (!canAccessRoomOnSnapshot(snap, c, other)) continue;
+      const isManagerSide = snap.members.some((m) => m.orgId === c.orgId && m.userId === other);
+      await emitNotification({
+        orgId: c.orgId,
+        userId: other,
+        kind: "message",
+        section: isManagerSide ? undefined : "my_job",
+        title: "New comment on an announcement",
+        body: text.slice(0, 120),
+        href: teamMessageHref(isManagerSide, c.id),
+        idempotencyKey: `team-ann-comment:${message.id}:u:${other}`,
+        channels: ["in_app"],
+      });
+    }
+    await recordAuditEvent({ orgId: c.orgId, actorId: user.id, action: "team_message.announcement_comment", targetType: "team_conversation", targetId: c.id, detail: announcementId });
+    revalidatePath("/candidate/messages");
+    revalidatePath("/employer/messages");
+  });
+}
+
 export async function sendTeamComposer(formData: FormData): Promise<ActionResult> {
   const files = formData.getAll("file").filter((file): file is File => file instanceof File && file.size > 0);
   const reply = String(formData.get("replyToId") ?? "");

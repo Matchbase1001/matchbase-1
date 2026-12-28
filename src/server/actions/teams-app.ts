@@ -10,7 +10,7 @@ import type { Employee, ShiftAssignment, ShiftDemand, ShiftSwapRequest } from "@
 import { deriveAttendanceState } from "@/lib/workforce/attendance";
 import { breakTotals } from "@/lib/workforce/break-totals";
 import { computeCoverage } from "@/lib/workforce/coverage";
-import { addDaysToDate, zonedParts } from "@/lib/workforce/intervals";
+import { addDaysToDate, zonedParts, zonedTimeToUtc } from "@/lib/workforce/intervals";
 import { weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 import { mondayOf, weeksOfHours } from "@/lib/workforce/my-hours";
 import { reliabilityFor } from "@/lib/workforce/reliability";
@@ -138,7 +138,7 @@ export async function teamsOverview(input: { workplaceId?: string }) {
 
     // Clock state today, for people rostered today.
     const ids = new Set(todays.flatMap((s) => (byShift.get(s.id) ?? []).filter((a) => LIVE.has(a.status)).map((a) => a.employeeId)));
-    const events = ids.size ? await getWorkforceRepo().listAttendanceEvents(ctx.org.id) : [];
+    const events = await getWorkforceRepo().listAttendanceEvents(ctx.org.id);
     const since = Date.now() - 20 * 3_600_000;
     const clock = new Map<string, string>();
     for (const id of ids) clock.set(id, deriveAttendanceState(events.filter((e) => e.employeeId === id && new Date(e.deviceAt).getTime() >= since)));
@@ -155,10 +155,33 @@ export async function teamsOverview(input: { workplaceId?: string }) {
         .filter((a) => (a.status === "accepted" || a.status === "confirmed") && nowMs >= new Date(a.startsAt).getTime() + 10 * 60_000 && nowMs < new Date(a.endsAt).getTime() && (clock.get(a.employeeId) ?? "not_started") === "not_started")
         .map((a) => ({ employeeId: a.employeeId, name: employees.get(a.employeeId)?.fullName ?? "Team member", mobile: employees.get(a.employeeId)?.mobile ?? null, startsAt: a.startsAt, endsAt: a.endsAt, minutesLate: Math.floor((nowMs - new Date(a.startsAt).getTime()) / 60_000) })),
     );
+    // Every clock in, break and clock out today at this workplace, by person (rostered or not).
+    const dayStart = zonedTimeToUtc(today, 0, tz).getTime();
+    const todaysPunches = events
+      .filter((e) => new Date(e.deviceAt).getTime() >= dayStart && (e.workplaceId === chosen.id || (!e.workplaceId && !!employees.get(e.employeeId) && atPlace(employees.get(e.employeeId)!, chosen.id))))
+      .sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+    const byPerson = new Map<string, typeof todaysPunches>();
+    for (const e of todaysPunches) byPerson.set(e.employeeId, [...(byPerson.get(e.employeeId) ?? []), e]);
+    const how = (e: (typeof todaysPunches)[number]) => {
+      const geo = (e.metadata as { geo?: { status?: string; locationStatus?: string } } | undefined)?.geo;
+      if (geo?.status === "kiosk") return { method: "qr" as const, flagged: geo.locationStatus === "outside" };
+      if (geo?.status === "manager_entry") return { method: "manager" as const, flagged: false };
+      if (geo?.status === "inside" || geo?.status === "uncertain") return { method: "gps" as const, flagged: geo.status === "uncertain" };
+      return { method: "app" as const, flagged: false };
+    };
+    const clockLog = [...byPerson.entries()]
+      .map(([employeeId, list]) => ({
+        employeeId,
+        name: employees.get(employeeId)?.fullName ?? "Team member",
+        state: deriveAttendanceState(events.filter((e) => e.employeeId === employeeId && new Date(e.deviceAt).getTime() >= since)),
+        punches: list.map((e) => ({ kind: e.kind, at: e.deviceAt, ...how(e) })),
+      }))
+      .sort((a, b) => (b.punches.at(-1)?.at ?? "").localeCompare(a.punches.at(-1)?.at ?? ""));
     return {
       workspaces: list,
       workspace: chosen,
       today,
+      clockLog,
       todayShifts: todays.map((s) => {
         const line = shiftLine(s, byShift, employees);
         return { ...line, people: line.people.map((p) => ({ ...p, clock: clock.get(p.employeeId) ?? "not_started" })) };

@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { blockChatUser, myTeamChats, postAnnouncement, reportChatMessage, sendChatMessage, startDirectChat, teamChatMessages } from "@/server/actions/chat-app";
+import { announcementBoard, announcementThread, blockChatUser, commentOnAnnouncementApp, myTeamChats, postAnnouncement, reportChatMessage, sendChatMessage, startDirectChat, teamChatMessages } from "@/server/actions/chat-app";
 import { getSessionUser } from "@/server/auth/session";
 import { createChecklist, removeChecklist, tickChecklistItem, todaysChecklists } from "@/server/actions/checklists";
 import { isPushToken, removePushToken, savePushToken } from "@/server/services/push";
@@ -17,6 +17,13 @@ export const chatRoutes = [
   route("POST", "/teams/chat/:id", async (c) => {
     const body = await parseBody(c.req, z.object({ body: z.string().trim().min(1).max(4000), clientId: z.string().min(4).max(80) }));
     unwrap(await sendChatMessage({ conversationId: c.params.id!, ...body }));
+    return { ok: true };
+  }),
+  route("GET", "/teams/announcements", async () => unwrap(await announcementBoard())),
+  route("GET", "/teams/announcements/:conversationId/:messageId", async (c) => unwrap(await announcementThread({ conversationId: c.params.conversationId!, messageId: c.params.messageId! }))),
+  route("POST", "/teams/announcements/:conversationId/:messageId/comments", async (c) => {
+    const body = await parseBody(c.req, z.object({ body: z.string().trim().min(1).max(2000), clientId: z.string().min(4).max(80) }));
+    unwrap(await commentOnAnnouncementApp({ conversationId: c.params.conversationId!, messageId: c.params.messageId!, ...body }));
     return { ok: true };
   }),
   route("POST", "/teams/chat/:id/report", async (c) => {
