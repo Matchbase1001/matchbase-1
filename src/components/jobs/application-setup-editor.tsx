@@ -120,7 +120,7 @@ export function ApplicationSetupEditor({
             </div>
             {type === "yes_no" ? (
               <label className="flex items-center gap-2 text-sm">
-                <Switch checked={askDescriptionIfYes} disabled={disabled} onCheckedChange={setAskDescriptionIfYes} /> If they answer yes, ask for a description
+                <Switch checked={askDescriptionIfYes} disabled={disabled} onCheckedChange={setAskDescriptionIfYes} /> Require a description
               </label>
             ) : null}
             {type === "single_choice" || type === "multi_choice" ? (
@@ -177,7 +177,7 @@ export function ApplicationSetupEditor({
                       {q.type === "yes_no" ? (
                         <label className="flex items-center gap-2 text-sm">
                           <Switch checked={!!followUp} disabled={disabled} onCheckedChange={(next) => onChange(setYesDescription(questions, q.id, next))} />
-                          If they answer yes, ask for a description
+                          Require a description
                         </label>
                       ) : null}
                     </div>

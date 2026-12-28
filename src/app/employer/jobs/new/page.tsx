@@ -6,8 +6,6 @@ import { NoAccess, PageHeader } from "@/components/ui/misc";
 import { canPublishPublicly } from "@/lib/abn/legitimacy";
 import { emptyJobDetails, jobPayBasis, jobToDetails } from "@/lib/jobs/details";
 import { UNTITLED_DRAFT } from "@/lib/jobs/schema";
-import { presetKeysForOrg } from "@/lib/jobs/presets";
-import { dataMode } from "@/server/db";
 import { requireEmployer } from "@/server/auth/session";
 import { listOrgJobs } from "@/server/queries/hiring-data";
 
@@ -91,7 +89,6 @@ export default async function NewJobPage({ searchParams }: PageProps<"/employer/
         publishBlocked={!canPublishPublicly(ctx.org)}
         copiedFrom={source?.title}
         orgName={ctx.org.name}
-        presetKeys={source ? [] : presetKeysForOrg(ctx.org.id, dataMode() === "demo")}
       />
     </>
   );
