@@ -39,6 +39,7 @@ import {
   updateAvailability,
   updateProfileField,
   updateProfileLanguages, updateProfileSkills,
+  uploadProfileResume,
   withdrawApplication,
 } from "@/server/actions/candidate";
 import { respondToInterview } from "@/server/actions/interviews";
@@ -248,7 +249,22 @@ async function jobDetail(c: ApiContext): Promise<CandidateJobDetail> {
     closedReason: open.open ? null : open.reason,
     questions: [...job.questions].sort((a, b) => a.order - b.order),
     prefill: prefillAnswers(job, job.questions, candidate),
+    savedResume: candidate.resume ? { fileName: candidate.resume.fileName, uploadedAt: candidate.resume.uploadedAt } : null,
   };
+}
+
+/** Save a résumé (PDF or DOCX, up to 5 MB) on the profile, from the app. It's attached to applications that ask for one. */
+async function uploadResume(c: ApiContext): Promise<{ ok: true; savedResume: { fileName: string; uploadedAt: string } | null }> {
+  let form: FormData;
+  try {
+    form = await c.req.formData();
+  } catch {
+    throw new ApiError(400, "bad_request", "Choose a PDF or Word résumé to upload.");
+  }
+  const res = await uploadProfileResume(form);
+  if (!res.ok) throw new ApiError(400, "validation_failed", res.error, { resume: res.error });
+  const { candidate } = await snapshotFor();
+  return { ok: true, savedResume: candidate.resume ? { fileName: candidate.resume.fileName, uploadedAt: candidate.resume.uploadedAt } : null };
 }
 
 const answerValue = z.union([z.string().max(4000), z.number(), z.boolean(), z.array(z.string().max(200)).max(50), z.null(), z.record(z.string(), z.unknown())]);
@@ -436,6 +452,7 @@ async function putAvailability(c: ApiContext): Promise<UpdateAvailabilityRespons
 
 function toProfile(c: Candidate, isDemo: boolean): CandidateProfile {
   return {
+    resume: c.resume ? { fileName: c.resume.fileName, uploadedAt: c.resume.uploadedAt } : null,
     fullName: c.fullName,
     preferredName: c.preferredName,
     email: c.email,
@@ -557,6 +574,7 @@ export const candidateRoutes = [
   route("GET", "/candidate/jobs", listJobs),
   route("GET", "/candidate/jobs/:id", jobDetail),
   route("POST", "/candidate/jobs/:id/apply", apply),
+  route("POST", "/candidate/profile/resume", uploadResume),
   route("GET", "/candidate/applications", listApplications),
   route("POST", "/candidate/applications/:id/withdraw", withdraw),
   route("GET", "/candidate/inbox", inbox),

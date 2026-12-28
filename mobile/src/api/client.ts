@@ -174,6 +174,32 @@ export async function request<T>(method: Method, path: string, body?: unknown, r
   return json as T;
 }
 
+/** Upload a file (multipart). Renews the sign-in first, like any other request. */
+export async function uploadFile<T>(path: string, field: string, file: { uri: string; name: string; type: string }, retried = false): Promise<T> {
+  if (session && expiresSoon(session)) await renew();
+  const form = new FormData();
+  // React Native sends a { uri, name, type } entry as the file's bytes.
+  form.append(field, file as unknown as Blob);
+  const sentWithToken = session?.token ?? null;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}/api/v1${path}`, {
+      method: "POST",
+      headers: { Accept: "application/json", ...(sentWithToken ? { Authorization: `Bearer ${sentWithToken}` } : {}), ...(session?.orgId ? { "X-Matchbase-Org": session.orgId } : {}) },
+      body: form,
+    });
+  } catch {
+    throw new ApiError(0, "unreachable", "The upload didn't go through. Check your connection and try again.");
+  }
+  const json = (await res.json().catch(() => null)) as (T & ApiErrorBody) | null;
+  if (!res.ok) {
+    if (res.status === 401 && !retried && (await renew()) === "ok") return uploadFile<T>(path, field, file, true);
+    const error = json?.error;
+    throw new ApiError(res.status, error?.code ?? "internal", error?.message ?? "The upload didn't work. Try again.", error?.fields);
+  }
+  return json as T;
+}
+
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body: unknown = {}) => request<T>("POST", path, body),

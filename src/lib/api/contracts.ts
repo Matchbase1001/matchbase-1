@@ -250,6 +250,8 @@ export interface CandidateJobDetail {
   questions: ApplicationQuestion[];
   /** Answers already stated in the saved profile. */
   prefill: Record<string, AnswerValue>;
+  /** The résumé saved on the profile. It's attached when a job asks for one. */
+  savedResume?: { fileName: string; uploadedAt: string } | null;
 }
 
 export interface ApplyRequest {
@@ -361,6 +363,8 @@ export interface UpdateAvailabilityResponse {
 }
 
 export interface CandidateProfile {
+  /** The résumé saved on the profile, attached to applications that ask for one. */
+  resume?: { fileName: string; uploadedAt: string } | null;
   fullName: string;
   preferredName: string;
   email: string;
