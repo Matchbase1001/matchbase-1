@@ -65,7 +65,7 @@ export function ScheduleInterviewDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="secondary">
+        <Button variant="secondary">
           <CalendarPlus /> Schedule interview
         </Button>
       </DialogTrigger>

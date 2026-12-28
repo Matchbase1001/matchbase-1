@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarDays, FileText, MapPin, ShieldCheck } from "lucide-react";
+import { CalendarDays, FileText, MapPin } from "lucide-react";
 import { ApplicantContactInfo } from "@/components/applications/applicant-contact";
-import { CancelClarificationButton, ClarificationRequester, NoteComposer, OverrideDialog, StageControl } from "@/components/applications/review-actions";
+import { MessageApplicantButton } from "@/components/applications/message-applicant-button";
+import { CancelClarificationButton, ClarificationRequester, NoteComposer, StageControl } from "@/components/applications/review-actions";
 import { DocumentOpenLink, ResumeButton } from "@/components/applications/resume-button";
 import { ResumePreview } from "@/components/applications/resume-preview";
 import { ScheduleInterviewDialog } from "@/components/interviews/interview-actions";
 import { AvailabilityView } from "@/components/matching/availability-view";
 import { MatchExplanation } from "@/components/matching/match-explanation";
-import { EssentialBadge, EvidenceBadge, FreshnessBadge, ScoreMeter, StageBadge } from "@/components/matching/status";
-import { IssueOfferForm, OfferEmployerActions } from "@/components/workforce/actions";
+import { EssentialBadge, FreshnessBadge, ScoreMeter, StageBadge } from "@/components/matching/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,10 +39,9 @@ import { freshness } from "@/lib/domain/freshness";
 import { ESSENTIAL_LABELS, SOURCE_CHANNEL_LABELS, STAGE_LABELS } from "@/lib/domain/labels";
 import type { AvailabilitySlot, WeeklyAvailability } from "@/lib/domain/types";
 import { missingKey } from "@/lib/matching/evaluate";
-import { formatMoney } from "@/lib/matching/units";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/utils";
 import { requireEmployer } from "@/server/auth/session";
-import { dataMode, getWorkforceRepo } from "@/server/db";
+import { dataMode } from "@/server/db";
 import { loadApplicationReview } from "@/server/queries/hiring-data";
 import { userName as demoUserName } from "@/server/queries/employer";
 import { db } from "@/server/demo/store";
@@ -71,11 +70,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
   const interviews = review.interviews;
   const av = app.facts.availability?.value.kind === "availability" ? (app.facts.availability.value.value as WeeklyAvailability) : undefined;
   const avFresh = app.facts.availability ? freshness(app.facts.availability.updatedAt, "availability") : null;
-  const salary = app.facts.salary_expectation?.value.kind === "money" ? app.facts.salary_expectation.value.value : undefined;
-  const salaryFresh = app.facts.salary_expectation ? freshness(app.facts.salary_expectation.updatedAt, "salary") : null;
   const slots: AvailabilitySlot[] = job.requirements.flatMap((r) => (r.spec.type === "time_range" ? [r.spec.slot] : r.spec.type === "weekly_availability" ? r.spec.slots : []));
-  const quals = app.facts.qualifications?.value.kind === "qualifications" ? app.facts.qualifications.value.value : [];
-  const skills = app.facts.skills?.value.kind === "choices" ? app.facts.skills.value.value : [];
   const sensitive = ctx.org.settings.pipelineStages.filter((s) => s.sensitive).map((s) => s.id);
   const questionLabels = new Map(job.questions.map((q) => [q.id, q.label]));
   const resume = resumeFor(app, cand);
@@ -83,8 +78,6 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
     dataMode() === "demo" ? db() : await (await import("@/server/payroll/live-workspace")).payrollWorkspace(ctx.org, ctx.user);
   const existingInv = existingInvitationFor(invitationState, ctx.org.id, cand.id, manage.workplace?.id);
   const existingProp = existingInv ? { id: existingInv.id, status: effectiveInvitationStatus(existingInv), roleTitle: existingInv.roleTitle } : null;
-  const canIssueOffers = ctx.can("offers:issue");
-  const offers = canIssueOffers ? (await getWorkforceRepo().listOffers(ctx.org.id, { applicationId: app.id })).sort((a, b) => b.revision - a.revision) : [];
 
   return (
     <>
@@ -107,6 +100,10 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
         }
         actions={
           <>
+            <MessageApplicantButton applicationId={app.id} />
+            {ctx.can("interviews:manage") && app.stage !== "closed" && app.stage !== "hired" ? (
+              <ScheduleInterviewDialog applicationId={app.id} candidateName={cand.fullName} timezone={ctx.org.settings.timezone} defaultInterviewer={ctx.user.id} members={review.members} />
+            ) : null}
             <Button
               asChild
               variant="secondary"
@@ -243,86 +240,24 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
         </div>
 
         <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Profile facts</CardTitle>
-              <CardDescription>With source and freshness. Nothing is marked verified unless a verification actually happened.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4 text-sm">
-              {app.facts.work_rights ? (
-                <div className="flex items-center justify-between gap-2">
-                  <span>Work rights: {app.facts.work_rights.value.kind === "boolean" && app.facts.work_rights.value.value ? "Yes" : "No"}</span>
-                  <EvidenceBadge source={app.facts.work_rights.source} />
-                </div>
-              ) : null}
-              {app.facts.years_experience?.value.kind === "number" ? (
-                <div className="flex items-center justify-between gap-2">
-                  <span>{app.facts.years_experience.value.value} years’ relevant experience</span>
-                  <EvidenceBadge source={app.facts.years_experience.source} />
-                </div>
-              ) : null}
-              {salary ? (
-                <div className="flex items-center justify-between gap-2">
-                  <span>Expects {formatMoney(salary)}</span>
-                  {salaryFresh ? <FreshnessBadge status={salaryFresh.status} label={salaryFresh.status === "fresh" ? "Current" : salaryFresh.label} /> : null}
-                </div>
-              ) : null}
-              {quals.length ? (
-                <div>
-                  <p className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">Qualifications</p>
-                  <ul className="space-y-1.5">
-                    {quals.map((q, i) => {
-                      const document = q.document ?? cand.qualifications.find((item) => item.name.toLowerCase() === q.name.toLowerCase())?.document;
-                      const docId = document?.storageKey.match(/\/(qual_[\w]+)\./)?.[1];
-                      return (
-                        <li key={i} className="flex items-center justify-between gap-2">
-                          <span>
-                            {q.name}
-                            {q.achievedAt ? <span className="text-xs text-muted-foreground"> · achieved {formatDate(q.achievedAt)}</span> : null}
-                            {q.expiresAt ? <span className="text-xs text-muted-foreground"> · expires {formatDate(q.expiresAt)}</span> : null}
-                            {docId ? (
-                              <>
-                                {" "}
-                                <Link href={`/employer/candidates/${app.id}/qualifications/${docId}`} className="text-xs text-primary hover:underline">
-                                  {document?.fileName ?? "Documentation"}
-                                </Link>
-                              </>
-                            ) : null}
-                          </span>
-                          <EvidenceBadge source={q.source} />
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ) : null}
-              {skills.length ? (
-                <div>
-                  <p className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">Skills</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {skills.map((s) => (
-                      <Badge key={s}>{s}</Badge>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {cand.experience.length && !cand.applicantOnly ? (
-                <div>
-                  <p className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">Experience</p>
-                  <ul className="space-y-2">
-                    {cand.experience.map((e) => (
-                      <li key={e.id}>
-                        <p className="font-medium">{e.title}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {e.employer} · {formatDate(e.startDate, { month: "short", year: "numeric" })} – {e.endDate ? formatDate(e.endDate, { month: "short", year: "numeric" }) : "present"}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </CardContent>
-          </Card>
+          {interviews.length ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Interviews</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {interviews.map((i) => (
+                  <p key={i.id} className="flex flex-wrap items-center gap-2 text-[13px]">
+                    <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
+                    <Link href="/employer/interviews" className="hover:text-primary hover:underline">
+                      Interview {formatDateTime(i.scheduledAt, i.timezone)}
+                    </Link>
+                    <Badge>{i.status.replace("_", " ")}</Badge>
+                  </p>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
 
           {Object.keys(app.answers).length || app.documents.length ? (
             <Card>
@@ -357,84 +292,6 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
               </CardContent>
             </Card>
           ) : null}
-
-          {canIssueOffers ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>Offer and onboarding</CardTitle>
-                <CardDescription>Issue an offer for this application, then continue to the synthetic contract and onboarding handover after acceptance.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <IssueOfferForm applications={[{ id: app.id, label: job.title }]} />
-                {offers.length ? (
-                  <ol className="space-y-3 border-t border-border pt-4">
-                    {offers.map((offer) => (
-                      <li key={offer.id} className="space-y-2 rounded-lg border border-border p-3">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-medium">
-                              Revision {offer.revision} · {offer.roleTitle}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              Starts {formatDate(offer.startDate)}
-                              {offer.payRateCents ? ` · ${formatMoney({ amount: offer.payRateCents / 100, currency: "AUD", period: "hour" })}` : ""}
-                              {" · "}expires {formatDate(offer.expiresAt)}
-                            </p>
-                          </div>
-                          <Badge tone={offer.status === "accepted" ? "positive" : offer.status === "issued" ? "warning" : "neutral"}>{offer.status}</Badge>
-                        </div>
-                        <OfferEmployerActions
-                          offerId={offer.id}
-                          status={offer.status}
-                          canIssueContract={ctx.can("contracts:issue")}
-                          canStartOnboarding={ctx.can("employees:edit") || ctx.can("onboarding:review") || ctx.can("offers:issue")}
-                        />
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p className="text-sm text-muted-foreground">No offers have been issued for this application.</p>
-                )}
-              </CardContent>
-            </Card>
-          ) : null}
-
-          <Card>
-            <CardHeader className="flex-row items-start justify-between gap-2">
-              <div>
-                <CardTitle>Decision support</CardTitle>
-                <CardDescription>The system recommends; your team decides.</CardDescription>
-              </div>
-              {ctx.can("applications:override") ? <OverrideDialog applicationId={app.id} existing={app.override} /> : null}
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {app.override ? (
-                <div className="rounded-lg bg-primary-soft/60 p-3">
-                  <p className="flex items-center gap-1.5 font-medium">
-                    <ShieldCheck className="size-4 text-primary" aria-hidden /> Override: {app.override.decision.replace("_", " ")}
-                  </p>
-                  <p className="mt-1 text-[13px]">{app.override.reason}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {userName(app.override.by)} · {relativeTime(app.override.at)}
-                  </p>
-                </div>
-              ) : (
-                <p className="text-[13px] text-muted-foreground">No override recorded.</p>
-              )}
-              {interviews.map((i) => (
-                <p key={i.id} className="flex flex-wrap items-center gap-2 text-[13px]">
-                  <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
-                  <Link href="/employer/interviews" className="hover:text-primary hover:underline">
-                    Interview {formatDateTime(i.scheduledAt, i.timezone)}
-                  </Link>
-                  <Badge>{i.status.replace("_", " ")}</Badge>
-                </p>
-              ))}
-              {ctx.can("interviews:manage") && app.stage !== "closed" && app.stage !== "hired" ? (
-                <ScheduleInterviewDialog applicationId={app.id} candidateName={cand.fullName} timezone={ctx.org.settings.timezone} defaultInterviewer={ctx.user.id} members={review.members} />
-              ) : null}
-            </CardContent>
-          </Card>
 
           <Card>
             <CardHeader>

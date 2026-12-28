@@ -81,6 +81,61 @@ export async function openEmployerChat(formData: FormData): Promise<void> {
   redirect(`/employer/candidates/${app.id}/chat`);
 }
 
+/** Creates the hiring thread if needed, then returns it so the messaging dock can open with a draft. */
+export async function prepareApplicantChat(applicationId: string): Promise<ActionResult<{ conversationId: string; draft: string }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("applications:view");
+    let candidateId = "";
+    let candidateName = "";
+
+    if (dataMode() === "demo") {
+      const state = db();
+      const app = state.applications.find((a) => a.id === applicationId && a.orgId === ctx.org.id);
+      if (!app) throw new UserFacingError("That application could not be found.");
+      assertJobAccess(
+        ctx,
+        state.jobs.find((j) => j.id === app.jobId),
+      );
+      const candidate = state.candidates.find((c) => c.id === app.candidateId);
+      if (!candidate) throw new UserFacingError("That applicant could not be found.");
+      candidateId = candidate.id;
+      candidateName = candidate.preferredName || candidate.fullName.split(" ")[0] || candidate.fullName;
+    } else {
+      const { userClient } = await import("@/server/supabase/clients");
+      const sb = await userClient();
+      const { data: app } = await sb
+        .from("applications")
+        .select("id, job_id, org_id, candidate_id")
+        .eq("id", applicationId)
+        .eq("org_id", ctx.org.id)
+        .maybeSingle();
+      if (!app) throw new UserFacingError("That application could not be found.");
+      const { data: job } = await sb.from("jobs").select("id, org_id, location").eq("id", app.job_id).maybeSingle();
+      assertJobAccess(
+        ctx,
+        job
+          ? {
+              id: String(job.id),
+              orgId: String(job.org_id),
+              location: job.location as import("@/lib/domain/types").Job["location"],
+            }
+          : undefined,
+      );
+      candidateId = String(app.candidate_id);
+      const chatCtx = await loadHiringChatContext(ctx.org.id, candidateId);
+      if (!chatCtx) throw new UserFacingError("That applicant could not be found.");
+      candidateName = chatCtx.candidate.preferredName || chatCtx.candidate.fullName.split(" ")[0] || chatCtx.candidate.fullName;
+    }
+
+    const conversation = await ensureConversation(ctx.org.id, candidateId);
+    demoSideEffect(() => commit());
+    revalidatePath("/candidate/messages");
+    revalidatePath("/employer/messages");
+    revalidatePath("/employer", "layout");
+    return { conversationId: conversation.id, draft: `Hi ${candidateName},` };
+  });
+}
+
 type ChatAccess = {
   conv: Conversation;
   sessionUserId: string;

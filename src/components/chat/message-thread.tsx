@@ -91,6 +91,7 @@ export function MessageThread({
   onReact,
   onForward,
   draftUserId,
+  seedDraft,
   memberCount,
 }: {
   conversationId: string;
@@ -112,6 +113,8 @@ export function MessageThread({
    * Text-only drafts survive ordinary navigation within the tab; files are never stored.
    */
   draftUserId?: string;
+  /** Prefills an empty composer, for example when opening chat from an application. */
+  seedDraft?: string;
   /** People in this room, including the viewer. Used for the unread count on a message that is still sending. */
   memberCount?: number;
 }) {
@@ -202,6 +205,15 @@ export function MessageThread({
       return patchDraft(d, conversationId, { text: stored, cursor: stored.length });
     });
   }, [draftUserId, conversationId]);
+
+  useEffect(() => {
+    if (!seedDraft || !conversationId) return;
+    setDrafts((d) => {
+      const current = draftForConversation(d, conversationId);
+      if (current.text) return d;
+      return patchDraft(d, conversationId, { text: seedDraft, cursor: seedDraft.length });
+    });
+  }, [seedDraft, conversationId]);
 
   useEffect(() => {
     if (!draftUserId || !conversationId) return;

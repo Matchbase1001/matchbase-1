@@ -17,7 +17,7 @@ import {
 import { toast } from "sonner";
 import { MessageThread } from "@/components/chat/message-thread";
 import { editChatMessage, forwardChatMessage, markConversationRead, markConversationUnread, sendChatMessage, toggleChatReaction, toggleConversationStarred, togglePinChatMessage, unsendChatMessage } from "@/server/actions/chat";
-import type { DockConversation, DockSide } from "@/lib/chat/messaging-dock";
+import { OPEN_HIRING_CHAT_EVENT, type DockConversation, type DockSide, type OpenHiringChatDetail } from "@/lib/chat/messaging-dock";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
 import {
@@ -55,8 +55,10 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
   const [hydrated, setHydrated] = useState(false);
   const [offsetRight, setOffsetRight] = useState(20);
   const [hidden, setHidden] = useState(false);
+  const [seedDraft, setSeedDraft] = useState<string | undefined>();
   const dockRef = useRef<HTMLDivElement>(null);
   const ignoreClick = useRef(false);
+  const pendingOpen = useRef<OpenHiringChatDetail | null>(null);
 
   const clampOffset = (value: number) => {
     const width = dockRef.current?.offsetWidth ?? 240;
@@ -174,6 +176,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
     setActiveId(c.id);
     setChatExpanded(false);
     setListOpen(false);
+    setHidden(false);
     start(async () => {
       await markConversationRead(c.id);
       router.refresh();
@@ -185,8 +188,30 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
     if (activeId === id) {
       setActiveId(null);
       setChatExpanded(false);
+      setSeedDraft(undefined);
     }
   };
+
+  useEffect(() => {
+    const tryOpen = () => {
+      const pending = pendingOpen.current;
+      if (!pending) return;
+      const conversation = hiring.find((c) => c.id === pending.conversationId);
+      if (!conversation) return;
+      pendingOpen.current = null;
+      setSeedDraft(pending.draft);
+      openChat(conversation);
+    };
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<OpenHiringChatDetail>).detail;
+      if (!detail?.conversationId) return;
+      pendingOpen.current = detail;
+      tryOpen();
+    };
+    window.addEventListener(OPEN_HIRING_CHAT_EVENT, onOpen);
+    tryOpen();
+    return () => window.removeEventListener(OPEN_HIRING_CHAT_EVENT, onOpen);
+  }, [hiring]);
 
   const minimizeActive = () => {
     if (active) setOpenIds((ids) => (ids.includes(active.id) ? ids : [...ids, active.id].slice(-4)));
@@ -354,6 +379,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
             <MessageThread
               conversationId={active.id}
               fill
+              seedDraft={seedDraft}
               messages={active.messages}
               forwardTargets={hiring.filter((c) => c.id !== active.id).map((c) => ({ id: c.id, label: c.title }))}
               onSend={async ({ body, replyToId, files, clientId }) => {
