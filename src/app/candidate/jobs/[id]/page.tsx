@@ -59,7 +59,6 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
           ) : (
             <PremiumGate title="AI match insights" body="Unlock a documented breakdown of how your experience lines up with this job." />
           )}
-          {canApply ? <ApplyNowButton className="w-full" {...applyProps} /> : null}
         </div>
         {application || !open.open ? (
           <div className="lg:sticky lg:top-32 lg:self-start">
