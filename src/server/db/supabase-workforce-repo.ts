@@ -534,6 +534,7 @@ export function createSupabaseWorkforceRepo(options: SupabaseWorkforceRepoOption
       const sb = await client(useServiceRole);
       let q = sb.from("attendance_events").select("*").eq("org_id", orgId);
       if (opts?.employeeId) q = q.eq("employee_id", opts.employeeId);
+      if (opts?.since) q = q.gte("device_at", opts.since);
       const { data, error } = await allPages(q);
       if (error) throwFromPostgrest(error, "list attendance_events");
       return (data ?? []).map((row) => attendanceFromRow(row as Record<string, unknown>));

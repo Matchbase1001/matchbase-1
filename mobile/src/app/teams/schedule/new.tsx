@@ -65,9 +65,17 @@ export default function NewShift() {
         <Card>
           <VStack gap={space.sm}>
             <Stepper label="Starts" value={start} onChange={setStart} min={0} max={1410} step={30} format={clock} />
-            <Stepper label="Ends" value={end} onChange={setEnd} min={30} max={1440} step={30} format={(m) => (m >= 1440 ? "midnight" : clock(m))} />
+            <Stepper
+              label="Ends"
+              value={end}
+              onChange={setEnd}
+              min={30}
+              max={start + 16 * 60}
+              step={30}
+              format={(m) => (m === 1440 ? "midnight" : m > 1440 ? `${clock(m - 1440)} next day` : clock(m))}
+            />
             <Text variant="footnote" color={bad ? "dangerFg" : "muted"}>
-              {bad ? "The end must be after the start." : `${hoursLabel(end - start)} long. Breaks are added from your workplace award.`}
+              {bad ? "The end must be after the start." : `${hoursLabel(end - start)} long${end > 1440 ? ", overnight" : ""}. Breaks are added from your workplace award.`}
             </Text>
             <TextField label="Shift title" value={role} onChangeText={setRole} maxLength={120} />
             {!person ? <Stepper label="People needed" value={headcount} onChange={setHeadcount} min={1} max={50} step={1} /> : null}

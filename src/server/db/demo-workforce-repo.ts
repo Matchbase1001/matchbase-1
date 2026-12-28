@@ -161,6 +161,7 @@ export function createDemoWorkforceRepo(): WorkforceRepo {
       return (state.attendanceEvents ?? []).filter((e) => {
         if (e.orgId !== orgId) return false;
         if (opts?.employeeId && e.employeeId !== opts.employeeId) return false;
+        if (opts?.since && e.deviceAt < opts.since) return false;
         return true;
       });
     },

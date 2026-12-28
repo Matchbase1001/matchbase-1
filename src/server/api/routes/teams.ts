@@ -32,7 +32,8 @@ import { route } from "../router";
 
 const wq = z.object({ workplaceId: z.string().min(1).max(80).optional() });
 const versionBody = z.object({ version: z.number().int().min(0) });
-const minutes = z.number().int().min(0).max(1440);
+/** Minutes after midnight; above 1440 means the next day. An end before the start is read as overnight. */
+const minutes = z.number().int().min(0).max(2880);
 
 /** Full link to share, on the same site the app is talking to. */
 function absolute(reqUrl: string, path: string) {

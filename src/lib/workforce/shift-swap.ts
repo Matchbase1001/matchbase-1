@@ -1,5 +1,5 @@
 import type { ShiftAssignment, ShiftDemand, ShiftSwapRequest } from "@/lib/domain/workforce";
-import type { InternalOption } from "@/lib/workforce/coverage";
+import { fatalPlacementReason, type InternalOption } from "@/lib/workforce/coverage";
 
 export type SwapDecision = "approve" | "reject";
 export type SwapResponse = "accept" | "decline";
@@ -64,12 +64,10 @@ export function validateSwapRequestCreate(input: {
   }
   if (input.toEmployeeId) {
     if (input.toEmployeeId === input.fromEmployeeId) return "Cannot swap with yourself.";
-    if (
-      !input.toOption ||
-      input.toOption.status === "unavailable" ||
-      input.toOption.status === "unverified" ||
-      input.toOption.status === "needs_confirmation"
-    ) {
+    // Someone who hasn't set their availability can still be asked: they accept or decline, and a manager approves.
+    // Anyone with a hard block (leave, can't-work hours, already working, not qualified) can't.
+    const unconfirmedButFree = input.toOption?.status === "needs_confirmation" && !fatalPlacementReason(input.toOption);
+    if (!input.toOption || input.toOption.status === "unavailable" || input.toOption.status === "unverified" || (input.toOption.status === "needs_confirmation" && !unconfirmedButFree)) {
       return `Cover person is not eligible (${input.toOption?.status.replaceAll("_", " ") ?? "unknown"}): ${input.toOption?.reasons.join("; ") || "not eligible"}.`;
     }
   }
@@ -117,10 +115,12 @@ export function approveShiftSwapAtomic(input: {
 
   if (req.toEmployeeId) {
     const option = input.toOption;
-    if (!option || (option.status !== "eligible_full" && option.status !== "eligible_partial")) {
+    // They accepted the swap, which confirms they can work it even with no availability on file.
+    const unconfirmedButFree = option?.status === "needs_confirmation" && !fatalPlacementReason(option);
+    if (!option || (option.status !== "eligible_full" && option.status !== "eligible_partial" && !unconfirmedButFree)) {
       return { ok: false, error: `Cover person is no longer eligible (${option?.status.replaceAll("_", " ") ?? "unknown"}).` };
     }
-    const interval = option.coverage.coveredIntervals[0];
+    const interval = unconfirmedButFree ? { startsAt: assignment.startsAt, endsAt: assignment.endsAt } : option.coverage.coveredIntervals[0];
     if (!interval) return { ok: false, error: "Cover person covers no part of this shift." };
     const exists = input.assignments.some(
       (a) =>
