@@ -1,4 +1,4 @@
-import { BarChart3, Building, Check, CreditCard, ExternalLink, FlaskConical, Puzzle, Settings, Users } from "lucide-react-native";
+import { BarChart3, Building, Check, ExternalLink, FlaskConical, Puzzle, Settings, Users } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import { rememberArea } from "@/lib/area";
 import { useState } from "react";
@@ -16,7 +16,6 @@ const WEB_LINKS = [
   { title: "Workforce puzzle", subtitle: "Roster coverage planning", path: "/employer/workforce", icon: Puzzle },
   { title: "Analytics", subtitle: "Funnel, sources and response times", path: "/employer/analytics", icon: BarChart3 },
   { title: "Team", subtitle: "Members, roles and invitations", path: "/employer/team", icon: Users },
-  { title: "Billing", subtitle: "Plan, usage and invoices", path: "/employer/billing", icon: CreditCard },
   { title: "Organisation settings", subtitle: "Pipeline, clarification limits, privacy", path: "/employer/settings", icon: Settings },
 ] as const;
 

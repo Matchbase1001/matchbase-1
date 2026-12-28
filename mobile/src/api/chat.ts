@@ -28,8 +28,11 @@ export interface ChatThread {
   conversationId: string;
   title: string;
   kind: string;
+  /** Direct chats: the other person, and whether I blocked them. */
+  otherUserId?: string;
+  blocked?: boolean;
   hasEarlier: boolean;
-  messages: { id: string; body: string; at: string; mine: boolean; senderName: string; pinned: boolean; announcement: boolean; attachments: { fileName: string; kind: string }[] }[];
+  messages: { id: string; senderUserId?: string; body: string; at: string; mine: boolean; senderName: string; pinned: boolean; announcement: boolean; attachments: { fileName: string; kind: string }[] }[];
 }
 
 export const CHAT_KEY = ["teams", "chat"] as const;
