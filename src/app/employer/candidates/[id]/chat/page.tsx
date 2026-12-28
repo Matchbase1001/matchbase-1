@@ -3,14 +3,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ChatRoom } from "@/components/chat/chat-room";
+import { MarkConversationRead } from "@/components/chat/mark-conversation-read";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { buildThreadMessage } from "@/lib/chat/message";
-import { markConversationRead } from "@/server/actions/chat";
 import { assertJobAccess, canSeeJob, requireEmployer } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { conversationBetween, listConversations } from "@/server/services/chat";
-import { loadHiringChatContext } from "@/server/queries/messaging-auth";
+import { loadHiringChatContext, loadProfileNames } from "@/server/queries/messaging-auth";
 import { userClient } from "@/server/supabase/clients";
 
 export const metadata: Metadata = { title: "Chat" };
@@ -63,9 +63,9 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
 
   const conversation = await conversationBetween(ctx.org.id, candidateId);
   if (!conversation) notFound();
-  await markConversationRead(conversation.id);
   const orgName = ctx.org.name;
   const orgChats = await listConversations({ orgId: ctx.org.id });
+  const memberNames = await loadProfileNames([...orgMemberIds, ...conversation.messages.map((m) => m.senderUserId)]);
 
   const forwardTargets: { id: string; label: string }[] = [];
   for (const c of orgChats) {
@@ -76,8 +76,8 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <div className="flex flex-wrap gap-3 text-sm">
+    <div className="mx-auto flex h-[calc(100dvh-10.5rem)] max-w-3xl flex-col gap-3">
+      <div className="flex shrink-0 flex-wrap gap-3 text-sm">
         <Link href="/employer/messages" className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" aria-hidden /> All messages
         </Link>
@@ -85,21 +85,23 @@ export default async function EmployerChatPage({ params }: PageProps<"/employer/
           Back to {candidateName}
         </Link>
       </div>
-      <Card>
-        <CardHeader>
+      <MarkConversationRead conversationId={conversation.id} />
+      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <CardHeader className="shrink-0 border-b border-border pb-4">
           <CardTitle>{candidateName}</CardTitle>
           <CardDescription>
             Chat with {candidatePreferred}. This room is only for your organisation and this candidate.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex min-h-0 flex-1 flex-col px-0 py-0">
           <ChatRoom
+            fill
             conversationId={conversation.id}
             forwardTargets={forwardTargets}
             messages={conversation.messages.map((m) => {
               const fromCandidate = !orgMemberIds.has(m.senderUserId);
               const nameOf = (senderId: string) =>
-                orgMemberIds.has(senderId) ? `Teammate · ${orgName}` : candidateName;
+                orgMemberIds.has(senderId) ? (memberNames.get(senderId) ?? orgName) : candidateName;
               return buildThreadMessage({
                 message: m,
                 all: conversation.messages,

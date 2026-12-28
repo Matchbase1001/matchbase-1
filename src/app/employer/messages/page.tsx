@@ -7,7 +7,7 @@ import { messagePreview } from "@/lib/chat/message";
 import { relativeTime } from "@/lib/utils";
 import { requireEmployer, canSeeJob } from "@/server/auth/session";
 import { listConversations } from "@/server/services/chat";
-import { loadHiringChatContext } from "@/server/queries/messaging-auth";
+import { loadHiringChatContext, loadProfileNames } from "@/server/queries/messaging-auth";
 
 export const metadata: Metadata = { title: "Messages" };
 
@@ -15,6 +15,12 @@ export default async function EmployerMessagesPage() {
   const ctx = await requireEmployer("applications:view");
   const chats = (await listConversations({ orgId: ctx.org.id })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
+  const senderNames = await loadProfileNames(
+    chats.flatMap((c) => {
+      const last = c.messages[c.messages.length - 1];
+      return last ? [last.senderUserId] : [];
+    }),
+  );
   const inbox: InboxChat[] = [];
   for (const c of chats) {
     const chatCtx = await loadHiringChatContext(c.orgId, c.candidateId);
@@ -37,7 +43,7 @@ export default async function EmployerMessagesPage() {
       unread,
       starred: !!c.employerStarred,
       hasMessages: c.messages.length > 0,
-      lastSenderName: lastFromCandidate ? name : last ? "Teammate" : undefined,
+      lastSenderName: lastFromCandidate ? name : last ? (senderNames.get(last.senderUserId) ?? ctx.user.name) : undefined,
     });
   }
 

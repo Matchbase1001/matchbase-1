@@ -369,13 +369,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
             </div>
           </header>
 
-          <div className="flex flex-col items-center gap-1 border-b border-border px-4 py-4 text-center">
-            <Avatar name={active.title} src={active.avatarUrl} className="size-16 text-base" />
-            <p className="text-sm font-semibold">{active.title}</p>
-            <p className="text-[12px] text-muted-foreground">{active.subtitle}</p>
-          </div>
-
-          <div className="flex min-h-0 flex-1 flex-col px-2 py-2">
+          <div className="flex min-h-0 flex-1 flex-col">
             <MessageThread
               conversationId={active.id}
               fill

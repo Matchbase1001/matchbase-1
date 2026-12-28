@@ -119,7 +119,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
                       fileName: resume.doc.fileName,
                       details: [
                         resume.doc.mimeType === "application/pdf" ? "PDF" : "Word document",
-                        `${Math.max(1, Math.round(resume.doc.sizeBytes / 1024))} KB`,
+                        resume.doc.sizeBytes < 1024 ? `${resume.doc.sizeBytes} B` : `${Math.max(1, Math.round(resume.doc.sizeBytes / 1024))} KB`,
                         `uploaded ${formatDate(resume.doc.uploadedAt)}`,
                         resume.source === "profile" ? "latest version from their Matchbase profile" : "sent with this application",
                       ].join(" · "),
@@ -284,7 +284,7 @@ export default async function CandidateReviewPage({ params }: PageProps<"/employ
                     ) : (
                       <>
                         <DocumentOpenLink href={`/employer/candidates/${app.id}/documents/${d.id}`} fileName={d.fileName} mimeType={d.mimeType} className="text-primary hover:underline" />
-                        <span className="text-xs text-muted-foreground">({Math.round(d.sizeBytes / 1024)} KB, private storage)</span>
+                        <span className="text-xs text-muted-foreground">({d.sizeBytes < 1024 ? `${d.sizeBytes} B` : `${Math.max(1, Math.round(d.sizeBytes / 1024))} KB`}, private storage)</span>
                       </>
                     )}
                   </p>

@@ -18,7 +18,7 @@ import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workfo
 import { EmploymentInvitationCard } from "@/components/candidate/employment-invitation-card";
 import { ENQUIRY_ABOUT_LABEL } from "@/lib/workforce/record-enquiry";
 import { loadAuthorisedRecordEnquiry } from "@/server/queries/record-enquiry";
-import { loadHiringChatContext, loadOrgName } from "@/server/queries/messaging-auth";
+import { loadHiringChatContext, loadOrgName, loadProfileNames } from "@/server/queries/messaging-auth";
 import { loadSupabaseCandidate } from "@/server/auth/supabase-context";
 import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
@@ -124,6 +124,12 @@ export default async function MessagesPage({
   const invitations = extras.invitations;
 
   const chats = (await listConversations({ candidateId: candidate.id })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const lastSenderNames = await loadProfileNames(
+    chats.flatMap((c) => {
+      const last = c.messages[c.messages.length - 1];
+      return last && last.senderUserId !== user.id ? [last.senderUserId] : [];
+    }),
+  );
 
   const inbox: InboxChat[] = [];
   for (const c of chats) {
@@ -143,7 +149,7 @@ export default async function MessagesPage({
       unread,
       starred: !!c.candidateStarred,
       hasMessages: c.messages.length > 0,
-      lastSenderName: lastFromThem ? `Teammate · ${orgName}` : last ? "You" : undefined,
+      lastSenderName: lastFromThem ? (lastSenderNames.get(last.senderUserId) ?? orgName) : last ? "You" : undefined,
     });
   }
 

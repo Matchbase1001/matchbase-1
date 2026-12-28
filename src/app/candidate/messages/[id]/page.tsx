@@ -3,12 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ChatRoom } from "@/components/chat/chat-room";
+import { MarkConversationRead } from "@/components/chat/mark-conversation-read";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { buildThreadMessage } from "@/lib/chat/message";
-import { markConversationRead } from "@/server/actions/chat";
 import { requireCandidate } from "@/server/auth/session";
 import { listConversations } from "@/server/services/chat";
-import { loadHiringChatContext, loadOrgName } from "@/server/queries/messaging-auth";
+import { loadHiringChatContext, loadOrgName, loadProfileNames } from "@/server/queries/messaging-auth";
 
 export const metadata: Metadata = { title: "Chat" };
 
@@ -18,27 +18,33 @@ export default async function CandidateChatPage({ params }: PageProps<"/candidat
   const allChats = await listConversations({ candidateId: candidate.id });
   const conversation = allChats.find((c) => c.id === id);
   if (!conversation) notFound();
-  await markConversationRead(conversation.id);
 
   const chatCtx = await loadHiringChatContext(conversation.orgId, conversation.candidateId);
   const orgName = chatCtx?.org.name ?? (await loadOrgName(conversation.orgId));
   const jobTitle = chatCtx?.job?.title;
+  const senderNames = await loadProfileNames(conversation.messages.map((m) => m.senderUserId));
+  const nameOf = (senderId: string) => {
+    if (senderId === user.id) return candidate.fullName;
+    return senderNames.get(senderId) ?? orgName;
+  };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <Link href="/candidate/messages?view=hiring" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+    <div className="mx-auto flex h-[calc(100dvh-12.5rem)] max-w-3xl flex-col gap-3 md:h-[calc(100dvh-11rem)]">
+      <Link href="/candidate/messages?view=hiring" className="inline-flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" aria-hidden /> All messages
       </Link>
-      <Card>
-        <CardHeader>
+      <MarkConversationRead conversationId={conversation.id} />
+      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <CardHeader className="shrink-0 border-b border-border pb-4">
           <CardTitle>{orgName}</CardTitle>
           <CardDescription>
             {jobTitle ? `About ${jobTitle}. ` : null}
             Only you and {orgName} can see this chat.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex min-h-0 flex-1 flex-col px-0 py-0">
           <ChatRoom
+            fill
             conversationId={conversation.id}
             forwardTargets={await Promise.all(
               allChats
@@ -47,7 +53,6 @@ export default async function CandidateChatPage({ params }: PageProps<"/candidat
             )}
             messages={conversation.messages.map((m) => {
               const mine = m.senderUserId === user.id;
-              const nameOf = (senderId: string) => (senderId === user.id ? candidate.fullName : `Teammate · ${orgName}`);
               return buildThreadMessage({
                 message: m,
                 all: conversation.messages,

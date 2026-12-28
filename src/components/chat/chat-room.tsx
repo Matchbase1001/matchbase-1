@@ -15,10 +15,12 @@ export function ChatRoom({
   conversationId,
   messages,
   forwardTargets,
+  fill,
 }: {
   conversationId: string;
   messages: ThreadMessage[];
   forwardTargets: { id: string; label: string }[];
+  fill?: boolean;
 }) {
   const router = useRouter();
   const finish = async (res: { ok: true; data?: unknown; message?: string } | { ok: false; error: string }): Promise<Act> => {
@@ -36,6 +38,7 @@ export function ChatRoom({
       conversationId={conversationId}
       messages={messages}
       forwardTargets={forwardTargets}
+      fill={fill}
       onSend={async ({ body, replyToId, files, clientId }) => {
         const form = new FormData();
         form.set("conversationId", conversationId);

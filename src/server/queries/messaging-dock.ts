@@ -4,7 +4,7 @@ import type { DockConversation } from "@/lib/chat/messaging-dock";
 import { isConversationUnreadForEmployer } from "@/lib/chat/inbox";
 import { canSeeJob, type EmployerContext } from "@/server/auth/session";
 import { unreadTeamCount, canAccessRoomOnSnapshot } from "@/server/services/team-chat";
-import { loadHiringChatContext, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
+import { loadHiringChatContext, loadProfileNames, loadTeamAuthSnapshot } from "@/server/queries/messaging-auth";
 import { teamPhotoSrcByPerson } from "@/server/queries/team-avatar";
 import { listConversations, listTeamConversationsForOrg } from "@/server/services/chat";
 
@@ -29,6 +29,7 @@ export async function messagingDockFor(ctx: EmployerContext): Promise<{
 
   if (canViewApplications) {
     const chatContexts = await Promise.all(conversations.map((c) => loadHiringChatContext(c.orgId, c.candidateId)));
+    const memberNames = await loadProfileNames(chatContexts.flatMap((chatCtx) => chatCtx?.orgMemberUserIds ?? []));
     conversations.forEach((c, i) => {
       const chatCtx = chatContexts[i];
       if (!chatCtx || !canSeeJob(ctx, chatCtx.job ?? undefined)) return;
@@ -52,7 +53,7 @@ export async function messagingDockFor(ctx: EmployerContext): Promise<{
         updatedAt: c.updatedAt,
         messages: c.messages.slice(-40).map((m) => {
           const fromOrg = orgMemberIds.has(m.senderUserId);
-          const nameOf = (id: string) => (orgMemberIds.has(id) ? (id === ctx.user.id ? selfName : "Teammate") : name);
+          const nameOf = (id: string) => (orgMemberIds.has(id) ? (memberNames.get(id) ?? (id === ctx.user.id ? selfName : "Teammate")) : name);
           return buildThreadMessage({
             message: m,
             all: c.messages,

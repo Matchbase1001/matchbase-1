@@ -397,7 +397,7 @@ export function MessageThread({
     <div className={cn("relative flex flex-col gap-3", fill && "min-h-0 flex-1")}>
       <ol
         ref={listRef}
-        className={cn("flex flex-col gap-1 overflow-x-hidden", fill ? "min-h-0 flex-1 overflow-y-auto px-4 py-4" : "min-h-72 px-1")}
+        className={cn("flex flex-col gap-1 overflow-x-hidden text-left", fill ? "min-h-0 flex-1 overflow-y-auto px-3 py-3" : "min-h-72 px-1")}
         aria-label="Messages"
         onScroll={() => {
           const list = listRef.current;
@@ -406,6 +406,7 @@ export function MessageThread({
           if (nearBottomRef.current) setNewBelow(false);
         }}
       >
+        {fill && shown.length ? <li className="mt-auto" aria-hidden /> : null}
         {hasEarlier && onLoadEarlier ? (
           <li className="flex justify-center py-1">
             <button
@@ -454,8 +455,8 @@ export function MessageThread({
                 <p className="mb-3 text-center text-[11px] font-medium text-muted-foreground">{dayLabel(m.at)}</p>
               ) : null}
               <div className={cn("group flex w-full items-start gap-2", right && "flex-row-reverse")}>
-                <div className="w-10 shrink-0">
-                  {groupedWithPrev ? null : <Avatar name={m.senderName} src={m.avatarUrl} className="size-10 text-xs" />}
+                <div className={cn("shrink-0", fill ? "w-8" : "w-10")}>
+                  {groupedWithPrev ? null : <Avatar name={m.senderName} src={m.avatarUrl} className={fill ? "size-8 text-[11px]" : "size-10 text-xs"} />}
                 </div>
                 <div className={cn("flex min-w-0 flex-1 flex-col", right && "items-end")}>
                   {!groupedWithPrev ? (
@@ -507,10 +508,10 @@ export function MessageThread({
                     </form>
                   ) : (
                     <div className={cn("flex w-full", right ? "justify-end" : "justify-start")}>
-                    <div className="relative flex max-w-[min(28rem,calc(100%-6.75rem))] items-end gap-1.5">
+                    <div className="relative flex max-w-[min(28rem,100%)] items-end gap-1.5">
                     <div
                       className={cn(
-                        "w-fit min-w-0 max-w-full px-3.5 py-2 text-sm leading-relaxed",
+                        "w-fit min-w-0 max-w-full px-3.5 py-2 text-left text-sm leading-relaxed",
                         right ? "rounded-3xl rounded-br-md bg-navy text-navy-foreground" : "rounded-3xl rounded-bl-md bg-neutral-bg text-foreground",
                         m.delivery === "failed" && "opacity-80 ring-1 ring-danger-fg/40",
                       )}
@@ -530,7 +531,7 @@ export function MessageThread({
                           <a key={file.id} href={file.href} className={cn("mb-1 block text-xs font-medium underline", right ? "text-primary-foreground" : "text-primary")}>{file.fileName}</a>
                         ),
                       )}
-                      {m.body ? <p className="whitespace-pre-line">{m.body}</p> : null}
+                      {m.body ? <p className="whitespace-pre-line text-left">{m.body}</p> : null}
                     </div>
                     {m.unsent || m.delivery === "failed" ? null : (
                       <div className={cn("flex shrink-0 flex-col", right ? "items-end" : "items-start")}>

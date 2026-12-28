@@ -5,7 +5,7 @@ import { dataMode } from "@/server/db";
 import { db } from "@/server/demo/store";
 import { candidateInvitationProps, effectiveInvitationStatus } from "@/server/services/employment-invitations";
 import { listNotificationsForUser } from "@/server/queries/workplace";
-import { userClient } from "@/server/supabase/clients";
+import { serviceClient, userClient } from "@/server/supabase/clients";
 import { StorageError } from "@/server/db";
 
 export type CandidateInvitationCard = ReturnType<typeof candidateInvitationProps>[number];
@@ -55,7 +55,7 @@ export async function loadCandidateMessagesExtras(
     loadClarificationsSupabase(candidateId),
     loadInvitationsSupabase(candidateId),
     safeNotifications(userId),
-    loadOrgJobNames(),
+    loadOrgJobNames(candidateId),
   ]);
 
   return {
@@ -129,9 +129,10 @@ async function loadInvitationsSupabase(candidateId: string): Promise<CandidateIn
 
     const orgIds = [...new Set(data.map((r) => String(r.org_id)))];
     const jobIds = [...new Set(data.map((r) => r.job_id).filter(Boolean).map(String))];
+    const names = serviceClient();
     const [{ data: orgs }, { data: jobs }] = await Promise.all([
-      sb.from("organisations").select("id, name").in("id", orgIds),
-      jobIds.length ? sb.from("jobs").select("id, title, employment_types").in("id", jobIds) : Promise.resolve({ data: [] as { id: string; title: string; employment_types?: string[] }[] }),
+      names.from("organisations").select("id, name").in("id", orgIds),
+      jobIds.length ? names.from("jobs").select("id, title, employment_types").in("id", jobIds) : Promise.resolve({ data: [] as { id: string; title: string; employment_types?: string[] }[] }),
     ]);
     const orgName = new Map((orgs ?? []).map((o) => [String(o.id), String(o.name)]));
     const jobById = new Map(
@@ -179,12 +180,20 @@ async function loadInvitationsSupabase(candidateId: string): Promise<CandidateIn
   }
 }
 
-async function loadOrgJobNames(): Promise<{ orgs: Map<string, string>; jobs: Map<string, string> }> {
+async function loadOrgJobNames(candidateId: string): Promise<{ orgs: Map<string, string>; jobs: Map<string, string> }> {
   try {
     const sb = await userClient();
+    const [{ data: apps }, { data: clarifications }] = await Promise.all([
+      sb.from("applications").select("org_id, job_id").eq("candidate_id", candidateId),
+      sb.from("clarification_requests").select("org_id, job_id").eq("candidate_id", candidateId),
+    ]);
+    const orgIds = [...new Set([...(apps ?? []), ...(clarifications ?? [])].map((row) => String(row.org_id)).filter(Boolean))];
+    const jobIds = [...new Set([...(apps ?? []), ...(clarifications ?? [])].map((row) => String(row.job_id)).filter(Boolean))];
+    if (!orgIds.length && !jobIds.length) return { orgs: new Map(), jobs: new Map() };
+    const names = serviceClient();
     const [{ data: orgs }, { data: jobs }] = await Promise.all([
-      sb.from("organisations").select("id, name").limit(200),
-      sb.from("jobs").select("id, title").limit(500),
+      orgIds.length ? names.from("organisations").select("id, name").in("id", orgIds) : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+      jobIds.length ? names.from("jobs").select("id, title").in("id", jobIds) : Promise.resolve({ data: [] as { id: string; title: string }[] }),
     ]);
     return {
       orgs: new Map((orgs ?? []).map((o) => [String(o.id), String(o.name)])),

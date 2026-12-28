@@ -84,7 +84,10 @@ export const loadHiringChatContext = requestCache(async (orgId: string, candidat
     };
   }
 
-  const sb = await userClient();
+  // The application lookup above is the access check. Candidates can read their
+  // own application, but not the organisation, job, or member list, so those
+  // hiring-chat fields are loaded with server access after that check passes.
+  const sb = serviceClient();
   const [{ data: cand, error: candErr }, { data: org, error: orgErr }, { data: job, error: jobErr }, { data: members, error: memErr }] =
     await Promise.all([
       sb
@@ -257,12 +260,42 @@ export async function loadOrgWorkplaces(
   return (data ?? []).map((w) => ({ id: String(w.id), label: String(w.label) }));
 }
 
+async function candidateAppliedToOrg(orgId: string, candidateId: string): Promise<boolean> {
+  const sb = await userClient();
+  const { data, error } = await sb.from("applications").select("id").eq("org_id", orgId).eq("candidate_id", candidateId).limit(1).maybeSingle();
+  if (error) throw new StorageError(`Failed to load application: ${error.message}`, "unavailable");
+  return Boolean(data);
+}
+
+/** Display names for people already in a hiring chat the caller can open. Call only after that access check. */
+export async function loadProfileNames(userIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  const names = new Map<string, string>();
+  if (!ids.length) return names;
+  if (dataMode() === "demo") {
+    for (const id of ids) {
+      const name = db().users.find((user) => user.id === id)?.name;
+      if (name) names.set(id, name);
+    }
+    return names;
+  }
+  const { data, error } = await serviceClient().from("profiles").select("id, name").in("id", ids);
+  if (error) throw new StorageError(`Failed to load profile names: ${error.message}`, "unavailable");
+  for (const row of data ?? []) {
+    if (row.name) names.set(String(row.id), String(row.name));
+  }
+  return names;
+}
+
 export async function loadOrgName(orgId: string): Promise<string> {
   if (dataMode() === "demo") {
     return db().organisations.find((o) => o.id === orgId)?.name ?? "Employer";
   }
   const me = await sessionUser();
-  const sb = me && (await sessionBelongsToOrg(orgId, me)) ? serviceClient() : await userClient();
+  const allowed =
+    !!me &&
+    ((await sessionBelongsToOrg(orgId, me)) || (!!me.candidateId && (await candidateAppliedToOrg(orgId, me.candidateId))));
+  const sb = allowed ? serviceClient() : await userClient();
   const { data, error } = await sb.from("organisations").select("name").eq("id", orgId).maybeSingle();
   if (error) throw new StorageError(`Failed to load organisation: ${error.message}`, "unavailable");
   return data?.name ? String(data.name) : "Employer";
