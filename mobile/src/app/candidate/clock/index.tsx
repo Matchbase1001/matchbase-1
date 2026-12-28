@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as Location from "expo-location";
-import { Clock, LogIn, LogOut, MapPin, Coffee } from "lucide-react-native";
+import { router } from "expo-router";
+import { Clock, LogIn, LogOut, MapPin, Coffee, QrCode } from "lucide-react-native";
 import { useState } from "react";
 import { Linking, View } from "react-native";
 import { api, errorMessage } from "@/api/client";
@@ -74,7 +75,7 @@ export function usePunch(e: ClockEmployment) {
   const permDenied = !!lastError?.toLowerCase().includes("location is turned off");
 
   const punch = useMutation({
-    mutationFn: async (args: { kind: Kind; breakPaid?: boolean }) => {
+    mutationFn: async (args: { kind: Kind; breakPaid?: boolean; kioskCode?: string }) => {
       const needsFix = args.kind === "clock_in" || args.kind === "clock_out";
       setStep(needsFix ? "Checking your location…" : "Saving…");
       const where = needsFix ? await currentPosition() : {};
@@ -85,6 +86,7 @@ export function usePunch(e: ClockEmployment) {
         clientOpId: newOpId(),
         deviceAt: new Date().toISOString(),
         breakPaid: args.breakPaid,
+        ...(args.kioskCode ? { kioskCode: args.kioskCode } : {}),
         ...where,
       });
     },
@@ -100,7 +102,15 @@ export function usePunch(e: ClockEmployment) {
     },
     onSettled: () => setStep(null),
   });
-  return { punch: (kind: Kind, breakPaid?: boolean) => punch.mutate({ kind, breakPaid }), busy: punch.isPending, step, lastError, permDenied };
+  return {
+    punch: (kind: Kind, breakPaid?: boolean) => punch.mutate({ kind, breakPaid }),
+    /** Clock in or out with a code scanned from the workplace tablet. Resolves when saved. */
+    punchWithCode: (kind: Kind, kioskCode: string) => punch.mutateAsync({ kind, kioskCode }),
+    busy: punch.isPending,
+    step,
+    lastError,
+    permDenied,
+  };
 }
 
 export function EmploymentClock({ employment: e }: { employment: ClockEmployment }) {
@@ -133,12 +143,23 @@ export function EmploymentClock({ employment: e }: { employment: ClockEmployment
             </HStack>
           ) : null}
 
-          {!inShift && !onBreak ? (
+          {(e.clockMethod ?? "location") !== "location" && !onBreak ? (
+            <Button
+              label={inShift ? "Scan QR code to clock out" : "Scan QR code to clock in"}
+              icon={QrCode}
+              variant={e.clockMethod === "scan" ? "primary" : "secondary"}
+              disabled={busy}
+              onPress={() => router.push({ pathname: "/candidate/clock/scan", params: { employmentId: e.employmentId } })}
+            />
+          ) : null}
+          {!inShift && !onBreak && e.clockMethod !== "scan" ? (
             <Button label={busy ? (step ?? "…") : "Clock in"} icon={LogIn} loading={busy} disabled={busy} onPress={() => punch.mutate({ kind: "clock_in" })} />
           ) : null}
           {inShift ? (
             <VStack gap={space.sm}>
-              <Button label={busy ? (step ?? "…") : "Clock out"} icon={LogOut} loading={busy} disabled={busy} onPress={() => punch.mutate({ kind: "clock_out" })} />
+              {e.clockMethod !== "scan" ? (
+                <Button label={busy ? (step ?? "…") : "Clock out"} icon={LogOut} loading={busy} disabled={busy} onPress={() => punch.mutate({ kind: "clock_out" })} />
+              ) : null}
               <Button label="Start meal break (unpaid)" variant="secondary" icon={Coffee} disabled={busy} onPress={() => punch.mutate({ kind: "break_start", breakPaid: false })} />
               <Button label="Start rest break (paid)" variant="plain" disabled={busy} onPress={() => punch.mutate({ kind: "break_start", breakPaid: true })} />
             </VStack>

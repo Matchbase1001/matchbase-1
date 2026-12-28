@@ -3,12 +3,27 @@ import Link from "next/link";
 import { ArrowRight, ClipboardCheck, FileOutput, MapPin, Users } from "lucide-react";
 import { PageHeader } from "@/components/ui/misc";
 import { requireEmployer } from "@/server/auth/session";
+import { brand } from "@/config/brand";
+import { ClockTabletSettings } from "@/components/workforce/clock-tablet-settings";
+import { loadKioskSettings } from "@/server/clock-kiosk";
 
 export const metadata: Metadata = { title: "Time & pay" };
 
 export default async function TimeAttendancePage() {
   const ctx = await requireEmployer();
   const fenced = (ctx.org.workplaces ?? []).filter((w) => w.latitude !== undefined && w.geofenceRadiusM);
+  const kiosk = ctx.can("settings:manage") ? await loadKioskSettings(ctx.org.id) : null;
+  const places = kiosk
+    ? (ctx.org.workplaces ?? []).map((w) => ({
+        id: w.id,
+        label: w.label,
+        method: kiosk.methods?.[w.id] ?? ("location" as const),
+        radiusM: w.latitude !== undefined ? w.geofenceRadiusM : undefined,
+        devices: kiosk.devices
+          .filter((d) => d.workplaceId === w.id && !d.revokedAt && (d.secretHash || (d.pairExpiresAt ?? "") > new Date().toISOString()))
+          .map((d) => ({ id: d.id, label: d.label, paired: !!d.secretHash, lastSeenAt: d.lastSeenAt, pairExpiresAt: d.pairExpiresAt })),
+      }))
+    : [];
   const steps = [
     {
       show: ctx.can("settings:manage"),
@@ -52,7 +67,7 @@ export default async function TimeAttendancePage() {
       <PageHeader
         eyebrow="Time & pay"
         title="Time & attendance"
-        description="Staff clock in and out on their phone at the venue. You approve the hours and send them to your payroll system, which pays people, issues payslips, reports to the ATO and pays super."
+        description="Staff clock in and out on their phone at the venue, by GPS or by scanning the clock-in tablet. You approve the hours and send them to your payroll system, which pays people, issues payslips, reports to the ATO and pays super."
       />
       {steps.length ? (
         <div className="grid gap-3 md:grid-cols-2">
@@ -73,6 +88,7 @@ export default async function TimeAttendancePage() {
       ) : (
         <p className="text-sm text-muted-foreground">Your access doesn&apos;t include time and attendance. Ask an owner to add it.</p>
       )}
+      {places.length ? <ClockTabletSettings places={places} siteUrl={brand.siteUrl} /> : null}
       <p className="text-sm">
         <Link className="text-primary hover:underline" href="/employer/requests?tab=workplace">
           Corrections and requests from staff

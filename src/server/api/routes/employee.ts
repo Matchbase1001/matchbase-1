@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { deriveAttendanceState } from "@/lib/workforce/attendance";
 import { fencesForEmployee } from "@/lib/workforce/geofence";
+import { clockMethodFor, type ClockMethod } from "@/lib/workforce/clock-kiosk";
 import { recordAttendanceEvent } from "@/server/actions/attendance";
 import { getSessionUser } from "@/server/auth/session";
 import { getWorkforceRepo } from "@/server/db";
@@ -17,6 +18,7 @@ import { route, type ApiContext } from "../router";
 
 export interface ClockEmployment {
   employmentId: string;
+  orgId: string;
   orgName: string;
   roleTitle: string;
   state: string;
@@ -25,6 +27,8 @@ export interface ClockEmployment {
   lastPunchKind: string | null;
   /** Where clocking is allowed. Empty when the workplace has no clock-in area. */
   areas: { workplaceId: string; label: string; latitude: number; longitude: number; radiusM: number }[];
+  /** "scan" = must scan the workplace tablet; "scan_or_location" = may; "location" = GPS only. */
+  clockMethod: ClockMethod;
 }
 
 async function status(): Promise<{ employments: ClockEmployment[] }> {
@@ -38,6 +42,7 @@ async function status(): Promise<{ employments: ClockEmployment[] }> {
     const last = [...events].sort((a, b) => b.deviceAt.localeCompare(a.deviceAt))[0];
     out.push({
       employmentId: e.id,
+      orgId: e.orgId,
       orgName: org?.name ?? "Employer",
       roleTitle: e.roleTitle,
       state: deriveAttendanceState(events),
@@ -50,6 +55,7 @@ async function status(): Promise<{ employments: ClockEmployment[] }> {
         longitude: f.longitude,
         radiusM: f.radiusM,
       })),
+      clockMethod: clockMethodFor(org?.settings.clockKiosk, e.workplaceIds ?? []),
     });
   }
   return { employments: out };
@@ -63,6 +69,7 @@ const punchSchema = z.object({
   breakPaid: z.boolean().optional(),
   location: z.object({ latitude: z.number(), longitude: z.number(), accuracyM: z.number().min(0) }).optional(),
   locationError: z.string().max(80).optional(),
+  kioskCode: z.string().min(10).max(400).optional(),
 });
 
 async function punch(c: ApiContext) {

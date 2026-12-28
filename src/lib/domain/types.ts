@@ -344,6 +344,34 @@ export interface OrganisationSettings {
   payrollScope?: "company" | "workspace";
   /** Auto-roster staffing needs and shift rules, keyed by workplace id. */
   staffingPlans?: Record<string, StaffingPlan>;
+  /** Clock-in tablets and the clock method per workplace. Written only by src/server/clock-kiosk.ts. */
+  clockKiosk?: ClockKioskSettings;
+}
+
+/** Which check a workplace uses for clocking in and out. */
+export type ClockMethod = "location" | "scan_or_location" | "scan";
+
+/** A tablet at a workplace that shows the clock-in QR code. */
+export interface ClockKioskDevice {
+  id: string;
+  workplaceId: string;
+  label: string;
+  createdAt: string;
+  createdBy: string;
+  /** sha256 of the device secret kept in the tablet's cookie. Unset until paired. */
+  secretHash?: string;
+  /** sha256 of the one-time pairing secret. Cleared once paired. */
+  pairHash?: string;
+  pairExpiresAt?: string;
+  pairedAt?: string;
+  lastSeenAt?: string;
+  revokedAt?: string;
+}
+
+export interface ClockKioskSettings {
+  devices: ClockKioskDevice[];
+  /** Clock method per workplace id. Unset = "location". */
+  methods?: Record<string, ClockMethod>;
 }
 
 /** Auto-roster: staff needed in one time block. Minutes after midnight. */

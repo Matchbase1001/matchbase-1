@@ -33,6 +33,8 @@ import {
 } from "@/lib/workforce/attendance";
 import { findOpenTimesheetForAssignment, mergeAttendanceOntoTimesheet } from "@/lib/workforce/payable-time";
 import { bestGeofenceMatch, fencesForEmployee, outsideMessage, type GeofenceResult } from "@/lib/workforce/geofence";
+import { clockMethodFor } from "@/lib/workforce/clock-kiosk";
+import { verifyKioskScan } from "@/server/clock-kiosk";
 import type { AttendanceCorrection, AttendanceEvent, Employee, Timesheet } from "@/lib/domain/workforce";
 import { employerTimesheetsHref, weekMondayParam } from "@/lib/workforce/workplace-hrefs";
 
@@ -68,6 +70,8 @@ const eventInput = z.object({
     .optional(),
   /** Why the phone gave no position (permission denied, unavailable, timeout). */
   locationError: z.string().max(80).optional(),
+  /** Code scanned from the workplace's clock-in tablet. */
+  kioskCode: z.string().min(10).max(400).optional(),
 });
 
 const correctionInput = z.object({
@@ -309,7 +313,21 @@ async function ensureClockOutTimesheet(args: {
 
 /** What is kept about the phone's position for a punch (attendance_events.metadata.geo). */
 export type ClockGeoEvidence =
-  (GeofenceResult & { latitude: number; longitude: number }) | { status: "manager_entry" | "not_required" | "no_location"; reason?: string; accuracyM?: number; latitude?: number; longitude?: number };
+  | (GeofenceResult & { latitude: number; longitude: number })
+  | { status: "manager_entry" | "not_required" | "no_location"; reason?: string; accuracyM?: number; latitude?: number; longitude?: number }
+  | {
+      /** Scanned the code on a clock-in tablet. */
+      status: "kiosk";
+      kioskId: string;
+      kioskLabel: string;
+      workplaceId: string;
+      /** What the phone's GPS said at the same moment (a second check). */
+      locationStatus: GeofenceResult["status"] | "no_location" | "not_required";
+      distanceM?: number;
+      accuracyM?: number;
+      latitude?: number;
+      longitude?: number;
+    };
 
 /**
  * Enforce the workplace clock-in area for clock in and clock out.
@@ -325,6 +343,7 @@ async function checkClockLocation(args: {
   workplaceId?: string;
   location?: { latitude: number; longitude: number; accuracyM: number };
   locationError?: string;
+  kioskCode?: string;
 }): Promise<ClockGeoEvidence | undefined> {
   const round = (n: number) => Math.round(n * 1e5) / 1e5;
   const where = args.location ? { latitude: round(args.location.latitude), longitude: round(args.location.longitude), accuracyM: Math.round(args.location.accuracyM) } : {};
@@ -332,6 +351,23 @@ async function checkClockLocation(args: {
   const enforced = args.kind === "clock_in" || args.kind === "clock_out";
   const org = await loadOrganisationBrief(args.employee.orgId);
   const fences = fencesForEmployee(org?.workplaces ?? [], args.employee.workplaceIds ?? [], args.workplaceId);
+  const method = clockMethodFor(org?.settings.clockKiosk, args.employee.workplaceIds ?? [], args.workplaceId);
+  if (args.kioskCode) {
+    // Standing at the tablet is the proof. The phone's GPS is kept as a second check.
+    const kiosk = await verifyKioskScan({ code: args.kioskCode, orgId: args.employee.orgId, workplaceIds: args.employee.workplaceIds ?? [] });
+    const atTablet = fences.filter((f) => f.workplaceId === kiosk.workplaceId);
+    const geo = args.location && atTablet.length ? bestGeofenceMatch(atTablet, { ...args.location }) : undefined;
+    return {
+      status: "kiosk",
+      kioskId: kiosk.deviceId,
+      kioskLabel: kiosk.label,
+      workplaceId: kiosk.workplaceId,
+      locationStatus: geo?.status ?? (args.location ? "not_required" : "no_location"),
+      ...(geo ? { distanceM: geo.distanceM } : {}),
+      ...where,
+    };
+  }
+  if (enforced && method === "scan") throw new UserFacingError("Scan the code on the shop tablet to clock in or out. Tap “Scan QR code” in the app.");
   if (!fences.length) return args.location ? { status: "not_required", ...where } : undefined;
   if (!args.location) {
     if (!enforced) return { status: "no_location", reason: args.locationError };
@@ -416,7 +452,7 @@ export async function recordAttendanceEvent(input: z.infer<typeof eventInput>): 
     const valid = validateAttendanceOp(stateNow, v.kind);
     if (!valid.ok) throw new UserFacingError(valid.error);
 
-    const geo = await checkClockLocation({ employee, kind: v.kind, asManager, workplaceId: v.workplaceId, location: v.location, locationError: v.locationError });
+    const geo = await checkClockLocation({ employee, kind: v.kind, asManager, workplaceId: v.workplaceId, location: v.location, locationError: v.locationError, kioskCode: v.kioskCode });
 
     const received = now();
     const event: AttendanceEvent = {
@@ -427,7 +463,7 @@ export async function recordAttendanceEvent(input: z.infer<typeof eventInput>): 
       clientOpId: v.clientOpId,
       deviceAt: v.deviceAt,
       serverReceivedAt: received,
-      workplaceId: v.workplaceId,
+      workplaceId: v.workplaceId ?? (geo?.status === "kiosk" ? geo.workplaceId : undefined),
       assignmentId: v.assignmentId,
       breakPaid: v.breakPaid,
       recordedBy: session.user.id,

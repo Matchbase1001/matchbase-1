@@ -744,7 +744,11 @@ export async function persistLivePayrollState(state: DemoState, orgIds: string[]
   );
 
   for (const org of state.organisations.filter((o) => orgIds.includes(o.id))) {
-    const { error } = await serviceClient().from("organisations").update({ settings: org.settings }).eq("id", org.id);
+    // Clock-in tablets are saved on their own (src/server/clock-kiosk.ts): keep what's in the database.
+    const { data: current } = await serviceClient().from("organisations").select("settings").eq("id", org.id).maybeSingle();
+    const kiosk = (current?.settings as { clockKiosk?: unknown } | null)?.clockKiosk;
+    const settings = kiosk === undefined ? { ...org.settings, clockKiosk: undefined } : { ...org.settings, clockKiosk: kiosk };
+    const { error } = await serviceClient().from("organisations").update({ settings }).eq("id", org.id);
     if (error) throw new StorageError(`Could not save organisation settings: ${error.message}`, "unavailable", { cause: error });
   }
 }

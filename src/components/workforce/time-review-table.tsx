@@ -171,7 +171,7 @@ export function TimeReviewTable({ rows }: { rows: ReviewRow[] }) {
                       <div className="flex flex-wrap gap-1">
                         {r.flags.length ? (
                           r.flags.map((f) => (
-                            <Badge key={f} tone={f === "location_uncertain" || f === "no_location" ? "danger" : "warning"} title={TIME_FLAG_HELP[f]}>
+                            <Badge key={f} tone={f === "location_mismatch" || f === "location_uncertain" || f === "no_location" ? "danger" : "warning"} title={TIME_FLAG_HELP[f]}>
                               {TIME_FLAG_LABEL[f]}
                             </Badge>
                           ))

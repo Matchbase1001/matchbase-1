@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CalendarDays, Check, CheckSquare, Circle, Clock, Coffee, LogIn, LogOut, MapPin, Megaphone, MessageCircle, ShieldAlert, TriangleAlert } from "lucide-react-native";
+import { CalendarDays, Check, CheckSquare, Circle, Clock, Coffee, LogIn, LogOut, MapPin, Megaphone, MessageCircle, QrCode, ShieldAlert, TriangleAlert } from "lucide-react-native";
 import { EmploymentClock, usePunch } from "@/app/candidate/clock";
 import { useClockStatus, type ClockEmployment } from "@/api/clock";
 import { hoursLabel, useMyShifts, type MyShift } from "@/api/roster";
@@ -261,7 +261,18 @@ function ShiftHero({ employment: e, shift, now }: { employment: ClockEmployment;
     chip = t("No shift rostered right now");
   }
 
-  const ringLabel = onBreak ? t("Hold to end break") : inShift ? t("Hold to clock out") : t("Hold to clock in");
+  const method = e.clockMethod ?? "location";
+  const scanOnly = method === "scan" && !onBreak;
+  const openScanner = () => router.push({ pathname: "/candidate/clock/scan", params: { employmentId: e.employmentId } });
+  const ringLabel = scanOnly
+    ? inShift
+      ? t("Scan QR code to clock out")
+      : t("Scan QR code to clock in")
+    : onBreak
+      ? t("Hold to end break")
+      : inShift
+        ? t("Hold to clock out")
+        : t("Hold to clock in");
   const needsAccept = shift?.status === "proposed";
 
   return (
@@ -299,7 +310,7 @@ function ShiftHero({ employment: e, shift, now }: { employment: ClockEmployment;
           busy={busy}
           color={inShift || onBreak ? "#FFFFFF" : colors.mint}
           ink={inShift || onBreak ? "#073475" : "#04332B"}
-          onComplete={() => punch(onBreak ? "break_end" : inShift ? "clock_out" : "clock_in")}
+          onComplete={() => (scanOnly ? openScanner() : punch(onBreak ? "break_end" : inShift ? "clock_out" : "clock_in"))}
         />
         <VStack gap={6} style={{ flex: 1 }}>
           <Text variant="headline" weight="800" style={{ color: "#FFFFFF" }}>
@@ -322,6 +333,12 @@ function ShiftHero({ employment: e, shift, now }: { employment: ClockEmployment;
           ) : null}
         </VStack>
       </HStack>
+
+      {method !== "location" && !onBreak ? (
+        <HStack gap={space.sm} wrap style={{ marginTop: space.md }}>
+          <HeroButton label={t("Scan QR code")} icon={<QrCode size={15} color={method === "scan" ? "#073475" : "#FFFFFF"} />} solid={method === "scan"} onPress={openScanner} />
+        </HStack>
+      ) : null}
 
       {inShift ? (
         <HStack gap={space.sm} wrap style={{ marginTop: space.md }}>

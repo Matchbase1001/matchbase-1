@@ -78,6 +78,14 @@
             "enableSceneSupport": true
           }
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Matchbase uses the camera to scan the clock-in QR code at your workplace.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
       ]
     ],
     "extra": {

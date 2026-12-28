@@ -7,9 +7,10 @@
 import type { AttendanceEvent, Timesheet } from "@/lib/domain/workforce";
 import { unpaidBreakMinutes } from "./timesheet-review";
 
-export type TimeFlag = "location_uncertain" | "no_location" | "manager_entry" | "manual_entry" | "long_shift" | "short_shift" | "no_meal_break" | "pending_correction" | "changed_after_approval";
+export type TimeFlag = "location_mismatch" | "location_uncertain" | "no_location" | "manager_entry" | "manual_entry" | "long_shift" | "short_shift" | "no_meal_break" | "pending_correction" | "changed_after_approval";
 
 export const TIME_FLAG_LABEL: Record<TimeFlag, string> = {
+  location_mismatch: "Scanned, but phone was elsewhere",
   location_uncertain: "Location unclear",
   no_location: "No location",
   manager_entry: "Entered by a manager",
@@ -22,6 +23,7 @@ export const TIME_FLAG_LABEL: Record<TimeFlag, string> = {
 };
 
 export const TIME_FLAG_HELP: Record<TimeFlag, string> = {
+  location_mismatch: "They scanned the clock-in tablet, but their phone's location was outside the venue at the same moment. Check they were really there.",
   location_uncertain: "The phone's position was too vague to confirm the person was at the venue.",
   no_location: "No phone position was recorded for a clock in or out at a venue that requires one.",
   manager_entry: "A manager clocked this person in or out, so no location was checked.",
@@ -44,7 +46,7 @@ export function payableMinutes(t: Pick<Timesheet, "startsAt" | "endsAt" | "break
   return Math.max(0, span - unpaidBreakMinutes(t));
 }
 
-type Geo = { status?: string } | undefined;
+type Geo = { status?: string; locationStatus?: string } | undefined;
 const geoOf = (e: AttendanceEvent): Geo => (e.metadata as { geo?: Geo } | undefined)?.geo;
 
 /** Clock in / clock out punches that produced this timesheet. */
@@ -71,7 +73,9 @@ export function flagsForTimesheet(args: {
   if (t.source === "manual" || (t.source !== "roster" && punches.length === 0)) flags.add("manual_entry");
   for (const p of punches) {
     const status = geoOf(p)?.status;
-    if (status === "uncertain") flags.add("location_uncertain");
+    if (status === "kiosk") {
+      if (geoOf(p)?.locationStatus === "outside") flags.add("location_mismatch");
+    } else if (status === "uncertain") flags.add("location_uncertain");
     else if (status === "manager_entry") flags.add("manager_entry");
     else if (args.locationRequired && (status === undefined || status === "no_location")) flags.add("no_location");
   }
