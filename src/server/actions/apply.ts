@@ -112,6 +112,15 @@ export async function applyWithProfile(form: FormData): Promise<ApplyResult> {
   }
   const validated = validateAnswers(job.questions, answers);
   if (!validated.ok) return { ok: false, error: "Please check the highlighted questions.", fieldErrors: validated.errors };
+  // A required résumé with none saved and none attached: show it on the résumé question, like any other required answer.
+  const resumeQ = visibleQuestions(job.questions, validated.value).find((q) => q.type === "file");
+  const posted = form.get("file");
+  const hasUpload = posted instanceof File && posted.size > 0 && form.get("resumeChoice") !== "";
+  const choosingSaved = form.get("resumeChoice") === "saved" || (form.get("resumeChoice") === null && !!candidate.resume);
+  if (resumeQ?.required && !hasUpload && !(choosingSaved && candidate.resume)) {
+    const msg = candidate.resume ? "Choose your saved résumé or attach a file." : "Attach your résumé to apply. You can add one to your profile, and it's used for every job that asks.";
+    return { ok: false, error: msg, fieldErrors: { [resumeQ.id]: msg } };
+  }
   return wrapErrors(async () => {
     const documents = await collectDocuments(job, form, validated.value, candidate.resume);
     const now = new Date();

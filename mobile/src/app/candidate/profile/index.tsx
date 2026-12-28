@@ -3,6 +3,7 @@ import { Bell, ExternalLink, Pencil, ShieldCheck } from "lucide-react-native";
 import { View } from "react-native";
 import { useNotifications, useProfile } from "@/api/queries";
 import { AccountRows } from "@/components/account-rows";
+import { ResumeCard } from "@/components/candidate/resume-card";
 import { Badge, Card, DemoBanner, ErrorState, HStack, ListRow, Screen, Section, SkeletonList, Text, VStack } from "@/components/ui";
 import { formatDate } from "@/lib/format";
 import { openWeb } from "@/lib/web";
@@ -62,6 +63,12 @@ export default function Profile() {
           ) : null}
         </>
       )}
+
+      {p ? (
+        <Card>
+          <ResumeCard saved={p.resume ?? null} />
+        </Card>
+      ) : null}
 
       <Section>
         <ListRow title="Edit profile basics" icon={Pencil} onPress={() => router.push("/candidate/profile/edit")} />

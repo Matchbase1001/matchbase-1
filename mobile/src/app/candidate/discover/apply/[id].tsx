@@ -5,10 +5,12 @@ import type { AnswerValue } from "@domain/types";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { ShieldCheck } from "lucide-react-native";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getItem, removeItem, setItem } from "@/auth/storage";
 import { api, ApiError, errorMessage } from "@/api/client";
 import { keys, useCandidateJob } from "@/api/queries";
 import { QuestionField } from "@/components/candidate/question-field";
+import { ResumeCard, type SavedResume } from "@/components/candidate/resume-card";
 import { Banner, Button, Card, ErrorState, Screen, SkeletonList, Text, useToast, VStack } from "@/components/ui";
 import { pluralise } from "@/lib/format";
 import { isBlank, visibleQuestions } from "@/lib/questions";
@@ -25,8 +27,37 @@ export default function Apply() {
   const [formError, setFormError] = useState<string | null>(null);
   const answers = useMemo(() => ({ ...query.data?.prefill, ...edits }), [query.data, edits]);
 
+  // Keep a draft on this phone, so leaving halfway doesn't lose the answers.
+  const draftKey = `matchbase.apply-draft.${String(id).replace(/[^A-Za-z0-9._-]/g, "_")}`;
+  const restored = useRef(false);
+  useEffect(() => {
+    void getItem(draftKey).then((raw) => {
+      restored.current = true;
+      if (!raw) return;
+      try {
+        const draft = JSON.parse(raw) as Record<string, AnswerValue>;
+        setAnswers((now) => ({ ...draft, ...now }));
+      } catch {
+        void removeItem(draftKey);
+      }
+    });
+  }, [draftKey]);
+  useEffect(() => {
+    if (!restored.current || !Object.keys(edits).length) return;
+    const t = setTimeout(() => {
+      const raw = JSON.stringify(edits);
+      // The phone's secure store keeps small items only; long drafts are just not saved.
+      if (raw.length < 1900) void setItem(draftKey, raw);
+    }, 600);
+    return () => clearTimeout(t);
+  }, [edits, draftKey]);
+
   const questions = useMemo(() => (query.data ? visibleQuestions(query.data.questions, answers) : []), [query.data, answers]);
-  const needsFile = questions.some((q) => q.type === "file" && q.required);
+  const [uploaded, setUploaded] = useState<SavedResume>(undefined);
+  const savedResume = uploaded ?? query.data?.savedResume ?? null;
+  const resumeQ = questions.find((q) => q.type === "file");
+  // A required résumé blocks sending only until one is saved on the profile.
+  const needsFile = !!resumeQ?.required && !savedResume;
   const missingRequired = questions.filter((q) => q.required && q.type !== "file" && isBlank(answers[q.id]));
 
   const submit = useMutation({
@@ -36,6 +67,7 @@ export default function Apply() {
       return api.post<ApplyResponse>(`/candidate/jobs/${encodeURIComponent(id)}/apply`, { answers: visible });
     },
     onSuccess: async (res) => {
+      void removeItem(draftKey);
       await queryClient.invalidateQueries({ queryKey: keys.candidate.all });
       if (res.bookingPath) {
         const path = res.bookingPath;
@@ -92,36 +124,64 @@ export default function Apply() {
       {questions.length ? (
         <Card>
           <VStack gap={space.xl}>
-            {questions.map((q) => (
-              <QuestionField
-                key={q.id}
-                question={q}
-                value={answers[q.id]}
-                error={errors[q.id]}
-                onChange={(v) => {
-                  setAnswers((a) => ({ ...a, [q.id]: v }));
-                  if (errors[q.id])
+            {questions.map((q) =>
+              q.type === "file" ? (
+                <ResumeCard
+                  key={q.id}
+                  saved={savedResume}
+                  required={q.required}
+                  error={errors[q.id]}
+                  onSaved={(r) => {
+                    setUploaded(r);
                     setErrors((e) => {
                       const next = { ...e };
                       delete next[q.id];
                       return next;
                     });
-                }}
-              />
-            ))}
+                  }}
+                />
+              ) : (
+                <QuestionField
+                  key={q.id}
+                  question={q}
+                  value={answers[q.id]}
+                  error={errors[q.id]}
+                  onChange={(v) => {
+                    setAnswers((a) => ({ ...a, [q.id]: v }));
+                    if (errors[q.id])
+                      setErrors((e) => {
+                        const next = { ...e };
+                        delete next[q.id];
+                        return next;
+                      });
+                  }}
+                />
+              ),
+            )}
           </VStack>
         </Card>
       ) : (
-        <Text variant="subhead" color="muted">{t("This employer has no extra questions. Your profile will be sent as your application.")}</Text>
+        <Text variant="subhead" color="muted">
+          {t("This employer has no extra questions. Your profile will be sent as your application.")}
+        </Text>
       )}
 
-      {needsFile ? <Banner tone="warning" title={t("This employer needs a file")} body={t("Attach your resume by applying on the web. File uploads aren't available in the app yet.")} /> : null}
+      {needsFile ? <Banner tone="warning" title={t("Add your résumé to apply")} body={t("This employer asks for a résumé. Upload one above: it's saved on your profile for next time.")} /> : null}
       <Button
-        label={missingRequired.length ? `Answer ${pluralise(missingRequired.length, "required question")}` : t("Send application")}
-        disabled={!canApply || needsFile || missingRequired.length > 0}
+        label={missingRequired.length ? `Answer ${pluralise(missingRequired.length, "required question")}` : needsFile ? t("Upload your résumé to send") : t("Send application")}
+        disabled={!canApply}
         loading={submit.isPending}
         onPress={() => {
           setFormError(null);
+          // Point at what's missing instead of a greyed-out button.
+          if (missingRequired.length || needsFile) {
+            const next: Record<string, string> = {};
+            for (const q of missingRequired) next[q.id] = t("This question is required.");
+            if (needsFile && resumeQ) next[resumeQ.id] = t("Upload your résumé to apply.");
+            setErrors((e) => ({ ...e, ...next }));
+            setFormError(t("Some required answers are missing. They're marked in red."));
+            return;
+          }
           submit.mutate();
         }}
       />
