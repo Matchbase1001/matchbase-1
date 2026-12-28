@@ -88,7 +88,7 @@ const ITEMS: Record<ProductId, NavItem[]> = {
   ],
   teams: [
     { key: "teams-home", label: "Home", icon: LayoutDashboard, href: "/employer/teams" },
-    { key: "employees", label: "People", icon: UsersRound },
+    { key: "employees", label: "Employees", icon: UsersRound },
     { key: "roster", label: "Schedule", icon: CalendarDays },
     { key: "timesheets", label: "Timesheets", icon: ClipboardCheck, href: "/employer/payroll/timesheets", activePrefixes: ["/employer/payroll/timesheets", "/employer/timesheets"] },
     { key: "time", label: "Time & attendance", icon: Clock, href: "/employer/time", activePrefixes: ["/employer/time"] },

@@ -131,6 +131,7 @@ export default async function TeamMemberPage({ params, searchParams }: { params:
         photoUrl: photos[employee.id],
       }}
       workplaces={workplaces}
+      roleOptions={[...new Set((state.employees ?? []).filter((e) => e.orgId === employee.orgId).map((e) => e.roleTitle?.trim()).filter(Boolean) as string[])].sort()}
       tab={tab}
       canViewPayroll={canViewPayroll}
       canOffboard={canOffboard}

@@ -18,7 +18,7 @@ import { filterEmployeesForWorkspace } from "@/lib/workforce/manage-workspace";
 import { WorkspaceInviteLinkButton } from "@/components/workforce/workspace-invite-link-button";
 import { wf } from "@/server/services/workforce";
 
-export const metadata: Metadata = { title: "My Team" };
+export const metadata: Metadata = { title: "Employees" };
 
 export default async function EmployeesPage() {
   const ctx = await requireEmployer("employees:view");
@@ -55,7 +55,7 @@ export default async function EmployeesPage() {
     <>
       <PageHeader
         eyebrow="Workplace"
-        title="My Team"
+        title="Employees"
         description={
           manage.workplace
             ? `${manage.workplace.label} — active, onboarding, and former employees in this workspace.`
@@ -110,12 +110,12 @@ export default async function EmployeesPage() {
 
       {!employees.length ? (
         <EmptyState
-          title="No team members yet"
+          title="No employees yet"
           description="Import a CSV or invite people when they join your workplace."
           action={canFlags.import ? <EmployeeCsvImportButton canImport /> : undefined}
         />
       ) : (
-        <SurfaceSection title="Directory" description="View and manage all team members, their roles, locations and employment details.">
+        <SurfaceSection title="Directory" description="View and manage all employees, their roles, locations and employment details.">
           <Suspense fallback={<p className="text-sm text-muted-foreground">Loading team…</p>}>
             <MyTeamTable
               employees={employees}

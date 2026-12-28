@@ -13,6 +13,7 @@ import { EmploymentInvitationStatusChip, type InvitationStatusProp } from "@/com
 export function TeamMemberShell({
   employee,
   workplaces,
+  roleOptions,
   tab,
   canViewPayroll = false,
   canOffboard = false,
@@ -37,6 +38,7 @@ export function TeamMemberShell({
     photoUrl?: string;
   };
   workplaces: { id: string; label: string }[];
+  roleOptions?: string[];
   tab: TeamDetailTabId;
   canViewPayroll?: boolean;
   canOffboard?: boolean;
@@ -90,6 +92,7 @@ export function TeamMemberShell({
           <TeamMemberProfileForm
             employee={employee}
             workplaces={workplaces}
+            roleOptions={roleOptions}
             canMessage={!!employee.userId && employee.status === "active"}
           />
         </aside>

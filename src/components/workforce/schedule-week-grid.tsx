@@ -201,7 +201,10 @@ export function ScheduleWeekGrid({
   selectedDay,
   timeZone,
   canEdit = false,
+  missing,
 }: {
+  /** Per day: times the Staff needed plan isn't covered, and open places on shifts. */
+  missing?: import("@/lib/workforce/roster-gaps").DayCover[];
   model: ScheduleWeekModel;
   weekMonday: string;
   workplaceId?: string;
@@ -606,8 +609,8 @@ export function ScheduleWeekGrid({
         data-schedule-scroller
         className="hidden overflow-x-auto rounded-xl border border-border bg-surface md:block"
       >
-        <div className="grid min-w-[960px] grid-cols-[15rem_repeat(7,minmax(0,1fr))] border-b border-border text-center text-xs font-medium text-muted-foreground">
-          <div className="border-r border-border px-3 py-2.5 text-left">People ({model.employees.length})</div>
+        <div className="grid border-b border-border text-center text-xs font-medium text-muted-foreground" style={gridCols(model.dayColumns.length)}>
+          <div className="border-r border-border px-3 py-2.5 text-left">Employees ({model.employees.length})</div>
           {model.dayColumns.map((d) => (
             <div key={d} className="border-r border-border px-2 py-2 last:border-r-0">
               {dayHeading(d)}
@@ -615,11 +618,13 @@ export function ScheduleWeekGrid({
           ))}
         </div>
 
+        {missing && missing.some((d) => d.planned) ? <MissingRow days={model.dayColumns} missing={missing} weekMonday={weekMonday} workplaceId={workplaceId} timeZone={timeZone} /> : null}
+
         {model.employees.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">No employees match these filters.</p>
         ) : (
           model.employees.map((row) => (
-            <div key={row.id} className="grid min-w-[960px] grid-cols-[15rem_repeat(7,minmax(0,1fr))] border-b border-border last:border-b-0">
+            <div key={row.id} className="grid border-b border-border last:border-b-0" style={gridCols(model.dayColumns.length)}>
               <div className="flex items-center gap-2 border-r border-border px-3 py-2.5 text-left">
                 <Avatar name={row.fullName} src={row.photoUrl} className="size-8 text-[11px]" />
                 <span className="min-w-0">
@@ -650,6 +655,88 @@ export function ScheduleWeekGrid({
             document.body,
           )
         : null}
+    </div>
+  );
+}
+
+/** People column plus one column per day shown (7 for a week, 1 for a day). */
+const gridCols = (n: number) => ({ gridTemplateColumns: `15rem repeat(${n}, minmax(0, 1fr))`, minWidth: n > 1 ? 960 : undefined });
+
+const shortTime = (iso: string, tz: string) =>
+  new Date(iso).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz }).replace(":00", "").replace(/\s/g, "").toLowerCase();
+const clockLabel = (m: number) => {
+  const h = Math.floor(m / 60) % 24;
+  const mm = m % 60;
+  return `${h % 12 === 0 ? 12 : h % 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`;
+};
+
+/** One row under the dates: what's still missing that day, or a tick when it's covered. */
+function MissingRow({
+  days,
+  missing,
+  weekMonday,
+  workplaceId,
+  timeZone,
+}: {
+  timeZone: string;
+  days: string[];
+  missing: import("@/lib/workforce/roster-gaps").DayCover[];
+  weekMonday: string;
+  workplaceId?: string;
+}) {
+  const byDate = new Map(missing.map((d) => [d.date, d]));
+  const total = missing.reduce((t, d) => t + d.gaps.length + d.openShifts.length, 0);
+  return (
+    <div className="grid border-b border-border bg-surface-subtle/60" style={gridCols(days.length)}>
+      <div className="flex items-center gap-2 border-r border-border px-3 py-2.5 text-left">
+        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full text-[13px] font-bold", total ? "bg-warning-bg text-warning-fg" : "bg-positive-bg text-positive-fg")}>
+          {total ? "!" : "✓"}
+        </span>
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-foreground">{total ? "Still missing" : "All covered"}</span>
+          <span className="block text-[11px] text-muted-foreground">Against Staff needed and open places</span>
+        </span>
+      </div>
+      {days.map((d) => {
+        const day = byDate.get(d);
+        if (!day || !day.planned) {
+          return (
+            <div key={d} className="flex items-center justify-center border-r border-border px-2 py-2 text-xs text-muted-foreground/60 last:border-r-0">
+              —
+            </div>
+          );
+        }
+        const items = [
+          ...day.gaps.map((g) => ({ key: `g-${g.startMinutes}`, text: `${clockLabel(g.startMinutes)}–${clockLabel(g.endMinutes)}`, sub: `${g.missing} more`, href: undefined as string | undefined })),
+          ...day.openShifts.map((o) => ({
+            key: `o-${o.shiftId}`,
+            text: `${shortTime(o.startsAt, timeZone)}–${shortTime(o.endsAt, timeZone)}`,
+            sub: `${o.open} open · ${o.roleTitle}`,
+            href: employerScheduleHref({ week: weekMonday, workplaceId, shiftId: o.shiftId }),
+          })),
+        ];
+        return (
+          <div key={d} className="space-y-1 border-r border-border px-1.5 py-2 last:border-r-0">
+            {items.length ? (
+              items.map((it) =>
+                it.href ? (
+                  <a key={it.key} href={it.href} className="block rounded-lg bg-warning-bg px-2 py-1 text-left text-[11px] leading-tight text-warning-fg hover:brightness-95">
+                    <span className="block font-semibold">{it.text}</span>
+                    <span className="block">{it.sub}</span>
+                  </a>
+                ) : (
+                  <div key={it.key} className="rounded-lg bg-warning-bg px-2 py-1 text-left text-[11px] leading-tight text-warning-fg">
+                    <span className="block font-semibold">{it.text}</span>
+                    <span className="block">{it.sub}</span>
+                  </div>
+                ),
+              )
+            ) : (
+              <p className="py-1 text-center text-xs font-medium text-positive-fg">✓ Covered</p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

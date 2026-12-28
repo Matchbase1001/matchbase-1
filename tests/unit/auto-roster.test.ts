@@ -222,3 +222,18 @@ describe("auto-roster respects can't-work hours", () => {
     for (const s of r.shifts.filter((x) => x.name === "A" && x.date === "2027-02-01")) expect(s.endMinutes <= h(14) || s.startMinutes >= h(16)).toBe(true);
   });
 });
+
+describe("open days with no times added", () => {
+  it("still rosters one person for the opening hours (Sunday switched on, no Add time)", () => {
+    const p = plan((x) => {
+      x.minShiftMinutes = h(3);
+      x.maxShiftMinutes = h(8);
+      x.days.sun = { open: h(11), close: h(19), needs: [] };
+    });
+    const r = buildAutoRoster({ plan: p, weekMonday: WEEK, timeZone: TZ, workplaceId: "wp1", people: [person("C", { maxWeeklyHours: 38 })], existing: [], unpaidMinutesFor: unpaid });
+    const sunday = r.shifts.filter((s) => s.date === "2027-02-07");
+    expect(sunday).toHaveLength(1);
+    expect(sunday[0]!.startMinutes).toBe(h(11));
+    expect(sunday[0]!.endMinutes).toBe(h(19));
+  });
+});

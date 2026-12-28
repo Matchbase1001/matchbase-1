@@ -43,7 +43,7 @@ export default function TeamsPeople() {
         <TextField label="Search" value={search} onChangeText={setSearch} placeholder="Name or role" autoCorrect={false} />
         {query.isPending ? <SkeletonList rows={5} /> : null}
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
-        <Section title={`${list.length} ${list.length === 1 ? "person" : "people"}`} footer="People you hire through Matchbase join here automatically, with the details from their application.">
+        <Section title={`${list.length} ${list.length === 1 ? "employee" : "employees"}`} footer="Employees you hire through Matchbase join here automatically, with the details from their application.">
           {list.map((p) => {
             const range = p.minWeeklyHours != null || p.maxWeeklyHours != null ? ` · ${p.minWeeklyHours ?? 0}–${p.maxWeeklyHours ?? "∞"}h` : "";
             return (

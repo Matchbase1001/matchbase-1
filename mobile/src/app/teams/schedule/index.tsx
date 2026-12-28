@@ -122,7 +122,7 @@ export default function TeamsSchedule() {
             {`${d.cost.missingRate.length} ${d.cost.missingRate.length === 1 ? "person has" : "people have"} no pay rate (${d.cost.missingRate
               .map((m) => m.name)
               .slice(0, 3)
-              .join(", ")}), so wages are an underestimate. Add it in People.`}
+              .join(", ")}), so wages are an underestimate. Add it in Employees.`}
           </Text>
         ) : null}
         {d?.draftCount ? (

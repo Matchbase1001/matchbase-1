@@ -24,6 +24,8 @@ import { ScheduleWeekGrid } from "@/components/workforce/schedule-week-grid";
 import { ScheduleShiftDrawer, type ScheduleDrawerShift } from "@/components/workforce/schedule-shift-drawer";
 import { ScheduleSecondaryActions } from "@/components/workforce/schedule-secondary-actions";
 import { AutoRosterPanel } from "@/components/workforce/auto-roster-panel";
+import { rosterGaps } from "@/lib/workforce/roster-gaps";
+import { MonthRosterGrid } from "@/components/workforce/month-roster-grid";
 import { estimateLabourCost, rulesForIndustry } from "@/lib/workforce/labour-cost";
 import { wageBand, wagePercent } from "@/lib/sales/hourly";
 import { holidayDatesFor, holidayGroupForTimeZone } from "@/lib/payroll/au-holidays";
@@ -92,6 +94,9 @@ export default async function RosterPage({
     q?: string;
     view?: string;
     highlight?: string;
+    /** day | week (default) | month */
+    range?: string;
+    month?: string;
   }>;
 }) {
   const ctx = await requireEmployer("roster:view");
@@ -169,7 +174,8 @@ export default async function RosterPage({
   const photos = await photoSrcByEmployee(employees);
   for (const row of model.employees) row.photoUrl = photos[row.id];
 
-  const roles = [...new Set(rows.map((r) => r.shift.roleTitle))].sort((a, b) => a.localeCompare(b));
+  // Employees' own roles (Manager, Part-time supervisor…) plus the roles used on shifts.
+  const roles = [...new Set([...employees.map((e) => e.roleTitle), ...rows.map((r) => r.shift.roleTitle)].map((r) => r?.trim()).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b));
 
   const pendingLeave = (state.employees ?? [])
     .filter((e) => e.orgId === ctx.org.id && e.status === "active")
@@ -325,7 +331,7 @@ export default async function RosterPage({
           href="/employer/employees"
           icon={Users}
           iconClassName="bg-primary-soft text-primary"
-          label="Team members"
+          label="Employees"
           value={employees.length}
           sub="On this schedule"
         />
@@ -518,8 +524,29 @@ export default async function RosterPage({
         <EmptyState title="No shifts this week" description="Create a shift or move to another week. Use workplace filter to focus one location." />
       ) : (
         <Suspense fallback={null}>
+          {sp.range === "month" ? (
+            <MonthRosterGrid
+              month={/^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : selectedDay.slice(0, 7)}
+              timeZone={tz}
+              workplaceId={workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main"}
+              plan={ctx.org.settings.staffingPlans?.[workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main"]}
+              shifts={(state.shiftDemands ?? []).filter((x) => x.orgId === ctx.org.id)}
+              assignments={(state.shiftAssignments ?? []).filter((x) => x.orgId === ctx.org.id)}
+            />
+          ) : (
           <ScheduleWeekGrid
-            model={model}
+            missing={(() => {
+              const place = workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main";
+              return rosterGaps({
+                plan: ctx.org.settings.staffingPlans?.[place],
+                weekMonday,
+                timeZone: tz,
+                workplaceId: place,
+                shifts: (state.shiftDemands ?? []).filter((x) => x.orgId === ctx.org.id),
+                assignments: (state.shiftAssignments ?? []).filter((x) => x.orgId === ctx.org.id),
+              });
+            })()}
+            model={sp.range === "day" ? { ...model, dayColumns: [selectedDay] } : model}
             weekMonday={weekMonday}
             workplaceId={workplaceId}
             focusShiftId={focusShiftId}
@@ -527,6 +554,7 @@ export default async function RosterPage({
             timeZone={tz}
             canEdit={canEdit}
           />
+          )}
         </Suspense>
       )}
 

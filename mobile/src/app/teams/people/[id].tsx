@@ -6,8 +6,10 @@ import { Linking } from "react-native";
 import { api, errorMessage } from "@/api/client";
 import { clock, dateLabel, hoursLabel } from "@/api/roster";
 import { STATUS_LABEL, TEAMS_KEY, dayIn, timeIn, useTeamsPerson, type TeamsPerson } from "@/api/teams";
-import { Banner, Button, Card, ErrorState, ListRow, Screen, Section, SegmentedControl, SkeletonList, Stepper, SwitchRow, Text, TextField, VStack, useToast } from "@/components/ui";
+import { Banner, Button, Card, ChipBar, Chip, ErrorState, ListRow, Screen, Section, SegmentedControl, SkeletonList, Stepper, SwitchRow, Text, TextField, VStack, useToast } from "@/components/ui";
 import { space } from "@/theme";
+
+const ROLE_SUGGESTIONS = ["Manager", "Assistant manager", "Supervisor", "Part-time supervisor", "Team leader", "Sales assistant", "Team member"];
 
 const DAYS = [
   ["mon", "Mon"],
@@ -43,6 +45,7 @@ function PersonView({ p }: { p: TeamsPerson }) {
   const toast = useToast();
   const qc = useQueryClient();
   const [type, setType] = useState<"full_time" | "part_time" | "casual">((["full_time", "part_time", "casual"] as const).find((t) => t === p.type) ?? "casual");
+  const [role, setRole] = useState(p.roleTitle ?? "");
   const [hasMin, setHasMin] = useState(p.minWeeklyHours != null || p.type === "full_time");
   const [min, setMin] = useState(p.minWeeklyHours ?? (p.type === "full_time" ? 38 : 10));
   const [hasMax, setHasMax] = useState(p.maxWeeklyHours != null);
@@ -57,6 +60,7 @@ function PersonView({ p }: { p: TeamsPerson }) {
   const save = useMutation({
     mutationFn: () =>
       api.patch(`/employer/teams/people/${p.id}`, {
+        ...(role.trim() ? { roleTitle: role.trim() } : {}),
         employmentType: type,
         minWeeklyHours: hasMin ? min : null,
         maxWeeklyHours: hasMax ? max : null,
@@ -84,7 +88,7 @@ function PersonView({ p }: { p: TeamsPerson }) {
                 Hired through Matchbase. Contact details and availability came from their application.
               </Text>
             ) : null}
-            {!p.hasLogin ? <Banner tone="warning" body="Not signed up yet. Send them an invite from People so they can see their shifts and clock in." /> : null}
+            {!p.hasLogin ? <Banner tone="warning" body="Not signed up yet. Send them an invite from Employees so they can see their shifts and clock in." /> : null}
           </VStack>
         </Card>
         <Section title="Contact">
@@ -99,6 +103,20 @@ function PersonView({ p }: { p: TeamsPerson }) {
               <Text variant="footnote" color="muted">
                 {p.reliability.label}
               </Text>
+            </Card>
+          </Section>
+        ) : null}
+        {p.canEdit ? (
+          <Section title="Role" footer="Shows on the roster and lets you filter by role, e.g. all managers.">
+            <Card>
+              <VStack gap={space.sm}>
+                <TextField label="Role" value={role} onChangeText={setRole} placeholder="e.g. Manager" autoCapitalize="sentences" />
+                <ChipBar>
+                  {ROLE_SUGGESTIONS.map((r) => (
+                    <Chip key={r} label={r} selected={role.trim().toLowerCase() === r.toLowerCase()} onPress={() => setRole(r)} />
+                  ))}
+                </ChipBar>
+              </VStack>
             </Card>
           </Section>
         ) : null}

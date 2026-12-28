@@ -197,7 +197,7 @@ function PayBreakdown({ pay, noIndustry }: { pay: PersonPay[]; noIndustry: strin
       </div>
       {missing.length ? (
         <p className="mt-3 text-sm text-warning-fg">
-          No base rate or salary yet for {missing.map((p) => p.fullName).join(", ")}, so their pay isn&apos;t worked out. Add it on each person&apos;s profile in People (Pay).
+          No base rate or salary yet for {missing.map((p) => p.fullName).join(", ")}, so their pay isn&apos;t worked out. Add it on each person&apos;s profile in Employees (Pay).
         </p>
       ) : null}
     </section>

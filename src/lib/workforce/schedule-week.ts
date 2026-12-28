@@ -31,6 +31,8 @@ export type ScheduleChip = {
 };
 
 export type ScheduleEmployeeRow = {
+  /** True when a role filter is on and this is the employee's own role. */
+  ownRole?: boolean;
   id: string;
   fullName: string;
   roleTitle: string;
@@ -172,7 +174,10 @@ export function buildScheduleWeekModel(input: {
 
   const employeeRows: ScheduleEmployeeRow[] = input.employees
     .filter((e) => (!q ? true : e.fullName.toLowerCase().includes(q) || e.roleTitle.toLowerCase().includes(q)))
+    // A role filter matches the employee's own role (Manager, Supervisor…) or the shift's role.
     .map((e) => {
+      const ownRole = Boolean(filters.role && e.roleTitle.toLowerCase() === filters.role.toLowerCase());
+      const chipFilters = ownRole ? { ...filters, role: undefined } : filters;
       const cells: Record<string, ScheduleChip[]> = Object.fromEntries(dayColumns.map((d) => [d, []]));
       for (const a of activeAssignments.filter((x) => x.employeeId === e.id)) {
         const row = shiftById.get(a.shiftId);
@@ -180,12 +185,13 @@ export function buildScheduleWeekModel(input: {
         const day = zonedParts(a.startsAt, row.shift.timezone).date;
         if (day < input.weekMonday || day > weekEnd) continue;
         const chip = toChip({ shift: row.shift, day, assignment: a, hasGap: row.gaps.length > 0 });
-        if (!matchesFilters(chip, filters)) continue;
+        if (!matchesFilters(chip, chipFilters)) continue;
         if (filters.gapsOnly && !chip.hasGap) continue;
         cells[day]!.push(chip);
       }
       for (const d of dayColumns) cells[d]!.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
       return {
+        ownRole,
         id: e.id,
         fullName: e.fullName,
         roleTitle: e.roleTitle,
@@ -200,7 +206,7 @@ export function buildScheduleWeekModel(input: {
   // Hide employees with no chips when a status/role/gaps filter is active (search still lists people).
   const narrowing = Boolean(filters.role || filters.status || filters.gapsOnly);
   const employees = narrowing
-    ? employeeRows.filter((row) => dayColumns.some((d) => (row.cells[d] ?? []).length > 0))
+    ? employeeRows.filter((row) => row.ownRole && !filters.status && !filters.gapsOnly ? true : dayColumns.some((d) => (row.cells[d] ?? []).length > 0))
     : employeeRows;
 
   const openLane: Record<string, ScheduleChip[]> = Object.fromEntries(dayColumns.map((d) => [d, []]));

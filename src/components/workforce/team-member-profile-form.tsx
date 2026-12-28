@@ -10,10 +10,13 @@ import { updateTeamMemberCore } from "@/server/actions/workforce";
 import { employerPayrollEmployeeHref, employerScheduleHref, employerTeamMessagesHref } from "@/lib/workforce/workplace-hrefs";
 import { splitEmployeeName } from "@/lib/workforce/team-list";
 
+const ROLE_SUGGESTIONS = ["Manager", "Assistant manager", "Supervisor", "Part-time supervisor", "Team leader", "Sales assistant", "Team member"];
+
 export function TeamMemberProfileForm({
   employee,
   workplaces,
   canMessage,
+  roleOptions,
 }: {
   employee: {
     id: string;
@@ -32,6 +35,8 @@ export function TeamMemberProfileForm({
   };
   workplaces: { id: string; label: string }[];
   canMessage: boolean;
+  /** Roles already used in this workspace, offered as suggestions. */
+  roleOptions?: string[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -129,8 +134,13 @@ export function TeamMemberProfileForm({
         <Field label="Mobile" htmlFor="tm-mobile">
           <Input id="tm-mobile" value={mobile} onChange={(e) => setMobile(e.target.value)} />
         </Field>
-        <Field label="Title" htmlFor="tm-role">
-          <Input id="tm-role" value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} />
+        <Field label="Role" htmlFor="tm-role" hint="Used to filter the roster, e.g. Manager or Part-time supervisor.">
+          <Input id="tm-role" list="tm-role-options" value={roleTitle} placeholder="e.g. Manager" onChange={(e) => setRoleTitle(e.target.value)} />
+          <datalist id="tm-role-options">
+            {[...new Set([...(roleOptions ?? []), ...ROLE_SUGGESTIONS])].map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
         </Field>
         <Field label="Worker type" htmlFor="tm-type">
           <Select

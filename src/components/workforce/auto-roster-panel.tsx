@@ -61,7 +61,8 @@ export function AutoRosterPanel({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pending, start] = useTransition();
   const openDays = AUTO_ROSTER_WEEKDAYS.filter((d) => plan.days[d].open != null);
-  const planReady = openDays.some((d) => plan.days[d].needs.length > 0);
+  // An open day with no times added still needs one person for its opening hours.
+  const planReady = openDays.length > 0;
 
   function build() {
     start(async () => {
@@ -483,6 +484,23 @@ function NeedsEditor({ plan, onSave, pending }: { plan: StaffingPlan; onSave: (n
             </div>
             {open ? (
               <div className="space-y-2 pl-1">
+                {!day.needs.length ? (
+                  <label className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-medium">People needed all day</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={200}
+                      className="w-20"
+                      value={1}
+                      onChange={(e) => {
+                        const people = Math.max(1, Math.min(200, Number(e.target.value) || 1));
+                        if (people !== 1) setDay(d, (x) => ({ ...x, needs: [{ start: x.open ?? 540, end: x.close ?? 1020, people }] }));
+                      }}
+                    />
+                    <span className="text-xs text-muted-foreground">for the whole opening hours. Use Add time for busier periods.</span>
+                  </label>
+                ) : null}
                 {day.needs.map((n, i) => (
                   <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
                     <Input

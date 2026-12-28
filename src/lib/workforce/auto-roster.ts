@@ -94,6 +94,20 @@ function snap(m: number) {
   return Math.round(m / SLOT) * SLOT;
 }
 
+/**
+ * Who a day needs. An open day with no times added needs one person for the whole
+ * opening hours, so switching a day on is enough to get it rostered.
+ */
+export function needsOf(day: StaffingDay): StaffingNeed[] {
+  if (day.open == null || day.close == null) return [];
+  return day.needs.length ? day.needs : [{ start: day.open, end: day.close, people: 1 }];
+}
+
+/** True when at least one day is open, so there's something to build. */
+export function planHasOpenDays(plan: Pick<StaffingPlan, "days">): boolean {
+  return Object.values(plan.days).some((d) => d.open != null && d.close != null);
+}
+
 export function dayName(d: Weekday) {
   return ({ mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" } as const)[d];
 }
@@ -234,7 +248,7 @@ export function buildAutoRoster(input: {
   AUTO_ROSTER_WEEKDAYS.forEach((wd, di) => {
     const day = plan.days[wd];
     if (day.open == null || day.close == null) return;
-    for (const n of day.needs) for (let s = n.start / SLOT; s < n.end / SLOT; s++) need[di]![s] = Math.max(need[di]![s]!, n.people);
+    for (const n of needsOf(day)) for (let s = n.start / SLOT; s < n.end / SLOT; s++) need[di]![s] = Math.max(need[di]![s]!, n.people);
   });
 
   const local = (iso: string) => zonedParts(iso, timeZone);

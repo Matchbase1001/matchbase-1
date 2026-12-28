@@ -268,4 +268,7 @@ export const KO: Record<string, string> = {
   "{n} days": "{n}일",
   "{n} min break": "휴식 {n}분",
   "{n} new messages": "새 메시지 {n}개",
+  "Employees": "직원",
+  "Role": "역할",
+  "Shows on the roster and lets you filter by role, e.g. all managers.": "근무표에 표시되고 역할별로 볼 수 있어요. 예: 매니저 전체.",
 };

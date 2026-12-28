@@ -4506,7 +4506,8 @@ async function autoRosterInputs(ctx: { org: Organisation }, weekMonday: string, 
     existing,
     unpaidMinutesFor,
   });
-  const planReady = Object.values(plan.days).some((d) => d.needs.length > 0);
+  const { planHasOpenDays } = await import("@/lib/workforce/auto-roster");
+  const planReady = planHasOpenDays(plan);
   // Without a staffing plan there is nothing extra to build, only the open places to fill.
   if (!planReady) {
     result.shifts = [];

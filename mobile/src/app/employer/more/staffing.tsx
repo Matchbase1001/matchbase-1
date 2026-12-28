@@ -145,6 +145,23 @@ function StaffingEditor({ data }: { data: StaffingPlanResponse }) {
                           </VStack>
                         </Card>
                       ))}
+                      {!day.needs.length ? (
+                        <VStack gap={space.xs}>
+                          <Stepper
+                            label="People needed all day"
+                            value={1}
+                            onChange={(v) => {
+                              if (v !== 1) setDay(d.key, (x) => ({ ...x, needs: [{ start: x.open ?? 540, end: x.close ?? 1020, people: v }] }));
+                            }}
+                            min={1}
+                            max={200}
+                            step={1}
+                          />
+                          <Text variant="footnote" color="muted">
+                            For the whole opening hours. Use Add time for busier periods.
+                          </Text>
+                        </VStack>
+                      ) : null}
                       <HStack gap={space.sm}>
                         <View style={{ flex: 1 }}>
                           <Button

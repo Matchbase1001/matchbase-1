@@ -152,3 +152,23 @@ describe("buildScheduleWeekModel", () => {
     expect(byQ.employees.map((e) => e.id)).toEqual(["emp_b"]);
   });
 });
+
+describe("role filter", () => {
+  it("matches an employee's own role and keeps all of their shifts", () => {
+    const start = zonedTimeToUtc(WEEK, 9 * 60, TZ).toISOString();
+    const end = zonedTimeToUtc(WEEK, 17 * 60, TZ).toISOString();
+    const s1 = shift({ id: "shf_1", startsAt: start, endsAt: end, requiredHeadcount: 1 });
+    const mia = emp({ id: "emp_m", fullName: "Mia", roleTitle: "Manager" });
+    const sam = emp({ id: "emp_s", fullName: "Sam", roleTitle: "Sales assistant" });
+    const a: ShiftAssignment = { id: "asg_m", orgId: "org_1", shiftId: "shf_1", employeeId: "emp_m", startsAt: start, endsAt: end, status: "confirmed", version: 1, createdAt: start, updatedAt: start };
+    const model = buildScheduleWeekModel({
+      weekMonday: WEEK,
+      employees: [mia, sam],
+      gapRows: [{ shift: s1, gaps: [], uncoveredWorkerMinutes: 0 }],
+      assignments: [a],
+      filters: { role: "manager" },
+    });
+    expect(model.employees.map((e) => e.fullName)).toEqual(["Mia"]);
+    expect(model.employees[0]!.cells[WEEK]).toHaveLength(1);
+  });
+});

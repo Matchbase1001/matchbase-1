@@ -53,6 +53,31 @@ export function ScheduleWeekToolbar({
   }
 
   const weekEnd = shiftWeek(weekMonday, 6);
+  const range = (sp.get("range") as "day" | "week" | "month" | null) ?? "week";
+  const day = sp.get("date") && sp.get("date")! >= weekMonday && sp.get("date")! <= weekEnd ? sp.get("date")! : weekMonday;
+  const month = sp.get("month") ?? day.slice(0, 7);
+  const mondayOf = (date: string) => {
+    const d = new Date(`${date}T12:00:00Z`);
+    return shiftWeek(date, -((d.getUTCDay() + 6) % 7));
+  };
+  const shiftMonth = (m: string, n: number) => {
+    const d = new Date(`${m}-01T12:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + n);
+    return d.toISOString().slice(0, 7);
+  };
+  const step = (n: number) => {
+    if (range === "day") {
+      const next = shiftWeek(day, n);
+      replace({ date: next, week: mondayOf(next) });
+    } else if (range === "month") replace({ month: shiftMonth(month, n) });
+    else replace({ week: shiftWeek(weekMonday, 7 * n) });
+  };
+  const rangeLabel =
+    range === "day"
+      ? new Date(`${day}T12:00:00Z`).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+      : range === "month"
+        ? new Date(`${month}-01T12:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" })
+        : formatWeekRange(weekMonday, weekEnd);
   const onThisWeek = weekMonday === weekMondayParam(new Date().toISOString(), timeZone);
   const [query, setQuery] = useState(q ?? "");
 
@@ -75,27 +100,43 @@ export function ScheduleWeekToolbar({
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-1.5 py-1">
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Previous week" onClick={() => replace({ week: shiftWeek(weekMonday, -7) })}>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Previous ${range}`} onClick={() => step(-1)}>
               <ChevronLeft />
             </Button>
             <span className="inline-flex items-center gap-1.5 px-1 text-sm font-medium tabular-nums text-foreground">
               <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
-              {formatWeekRange(weekMonday, weekEnd)}
+              {rangeLabel}
             </span>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Next week" onClick={() => replace({ week: shiftWeek(weekMonday, 7) })}>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Next ${range}`} onClick={() => step(1)}>
               <ChevronRight />
             </Button>
           </div>
-          <Button type="button" size="sm" variant={onThisWeek ? "primary" : "secondary"} className="rounded-lg" onClick={() => replace({ week: undefined, date: undefined })}>
-            This week
+          <Button type="button" size="sm" variant={onThisWeek ? "primary" : "secondary"} className="rounded-lg" onClick={() => replace({ week: undefined, date: range === "day" ? new Date().toLocaleDateString("en-CA", { timeZone }) : undefined, month: undefined })}>
+            {range === "day" ? "Today" : range === "month" ? "This month" : "This week"}
           </Button>
-          <Button type="button" size="sm" variant="secondary" className="rounded-lg" onClick={() => replace({ week: shiftWeek(weekMonday, 7) })}>
-            Next week
-          </Button>
-          <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-3 text-sm text-foreground">
-            Week
-            <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
-          </span>
+          {range === "week" ? (
+            <Button type="button" size="sm" variant="secondary" className="rounded-lg" onClick={() => replace({ week: shiftWeek(weekMonday, 7) })}>
+              Next week
+            </Button>
+          ) : null}
+          <label className="relative inline-flex h-8 items-center">
+            <span className="sr-only">Show</span>
+            <select
+              value={range}
+              onChange={(e) => {
+                const v = e.target.value as "day" | "week" | "month";
+                if (v === "day") replace({ range: "day", date: day, month: undefined });
+                else if (v === "month") replace({ range: "month", month: day.slice(0, 7) });
+                else replace({ range: undefined, month: undefined });
+              }}
+              className="h-8 appearance-none rounded-lg border border-border bg-surface pr-8 pl-3 text-sm text-foreground"
+            >
+              <option value="day">Day</option>
+              <option value="week">Week</option>
+              <option value="month">Month</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" aria-hidden />
+          </label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
