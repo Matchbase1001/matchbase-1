@@ -72,3 +72,22 @@ export async function pairClockTablet(input: { pairToken: string }): Promise<Act
     await setKioskCookie(await pairKioskDevice(z.string().min(10).max(300).parse(input.pairToken)));
   });
 }
+
+/** For the app: each workplace's clock method, whether a tablet is set up, and the GPS area. */
+export async function clockMethodsOverview(): Promise<ActionResult<{ workplaces: { id: string; label: string; method: string; tablets: number; radiusM: number | null }[]; canEdit: boolean }>> {
+  return run(async () => {
+    const ctx = await requireEmployer("roster:view");
+    const { loadKioskSettings } = await import("@/server/clock-kiosk");
+    const k = await loadKioskSettings(ctx.org.id);
+    return {
+      workplaces: (ctx.org.workplaces ?? []).map((w) => ({
+        id: w.id,
+        label: w.label,
+        method: k.methods?.[w.id] ?? "location",
+        tablets: k.devices.filter((d) => d.workplaceId === w.id && !d.revokedAt && d.secretHash).length,
+        radiusM: w.latitude !== undefined && w.geofenceRadiusM ? w.geofenceRadiusM : null,
+      })),
+      canEdit: ctx.can("settings:manage"),
+    };
+  });
+}

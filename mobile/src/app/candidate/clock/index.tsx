@@ -105,7 +105,7 @@ export function usePunch(e: ClockEmployment) {
   return {
     punch: (kind: Kind, breakPaid?: boolean) => punch.mutate({ kind, breakPaid }),
     /** Clock in or out with a code scanned from the workplace tablet. Resolves when saved. */
-    punchWithCode: (kind: Kind, kioskCode: string) => punch.mutateAsync({ kind, kioskCode }),
+    punchWithCode: (kind: Kind, kioskCode: string, breakPaid?: boolean) => punch.mutateAsync({ kind, kioskCode, breakPaid }),
     busy: punch.isPending,
     step,
     lastError,

@@ -17,6 +17,20 @@ export interface Announcement {
   body: string;
   at: string;
   by: string;
+  comments?: number;
+}
+
+export interface BoardItem extends Announcement {
+  pinned: boolean;
+  comments: number;
+  lastCommentAt: string | null;
+}
+
+export interface AnnouncementThread {
+  conversationId: string;
+  room: string;
+  announcement: { id: string; body: string; at: string; by: string; mine: boolean };
+  comments: { id: string; senderUserId: string; body: string; at: string; mine: boolean; senderName: string }[];
 }
 export interface ChatPerson {
   orgId: string;
@@ -50,3 +64,19 @@ export const whenLabel = (iso: string) => {
   const today = new Date().toDateString() === d.toDateString();
   return today ? d.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 };
+
+export function useBoard() {
+  return useQuery({ queryKey: [...CHAT_KEY, "board"], queryFn: () => api.get<{ items: BoardItem[]; canAnnounce: boolean }>("/teams/announcements"), refetchInterval: 30_000 });
+}
+
+export function useAnnouncementThread(conversationId: string | undefined, messageId: string | undefined) {
+  return useQuery({
+    queryKey: [...CHAT_KEY, "announcement", conversationId, messageId],
+    enabled: !!conversationId && !!messageId,
+    queryFn: () => api.get<AnnouncementThread>(`/teams/announcements/${conversationId}/${messageId}`),
+    refetchInterval: 10_000,
+  });
+}
+
+/** Where an announcement opens: its discussion. */
+export const announcementHref = (a: { conversationId: string; messageId: string }) => ({ pathname: "/chat/announcement" as const, params: { c: a.conversationId, m: a.messageId } });

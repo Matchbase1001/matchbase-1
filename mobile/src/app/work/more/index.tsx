@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Building2, CalendarClock, Search, UserRound, MessageCircle, CheckSquare } from "lucide-react-native";
+import { Building2, CalendarClock, Search, UserRound, MessageCircle, CheckSquare, Megaphone } from "lucide-react-native";
 import { useMyWork } from "@/api/teams";
 import { AccountRows } from "@/components/account-rows";
 import { ListRow, Screen, Section, VStack } from "@/components/ui";
@@ -25,6 +25,7 @@ export default function WorkMore() {
         </Section>
         <Section>
           <ListRow title={t("Checklists")} subtitle={t("Today's opening, closing and daily duties")} icon={CheckSquare} onPress={() => router.push("/checklists")} />
+          <ListRow title={t("Announcements")} subtitle={t("Bulletin board: past announcements, and ask questions")} icon={Megaphone} onPress={() => router.push("/chat/board")} />
           <ListRow title={t("Team chat")} subtitle={t("Your workplace chat, messages and announcements")} icon={MessageCircle} onPress={() => router.push("/chat")} />
           <ListRow title={t("Profile")} subtitle={t("Your details and certificates, from when you applied")} icon={UserRound} onPress={() => router.push("/candidate/profile")} />
           <ListRow title={t("Usual availability")} subtitle={t("The days and times you can usually work, used for your roster")} icon={CalendarClock} onPress={() => router.push("/work/more/availability")} />

@@ -1,4 +1,5 @@
 import "server-only";
+import { clockMethodsOverview, saveClockMethod } from "@/server/actions/clock-kiosk";
 import { z } from "zod";
 import { decideShiftSwap, requestShiftSwap, respondShiftSwap, withdrawShiftSwap } from "@/server/actions/schedule-ops";
 import { mySwaps, swapOptions, myWorkSummary, teamsApprovals, teamsOverview, teamsPeople, teamsPerson, teamsSchedule, teamsShiftOptions } from "@/server/actions/teams-app";
@@ -41,6 +42,12 @@ function absolute(reqUrl: string, path: string) {
 export const teamsRoutes = [
   route("GET", "/employer/teams/overview", async (c) => unwrap(await teamsOverview(parseQuery(c.query, wq)))),
   route("GET", "/employer/teams/schedule", async (c) => unwrap(await teamsSchedule(parseQuery(c.query, wq.extend({ week: z.string().max(10).optional() }))))),
+  route("GET", "/employer/teams/clock-method", async () => unwrap(await clockMethodsOverview())),
+  route("POST", "/employer/teams/clock-method", async (c) => {
+    const body = await parseBody(c.req, z.object({ workplaceId: z.string().min(1).max(80), method: z.enum(["location", "scan_or_location", "scan"]) }));
+    unwrap(await saveClockMethod(body));
+    return { ok: true };
+  }),
   route("GET", "/employer/teams/people", async (c) => unwrap(await teamsPeople(parseQuery(c.query, wq)))),
   route("GET", "/employer/teams/people/:id", async (c) => unwrap(await teamsPerson({ employeeId: c.params.id! }))),
   route("PATCH", "/employer/teams/people/:id", async (c) => {

@@ -37,6 +37,13 @@ export interface TeamsShift {
   people: ShiftPerson[];
 }
 
+export interface ClockLogEntry {
+  employeeId: string;
+  name: string;
+  state: string;
+  punches: { kind: string; at: string; method: "qr" | "gps" | "manager" | "app"; flagged: boolean }[];
+}
+
 export interface TeamsOverview {
   workspaces: TeamsWorkspace[];
   workspace: TeamsWorkspace | null;
@@ -47,6 +54,8 @@ export interface TeamsOverview {
   approvals?: { shifts: number; leave: number; timesheets: number };
   /** People 10+ minutes into today's shift without a clock-in. */
   late?: { employeeId: string; name: string; mobile: string | null; startsAt: string; endsAt: string; minutesLate: number }[];
+  /** Every clock in, break and clock out today at this workplace, newest first. */
+  clockLog?: ClockLogEntry[];
   credentials?: { employeeId: string; name: string; credential: string; expiresOn: string; daysLeft: number; expired: boolean; text: string }[];
   canEdit: boolean;
   canPublish: boolean;

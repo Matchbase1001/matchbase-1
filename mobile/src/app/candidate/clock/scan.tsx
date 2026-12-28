@@ -41,7 +41,10 @@ export default function ScanClockScreen() {
   const [error, setError] = useState<string | null>(null);
   const handled = useRef(false);
 
-  const onScan = async (data: string) => {
+  // After a scan: the code and the job it belongs to, while the person picks what to do.
+  const [scanned, setScanned] = useState<{ code: string; employment: ClockEmployment } | null>(null);
+
+  const onScan = (data: string) => {
     if (handled.current || !list.length) return;
     handled.current = true;
     setError(null);
@@ -54,15 +57,33 @@ export default function ScanClockScreen() {
       return;
     }
     setTarget(match);
-    const kind = kindFor(match);
+    setScanned({ code, employment: match });
+  };
+
+  const doPunch = async (kind: Kind, breakPaid?: boolean) => {
+    if (!scanned) return;
+    setError(null);
     try {
-      await p.punchWithCode(kind, code);
+      await p.punchWithCode(kind, scanned.code, breakPaid);
       setDone(kind);
+      setScanned(null);
       setTimeout(() => router.back(), 1400);
     } catch (err) {
       setError(errorMessage(err));
     }
   };
+
+  /** What this person can do now, from their clock state. */
+  const choices = (e: ClockEmployment): { kind: Kind; label: string; breakPaid?: boolean; primary?: boolean }[] =>
+    e.state === "clocked_in"
+      ? [
+          { kind: "clock_out", label: t("Clock out"), primary: true },
+          { kind: "break_start", label: t("Start meal break"), breakPaid: false },
+          { kind: "break_start", label: t("Start rest break (paid)"), breakPaid: true },
+        ]
+      : e.state === "on_break"
+        ? [{ kind: "break_end", label: t("End break"), primary: true }]
+        : [{ kind: "clock_in", label: t("Clock in"), primary: true }];
 
   const close = (
     <Pressable accessibilityRole="button" accessibilityLabel={t("Close")} hitSlop={12} onPress={() => router.back()} style={[styles.close, { top: insets.top + 12 }]}>
@@ -99,7 +120,7 @@ export default function ScanClockScreen() {
           style={StyleSheet.absoluteFill}
           facing="back"
           barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-          onBarcodeScanned={p.busy || error ? undefined : ({ data }) => void onScan(data)}
+          onBarcodeScanned={p.busy || error || scanned ? undefined : ({ data }) => onScan(data)}
         />
       ) : null}
       {close}
@@ -116,6 +137,24 @@ export default function ScanClockScreen() {
         </View>
 
         <VStack gap={space.sm} style={{ alignSelf: "stretch" }}>
+          {scanned && !done && !p.busy ? (
+            <VStack gap={space.sm} style={{ backgroundColor: "rgba(4,18,46,0.88)", borderRadius: 22, padding: space.md }}>
+              <Text variant="headline" weight="800" style={{ color: "#FFFFFF", textAlign: "center" }}>
+                {t("Code scanned · {org}", { org: scanned.employment.orgName })}
+              </Text>
+              {choices(scanned.employment).map((c) => (
+                <Button key={`${c.kind}-${c.label}`} label={c.label} variant={c.primary ? "primary" : "secondary"} onPress={() => void doPunch(c.kind, c.breakPaid)} />
+              ))}
+              <Button
+                label={t("Cancel")}
+                variant="plain"
+                onPress={() => {
+                  setScanned(null);
+                  handled.current = false;
+                }}
+              />
+            </VStack>
+          ) : null}
           {done ? (
             <Text variant="title3" weight="800" style={{ color: "#FFFFFF", textAlign: "center" }}>
               {t(DONE[done])}
@@ -132,6 +171,7 @@ export default function ScanClockScreen() {
                 label={t("Scan again")}
                 onPress={() => {
                   setError(null);
+                  setScanned(null);
                   handled.current = false;
                 }}
               />

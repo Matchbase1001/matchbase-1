@@ -3,7 +3,8 @@ import { router } from "expo-router";
 import { Megaphone, MessageCircle, Users } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { api, errorMessage } from "@/api/client";
-import { CHAT_KEY, useChats, whenLabel } from "@/api/chat";
+import { announcementHref, CHAT_KEY, useChats, whenLabel } from "@/api/chat";
+import { Pressable } from "react-native";
 import { useAuth } from "@/auth/auth-provider";
 import { Badge, Banner, Button, Card, Chip, ChipBar, ErrorState, ListRow, Screen, Section, SkeletonList, Text, TextField, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
@@ -36,17 +37,24 @@ export default function Chats() {
         {d?.announcements.length ? (
           <Section title={t("Announcements")}>
             {d.announcements.slice(0, 3).map((a) => (
-              <Card key={a.messageId}>
-                <VStack gap={4}>
-                  <Text variant="footnote" color="muted">
-                    {a.by} · {a.room} · {whenLabel(a.at)}
-                  </Text>
-                  <Text>{a.body}</Text>
-                </VStack>
-              </Card>
+              <Pressable key={a.messageId} accessibilityRole="button" onPress={() => router.push(announcementHref(a))}>
+                <Card>
+                  <VStack gap={4}>
+                    <Text variant="footnote" color="muted">
+                      {a.by} · {a.room} · {whenLabel(a.at)}
+                    </Text>
+                    <Text numberOfLines={3}>{a.body}</Text>
+                    <Text variant="footnote" color="primary" weight="600">
+                      {a.comments ? t("{n} comments", { n: a.comments }) : t("Ask a question")}
+                    </Text>
+                  </VStack>
+                </Card>
+              </Pressable>
             ))}
+            <ListRow title={t("All announcements")} subtitle={t("Bulletin board: past announcements and questions")} icon={Megaphone} onPress={() => router.push("/chat/board")} />
           </Section>
         ) : null}
+        {d && !d.announcements.length ? <ListRow title={t("All announcements")} subtitle={t("Bulletin board: past announcements and questions")} icon={Megaphone} onPress={() => router.push("/chat/board")} /> : null}
         {d && !d.rooms.length ? <Banner icon={MessageCircle} title={t("No chats yet")} body={t("Your workplace chat appears here once you're on a team.")} /> : null}
         {d?.rooms.length ? (
           <Section title={t("Chats")}>

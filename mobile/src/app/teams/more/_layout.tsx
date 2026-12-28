@@ -10,6 +10,7 @@ export default function TeamsMoreStack() {
       <Stack.Screen name="workspace-new" options={{ ...sheet, sheetAllowedDetents: [1], title: "New workspace" }} />
       <Stack.Screen name="staffing" options={{ ...detailOptions, title: "Staff needed" }} />
       <Stack.Screen name="clock-area" options={{ ...detailOptions, title: "Clock-in area" }} />
+      <Stack.Screen name="clock-method" options={{ ...detailOptions, title: "How staff clock in" }} />
     </Stack>
   );
 }
