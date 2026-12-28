@@ -30,6 +30,18 @@ function demo(): DemoSales {
   return s.salesData;
 }
 const live = () => dataMode() !== "demo";
+/** The sales tables haven't been created in this database yet (migration 20261225000008 not run). */
+function tableMissing(error: { message?: string; code?: string } | null): boolean {
+  if (!error) return false;
+  return error.code === "PGRST205" || error.code === "42P01" || /does not exist|could not find the table/i.test(error.message ?? "");
+}
+let warned = false;
+function warnMissing() {
+  if (warned) return;
+  warned = true;
+  console.error("[sales] The sales_connections / sales_hourly tables are missing. Run supabase/migrations/20261225000008_square_sales.sql on the database.");
+}
+
 function fail(what: string, error: { message: string } | null): never {
   throw new StorageError(`Failed to ${what}: ${error?.message ?? "unknown error"}`, "unavailable", { cause: error });
 }
@@ -42,6 +54,10 @@ export async function loadSalesConnection(orgId: string): Promise<SalesConnectio
     return rest;
   }
   const { data, error } = await serviceClient().from("sales_connections").select("*").eq("org_id", orgId).maybeSingle();
+  if (tableMissing(error)) {
+    warnMissing();
+    return null;
+  }
   if (error) fail("load the Square connection", error);
   if (!data) return null;
   return {
@@ -136,6 +152,10 @@ export async function loadHourlySales(orgId: string, from: string, to: string, l
     let q = serviceClient().from("sales_hourly").select("location_id,date,hour,cents,txn_count").eq("org_id", orgId).gte("date", from).lte("date", to);
     if (locationIds) q = q.in("location_id", locationIds.length ? locationIds : ["-"]);
     const { data, error } = await q.order("date").order("hour").range(page * 1000, page * 1000 + 999);
+    if (tableMissing(error)) {
+      warnMissing();
+      return [];
+    }
     if (error) fail("load sales", error);
     for (const r of data ?? []) out.push({ locationId: String(r.location_id), date: String(r.date), hour: Number(r.hour), cents: Number(r.cents), count: Number(r.txn_count) });
     if ((data ?? []).length < 1000) break;
@@ -147,6 +167,10 @@ export async function loadHourlySales(orgId: string, from: string, to: string, l
 export async function connectedSalesOrgs(): Promise<string[]> {
   if (!live()) return demo().connections.filter((c) => !c.sample).map((c) => c.orgId);
   const { data, error } = await serviceClient().from("sales_connections").select("org_id").not("connected_at", "is", null);
+  if (tableMissing(error)) {
+    warnMissing();
+    return [];
+  }
   if (error) fail("list Square connections", error);
   return (data ?? []).map((r) => String(r.org_id));
 }

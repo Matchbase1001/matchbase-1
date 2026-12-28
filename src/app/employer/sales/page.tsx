@@ -32,12 +32,24 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const ctx = await requireEmployer("payroll:view");
   const sp = await searchParams;
   const status = await salesStatus();
-  if (!status.ok) throw new Error(status.error);
+  if (!status.ok) {
+    return (
+      <div className="space-y-5">
+        <PageHeader eyebrow="Teams" title="Sales & staffing" description="Your Square sales by hour, next to your roster." />
+        <Card>
+          <CardHeader>
+            <CardTitle>Sales couldn&apos;t be loaded right now</CardTitle>
+            <CardDescription>{status.error} Your roster and timesheets aren&apos;t affected. Try again in a minute.</CardDescription>
+          </CardHeader>
+        </Card>
+      </div>
+    );
+  }
   const s = status.data!;
   const place = (ctx.org.workplaces ?? []).find((w) => w.id === sp.workplaceId) ?? (ctx.org.workplaces ?? []).find((w) => s.locations.some((l) => l.workplaceId === w.id)) ?? ctx.org.workplaces?.[0];
   const tz = place?.timezone || ctx.org.settings.timezone || "Australia/Melbourne";
   const weekMonday = sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? sp.week : weekMondayParam(new Date().toISOString(), tz);
-  const view = s.connected && place ? await workplaceSalesWeek(ctx.org.id, place.id, weekMonday, tz) : null;
+  const view = s.connected && place ? await workplaceSalesWeek(ctx.org.id, place.id, weekMonday, tz).catch(() => null) : null;
   const today = zonedParts(new Date(), tz).date;
   const href = (week: string, wp = place?.id) => `/employer/sales?week=${week}${wp ? `&workplaceId=${wp}` : ""}`;
   const notice = sp.square ? SQUARE_MESSAGES[sp.square] : null;
