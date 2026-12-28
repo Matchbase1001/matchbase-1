@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  * Authenticated Matchbase Hiring entry. Public marketing lives at /hiring.
  * Validates org entitlement + member permissions; never loops.
  */
-export default async function AppHiringEntryPage() {
+export default async function AppHiringEntryPage({ searchParams }: { searchParams: Promise<{ welcome?: string }> }) {
   const started = perfStart();
   try {
   const ctx = await requireEmployer();
@@ -21,13 +21,14 @@ export default async function AppHiringEntryPage() {
   const available = productsAvailableToMember({ entitlements, permissions: ctx.access.permissions });
   const jar = await cookies();
   const preferred = resolvePreferredProduct(available, jar.get(PRODUCT_PREF_KEY)?.value);
+  const welcome = (await searchParams).welcome === "1" ? "?welcome=1" : "";
 
   if (!available.includes("hiring")) {
-    if (preferred === "teams" || available.includes("teams")) redirect(PRODUCT_HOME.teams);
+    if (preferred === "teams" || available.includes("teams")) redirect(`${PRODUCT_HOME.teams}${welcome}`);
     redirect("/employer/settings");
   }
 
-  redirect(HIRING_IMPLEMENTATION_HOME);
+  redirect(`${HIRING_IMPLEMENTATION_HOME}${welcome}`);
   } finally {
     perfLog("page.app.hiring", started);
   }

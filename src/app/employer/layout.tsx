@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { WelcomeGate } from "@/components/auth/welcome-gate";
 import { env } from "@/config/env";
 import { MessagingDock } from "@/components/messaging/messaging-dock";
 import { EmployerGlobalSearch } from "@/components/shell/employer-global-search";
@@ -219,6 +220,7 @@ export default async function EmployerLayout({ children }: LayoutProps<"/employe
         </main>
       </div>
       <MessagingDock selfName={dock.selfName} hiring={dock.hiring} workplace={dock.workplace} />
+      <WelcomeGate />
     </div>
   );
   } finally {

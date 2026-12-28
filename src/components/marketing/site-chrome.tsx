@@ -22,7 +22,7 @@ const PLATFORM_SITE = {
     { href: "/teams", label: "Teams" },
     { href: "/pricing", label: "Pricing" },
   ],
-    cta: { href: "/work", label: "Looking for work" },
+    cta: { href: "/work", label: "Join now" },
 } as const satisfies { home: string; login: string; signup: string; nav: NavLink[]; cta: NavLink };
 
 export const SITES = {
@@ -109,7 +109,7 @@ export function SiteFooter({ site }: { site: Site }) {
             links: [
               ["Create an employer account", "/employers/signup"],
               ["Employer sign in", "/employers/login"],
-              ["Looking for work?", "/"],
+              ["Join now", "/work"],
             ],
           },
         ]

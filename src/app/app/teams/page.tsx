@@ -15,12 +15,17 @@ export const dynamic = "force-dynamic";
  * - Manage-only members → Manage team home
  * - Both → last responsibility preference, defaulting to My work when employed
  */
-export default async function AppTeamsEntryPage() {
+export default async function AppTeamsEntryPage({ searchParams }: { searchParams: Promise<{ welcome?: string }> }) {
   const session = await getSessionUser();
   if (!session) redirect("/login");
 
   const jar = await cookies();
   const responsibilityPref = jar.get(TEAMS_RESPONSIBILITY_PREF_KEY)?.value;
+  const welcome = (await searchParams).welcome === "1";
+  const withWelcome = (path: string) => {
+    if (!welcome) return path;
+    return path.includes("?") ? `${path}&welcome=1` : `${path}?welcome=1`;
+  };
 
   const ctx = await getEmployerContext();
   let availableManage = false;
@@ -33,7 +38,7 @@ export default async function AppTeamsEntryPage() {
     availableManage = available.includes("teams");
 
     if (!entitlements.teams) {
-      if (available.includes("hiring") || entitlements.hiring) redirect(PRODUCT_HOME.hiring);
+      if (available.includes("hiring") || entitlements.hiring) redirect(withWelcome(PRODUCT_HOME.hiring));
       redirect("/employer/settings");
     }
   }
@@ -42,11 +47,11 @@ export default async function AppTeamsEntryPage() {
   const hasMyWork = hasWorkPortalMembership(employments.map((e) => e.status)) && entitlementsTeams;
 
   if (availableManage) {
-    if (hasMyWork && responsibilityPref === "my_work") redirect(TEAMS_MY_WORK_HOME);
-    redirect(TEAMS_MANAGE_HOME);
+    if (hasMyWork && responsibilityPref === "my_work") redirect(withWelcome(TEAMS_MY_WORK_HOME));
+    redirect(withWelcome(TEAMS_MANAGE_HOME));
   }
-  if (hasMyWork) redirect(TEAMS_MY_WORK_HOME);
+  if (hasMyWork) redirect(withWelcome(TEAMS_MY_WORK_HOME));
 
-  if (session.user.candidateId) redirect(TEAMS_LOCKED_HREF);
+  if (session.user.candidateId) redirect(withWelcome(TEAMS_LOCKED_HREF));
   redirect("/login");
 }

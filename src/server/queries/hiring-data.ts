@@ -10,6 +10,7 @@ import { newId } from "@/server/util/ids";
 import { serviceClient, userClient } from "@/server/supabase/clients";
 import { mapLimit } from "@/server/db/paging";
 import { candidateApplications, type CandidateApplicationRow } from "@/server/queries/candidate";
+import { loadOrganisationBrief } from "@/server/queries/workplace";
 import { attachCandidatePhoto, attachCandidatePhotos } from "@/server/queries/candidate-photo";
 import { getJobMatches, getMatch, matchApplication, outcomeCounts } from "@/server/services/matching";
 import { summariseJob, userName as demoUserName, type DashboardSource, type JobSummary } from "@/server/queries/employer";
@@ -125,6 +126,46 @@ export async function getPublicJobBySlug(slug: string): Promise<PublicJob | null
   const { data, error } = await sb.from("public_job_postings").select("*").eq("slug", slug).maybeSingle();
   if (error) throw new StorageError(`Could not load job advert: ${error.message}`, "unavailable");
   return data ? publicRow(data as Record<string, unknown>) : null;
+}
+
+/**
+ * A job a signed-in candidate may open from Find work.
+ * Live candidates cannot read the jobs table, so open adverts come from the public view.
+ * Jobs they already applied to or were invited to can still be opened after they leave search.
+ */
+export async function loadCandidateJob(candidateId: string, jobId: string): Promise<PublicJob | null> {
+  if (dataMode() === "demo") {
+    const state = db();
+    const job = state.jobs.find((j) => j.id === jobId);
+    if (!job || job.status === "draft") return null;
+    const applied = state.applications.some((a) => a.jobId === job.id && a.candidateId === candidateId);
+    const invited = state.candidateInvitations.some((i) => i.jobId === job.id && i.candidateId === candidateId);
+    if (!(job.marketplaceVisible && job.status === "open") && !invited && !applied) return null;
+    return { job, orgName: state.organisations.find((o) => o.id === job.orgId)?.name ?? "Employer" };
+  }
+
+  const repo = getHiringRepo();
+  const sbUser = await userClient();
+  const [memberJob, publicJob, ownApp, invitations] = await Promise.all([
+    repo.getJobById(jobId),
+    getPublicJobById(jobId),
+    sbUser.from("applications").select("id").eq("candidate_id", candidateId).eq("job_id", jobId).maybeSingle(),
+    repo.listInvitations({ candidateId }),
+  ]);
+  if (ownApp.error) throw new StorageError(`Could not load your application: ${ownApp.error.message}`, "unavailable");
+  const applied = Boolean(ownApp.data);
+  const invited = invitations.some((i) => i.jobId === jobId);
+  let job = memberJob ?? publicJob?.job ?? null;
+  if (!job && (applied || invited)) {
+    const sb = serviceClient();
+    const { data, error } = await sb.from("jobs").select("*").eq("id", jobId).maybeSingle();
+    if (error) throw new StorageError(`Could not load job: ${error.message}`, "unavailable");
+    job = data ? mapJobRow(data as Record<string, unknown>) : null;
+  }
+  if (!job || job.status === "draft") return null;
+  if (!(job.marketplaceVisible && job.status === "open") && !invited && !applied) return null;
+  const orgName = publicJob?.orgName ?? (await loadOrganisationBrief(job.orgId))?.name ?? "Employer";
+  return { job, orgName };
 }
 
 export async function getPublicJobById(jobId: string): Promise<PublicJob | null> {

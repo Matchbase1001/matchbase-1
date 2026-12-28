@@ -328,6 +328,57 @@
   animation: welcome-tick-check 0.35s ease-out 0.45s forwards;
 }
 
+@keyframes welcome-matchbase-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes welcome-matchbase-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 14px)) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes welcome-matchbase-logo {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.welcome-matchbase-overlay {
+  animation: welcome-matchbase-fade 0.28s ease-out both;
+}
+
+.welcome-matchbase-card {
+  animation: welcome-matchbase-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.welcome-matchbase-logo {
+  animation: welcome-matchbase-logo 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.welcome-matchbase-copy {
+  animation: welcome-matchbase-fade 0.4s ease-out 0.16s both;
+}
+
 @keyframes premium-chip {
   0%,
   12% {

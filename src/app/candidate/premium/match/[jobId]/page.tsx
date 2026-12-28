@@ -5,8 +5,7 @@ import { ExplainMatchButton, MatchNoteForm, TailorButton } from "@/components/pr
 import { PremiumGate } from "@/components/premium/premium-gate";
 import { scorePremiumMatch } from "@/lib/premium/match-score";
 import { requireCandidate } from "@/server/auth/session";
-import { dataMode, getHiringRepo } from "@/server/db";
-import { db } from "@/server/demo/store";
+import { loadCandidateJob } from "@/server/queries/hiring-data";
 import { hasPremium } from "@/server/premium/access";
 import { listMatchNotes } from "@/server/premium/store";
 
@@ -15,8 +14,9 @@ export const metadata: Metadata = { title: "Match insight" };
 export default async function MatchPage({ params }: { params: Promise<{ jobId: string }> }) {
   const { user, candidate } = await requireCandidate();
   const { jobId } = await params;
-  const job = dataMode() === "supabase" ? await getHiringRepo().getJobById(jobId) : db().jobs.find((item) => item.id === jobId);
-  if (!job || job.status === "draft") notFound();
+  const visible = await loadCandidateJob(candidate.id, jobId);
+  if (!visible) notFound();
+  const { job } = visible;
   if (!(await hasPremium(user.id))) {
     return <PremiumGate title="AI match insights" body="Unlock a documented breakdown of how your saved experience lines up with this job. The percentage is calculated from your profile and the job, not invented to look attractive." />;
   }

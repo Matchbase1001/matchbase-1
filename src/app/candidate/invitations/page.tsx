@@ -11,7 +11,7 @@ import { EmploymentInvitationCard } from "@/components/candidate/employment-invi
 import { candidateInvitationProps } from "@/server/services/employment-invitations";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
-import { loadOrganisationBrief } from "@/server/queries/workplace";
+import { loadCandidateJob } from "@/server/queries/hiring-data";
 
 export const metadata: Metadata = { title: "Invitations" };
 
@@ -39,9 +39,8 @@ export default async function InvitationsPage() {
           const org = state.organisations.find((o) => o.id === inv.orgId);
           return job && org ? { inv, job, orgName: org.name } : null;
         }
-        const job = await getHiringRepo().getJobById(inv.jobId);
-        const org = job ? await loadOrganisationBrief(job.orgId) : null;
-        return job && org ? { inv, job, orgName: org.name } : null;
+        const visible = await loadCandidateJob(candidate.id, inv.jobId);
+        return visible ? { inv, job: visible.job, orgName: visible.orgName } : null;
       }),
     )
   ).filter((row) => row !== null);

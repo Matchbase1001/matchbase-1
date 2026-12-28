@@ -16,7 +16,7 @@ import { isBetaMode } from "@/server/beta/mode";
 import { hasPremium } from "@/server/premium/access";
 import { dataMode, getHiringRepo } from "@/server/db";
 import { db } from "@/server/demo/store";
-import { loadOrganisationBrief } from "@/server/queries/workplace";
+import { loadCandidateJob } from "@/server/queries/hiring-data";
 import { jobOpenForApplications } from "@/server/services/applications";
 
 export const metadata: Metadata = { title: "Job" };
@@ -28,17 +28,12 @@ export default async function CandidateJobPage({ params }: PageProps<"/candidate
   const beta = await isBetaMode();
   const live = dataMode() === "supabase";
   const state = live ? null : db();
-  const job = live ? await getHiringRepo().getJobById(id) : state!.jobs.find((j) => j.id === id);
-  if (!job || job.status === "draft") notFound();
+  const visible = await loadCandidateJob(candidate.id, id);
+  if (!visible) notFound();
+  const { job, orgName } = visible;
   const application = live
     ? (await getHiringRepo().listApplications(job.orgId, { candidateId: candidate.id, jobId: job.id }))[0]
     : state!.applications.find((a) => a.jobId === job.id && a.candidateId === candidate.id);
-  const invited = live
-    ? (await getHiringRepo().listInvitations({ candidateId: candidate.id })).some((i) => i.jobId === job.id)
-    : state!.candidateInvitations.some((i) => i.jobId === job.id && i.candidateId === candidate.id);
-  // Candidates can see listed jobs, plus unlisted ones they were invited to or already applied for.
-  if (!(job.marketplaceVisible && job.status === "open") && !invited && !application) notFound();
-  const orgName = live ? ((await loadOrganisationBrief(job.orgId))?.name ?? "Employer") : (state!.organisations.find((o) => o.id === job.orgId)?.name ?? "Employer");
   const open = jobOpenForApplications(job);
   const canApply = !application && open.open;
   const applyProps = {

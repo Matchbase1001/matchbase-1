@@ -3,6 +3,7 @@ import { brand } from "@/config/brand";
 import { PublicSignInLink } from "@/components/apply/public-sign-in";
 import { getSessionUser } from "@/server/auth/session";
 import { Logo } from "@/components/brand/logo";
+import { WelcomeGate } from "@/components/auth/welcome-gate";
 
 /** Minimal chrome for account-less pages (hosted application forms, applicant status links). */
 export default async function PublicLayout({ children }: LayoutProps<"/">) {
@@ -31,6 +32,7 @@ export default async function PublicLayout({ children }: LayoutProps<"/">) {
         </Link>{" "}
         · Applying is always free.
       </footer>
+      <WelcomeGate />
     </div>
   );
 }

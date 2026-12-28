@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { WelcomeGate } from "@/components/auth/welcome-gate";
 import { cookies } from "next/headers";
 import { env } from "@/config/env";
 import { redirect } from "next/navigation";
@@ -241,6 +242,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
       <Suspense fallback={null}>
         <CandidateBottomBar badges={badges} stage={stage} betaMode={beta} productPref={productPref} teamsUnlocked={teamsUnlocked} />
       </Suspense>
+      <WelcomeGate />
     </div>
     </VerificationToneProvider>
   );

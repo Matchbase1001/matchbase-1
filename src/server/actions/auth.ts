@@ -45,6 +45,7 @@ import {
   type SignupCodeResult,
 } from "@/server/auth/signup-code";
 import { endSession, getEmployerContext, getSessionUser, homeFor, homeForAsync, startSession } from "@/server/auth/session";
+import { markWelcomePending } from "@/server/auth/welcome";
 import { PREVIEW_DEMO_COOKIE } from "@/server/auth/cookie-name";
 import { loadSupabaseSessionUser, signOutSupabaseAuth } from "@/server/auth/supabase-context";
 import { perfLog, perfStart } from "@/server/perf-log";
@@ -429,6 +430,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
       });
       await clearSignupEmailVerified(v.email);
       await startSession(user.id, orgId);
+      await markWelcomePending();
       redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
     } catch (err) {
       if (isStorageError(err) && err.code === "conflict") {
@@ -442,6 +444,7 @@ async function signup(accountType: "employer" | "candidate", _prev: FormState, f
   await persistPreviewAccounts();
   await clearSignupEmailVerified(v.email);
   await startSession(user.id, orgId);
+  await markWelcomePending();
   redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
 }
 
@@ -562,6 +565,7 @@ async function completeOAuthSignup(accountType: "employer" | "candidate", _prev:
   commit();
   await clearPendingSignup();
   await startSession(user.id, orgId);
+  await markWelcomePending();
   redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
 }
 
@@ -645,6 +649,7 @@ async function completeSupabaseOAuthSignup(
     });
     await clearPendingSignup();
     await startSession(user.id, orgId);
+    await markWelcomePending();
     redirect(v.accountType === "employer" ? await employerWelcomeHome(form) : candidateAfterSignup(form));
   } catch (err) {
     if (isStorageError(err) && err.code === "conflict") {
