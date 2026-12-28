@@ -17,6 +17,8 @@ import { bootstrapSupabaseAccount } from "@/server/auth/account-bootstrap";
 import { sharedRateLimit } from "@/server/util/shared-rate-limit";
 import { createHash } from "node:crypto";
 import { rateLimit } from "@/server/util/rate-limit";
+import { deleteAccount } from "@/server/account-deletion";
+import { UserFacingError } from "@/server/actions/result";
 import { ApiError, notFound, parseBody, parseQuery } from "../http";
 import { route, type ApiContext } from "../router";
 
@@ -300,6 +302,21 @@ async function readAllNotifications(): Promise<OkResponse> {
   return { ok: true };
 }
 
+/** Delete the signed-in account. The app asks the person to type DELETE first. */
+async function deleteMyAccount(c: ApiContext): Promise<OkResponse> {
+  await parseBody(c.req, z.object({ confirm: z.literal("DELETE") }));
+  const session = await getSessionUser();
+  if (!session) throw new ApiError(401, "unauthenticated", "Sign in again.");
+  try {
+    await deleteAccount(session.user.id);
+  } catch (err) {
+    if (err instanceof UserFacingError) throw new ApiError(409, "conflict", err.message);
+    throw err;
+  }
+  if (c.token && !live()) revokeDemoToken(c.token);
+  return { ok: true };
+}
+
 export const authRoutes = [
   route("POST", "/auth/login", login, { public: true }),
   route("POST", "/auth/refresh", refresh, { public: true }),
@@ -310,6 +327,7 @@ export const authRoutes = [
   route("POST", "/auth/logout", logout),
   route("GET", "/me", () => currentMe()),
   route("POST", "/me/active-org", switchOrg),
+  route("POST", "/me/delete-account", deleteMyAccount),
   route("GET", "/notifications", listNotifications),
   route("POST", "/notifications/read-all", readAllNotifications),
   route("POST", "/notifications/:id/read", readNotification),

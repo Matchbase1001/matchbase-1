@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DeleteAccountCard } from "@/components/account/delete-account-card";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { SettingsForm } from "@/components/settings/settings-form";
@@ -74,6 +75,7 @@ export default async function SettingsPage() {
             </ul>
           </CardContent>
         </Card>
+        <DeleteAccountCard />
       </div>
     </>
   );

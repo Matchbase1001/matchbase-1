@@ -1,4 +1,5 @@
 import type { MarketplaceMode, PrivacyResponse, SetConsentRequest } from "@contracts";
+import { useDeleteAccount } from "@/components/account-rows";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, Pause, ShieldCheck, Trash } from "lucide-react-native";
 import { Alert } from "react-native";
@@ -35,14 +36,7 @@ export default function Privacy() {
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
-  const deletion = useMutation({
-    mutationFn: () => api.post<{ message?: string }>("/candidate/privacy/deletion-request"),
-    onSuccess: (res) => {
-      toast.success(res.message ?? "Deletion requested.");
-      return queryClient.invalidateQueries({ queryKey: keys.candidate.privacy });
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  });
+  const deletion = useDeleteAccount();
 
   if (query.isPending) {
     return (
@@ -75,7 +69,7 @@ export default function Privacy() {
 
   return (
     <Screen onRefresh={() => query.refetch()}>
-      {p.pendingDeletion ? <Banner tone="warning" title="Deletion requested" body="Marketplace discovery has stopped. Your deletion request is being processed manually." /> : null}
+      {p.pendingDeletion ? <Banner tone="warning" title="Deletion requested" body="Marketplace discovery has stopped. You can delete your account straight away below." /> : null}
 
       <Card>
         <Text variant="headline" accessibilityRole="header">
@@ -128,21 +122,7 @@ export default function Privacy() {
         </Section>
       ) : null}
 
-      {!p.pendingDeletion ? (
-        <Button
-          label="Request account deletion"
-          variant="destructive"
-          icon={Trash}
-          loading={deletion.isPending}
-          onPress={() => {
-            haptic.warning();
-            Alert.alert("Request account deletion?", "Marketplace discovery stops immediately. The deletion itself is processed manually by the Matchbase team.", [
-              { text: "Cancel", style: "cancel" },
-              { text: "Request deletion", style: "destructive", onPress: () => deletion.mutate() },
-            ]);
-          }}
-        />
-      ) : null}
+      <Button label="Delete my account" variant="destructive" icon={Trash} loading={deletion.busy} onPress={deletion.ask} />
     </Screen>
   );
 }

@@ -1,5 +1,6 @@
 "use server";
 
+import { blockedBy } from "@/server/chat-safety";
 import { revalidatePath } from "next/cache";
 import {
   applyEdit,
@@ -78,6 +79,7 @@ export async function openTeamDirect(orgId: string, otherUserId: string): Promis
     if (!people.some((p) => p.id === otherUserId)) {
       throw new UserFacingError("That person is not an active coworker or team member here.");
     }
+    if ((await blockedBy(user.id)).includes(otherUserId) || (await blockedBy(otherUserId)).includes(user.id)) throw new UserFacingError("You can't message this person.");
     const key = directRoomKey(orgId, user.id, otherUserId);
     const repo = getTeamMessagingRepo();
     const existing = (await repo.listTeamConversations({ orgId })).find(
@@ -230,6 +232,10 @@ export async function sendTeamMessage(conversationId: string, body: string, clie
     const text = body.trim();
     if (!text) throw new UserFacingError("Write a message first.");
     if (text.length > 4000) throw new UserFacingError("Message is too long.");
+    if (c.kind === "direct") {
+      const other = c.memberUserIds.find((u) => u !== user.id);
+      if (other && ((await blockedBy(user.id)).includes(other) || (await blockedBy(other)).includes(user.id))) throw new UserFacingError("You can't message this person.");
+    }
 
     const at = now();
     const message: ChatMessage = {

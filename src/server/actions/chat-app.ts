@@ -15,6 +15,9 @@ import { canAccessRoomOnSnapshot, messageableTeamOnSnapshot } from "@/server/ser
 import { markTeamRead, openTeamDirect, openTeamWorkplace, sendTeamMessage, togglePinTeamMessage } from "./team-chat";
 import { run, UserFacingError, type ActionResult } from "./result";
 import { joinWorkplaceRoomIfEligible } from "@/server/services/team-chat-join";
+import { blockedBy, emailReportToSupport, setBlocked } from "@/server/chat-safety";
+import { emitNotification as emitNotification, recordAuditEvent } from "@/server/services/notifications";
+import { loadOrganisationBrief } from "@/server/queries/workplace";
 
 const ANNOUNCE = "📣 ";
 
@@ -59,16 +62,18 @@ export async function myTeamChats(): Promise<ActionResult<{ rooms: unknown[]; an
       }
     }
     const repo = getTeamMessagingRepo();
+    const blocked = new Set(await blockedBy(user.id));
     const rooms = [];
     const announcements = [];
     const people = [];
     for (const orgId of orgIds) {
       const snap = await loadTeamAuthSnapshot(orgId);
       const names = nameMap(snap);
-      for (const p of messageableTeamOnSnapshot(snap, orgId, user.id)) if (p.hasLogin) people.push({ orgId, userId: p.id, name: p.name, role: p.role });
+      for (const p of messageableTeamOnSnapshot(snap, orgId, user.id)) if (p.hasLogin && !blocked.has(p.id)) people.push({ orgId, userId: p.id, name: p.name, role: p.role });
       for (const c of await repo.listTeamConversations({ orgId })) {
         if (!canAccessRoomOnSnapshot(snap, c, user.id)) continue;
-        const live = c.messages.filter((m) => !m.unsentAt);
+        if (c.kind === "direct" && c.memberUserIds.some((u) => u !== user.id && blocked.has(u))) continue;
+        const live = c.messages.filter((m) => !m.unsentAt && (!blocked.has(m.senderUserId) || m.body.startsWith(ANNOUNCE)));
         const last = live.at(-1);
         const readAt = c.lastReadBy?.[user.id] ?? "";
         rooms.push({
@@ -101,7 +106,10 @@ export async function teamChatMessages(input: { conversationId: string; before?:
     const snap = await loadTeamAuthSnapshot(c?.orgId);
     if (!c || !canAccessRoomOnSnapshot(snap, c, user.id)) throw new UserFacingError("Conversation not found.");
     const names = nameMap(snap);
-    let list = c.messages.filter((m) => !m.unsentAt);
+    const blocked = new Set(await blockedBy(user.id));
+    const otherUserId = c.kind === "direct" ? c.memberUserIds.find((u) => u !== user.id) : undefined;
+    // Messages from people I blocked are hidden. Manager announcements still show: they're about work.
+    let list = c.messages.filter((m) => !m.unsentAt && (!blocked.has(m.senderUserId) || m.body.startsWith(ANNOUNCE)));
     if (input.before) {
       const i = list.findIndex((m) => m.id === input.before);
       list = i > 0 ? list.slice(0, i) : [];
@@ -112,9 +120,12 @@ export async function teamChatMessages(input: { conversationId: string; before?:
       conversationId: c.id,
       title: roomTitle(c, user.id, names),
       kind: c.kind,
+      otherUserId,
+      blocked: otherUserId ? blocked.has(otherUserId) : false,
       hasEarlier: list.length > page.length,
       messages: page.map((m) => ({
         id: m.id,
+        senderUserId: m.senderUserId,
         body: m.body,
         at: m.at,
         mine: m.senderUserId === user.id,
@@ -152,5 +163,49 @@ export async function postAnnouncement(input: { workplaceId: string; body: strin
     const msg = c?.messages.find((m) => m.clientId === clientId);
     if (msg && !msg.pinned) await togglePinTeamMessage(c!.id, msg.id).catch(() => undefined);
     return { conversationId: room.data!.conversationId };
+  });
+}
+
+/** Report a message to the business's managers and to Matchbase support. */
+export async function reportChatMessage(input: { conversationId: string; messageId: string; reason?: string }) {
+  return run(async () => {
+    const user = await me();
+    const repo = getTeamMessagingRepo();
+    const c = await repo.getTeamConversation(input.conversationId);
+    const snap = await loadTeamAuthSnapshot(c?.orgId);
+    if (!c || !canAccessRoomOnSnapshot(snap, c, user.id)) throw new UserFacingError("Conversation not found.");
+    const m = c.messages.find((x) => x.id === input.messageId);
+    if (!m) throw new UserFacingError("Message not found.");
+    if (m.senderUserId === user.id) throw new UserFacingError("You can't report your own message.");
+    const names = nameMap(snap);
+    const reason = (input.reason ?? "").trim().slice(0, 300);
+    // Everyone on the business side (owners and managers), except the person reported.
+    const managers = snap.members.filter((x) => x.orgId === c.orgId && x.userId !== m.senderUserId && x.userId !== user.id);
+    for (const x of managers) {
+      await emitNotification({
+        orgId: c.orgId,
+        userId: x.userId,
+        kind: "message",
+        title: "A team message was reported",
+        body: `${names.get(user.id) ?? "Someone"} reported a message from ${names.get(m.senderUserId) ?? "a team member"}${reason ? `: ${reason}` : "."}`,
+        href: `/employer/messages?team=${encodeURIComponent(c.id)}`,
+        idempotencyKey: `team-report:${m.id}:${user.id}:u:${x.userId}`,
+        channels: ["in_app"],
+      }).catch(() => undefined);
+    }
+    await recordAuditEvent({ orgId: c.orgId, actorId: user.id, action: "team_message.reported", targetType: "team_conversation", targetId: c.id, detail: `${m.id}${reason ? ` · ${reason}` : ""}` }).catch(() => undefined);
+    const orgName = (await loadOrganisationBrief(c.orgId).catch(() => null))?.name ?? c.orgId;
+    await emailReportToSupport({ orgName, reporter: names.get(user.id) ?? user.email, sender: names.get(m.senderUserId) ?? m.senderUserId, body: m.body, reason, at: m.at });
+    return { ok: true };
+  });
+}
+
+/** Block or unblock a person: their messages are hidden for me and they can't message me directly. */
+export async function blockChatUser(input: { userId: string; block: boolean }) {
+  return run(async () => {
+    const user = await me();
+    if (input.userId === user.id) throw new UserFacingError("You can't block yourself.");
+    await setBlocked(user.id, input.userId, input.block);
+    return { blocked: input.block };
   });
 }

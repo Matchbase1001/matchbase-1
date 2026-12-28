@@ -140,6 +140,7 @@ export function SiteFooter({ site }: { site: Site }) {
   cols.push({
     title: "Legal",
     links: [
+      ["Help and support", "/support"],
       ["Privacy", "/privacy"],
       ["Terms", "/terms"],
     ],

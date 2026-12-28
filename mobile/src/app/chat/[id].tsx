@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { Pin, Send } from "lucide-react-native";
+import { Ellipsis, Pin, Send } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { api, errorMessage } from "@/api/client";
 import { CHAT_KEY, useChatThread, whenLabel } from "@/api/chat";
 import { ErrorState, SkeletonList, Text, useToast } from "@/components/ui";
@@ -26,6 +26,61 @@ export default function ChatThread() {
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
+  const report = useMutation({
+    mutationFn: (args: { messageId: string; reason: string }) => api.post(`/teams/chat/${id}/report`, args),
+    onSuccess: () => toast.success(t("Reported. The business's managers and Matchbase will look at it.")),
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+  const block = useMutation({
+    mutationFn: (args: { userId: string; block: boolean }) => api.post("/teams/chat-block", args),
+    onSuccess: (_d, args) => {
+      toast.success(args.block ? t("Blocked. You won't see their messages.") : t("Unblocked."));
+      void qc.invalidateQueries({ queryKey: CHAT_KEY });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+  /** Long-press a message: report it, or block the person who sent it. */
+  const messageMenu = (m: { id: string; senderUserId?: string; senderName: string; mine: boolean }) => {
+    if (m.mine) return;
+    Alert.alert(m.senderName, undefined, [
+      {
+        text: t("Report message"),
+        onPress: () =>
+          Alert.alert(t("Why are you reporting this?"), undefined, [
+            ...[t("Harassment or bullying"), t("Offensive or inappropriate"), t("Spam"), t("Something else")].map((reason) => ({ text: reason, onPress: () => report.mutate({ messageId: m.id, reason }) })),
+            { text: t("Cancel"), style: "cancel" as const },
+          ]),
+      },
+      ...(m.senderUserId
+        ? [
+            {
+              text: t("Block {name}", { name: m.senderName }),
+              style: "destructive" as const,
+              onPress: () =>
+                Alert.alert(t("Block {name}?", { name: m.senderName }), t("You won't see their messages and they can't message you directly. Announcements from managers still show."), [
+                  { text: t("Cancel"), style: "cancel" },
+                  { text: t("Block"), style: "destructive", onPress: () => block.mutate({ userId: m.senderUserId!, block: true }) },
+                ]),
+            },
+          ]
+        : []),
+      { text: t("Cancel"), style: "cancel" },
+    ]);
+  };
+  const other = thread.data?.otherUserId;
+  const headerMenu = other
+    ? () =>
+        Alert.alert(thread.data?.title ?? "", undefined, [
+          thread.data?.blocked
+            ? { text: t("Unblock"), onPress: () => block.mutate({ userId: other, block: false }) }
+            : {
+                text: t("Block {name}", { name: thread.data?.title ?? "" }),
+                style: "destructive" as const,
+                onPress: () => block.mutate({ userId: other, block: true }),
+              },
+          { text: t("Cancel"), style: "cancel" as const },
+        ])
+    : undefined;
   const count = thread.data?.messages.length ?? 0;
   useEffect(() => {
     if (count) setTimeout(() => scroll.current?.scrollToEnd({ animated: false }), 50);
@@ -33,7 +88,25 @@ export default function ChatThread() {
   const body = text.trim();
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={90}>
-      <Stack.Screen options={{ title: thread.data?.title ?? "Chat" }} />
+      <Stack.Screen
+        options={{
+          title: thread.data?.title ?? "Chat",
+          headerRight: headerMenu
+            ? () => (
+                <Pressable accessibilityRole="button" accessibilityLabel={t("Chat options")} hitSlop={10} onPress={headerMenu}>
+                  <Ellipsis size={22} color={colors.foreground} />
+                </Pressable>
+              )
+            : undefined,
+        }}
+      />
+      {thread.data?.blocked ? (
+        <View style={{ padding: space.md, backgroundColor: colors.warningBg }}>
+          <Text variant="footnote" style={{ color: colors.warningFg, textAlign: "center" }}>
+            {t("You blocked this person. Tap ⋯ to unblock.")}
+          </Text>
+        </View>
+      ) : null}
       <ScrollView ref={scroll} contentContainerStyle={{ padding: space.lg, gap: space.sm }}>
         {thread.isPending ? <SkeletonList rows={5} /> : null}
         {thread.isError ? <ErrorState error={thread.error} onRetry={() => thread.refetch()} /> : null}
@@ -47,7 +120,10 @@ export default function ChatThread() {
                 {m.senderName}
               </Text>
             ) : null}
-            <View
+            <Pressable
+              onLongPress={() => messageMenu(m)}
+              delayLongPress={350}
+              accessibilityHint={m.mine ? undefined : t("Long-press to report or block")}
               style={{
                 maxWidth: "82%",
                 borderRadius: 20,
@@ -71,7 +147,7 @@ export default function ChatThread() {
                   {m.attachments.map((a) => `📎 ${a.fileName}`).join("  ")}
                 </Text>
               ) : null}
-            </View>
+            </Pressable>
             <Text variant="caption" color="muted" style={{ marginTop: 2 }}>
               {whenLabel(m.at)}
             </Text>

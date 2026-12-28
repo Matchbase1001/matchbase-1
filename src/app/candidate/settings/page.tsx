@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { DeleteAccountCard } from "@/components/account/delete-account-card";
 import { NotificationSettings } from "@/components/candidate/notification-settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/misc";
@@ -54,6 +55,7 @@ export default async function CandidateSettingsPage() {
             </p>
           </CardContent>
         </Card>
+        <DeleteAccountCard />
       </div>
     </>
   );
