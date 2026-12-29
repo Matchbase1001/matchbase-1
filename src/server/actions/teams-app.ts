@@ -138,8 +138,9 @@ export async function teamsOverview(input: { workplaceId?: string }) {
 
     // Clock state today, for people rostered today.
     const ids = new Set(todays.flatMap((s) => (byShift.get(s.id) ?? []).filter((a) => LIVE.has(a.status)).map((a) => a.employeeId)));
-    const events = await getWorkforceRepo().listAttendanceEvents(ctx.org.id);
     const since = Date.now() - 20 * 3_600_000;
+    // Only the last day of punches: enough for today's view and overnight shifts, and fast for big teams.
+    const events = await getWorkforceRepo().listAttendanceEvents(ctx.org.id, { since: new Date(since).toISOString() });
     const clock = new Map<string, string>();
     for (const id of ids) clock.set(id, deriveAttendanceState(events.filter((e) => e.employeeId === id && new Date(e.deviceAt).getTime() >= since)));
 
@@ -156,10 +157,20 @@ export async function teamsOverview(input: { workplaceId?: string }) {
         .map((a) => ({ employeeId: a.employeeId, name: employees.get(a.employeeId)?.fullName ?? "Team member", mobile: employees.get(a.employeeId)?.mobile ?? null, startsAt: a.startsAt, endsAt: a.endsAt, minutesLate: Math.floor((nowMs - new Date(a.startsAt).getTime()) / 60_000) })),
     );
     // Every clock in, break and clock out today at this workplace, by person (rostered or not).
+    // Today's punches, plus the start of any session that ran past midnight (an overnight shift),
+    // so each row shows the whole shift: in, breaks and out.
     const dayStart = zonedTimeToUtc(today, 0, tz).getTime();
-    const todaysPunches = events
-      .filter((e) => new Date(e.deviceAt).getTime() >= dayStart && (e.workplaceId === chosen.id || (!e.workplaceId && !!employees.get(e.employeeId) && atPlace(employees.get(e.employeeId)!, chosen.id))))
-      .sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+    const here = (e: (typeof events)[number]) => e.workplaceId === chosen.id || (!e.workplaceId && !!employees.get(e.employeeId) && atPlace(employees.get(e.employeeId)!, chosen.id));
+    const recent = events.filter((x) => here(x) && new Date(x.deviceAt).getTime() >= since).sort((a, b) => a.deviceAt.localeCompare(b.deviceAt));
+    const from = new Map<string, number>();
+    for (const e of recent) {
+      const at = new Date(e.deviceAt).getTime();
+      if (at < dayStart) {
+        if (e.kind === "clock_in") from.set(e.employeeId, at);
+        if (e.kind === "clock_out") from.delete(e.employeeId);
+      }
+    }
+    const todaysPunches = recent.filter((e) => new Date(e.deviceAt).getTime() >= (from.get(e.employeeId) ?? dayStart));
     const byPerson = new Map<string, typeof todaysPunches>();
     for (const e of todaysPunches) byPerson.set(e.employeeId, [...(byPerson.get(e.employeeId) ?? []), e]);
     const how = (e: (typeof todaysPunches)[number]) => {
@@ -263,7 +274,8 @@ export async function teamsPeople(input: { workplaceId?: string }) {
     const state = wf();
     const tz = chosen?.timezone ?? ctx.org.settings.timezone ?? "Australia/Sydney";
     const monday = weekMondayParam(new Date().toISOString(), tz);
-    const attendance = await getWorkforceRepo().listAttendanceEvents(ctx.org.id).catch(() => []);
+    // Reliability looks at the last 90 days only.
+    const attendance = await getWorkforceRepo().listAttendanceEvents(ctx.org.id, { since: new Date(Date.now() - 91 * 86_400_000).toISOString() }).catch(() => []);
     const people = (state.employees ?? [])
       .filter((e) => e.orgId === ctx.org.id && e.status === "active" && (!chosen || atPlace(e, chosen.id)))
       .map((e) => {
@@ -453,15 +465,27 @@ export async function swapOptions(input: { assignmentId: string }) {
     const shift = (state.shiftDemands ?? []).find((s) => s.id === a.shiftId);
     if (!shift) throw new UserFacingError("Shift not found.");
     const { internalOptions } = await import("@/server/services/workforce");
+    const { fatalPlacementReason } = await import("@/lib/workforce/coverage");
     const onShift = new Set((state.shiftAssignments ?? []).filter((x) => x.shiftId === shift.id && LIVE.has(x.status)).map((x) => x.employeeId));
     const hasLogin = new Set((state.employees ?? []).filter((e) => e.orgId === me.orgId && e.userId).map((e) => e.id));
     const rank = (st: string) => (st === "eligible_full" ? 0 : st === "eligible_partial" ? 1 : 2);
-    // Teammates who can answer in the app and who the swap rules accept: available (availability set for that time),
-    // qualified, not already working or on leave.
+    // Teammates who can answer in the app: available for that time first, then those who haven't set their
+    // availability (most people never do; they still have to accept, and a manager approves). Never anyone on
+    // leave, blocked for those hours, already working then, or not qualified.
     const options = internalOptions(state, shift)
-      .filter((o) => !onShift.has(o.employeeId) && o.employeeId !== me.id && hasLogin.has(o.employeeId) && (o.status === "eligible_full" || o.status === "eligible_partial"))
+      .filter(
+        (o) =>
+          !onShift.has(o.employeeId) &&
+          o.employeeId !== me.id &&
+          hasLogin.has(o.employeeId) &&
+          (o.status === "eligible_full" || o.status === "eligible_partial" || (o.status === "needs_confirmation" && !fatalPlacementReason(o))),
+      )
       .sort((x, y) => rank(x.status) - rank(y.status) || x.name.localeCompare(y.name))
-      .map((o) => ({ employeeId: o.employeeId, name: o.name, note: o.status === "eligible_partial" ? "Available for part of it" : "" }));
+      .map((o) => ({
+        employeeId: o.employeeId,
+        name: o.name,
+        note: o.status === "eligible_partial" ? "Available for part of it" : o.status === "needs_confirmation" ? "Hasn't set availability: they'll be asked" : "",
+      }));
     return { options };
   });
 }

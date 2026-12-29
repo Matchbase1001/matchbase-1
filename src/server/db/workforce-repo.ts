@@ -37,6 +37,8 @@ export interface ListTimesheetsOpts {
 
 export interface ListAttendanceEventsOpts {
   employeeId?: string;
+  /** Only punches at or after this time (ISO). Keeps "today" views fast for big teams. */
+  since?: string;
 }
 
 export interface ListAttendanceCorrectionsOpts {

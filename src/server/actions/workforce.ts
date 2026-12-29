@@ -146,12 +146,14 @@ export async function createShift(input: {
     const place = (ctx.org.workplaces ?? []).find((w) => w.id === input.workplaceId);
     const tz = place?.timezone || ctx.org.settings.timezone || "Australia/Sydney";
     const placeLabel = input.workplaceLabel || place?.label || ctx.org.name;
+    if (input.endMinutes === input.startMinutes) throw new UserFacingError("The shift starts and ends at the same time. Check the times.");
+    // An end time earlier than the start is an overnight shift: it finishes the next morning (10pm to 6am).
+    const endMinutes = input.endMinutes < input.startMinutes && input.endMinutes < 1440 ? input.endMinutes + 1440 : input.endMinutes;
+    if (endMinutes - input.startMinutes > 16 * 60) throw new UserFacingError("Shifts can be up to 16 hours. Check the start and end times.");
     const startsAt = zonedTimeToUtc(input.date, input.startMinutes, tz).toISOString();
-    const endOffset = Math.floor(input.endMinutes / 1440);
-    const endsAt = zonedTimeToUtc(addDays(input.date, endOffset), input.endMinutes % 1440, tz).toISOString();
-    if (new Date(endsAt) <= new Date(startsAt)) {
-      throw new UserFacingError("Shift end must be after start (use the next day's date handling for overnight shifts).");
-    }
+    const endOffset = Math.floor(endMinutes / 1440);
+    const endsAt = zonedTimeToUtc(addDays(input.date, endOffset), endMinutes % 1440, tz).toISOString();
+    if (new Date(endsAt) <= new Date(startsAt)) throw new UserFacingError("Shift end must be after its start.");
 
     const workplaceId = input.workplaceId || ctx.org.workplaces?.[0]?.id || "wp_main";
     const knownWorkplace = (ctx.org.workplaces ?? []).some((w) => w.id === workplaceId) || workplaceId === "wp_main";
@@ -645,7 +647,7 @@ export async function assignInternal(
   expectedShiftRevision?: number,
   /** Allow proposing even when availability is unknown/outside — worker must confirm. */
   allowOutsideAvailability = false,
-): Promise<ActionResult<{ outsideAvailability?: boolean }>> {
+): Promise<ActionResult<{ outsideAvailability?: boolean; assignmentId?: string }>> {
   return run(async () => {
     const ctx = await requireEmployer("roster:edit");
     const state = wf();
@@ -682,8 +684,9 @@ export async function assignInternal(
         ? option.coverage.coveredIntervals[0]
         : { startsAt: shift.startsAt, endsAt: shift.endsAt };
     const coverBreaks = await personBreakPlan(ctx.org, shift.workplaceId, findEmployee(ctx.org.id, employeeId), interval.startsAt, interval.endsAt, shift.timezone || ctx.org.settings.timezone || "Australia/Sydney");
+    const assignmentId = newId("asn");
     state.shiftAssignments!.unshift({
-      id: newId("asn"),
+      id: assignmentId,
       orgId: ctx.org.id,
       shiftId,
       employeeId,
@@ -717,7 +720,7 @@ export async function assignInternal(
     commit();
     revalidatePath("/employer/roster");
     revalidatePath("/candidate/employee");
-    return { outsideAvailability };
+    return { outsideAvailability, assignmentId };
   });
 }
 

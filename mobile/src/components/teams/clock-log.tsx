@@ -1,4 +1,4 @@
-import { Coffee, LogIn, LogOut, MapPin, QrCode, TriangleAlert, UserCog } from "lucide-react-native";
+import { Coffee, LogIn, LogOut, MapPin, QrCode, Smartphone, TriangleAlert, UserCog } from "lucide-react-native";
 import { View } from "react-native";
 import type { ClockLogEntry } from "@/api/teams";
 import { Avatar, Card, HStack, Text, VStack } from "@/components/ui";
@@ -11,7 +11,7 @@ const KIND: Record<string, { label: string; icon: typeof LogIn }> = {
   break_start: { label: "Break", icon: Coffee },
   break_end: { label: "Back", icon: Coffee },
 };
-const METHOD: Record<string, typeof QrCode> = { qr: QrCode, gps: MapPin, manager: UserCog, app: LogIn };
+const METHOD: Record<string, typeof QrCode> = { qr: QrCode, gps: MapPin, manager: UserCog, app: Smartphone };
 const STATE: Record<string, string> = { clocked_in: "Working", on_break: "On break", clocked_out: "Finished", not_started: "Not in" };
 
 /** Today's clock ins and outs at the workplace: who, when, and how (QR code, GPS or a manager). */

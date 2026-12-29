@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useChats } from "@/api/chat";
-import { AlertTriangle, Building2, CalendarDays, CheckCheck, CheckSquare, MessageCircle, Phone, ShieldAlert, Users } from "lucide-react-native";
+import { AlertTriangle, Building2, Megaphone, CalendarDays, CheckCheck, CheckSquare, MessageCircle, Phone, ShieldAlert, Users } from "lucide-react-native";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CLOCK_LABEL, dayIn, timeIn, useTeamsOverview, type TeamsOverview, type TeamsShift } from "@/api/teams";
@@ -202,7 +202,7 @@ function TodayHero({ d }: { d: TeamsOverview }) {
         <HeroButton label="Roster" solid icon={<CalendarDays size={15} color="#04332B" />} onPress={() => router.navigate("/teams/schedule")} />
         <HeroButton label={approvals ? `Approve ${approvals}` : "Approvals"} icon={<CheckCheck size={15} color="#FFFFFF" />} onPress={() => router.navigate("/teams/approvals")} />
         <HeroButton label="Announce" icon={<MessageCircle size={15} color="#FFFFFF" />} onPress={() => router.push("/chat/announce")} />
-        <HeroButton label="Board" onPress={() => router.push("/chat/board")} />
+        <HeroButton label="Board" icon={<Megaphone size={15} color="#FFFFFF" />} onPress={() => router.push("/chat/board")} />
       </HStack>
     </Hero>
   );

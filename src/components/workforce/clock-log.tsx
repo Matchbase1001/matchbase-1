@@ -1,4 +1,4 @@
-import { Coffee, LogIn, LogOut, MapPin, QrCode, TriangleAlert, UserCog } from "lucide-react";
+import { Coffee, LogIn, LogOut, MapPin, QrCode, Smartphone, TriangleAlert, UserCog } from "lucide-react";
 import { Avatar } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +19,7 @@ const METHOD: Record<string, { label: string; icon: typeof QrCode }> = {
   qr: { label: "QR code", icon: QrCode },
   gps: { label: "GPS", icon: MapPin },
   manager: { label: "Manager", icon: UserCog },
-  app: { label: "App", icon: LogIn },
+  app: { label: "App", icon: Smartphone },
 };
 const STATE: Record<string, { label: string; tone: string }> = {
   clocked_in: { label: "Working", tone: "bg-positive-bg text-positive-fg" },
