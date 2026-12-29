@@ -3,13 +3,7 @@ export const PASSCODE_MAX_FAILURES = 5;
 export const PASSCODE_LOCK_MINUTES = 15;
 export const UNLOCK_MINUTES = 15;
 
-/** Areas that need the personal passcode on top of the permission. Settings does not. */
-export const SENSITIVE_AREAS = {
-  billing: { label: "Billing", permission: "billing:manage" },
-  team: { label: "Team", permission: "team:manage" },
-} as const;
-
-export type SensitiveArea = keyof typeof SENSITIVE_AREAS;
+/** Billing and team access use permissions only. Payroll still asks for the personal passcode. */
 
 export function isValidPasscode(code: string): boolean {
   return new RegExp(`^\\d{${PASSCODE_LENGTH}}$`).test(code);

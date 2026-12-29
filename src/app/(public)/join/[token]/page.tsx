@@ -49,7 +49,7 @@ export default async function JoinPage({ params }: PageProps<"/join/[token]">) {
           <CardTitle>Join {org.name}</CardTitle>
           <CardDescription>
             {inv.invitedByName} invited <span className="font-medium text-foreground">{inv.email}</span> to join with {accessName} access.
-            {inv.passcodeHash ? " They'll give you your 4-digit personal passcode separately." : " You'll create a personal passcode the first time you open a protected area."}
+            {inv.passcodeHash ? " They'll give you your 4-digit personal passcode separately." : " You'll create a personal passcode the first time you open payroll."}
           </CardDescription>
         </CardHeader>
         <CardContent>

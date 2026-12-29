@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import { brand } from "@/config/brand";
-import { LockNowButton } from "@/components/access/passcode-prompt";
-import { sensitiveAreaBlock } from "@/components/access/sensitive-area-gate";
 import { EditMemberDialog, InvitationActions, InviteMemberDialog, RemoveMemberButton, ResetPasscodeButton } from "@/components/team/team-actions";
 import { TeamTabs } from "@/components/team/team-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Avatar, PageHeader } from "@/components/ui/misc";
+import { Avatar, NoAccess, PageHeader } from "@/components/ui/misc";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { describeLocations, resolveAccess } from "@/lib/access/member-access";
 import { formatDate, relativeTime } from "@/lib/utils";
@@ -20,8 +18,9 @@ export const metadata: Metadata = { title: "Team" };
 
 export default async function TeamPage() {
   const ctx = await requireEmployer();
-  const blocked = await sensitiveAreaBlock(ctx, "team", "Only people whose permission set includes managing the team can view and change team access.");
-  if (blocked) return blocked;
+  if (!ctx.can("team:manage")) {
+    return <NoAccess description="Only people whose permission set includes managing the team can view and change team access." />;
+  }
   const team = await loadTeam(ctx.org.id);
   const orgJobs = await listOrgJobs(ctx);
   const sets = dataMode() === "demo" ? orgPermissionSets(ctx.org.id) : team.permissionSets;
@@ -46,12 +45,7 @@ export default async function TeamPage() {
         eyebrow="Organisation"
         title="Who runs hiring"
         description={`${members.length} member${members.length === 1 ? "" : "s"}${seatLimit ? ` of ${seatLimit} seats on the ${ctx.plan.name} plan` : ""}. Permission sets and locations are enforced on every action.`}
-        actions={
-          <>
-            <LockNowButton />
-            <InviteMemberDialog options={options} siteUrl={brand.siteUrl} />
-          </>
-        }
+        actions={<InviteMemberDialog options={options} siteUrl={brand.siteUrl} />}
       />
       <TeamTabs active="members" />
 

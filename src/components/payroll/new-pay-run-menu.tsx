@@ -326,7 +326,7 @@ export function NewPayRunMenu({
               ) : null}
 
               {needsPasscode ? (
-                <Field label="Personal passcode" htmlFor="new-pay-passcode" hint="Same 4-digit passcode as billing and team. Unlocks for 15 minutes.">
+                <Field label="Personal passcode" htmlFor="new-pay-passcode" hint="Your 4-digit personal passcode. Unlocks payroll for 15 minutes.">
                   <Input
                     id="new-pay-passcode"
                     inputMode="numeric"

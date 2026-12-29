@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isValidPasscode, PASSCODE_LENGTH } from "@/lib/access/passcode-policy";
-import { attemptUnlock, lockSensitiveAreas, requireUnlocked, setMemberPasscode } from "@/server/auth/passcode";
+import { attemptUnlock, lockSensitiveAreas, setMemberPasscode } from "@/server/auth/passcode";
 import { verifyPassword } from "@/server/auth/password";
 import { getSessionUser, RECENT_SIGN_IN_SECONDS, requireEmployer, signedInRecently } from "@/server/auth/session";
 import { dataMode } from "@/server/db/mode";
@@ -76,7 +76,6 @@ export async function setMyPasscode(input: { password?: string; passcode: string
 export async function resetMemberPasscode(memberId: string): Promise<ActionResult> {
   return run(async () => {
     const ctx = await requireEmployer("team:manage");
-    await requireUnlocked(ctx);
     const m = (await loadTeam(ctx.org.id)).members.find((x) => x.id === memberId);
     if (!m) throw new UserFacingError("Member not found.");
     if (m.role === "owner" && !ctx.access.isOwner) throw new UserFacingError("Only an account owner can reset an owner's passcode.");

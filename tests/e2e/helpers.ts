@@ -2,9 +2,6 @@ import { expect, type Browser, type Page } from "@playwright/test";
 
 export type Persona = "Maya Chen" | "Daniel Okafor" | "Priya Raman" | "Andy Kang" | "Jonah Kim";
 
-/** Seeded personal passcodes for demo employer accounts. */
-export const DEMO_PASSCODES = { "Maya Chen": "1234", "Daniel Okafor": "2345", "Priya Raman": "3456", "Andy Kang": "4567" } as const;
-
 /** Signs in through the demo persona picker, in a fresh browser context: Sam on the job seeker site, everyone else on the employer site. */
 export async function signInAs(browser: Browser, persona: Persona): Promise<Page> {
   const context = await browser.newContext();
@@ -13,13 +10,6 @@ export async function signInAs(browser: Browser, persona: Persona): Promise<Page
   await page.getByRole("button", { name: new RegExp(persona) }).click();
   await page.waitForURL((url) => !url.pathname.endsWith("/login"));
   return page;
-}
-
-/** Enters a personal passcode on a protected page (billing or team) and waits for it to open. */
-export async function unlock(page: Page, passcode: string) {
-  await page.getByLabel("Personal passcode").fill(passcode);
-  await page.getByRole("button", { name: "Unlock" }).click();
-  await expect(page.getByRole("button", { name: "Lock now" })).toBeVisible();
 }
 
 /** Restores seeded demo data via Settings (owner of a demo organisation). */

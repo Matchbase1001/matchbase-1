@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
-import { LockNowButton } from "@/components/access/passcode-prompt";
-import { sensitiveAreaBlock } from "@/components/access/sensitive-area-gate";
 import { AccessReviewSection } from "@/components/team/access-review-panel";
 import { DeletePermissionSetButton, PermissionSetDialog } from "@/components/team/permission-set-dialog";
 import { TeamTabs } from "@/components/team/team-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { PageHeader } from "@/components/ui/misc";
+import { NoAccess, PageHeader } from "@/components/ui/misc";
 import { ALL_PERMISSIONS, LEVEL_PRESETS, PERMISSION_GROUPS, PERMISSION_LABELS } from "@/lib/access/permissions";
 import type { AccessReviewItem } from "@/lib/access/reconcile-built-in-sets";
 import type { PermissionSet } from "@/lib/domain/types";
@@ -20,8 +18,9 @@ export const metadata: Metadata = { title: "Permissions" };
 
 export default async function PermissionsPage() {
   const ctx = await requireEmployer();
-  const blocked = await sensitiveAreaBlock(ctx, "team", "Only people whose permission set includes managing the team can view and change permission sets.");
-  if (blocked) return blocked;
+  if (!ctx.can("team:manage")) {
+    return <NoAccess description="Only people whose permission set includes managing the team can view and change permission sets." />;
+  }
 
   const grantable = ctx.access.isOwner ? ALL_PERMISSIONS : ctx.access.permissions.filter((p) => p !== "billing:manage");
 
@@ -117,12 +116,7 @@ export default async function PermissionsPage() {
         eyebrow="Organisation"
         title="Permission sets"
         description="Decide what people can see and do. Assign one set per teammate — editing a set updates everyone on it. Small teams that need prepare+approve payroll should use Payroll desk, not two sets."
-        actions={
-          <>
-            <LockNowButton />
-            <PermissionSetDialog grantable={grantable} />
-          </>
-        }
+        actions={<PermissionSetDialog grantable={grantable} />}
       />
       <TeamTabs active="permissions" />
 

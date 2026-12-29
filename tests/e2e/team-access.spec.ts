@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DEMO_PASSCODES, resetDemo, signInAs, unlock } from "./helpers";
+import { resetDemo, signInAs } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -16,14 +16,13 @@ async function editMember(maya: Page, name: string, change: (dialog: ReturnType<
   await expect(maya.getByText("Team member updated")).toBeVisible();
 }
 
-test("a permission set can give one person billing, and they still need their passcode", async ({ browser }) => {
+test("a permission set can give one person billing, and billing opens without a passcode", async ({ browser }) => {
   const daniel = await signInAs(browser, "Daniel Okafor");
   await daniel.goto("/employer/billing");
   await expect(daniel.getByText("You don't have access to this page")).toBeVisible();
 
   const maya = await signInAs(browser, "Maya Chen");
   await maya.goto("/employer/team/permissions");
-  await unlock(maya, DEMO_PASSCODES["Maya Chen"]);
   await maya.getByRole("button", { name: "Create permission set" }).click();
   const create = maya.getByRole("dialog", { name: "Create permission set" });
   await create.getByLabel("Name").fill("Recruiter + Billing");
@@ -35,17 +34,11 @@ test("a permission set can give one person billing, and they still need their pa
   await editMember(maya, "Daniel Okafor", (d) => d.getByLabel("Permission set").selectOption({ label: "Recruiter + Billing" }));
 
   await daniel.goto("/employer/billing");
-  await expect(daniel.getByRole("heading", { level: 1, name: "Billing" })).toBeVisible();
-  await daniel.getByLabel("Personal passcode").fill("0000");
-  await daniel.getByRole("button", { name: "Unlock" }).click();
-  await expect(daniel.getByText(/That passcode isn't right\. 4 tries left/)).toBeVisible();
-  await unlock(daniel, DEMO_PASSCODES["Daniel Okafor"]);
+  await expect(daniel.getByRole("heading", { level: 1, name: "Plans & billing" })).toBeVisible();
+  await expect(daniel.getByLabel("Personal passcode")).toHaveCount(0);
   await expect(daniel.getByRole("heading", { name: "Plans" })).toBeVisible();
 
-  await daniel.getByRole("button", { name: "Lock now" }).click();
-  await expect(daniel.getByLabel("Personal passcode")).toBeVisible();
-
-  // Priya's set doesn't include billing, so no passcode gets her in.
+  // Priya's set doesn't include billing, so she still can't open it.
   const priya = await signInAs(browser, "Priya Raman");
   await priya.goto("/employer/billing");
   await expect(priya.getByText("You don't have access to this page")).toBeVisible();
@@ -65,40 +58,9 @@ test("a permission set can give one person billing, and they still need their pa
   for (const p of [daniel, maya, priya]) await p.context().close();
 });
 
-test("five wrong passcodes lock protected areas for 15 minutes", async ({ browser }) => {
-  const maya = await signInAs(browser, "Maya Chen");
-  await maya.goto("/employer/team");
-  await unlock(maya, DEMO_PASSCODES["Maya Chen"]);
-  await editMember(maya, "Daniel Okafor", (d) => d.getByLabel("Permission set").selectOption({ label: "Recruiter + Billing" }));
-  await maya.goto("/employer/team/permissions");
-  await maya.getByTestId("permission-set-Recruiter + Billing").getByRole("button", { name: "Edit" }).click();
-  const edit = maya.getByRole("dialog", { name: "Edit Recruiter + Billing" });
-  await edit.getByRole("checkbox", { name: "Change the plan and payment details" }).click();
-  await edit.getByRole("button", { name: "Save" }).click();
-  await expect(maya.getByText("Permission set updated")).toBeVisible();
-
-  const daniel = await signInAs(browser, "Daniel Okafor");
-  await daniel.goto("/employer/billing");
-  for (let i = 0; i < 4; i++) {
-    await daniel.getByLabel("Personal passcode").fill("9999");
-    await daniel.getByRole("button", { name: "Unlock" }).click();
-    await expect(daniel.getByText(`${4 - i} ${4 - i === 1 ? "try" : "tries"} left`, { exact: false })).toBeVisible();
-  }
-  await daniel.getByLabel("Personal passcode").fill("9999");
-  await daniel.getByRole("button", { name: "Unlock" }).click();
-  await expect(daniel.getByText(/Too many wrong passcodes/)).toBeVisible();
-  await daniel.getByLabel("Personal passcode").fill(DEMO_PASSCODES["Daniel Okafor"]);
-  await daniel.getByRole("button", { name: "Unlock" }).click();
-  await expect(daniel.getByText(/Too many wrong passcodes/)).toBeVisible();
-  await expect(daniel.getByRole("heading", { name: "Plans" })).toHaveCount(0);
-
-  for (const p of [daniel, maya]) await p.context().close();
-});
-
 test("location-limited members only see jobs in their locations", async ({ browser }) => {
   const maya = await signInAs(browser, "Maya Chen");
   await maya.goto("/employer/team");
-  await unlock(maya, DEMO_PASSCODES["Maya Chen"]);
   await editMember(maya, "Daniel Okafor", async (d) => {
     await d.getByLabel("Selected locations").check();
     await d.getByRole("checkbox", { name: "Melbourne" }).click();
@@ -118,7 +80,6 @@ test("location-limited members only see jobs in their locations", async ({ brows
 test("a new Full access member gets a passcode when added and becomes an authorised representative", async ({ browser }) => {
   const maya = await signInAs(browser, "Maya Chen");
   await maya.goto("/employer/team");
-  await unlock(maya, DEMO_PASSCODES["Maya Chen"]);
   await maya.getByRole("button", { name: "Add team member" }).click();
   const add = maya.getByRole("dialog", { name: "Add a team member" });
   const email = `ops+${Date.now()}@northwind.demo`;

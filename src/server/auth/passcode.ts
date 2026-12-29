@@ -10,9 +10,9 @@ import type { Permission } from "./permissions";
 import { AuthorizationError, requireEmployer, type EmployerContext } from "./session";
 
 /**
- * Personal passcodes guard sensitive areas (billing, team, settings) on top of
- * permissions. Passcodes are stored hashed; a correct passcode sets a signed,
- * httpOnly cookie bound to the member that unlocks those areas for 15 minutes.
+ * Personal passcodes still guard payroll actions. Passcodes are stored hashed;
+ * a correct passcode sets a signed, httpOnly cookie bound to the member that
+ * unlocks those actions for 15 minutes. Billing and team access use permissions only.
  */
 
 interface UnlockPayload {
@@ -82,11 +82,9 @@ export async function requireUnlocked(ctx: EmployerContext): Promise<void> {
   await setUnlockCookie(ctx.member);
 }
 
-/** Permission check followed by the passcode unlock check, for actions in billing and team. */
+/** Permission check for billing and team actions. These areas no longer ask for a passcode. */
 export async function requireSensitive(permission: Permission): Promise<EmployerContext> {
-  const ctx = await requireEmployer(permission);
-  await requireUnlocked(ctx);
-  return ctx;
+  return requireEmployer(permission);
 }
 
 export async function lockSensitiveAreas() {

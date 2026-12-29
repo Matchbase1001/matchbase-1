@@ -226,7 +226,7 @@ export function InviteMemberDialog({ options, siteUrl }: { options: TeamFormOpti
                 <p className="text-xs text-muted-foreground">This is the only time it&apos;s shown. Give it to them privately; they can change it in My account.</p>
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">They&apos;ll create their own personal passcode the first time they open a protected area.</p>
+              <p className="text-xs text-muted-foreground">They&apos;ll create their own personal passcode the first time they open payroll.</p>
             )}
             <p className="text-xs text-muted-foreground">Anyone with the link can accept as {email}, so only send it to them.</p>
             <div className="flex justify-end">
@@ -254,7 +254,7 @@ export function InviteMemberDialog({ options, siteUrl }: { options: TeamFormOpti
               <Input id="tm-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
             <AccessFields idPrefix="tm" value={access} onChange={setAccess} options={options} />
-            <Section title="Personal passcode" description="A 4-digit passcode they enter before opening billing, team or settings. Leave blank to let them create their own.">
+            <Section title="Personal passcode" description="A 4-digit passcode they enter before payroll actions. Leave blank to let them create their own.">
               <div className="flex items-end gap-2">
                 <Field label="Passcode" htmlFor="tm-passcode">
                   <Input id="tm-passcode" inputMode="numeric" autoComplete="off" maxLength={4} className="w-28 font-mono tracking-[0.4em]" value={passcode} onChange={(e) => setPasscode(e.target.value.replace(/\D/g, ""))} />
@@ -355,7 +355,7 @@ export function ResetPasscodeButton({ memberId, name }: { memberId: string; name
         </Button>
       }
       title={`Reset ${name}'s passcode?`}
-      description="Their current passcode stops working straight away. They'll create a new one with their account password the next time they open a protected area. Nobody can view an existing passcode."
+      description="Their current passcode stops working straight away. They'll create a new one with their account password the next time they open payroll. Nobody can view an existing passcode."
       confirmLabel="Reset passcode"
       onConfirm={() =>
         start(async () => {
