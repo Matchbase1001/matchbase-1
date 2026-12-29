@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { WorkspaceInvitePublic } from "@/components/workforce/workspace-invite-public";
 import { getSessionUser } from "@/server/auth/session";
 import { dataMode } from "@/server/db";
@@ -9,15 +10,23 @@ import { workspaceInviteAcceptedCookie, workspaceInviteDeclinedCookie } from "@/
 
 export const metadata: Metadata = { title: "Join a Matchbase Teams workspace", robots: { index: false } };
 
+function JoinFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-1 items-center justify-center">
+      <div className="w-full max-w-md rounded-xl border border-border bg-surface p-6">{children}</div>
+    </div>
+  );
+}
+
 export default async function WorkspaceJoinPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const invite = await getWorkspaceInviteByToken(token);
   if (!invite) {
     return (
-      <div className="rounded-xl border border-border bg-surface p-6">
+      <JoinFrame>
         <h1 className="text-xl font-semibold">This invitation isn&apos;t valid</h1>
         <p className="mt-2 text-sm text-muted-foreground">It may have expired, been withdrawn, or already been used. Ask the employer for a new link.</p>
-      </div>
+      </JoinFrame>
     );
   }
 
@@ -40,7 +49,7 @@ export default async function WorkspaceJoinPage({ params }: { params: Promise<{ 
     : false;
 
   return (
-    <div className="rounded-xl border border-border bg-surface p-6">
+    <JoinFrame>
       <WorkspaceInvitePublic
         token={token}
         companyName={invite.orgName ?? org?.name ?? "Company"}
@@ -52,6 +61,6 @@ export default async function WorkspaceJoinPage({ params }: { params: Promise<{ 
         alreadyAccepted={acceptedCookie}
         alreadyMember={alreadyJoined}
       />
-    </div>
+    </JoinFrame>
   );
 }
