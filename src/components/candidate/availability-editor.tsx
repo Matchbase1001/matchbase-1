@@ -19,13 +19,13 @@ function toneClass(status: DayAvailability["status"], selected: boolean) {
   if (!selected) return "text-muted-foreground hover:text-foreground";
   if (status === "available") return "bg-positive-bg text-positive-fg shadow-xs";
   if (status === "unavailable") return "bg-neutral-bg text-foreground shadow-xs";
-  return "bg-warning-bg text-warning-fg shadow-xs";
+  return "bg-[#E9EEF6] text-[#3E5478] shadow-xs dark:bg-[#243149] dark:text-[#BCC9E0]";
 }
 
 function pillClass(status: DayAvailability["status"]) {
   if (status === "available") return "bg-positive-bg text-positive-fg";
   if (status === "unavailable") return "bg-neutral-bg text-muted-foreground";
-  return "bg-warning-bg text-warning-fg";
+  return "bg-[#E9EEF6] text-[#3E5478] dark:bg-[#243149] dark:text-[#BCC9E0]";
 }
 
 /**

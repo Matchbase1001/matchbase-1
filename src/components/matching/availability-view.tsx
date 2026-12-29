@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 function pillClass(tone: "available" | "unavailable" | "unknown") {
   if (tone === "available") return "bg-positive-bg text-positive-fg";
   if (tone === "unavailable") return "bg-neutral-bg text-muted-foreground";
-  return "bg-warning-bg text-warning-fg";
+  return "bg-[#E9EEF6] text-[#3E5478] dark:bg-[#243149] dark:text-[#BCC9E0]";
 }
 
 /** Read-only week. Required shifts stay visible beside the day they fall on. */

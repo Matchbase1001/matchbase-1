@@ -15,9 +15,11 @@ export async function persistCandidate(candidate: Candidate): Promise<void> {
 
   const sb = await userClient();
   const patch = candidateSelfPatch(candidate);
-  const extras = { cover: patch.cover, skill_offers: patch.skill_offers };
+  // Newer columns go in a second update, so an older database without them still saves the rest.
+  const extras = { cover: patch.cover, skill_offers: patch.skill_offers, languages: patch.languages };
   delete patch.cover;
   delete patch.skill_offers;
+  delete patch.languages;
   const { error } = await sb.from("candidates").update(patch).eq("id", candidate.id);
   if (error) throw new StorageError(`Profile save failed: ${error.message}`, "unavailable", { cause: error });
   const { error: extraError } = await sb.from("candidates").update(extras).eq("id", candidate.id);
@@ -98,6 +100,7 @@ function candidateSelfPatch(candidate: Candidate): Record<string, unknown> {
     notification_prefs: candidate.notificationPrefs,
     cover: candidate.cover ?? null,
     skill_offers: candidate.skillOffers ?? [],
+    languages: candidate.languages ?? [],
     profile_updated_at: candidate.profileUpdatedAt,
     availability_updated_at: candidate.availabilityUpdatedAt,
     salary_updated_at: candidate.salaryUpdatedAt,

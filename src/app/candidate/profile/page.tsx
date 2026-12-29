@@ -23,16 +23,16 @@ export default async function ProfilePage() {
         editable
         availabilityHref="/candidate/availability"
         preferencesHref="/candidate/preferences"
+        mainExtra={
+          <ResumeUpload
+            current={
+              candidate.resume
+                ? { fileName: candidate.resume.fileName, sizeBytes: candidate.resume.sizeBytes, uploadedAt: candidate.resume.uploadedAt }
+                : null
+            }
+          />
+        }
       />
-      <div className="mt-4">
-        <ResumeUpload
-          current={
-            candidate.resume
-              ? { fileName: candidate.resume.fileName, sizeBytes: candidate.resume.sizeBytes, uploadedAt: candidate.resume.uploadedAt }
-              : null
-          }
-        />
-      </div>
     </>
   );
 }

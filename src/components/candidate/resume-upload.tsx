@@ -8,8 +8,6 @@ import { removeProfileResume, uploadProfileResume } from "@/server/actions/candi
 import { formatDate } from "@/lib/utils";
 import { DocumentOpenLink } from "@/components/applications/resume-button";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/form-controls";
 
 export interface SavedResume {
   fileName: string;
@@ -58,14 +56,10 @@ export function ResumeUpload({ current }: { current: SavedResume | null }) {
     });
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Upload your resume</CardTitle>
-        <CardDescription>
-          Choose a PDF or DOCX from your computer, up to 4 MB. It stays on your profile and is attached when you apply.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
+    <section className="rounded-xl border border-border bg-surface p-5 sm:p-6">
+      <h3 className="text-sm font-semibold">Resume</h3>
+      <p className="mt-1 text-sm text-muted-foreground">A PDF or DOCX, up to 4 MB. It stays on your profile and is attached when you apply. Only you and employers you&apos;ve applied to can open it.</p>
+      <div className="mt-4 space-y-3">
         {current ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
             <div className="flex min-w-0 items-start gap-3">
@@ -86,29 +80,31 @@ export function ResumeUpload({ current }: { current: SavedResume | null }) {
               <Trash2 /> Remove
             </Button>
           </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">No resume uploaded yet.</p>
-        )}
+        ) : null}
 
-        <form ref={formRef} action={upload} className="space-y-3">
-          <Field label={current ? "Replace with a file from your computer" : "Choose a file from your computer"} htmlFor="profile-resume" required={!current} hint="PDF or DOCX. It's private: only you and employers you've applied to can open it, and they see your latest version.">
-            <Input
-              id="profile-resume"
-              name="resume"
-              type="file"
-              required
-              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              className="h-auto py-1.5"
-              disabled={pending}
-              onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
-            />
-          </Field>
-          {fileName ? <p className="text-xs text-muted-foreground">Selected: {fileName}</p> : null}
-          <Button type="submit" disabled={pending || !fileName}>
-            <Upload /> {pending && !removing ? "Uploading…" : current ? "Replace resume" : "Upload resume"}
+        <form ref={formRef} action={upload} className="flex flex-wrap items-center gap-3">
+          <input
+            id="profile-resume"
+            name="resume"
+            type="file"
+            required
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            className="sr-only"
+            disabled={pending}
+            onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
+          />
+          <label
+            htmlFor="profile-resume"
+            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-medium hover:bg-neutral-bg"
+          >
+            <FileText className="size-4" aria-hidden /> {current ? "Choose a new file" : "Choose a file"}
+          </label>
+          <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{fileName || (current ? "No new file chosen" : "No resume uploaded yet")}</span>
+          <Button type="submit" size="sm" disabled={pending || !fileName}>
+            <Upload /> {pending && !removing ? "Uploading…" : current ? "Replace" : "Upload"}
           </Button>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

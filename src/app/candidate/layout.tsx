@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { WelcomeGate } from "@/components/auth/welcome-gate";
+import { MessagingDock, type DockText } from "@/components/messaging/messaging-dock";
+import { candidateMessagingDock } from "@/server/queries/messaging-dock";
 import { cookies } from "next/headers";
 import { env } from "@/config/env";
 import { redirect } from "next/navigation";
@@ -175,6 +177,15 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
     canAccessHiring,
   });
   if (awayFromCandidateShell) redirect(awayFromCandidateShell);
+  const dock = await candidateMessagingDock({ id: user.id, name: candidateName ?? user.name, candidateId: user.candidateId }).catch(() => null);
+  const dockText: DockText = {
+    hiringInbox: "/candidate/messages?view=hiring",
+    teamInbox: "/candidate/messages?view=team",
+    settings: "/candidate/settings",
+    hiringLabel: "Jobs",
+    teamLabel: "Team",
+    emptyHiring: "No chats with employers yet. When an employer messages you about a job, it shows here.",
+  };
   return (
     <VerificationToneProvider tone={verificationTone}>
     <div className="min-h-screen bg-background lg:flex">
@@ -194,7 +205,7 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
       </Suspense>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 border-b border-border bg-surface">
-          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
             <span className="lg:hidden">
               <Logo href="/candidate/dashboard" />
             </span>
@@ -225,13 +236,13 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
           <Suspense fallback={null}>
             <CandidateProductBar userId={user.id} teamsUnlocked={teamsUnlocked} productPref={productPref} />
           </Suspense>
-          <div className="mx-auto max-w-6xl px-2 sm:px-4">
+          <div className="mx-auto max-w-[1400px] px-2 sm:px-4 lg:px-6">
             <Suspense fallback={null}>
               <CandidateNav badges={badges} stage={stage} canManageTeams={canManageTeams} betaMode={beta} productPref={productPref} teamsUnlocked={teamsUnlocked} />
             </Suspense>
           </div>
         </header>
-        <main id="main" className="relative mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-6 sm:py-8 md:pb-8">
+        <main id="main" className="relative mx-auto w-full max-w-[1400px] px-4 py-6 pb-24 sm:px-6 sm:py-8 md:pb-8 lg:px-8">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-[radial-gradient(ellipse_at_top_left,color-mix(in_oklab,var(--primary)_16%,transparent),transparent_55%),radial-gradient(ellipse_at_top_right,color-mix(in_oklab,var(--navy)_10%,transparent),transparent_50%)]"
@@ -243,6 +254,11 @@ export default async function CandidateLayout({ children }: LayoutProps<"/candid
         <CandidateBottomBar badges={badges} stage={stage} betaMode={beta} productPref={productPref} teamsUnlocked={teamsUnlocked} />
       </Suspense>
       <WelcomeGate />
+      {dock && (dock.hiring.length || dock.workplace.length) ? (
+        <div className="hidden md:block">
+          <MessagingDock selfName={dock.selfName} hiring={dock.hiring} workplace={dock.workplace} text={dockText} />
+        </div>
+      ) : null}
     </div>
     </VerificationToneProvider>
   );

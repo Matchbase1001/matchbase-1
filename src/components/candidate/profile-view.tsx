@@ -31,6 +31,7 @@ export function CandidateProfileView({
   preferencesHref,
   hideVerify,
   hidePreferences,
+  mainExtra,
 }: {
   candidate: Pick<
     Candidate,
@@ -72,6 +73,8 @@ export function CandidateProfileView({
   hideVerify?: boolean;
   /** Private beta keeps Preferences visible and unavailable. */
   hidePreferences?: boolean;
+  /** Extra cards at the end of the main column (the owner's résumé upload). */
+  mainExtra?: React.ReactNode;
 }) {
   const audience: Audience = editable ? "owner" : discoverable ? "discoverable" : "applicant";
   const name = audience === "discoverable" ? alias || "Candidate" : candidate.fullName;
@@ -175,6 +178,7 @@ export function CandidateProfileView({
                 : (candidate.skillOffers ?? []).filter((offer) => offer.acceptedAt && !offer.declinedAt).map((offer) => offer.name)
             }
           />
+          {mainExtra}
         </div>
         <aside className="space-y-4">
           <section className="rounded-xl bg-surface-subtle p-4">

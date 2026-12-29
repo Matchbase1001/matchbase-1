@@ -34,14 +34,34 @@ const OPEN_KEY = "mf-messaging-open-tabs";
 const OFFSET_KEY = "mf-messaging-offset";
 const HIDDEN_KEY = "mf-messaging-hidden";
 
+export type DockText = {
+  hiringInbox: string;
+  teamInbox: string;
+  settings: string;
+  hiringLabel: string;
+  teamLabel: string;
+  emptyHiring: string;
+};
+
+/** Employer wording and links. Staff and job seekers get their own (see candidate layout). */
+export const EMPLOYER_DOCK_TEXT: DockText = {
+  hiringInbox: "/employer/messages",
+  teamInbox: "/employer/messages/team",
+  settings: "/employer/settings",
+  hiringLabel: "Hiring",
+  teamLabel: "Workplace",
+  emptyHiring: "No hiring chats yet. Message a candidate from their application.",
+};
+
 type Props = {
   selfName: string;
   hiring: DockConversation[];
   workplace: DockConversation[];
+  text?: DockText;
 };
 
-/** LinkedIn-style messaging dock: always available while navigating the employer app. */
-export function MessagingDock({ selfName, hiring, workplace }: Props) {
+/** LinkedIn-style messaging dock: always available while navigating the employer app, and for staff and job seekers. */
+export function MessagingDock({ selfName, hiring, workplace, text = EMPLOYER_DOCK_TEXT }: Props) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [side, setSide] = useState<DockSide>("hiring");
@@ -353,7 +373,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
               </span>
             </button>
             <div data-dock-no-drag className="flex items-center">
-              <ThreadMenu conversation={active} onAction={(a) => runMenu(active, a)} />
+              <ThreadMenu conversation={active} onAction={(a) => runMenu(active, a)} settingsHref={text.settings} />
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -430,9 +450,9 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
               <Avatar name={selfName} tone="primary" className="size-8" />
               <p className="flex-1 text-sm font-semibold">Messaging</p>
               <div data-dock-no-drag className="flex items-center">
-                <HubMenu side={side} onSide={setSide} />
+                <HubMenu side={side} onSide={setSide} text={text} />
                 <Button variant="ghost" size="icon-sm" aria-label="Compose" asChild title="Open full inbox">
-                  <Link href={side === "hiring" ? "/employer/messages" : "/employer/messages/team"}>
+                  <Link href={side === "hiring" ? text.hiringInbox : text.teamInbox}>
                     <PenSquare />
                   </Link>
                 </Button>
@@ -445,14 +465,14 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
             <div className="flex gap-1 border-b border-border p-2" role="tablist" aria-label="Message workspace">
               <SideTab
                 active={side === "hiring"}
-                label="Hiring"
+                label={text.hiringLabel}
                 icon={<BriefcaseBusiness className="size-3.5" />}
                 count={hiring.filter((c) => c.unread && !archived.has(c.id)).length}
                 onClick={() => setSide("hiring")}
               />
               <SideTab
                 active={side === "workplace"}
-                label="Workplace"
+                label={text.teamLabel}
                 icon={<Building2 className="size-3.5" />}
                 count={workplace.filter((c) => c.unread && !archived.has(c.id)).length}
                 onClick={() => setSide("workplace")}
@@ -462,7 +482,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
             <ul className="flex-1 overflow-y-auto" aria-label={`${side} conversations`}>
               {list.length === 0 ? (
                 <li className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  {side === "hiring" ? "No hiring chats yet. Message a candidate from their application." : "No workplace chats yet."}
+                  {side === "hiring" ? text.emptyHiring : `No ${text.teamLabel.toLowerCase()} chats yet.`}
                 </li>
               ) : side === "workplace" ? (
                 <>
@@ -491,7 +511,7 @@ export function MessagingDock({ selfName, hiring, workplace }: Props) {
                     </li>
                   ))}
                   <li className="border-t border-border px-3 py-2">
-                    <Link href="/employer/messages/team" className="text-sm font-medium text-primary hover:underline" onClick={() => setListOpen(false)}>
+                    <Link href={text.teamInbox} className="text-sm font-medium text-primary hover:underline" onClick={() => setListOpen(false)}>
                       Open Team messages
                     </Link>
                   </li>
@@ -611,7 +631,7 @@ function SideTab({
   );
 }
 
-function HubMenu({ side, onSide }: { side: DockSide; onSide: (s: DockSide) => void }) {
+function HubMenu({ side, onSide, text }: { side: DockSide; onSide: (s: DockSide) => void; text: DockText }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -622,25 +642,25 @@ function HubMenu({ side, onSide }: { side: DockSide; onSide: (s: DockSide) => vo
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuItem onSelect={() => onSide(side === "hiring" ? "workplace" : "hiring")}>
           {side === "hiring" ? <Building2 /> : <BriefcaseBusiness />}
-          Switch to {side === "hiring" ? "Workplace" : "Hiring"}
+          Switch to {side === "hiring" ? text.teamLabel : text.hiringLabel}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/employer/messages">Hiring inbox</Link>
+          <Link href={text.hiringInbox}>{text.hiringLabel} inbox</Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href="/employer/messages/team">Workplace inbox</Link>
+          <Link href={text.teamInbox}>{text.teamLabel} inbox</Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/employer/settings">Manage settings</Link>
+          <Link href={text.settings}>Manage settings</Link>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function ThreadMenu({ conversation, onAction }: { conversation: DockConversation; onAction: (action: string) => void }) {
+function ThreadMenu({ conversation, onAction, settingsHref }: { conversation: DockConversation; onAction: (action: string) => void; settingsHref: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -663,7 +683,7 @@ function ThreadMenu({ conversation, onAction }: { conversation: DockConversation
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/employer/settings">Manage settings</Link>
+          <Link href={settingsHref}>Manage settings</Link>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

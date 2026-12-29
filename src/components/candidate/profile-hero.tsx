@@ -29,9 +29,9 @@ export function ProfileHero({
   children?: React.ReactNode;
 }) {
   return (
-    <article className="rounded-3xl border border-card-border bg-surface shadow-card">
-      <div className="px-5 pt-6 pb-6 sm:px-8">
-        <div className="inline-flex rounded-full bg-surface p-1 shadow-sm">
+    <article className="rounded-xl border border-border bg-surface p-5 sm:p-6">
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+        <div className="shrink-0">
           {editable ? (
             <ProfilePhotoButton name={name} photoUrl={photoUrl} size="lg" />
           ) : photoUrl ? (
@@ -40,7 +40,7 @@ export function ProfileHero({
             <Avatar name={name} tone="primary" className="size-24 text-2xl sm:size-28 sm:text-3xl" />
           )}
         </div>
-        <div className="mt-4 max-w-3xl">
+        <div className="min-w-0 flex-1">
           {editable ? (
             <InlineProfileField field="fullName" value={name} prominent />
           ) : (
@@ -59,7 +59,7 @@ export function ProfileHero({
             {currentRole ? <span>{currentRole}</span> : null}
           </p>
           {highlights.length ? (
-            <ul className="mt-4 flex flex-wrap gap-2">
+            <ul className="mt-3 flex flex-wrap gap-2">
               {highlights.map((item) => (
                 <li key={item} className="rounded-full bg-primary-soft px-3 py-1 text-sm font-medium text-primary">
                   {item}

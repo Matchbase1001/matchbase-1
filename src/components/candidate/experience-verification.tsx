@@ -171,20 +171,23 @@ export function ExperienceVerification({ entry }: { entry: ExperienceEntry }) {
         </form>
       ) : null}
       {status !== "verified" && status !== "partial" ? (
-        <label className="block text-xs text-muted-foreground">
-          If the employer does not respond, upload a confirmation letter. The file stays private and does not verify the role by itself.
-          <Input
-            className="mt-1"
-            type="file"
-            accept="application/pdf,image/png,image/jpeg,image/webp"
-            disabled={pending}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              evidence(file);
-            }}
-          />
-        </label>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>No reply from the employer? Upload a confirmation letter instead. It stays private and doesn&apos;t verify the role by itself.</span>
+          <label className="inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-surface px-2.5 text-[13px] font-medium text-foreground hover:bg-neutral-bg">
+            Upload letter
+            <input
+              className="sr-only"
+              type="file"
+              accept="application/pdf,image/png,image/jpeg,image/webp"
+              disabled={pending}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                evidence(file);
+              }}
+            />
+          </label>
+        </div>
       ) : null}
     </div>
   );

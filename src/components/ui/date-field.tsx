@@ -4,13 +4,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { dayLabel, formatAuDate, monthCells, monthLabel, parseFlexibleDate, shiftMonth, todayIso } from "@/lib/dates/flexible-date";
+import { dayLabel, formatAuDate, monthCells, parseFlexibleDate, shiftMonth, todayIso } from "@/lib/dates/flexible-date";
 
 type DateFieldProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "defaultValue" | "onChange"> & {
   value?: string | number | readonly string[];
   defaultValue?: string | number | readonly string[];
   onChange?: React.ChangeEventHandler<HTMLInputElement>;
 };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function asIso(value: string | number | readonly string[] | undefined): string {
   if (typeof value !== "string") return "";
@@ -133,6 +135,12 @@ export function DateField({
 
   const cells = monthCells(view);
   const today = todayIso();
+  // Jump straight to a month and year: work and study dates are often years back.
+  const thisYear = Number(today.slice(0, 4));
+  const viewYear = Number(view.slice(0, 4));
+  const firstYear = Math.min(minIso ? Number(minIso.slice(0, 4)) : thisYear - 70, viewYear);
+  const lastYear = Math.max(maxIso ? Number(maxIso.slice(0, 4)) : thisYear + 10, viewYear);
+  const years = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => lastYear - i);
 
   const popup =
     open && box
@@ -149,7 +157,38 @@ export function DateField({
               <button type="button" className="inline-flex size-8 items-center justify-center rounded-md hover:bg-neutral-bg" aria-label="Previous month" onClick={() => setView((current) => shiftMonth(current, -1))}>
                 <ChevronLeft className="size-4" />
               </button>
-              <p className="text-[14px] font-semibold">{monthLabel(view)}</p>
+              <div className="flex items-center gap-1">
+                <label className="sr-only" htmlFor={`${fieldId}-month`}>
+                  Month
+                </label>
+                <select
+                  id={`${fieldId}-month`}
+                  value={Number(view.slice(5, 7))}
+                  onChange={(event) => setView(`${view.slice(0, 4)}-${String(event.target.value).padStart(2, "0")}-01`)}
+                  className="h-8 rounded-md border border-border bg-surface px-1.5 text-[13px] font-semibold hover:bg-neutral-bg"
+                >
+                  {MONTHS.map((m, i) => (
+                    <option key={m} value={i + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <label className="sr-only" htmlFor={`${fieldId}-year`}>
+                  Year
+                </label>
+                <select
+                  id={`${fieldId}-year`}
+                  value={Number(view.slice(0, 4))}
+                  onChange={(event) => setView(`${event.target.value}-${view.slice(5, 7)}-01`)}
+                  className="h-8 rounded-md border border-border bg-surface px-1.5 text-[13px] font-semibold tabular-nums hover:bg-neutral-bg"
+                >
+                  {years.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <button type="button" className="inline-flex size-8 items-center justify-center rounded-md hover:bg-neutral-bg" aria-label="Next month" onClick={() => setView((current) => shiftMonth(current, 1))}>
                 <ChevronRight className="size-4" />
               </button>
@@ -245,8 +284,11 @@ export function DateField({
         }}
         onBlur={(event) => {
           const parsed = parseFlexibleDate(text);
-          if (!text.trim()) commit("");
-          else if (parsed) commit(parsed);
+          // Leaving the box without changing it keeps the calendar on the month and year being browsed.
+          if (!text.trim()) {
+            if (iso) commit("");
+          } else if (parsed && parsed !== iso) commit(parsed);
+          else if (parsed) setHint(null);
           else {
             setText(formatAuDate(iso));
             setHint("Enter the date as DD/MM/YYYY, or choose it from the calendar.");

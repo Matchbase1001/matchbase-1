@@ -11,7 +11,6 @@ import { credentialTiming, skillOrigins, VERIFICATION_LABEL, VERIFICATION_TONE, 
 import { updateProfileEducation, updateProfileExperience, updateProfileInterests, updateProfileLanguages, updateProfileQualifications, uploadQualificationDocument } from "@/server/actions/candidate";
 import type { EducationEntry, ExperienceEntry, LanguageLevel, QualificationDocument, QualificationFact, SkillOffer, SpokenLanguage } from "@/lib/domain/types";
 import { ExperienceVerification } from "@/components/candidate/experience-verification";
-import { SkillSuggestions } from "@/components/candidate/skill-suggestions";
 import { decideSkillOffer } from "@/server/actions/employment-verification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -209,11 +208,6 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                 <RoleSkills
                   skills={role.skills}
                   onChange={(skills) => setDraft(draft.map((x, j) => (j === i ? { ...x, skills } : x)))}
-                />
-                <SkillSuggestions
-                  text={`${role.responsibilities}\n${role.achievements}`}
-                  already={[...role.skills]}
-                  onAccept={(skill) => setDraft(draft.map((x, j) => (j === i && !x.skills.some((item) => item.toLowerCase() === skill.toLowerCase()) ? { ...x, skills: [...x.skills, skill] } : x)))}
                 />
               </div>
             </div>
