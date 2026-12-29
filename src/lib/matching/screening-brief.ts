@@ -31,6 +31,7 @@ function questionFor(c: CriterionResult): string {
     return `Can you tell me about ${l}?`;
   }
   if (c.status === "partial" || c.status === "needs_review") {
+    if (/\bstart/i.test(c.label)) return "Your start date is a little later than we'd like. When is the earliest you could start, and is that flexible?";
     if (/avail|shift|weekend|roster/.test(t)) return `You can cover some of ${l}. Which parts can't you do, and could that change?`;
     if (/experience|years/.test(t)) return `Tell me about your experience related to ${l}. What was the busiest or hardest day you handled?`;
     return `You partly match "${c.label}". What would help you fully meet it?`;
