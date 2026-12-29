@@ -1,9 +1,11 @@
+import { router } from "expo-router";
 import { useState } from "react";
-import { View } from "react-native";
-import { Timer } from "lucide-react-native";
+import { Pressable, View } from "react-native";
+import { ClockAlert, Timer, Wrench } from "lucide-react-native";
 import { dateLabel, hoursLabel, mondayOf } from "@/api/roster";
 import { dayIn, timeIn, useMyWork, type WeekHours } from "@/api/teams";
-import { Badge, Banner, Card, ErrorState, HStack, Screen, Section, SegmentedControl, SkeletonList, Text, VStack } from "@/components/ui";
+import { useFixRequests, useMyWeek } from "@/api/staff";
+import { Badge, Banner, Card, ErrorState, Hero, HeroButton, HeroStat, HStack, Screen, Section, SegmentedControl, SkeletonList, Text, VStack } from "@/components/ui";
 import { space, useTheme } from "@/theme";
 import { locale, t } from "@/lib/i18n";
 
@@ -89,10 +91,54 @@ const STATUS: Record<string, { label: string; tone: "warning" | "positive" | "da
 /** Their timesheets by week, with paid hours and approval status. */
 export default function WorkHours() {
   const work = useMyWork();
+  const myWeek = useMyWeek();
+  const fixes = useFixRequests();
+  const { colors } = useTheme();
   const [pick, setPick] = useState<WeekPick>("this");
+  const jobs = work.data?.employments ?? [];
+  const thisWeek = jobs.map((e) => e.hours?.[1]).filter(Boolean) as WeekHours[];
+  const worked = thisWeek.reduce((t, w) => t + w.workedMinutes, 0);
+  const rostered = thisWeek.reduce((t, w) => t + w.plannedMinutes, 0);
+  const gross = jobs.reduce((t, e) => t + (e.pay?.find((p) => p.weekStart === e.thisWeek)?.grossCents ?? 0), 0);
+  const contract = myWeek.data?.jobs.find((j) => j.minWeeklyHours);
+  const pendingFix = new Map((fixes.data?.requests ?? []).filter((r) => r.status === "pending" && r.timesheetId).map((r) => [r.timesheetId!, r]));
+  const fixOpen = (fixes.data?.requests ?? []).filter((r) => r.status === "pending").length;
   return (
-    <Screen onRefresh={() => work.refetch()}>
+    <Screen onRefresh={() => Promise.all([work.refetch(), myWeek.refetch(), fixes.refetch()])}>
       <VStack gap={space.lg}>
+        {jobs.length ? (
+          <Hero>
+            <Text variant="caption" weight="700" color="heroMuted">
+              {t("THIS WEEK")}
+            </Text>
+            <HStack gap={space.sm} style={{ marginTop: space.sm }}>
+              <HeroStat value={hoursLabel(worked)} label={t("worked")} />
+              <HeroStat value={hoursLabel(rostered)} label={t("rostered")} />
+              <HeroStat value={gross > 0 ? `~$${Math.round(gross / 100).toLocaleString(locale())}` : "—"} label={t("before tax")} />
+            </HStack>
+            {contract?.minWeeklyHours ? (
+              <VStack gap={6} style={{ marginTop: space.md }}>
+                <HStack style={{ justifyContent: "space-between" }}>
+                  <Text variant="footnote" weight="700" style={{ color: "#FFFFFF" }}>
+                    {t("{r} of your {min}h minimum rostered", { r: hoursLabel(contract.rosteredMinutes), min: contract.minWeeklyHours })}
+                  </Text>
+                </HStack>
+                <View style={{ height: 8, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.16)" }}>
+                  <View style={{ height: 8, borderRadius: 4, width: `${Math.min(100, (contract.rosteredMinutes / (contract.minWeeklyHours * 60)) * 100)}%`, backgroundColor: colors.mint }} />
+                </View>
+                {contract.rosteredMinutes < contract.minWeeklyHours * 60 ? (
+                  <Text variant="footnote" color="heroMuted">
+                    {t("{h} short of your contract. Pick up a shift or talk to your manager.", { h: hoursLabel(contract.minWeeklyHours * 60 - contract.rosteredMinutes) })}
+                  </Text>
+                ) : null}
+              </VStack>
+            ) : null}
+            <HStack gap={space.sm} wrap style={{ marginTop: space.lg }}>
+              <HeroButton label={t("Missed a clock-in?")} icon={<ClockAlert size={15} color="#FFFFFF" />} onPress={() => router.push("/work/hours/fix")} />
+              {fixOpen ? <HeroButton label={fixOpen === 1 ? t("1 fix waiting") : t("{n} fixes waiting", { n: fixOpen })} onPress={() => router.navigate("/work/requests?tab=fix")} /> : null}
+            </HStack>
+          </Hero>
+        ) : null}
         {work.isPending ? <SkeletonList rows={4} /> : null}
         {work.isError ? <ErrorState error={work.error} onRetry={() => work.refetch()} /> : null}
         {work.data?.employments.some((e) => e.hours?.length) ? (
@@ -137,17 +183,40 @@ export default function WorkHours() {
               <Section key={`${e.employmentId}-${monday}`} title={`${t("Week of")} ${dateLabel(monday)} · ${hoursLabel(total)}`}>
                 {list.map((ts) => {
                   const st = STATUS[ts.status] ?? { label: ts.status, tone: "neutral" as const };
+                  const fix = pendingFix.get(ts.timesheetId);
+                  const fixable = Date.now() - new Date(ts.startsAt).getTime() < 28 * 86_400_000;
                   return (
                     <Card key={ts.timesheetId}>
-                      <VStack gap={2}>
+                      <VStack gap={space.xs}>
                         <HStack gap={space.sm} style={{ justifyContent: "space-between", alignItems: "center" }}>
                           <Text variant="headline">{dayIn(ts.startsAt, ts.timezone)}</Text>
                           <Badge label={t(st.label)} tone={st.tone} />
                         </HStack>
                         <Text color="muted" variant="footnote">
                           {timeIn(ts.startsAt, ts.timezone)} – {timeIn(ts.endsAt, ts.timezone)} · {hoursLabel(ts.paidMinutes)} paid
-                          {ts.returnReason && ts.status === "returned" ? ` · "${ts.returnReason}"` : ""}
                         </Text>
+                        {ts.returnReason && ts.status === "returned" ? (
+                          <Text variant="footnote" color="dangerFg">
+                            {t("Manager's note: {note}", { note: ts.returnReason })}
+                          </Text>
+                        ) : null}
+                        {fix ? (
+                          <Badge label={t("Fix sent · waiting for manager")} tone="warning" />
+                        ) : fixable ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            hitSlop={8}
+                            onPress={() =>
+                              router.push({ pathname: "/work/hours/fix", params: { timesheetId: ts.timesheetId, employmentId: e.employmentId, startsAt: ts.startsAt, endsAt: ts.endsAt, tz: ts.timezone } })
+                            }
+                            style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingVertical: 4 }}
+                          >
+                            <Wrench size={14} color={colors.primary} />
+                            <Text variant="footnote" weight="700" color="primary">
+                              {ts.status === "returned" ? t("Fix and resend") : t("Times wrong? Fix this")}
+                            </Text>
+                          </Pressable>
+                        ) : null}
                       </VStack>
                     </Card>
                   );

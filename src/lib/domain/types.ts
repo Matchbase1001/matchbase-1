@@ -346,6 +346,22 @@ export interface OrganisationSettings {
   staffingPlans?: Record<string, StaffingPlan>;
   /** Clock-in tablets and the clock method per workplace. Written only by src/server/clock-kiosk.ts. */
   clockKiosk?: ClockKioskSettings;
+  /** What staff see on their shifts at each workplace, keyed by workplace id. */
+  staffInfo?: Record<string, WorkplaceStaffInfo>;
+}
+
+/** Who staff can see working with them on a shift. */
+export type CoworkerVisibility = "everyone" | "area" | "hidden";
+
+/** Shown to staff on every shift at a workplace: where to go, what to bring, who they're working with. */
+export interface WorkplaceStaffInfo {
+  /** Street address for directions, e.g. "9 Nicholson St, Carlton VIC 3053". */
+  address?: string;
+  /** Notes for every shift: entrance, dress code, what to bring. */
+  notes?: string;
+  /** Default "everyone": everyone working at the same time (grouped by area when it's a big team). */
+  coworkers?: CoworkerVisibility;
+  updatedAt?: string;
 }
 
 /** Which check a workplace uses for clocking in and out. */

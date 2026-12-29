@@ -616,6 +616,9 @@ export async function reviewAttendanceCorrection(id: string, decision: "approve"
     // Approving creates a submitted timesheet from proposed times — original punches stay.
     if (decision === "approve" && next.proposedStartsAt && next.proposedEndsAt) {
       const employee = await repo.getEmployee(ctx.org.id, next.employeeId);
+      // Keep the breaks they actually took when only the start or finish was wrong.
+      const original = next.relatedTimesheetId ? await repo.getTimesheet(ctx.org.id, next.relatedTimesheetId).catch(() => null) : null;
+      const keptBreaks = (original?.breaks ?? []).filter((b) => b.startsAt >= next.proposedStartsAt! && b.endsAt <= next.proposedEndsAt!);
       if (employee) {
         const ts: Timesheet = {
           id: newId("tsh"),
@@ -627,7 +630,7 @@ export async function reviewAttendanceCorrection(id: string, decision: "approve"
           timezone: (ctx.org.workplaces ?? []).find((w) => employee.workplaceIds.includes(w.id))?.timezone || ctx.org.settings.timezone || "Australia/Sydney",
           startsAt: next.proposedStartsAt,
           endsAt: next.proposedEndsAt,
-          breaks: [],
+          breaks: keptBreaks,
           correctsTimesheetId: next.relatedTimesheetId,
           attendanceEventIds: next.relatedEventIds,
           unrostered: true,
@@ -660,7 +663,7 @@ export async function reviewAttendanceCorrection(id: string, decision: "approve"
       await emitEmployeeNotification(employeeForNotify, {
         kind: "payroll",
         section: "my_job",
-        title: decision === "approve" ? "Attendance correction approved" : "Attendance correction rejected",
+        title: decision === "approve" ? "Your hours were fixed" : "Your request to fix hours was declined",
         body: next.reviewReason || next.reason,
         href: `/candidate/employee?employment=${next.employeeId}&view=time`,
         sourceKey,

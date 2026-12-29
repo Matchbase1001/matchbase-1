@@ -6,7 +6,7 @@ export default function WorkRequestsStack() {
   const options = useStackOptions();
   return (
     <Stack screenOptions={options}>
-      <Stack.Screen name="index" options={{ title: t("Requests") }} />
+      <Stack.Screen name="index" options={{ title: t("Time off") }} />
     </Stack>
   );
 }

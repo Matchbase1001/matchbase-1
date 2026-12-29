@@ -51,7 +51,7 @@ export interface TeamsOverview {
   todayShifts?: TeamsShift[];
   week?: { monday: string; shifts: number; drafts: number; openShifts: number };
   people?: { active: number; onboarding: number };
-  approvals?: { shifts: number; leave: number; timesheets: number };
+  approvals?: { shifts: number; leave: number; timesheets: number; fixes?: number };
   /** People 10+ minutes into today's shift without a clock-in. */
   late?: { employeeId: string; name: string; mobile: string | null; startsAt: string; endsAt: string; minutesLate: number }[];
   /** Every clock in, break and clock out today at this workplace, newest first. */
@@ -126,6 +126,8 @@ export interface TeamsApprovals {
   timesheets: { timesheetId: string; employeeId: string; name: string; startsAt: string; endsAt: string; timezone: string; paidMinutes: number; source: string }[];
   /** Swaps both people agreed to, waiting for you. */
   swaps?: import("./swaps").SwapLine[];
+  /** Staff asking to fix their hours. Older servers send nothing. */
+  fixes?: { correctionId: string; employeeId: string; name: string; reason: string; proposedStartsAt: string | null; proposedEndsAt: string | null; recordedStartsAt: string | null; recordedEndsAt: string | null; timezone: string; createdAt: string }[];
   canEdit: boolean;
   canApproveTime: boolean;
 }

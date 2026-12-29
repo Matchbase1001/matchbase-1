@@ -26,6 +26,8 @@ export function appPathFor(href: string | undefined, mode: "candidate" | "employ
     if (/applic|candidate|hiring|jobs/.test(h)) return "/employer/dashboard";
     return "/teams/home";
   }
+  if (h.startsWith("/work/")) return h;
+  if (h === "/clock") return "/work/today";
   if (/pickup/.test(h)) return "/work/schedule";
   if (/leave|request/.test(h)) return "/work/requests";
   if (/timesheet|hours/.test(h)) return "/work/hours";

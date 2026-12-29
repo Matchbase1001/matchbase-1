@@ -2,10 +2,11 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CalendarDays, Check, CheckSquare, Circle, Clock, Coffee, LogIn, LogOut, MapPin, Megaphone, MessageCircle, QrCode, ShieldAlert, TriangleAlert } from "lucide-react-native";
+import { CalendarDays, Check, CheckSquare, ChevronRight, Circle, Clock, Coffee, Hand, LogIn, LogOut, MapPin, Megaphone, MessageCircle, QrCode, ShieldAlert, TriangleAlert, Users } from "lucide-react-native";
 import { EmploymentClock, usePunch } from "@/app/candidate/clock";
 import { useClockStatus, type ClockEmployment } from "@/api/clock";
-import { hoursLabel, useMyShifts, type MyShift } from "@/api/roster";
+import { hoursLabel, useMyShifts, usePickupShifts, type MyShift } from "@/api/roster";
+import { useMyWeek } from "@/api/staff";
 import { useMyWork } from "@/api/teams";
 import { announcementHref, useChats } from "@/api/chat";
 import { useAuth } from "@/auth/auth-provider";
@@ -64,6 +65,8 @@ export default function Today() {
   const { state } = useAuth();
   const clock = useClockStatus();
   const shifts = useMyShifts();
+  const pickup = usePickupShifts();
+  const myWeek = useMyWeek();
   const work = useMyWork();
   const chats = useChats();
   const now = useNow();
@@ -84,12 +87,14 @@ export default function Today() {
   const comingUp = upcoming.filter((s) => s !== heroShift).slice(0, 4);
   const unread = chats.data?.rooms.reduce((sum, r) => sum + r.unread, 0) ?? 0;
   const announcement = chats.data?.announcements[0];
+  const openShifts = pickup.data?.shifts ?? [];
+  const contract = myWeek.data?.jobs.find((j) => j.minWeeklyHours);
 
   return (
     <Screen
       contentInsetAdjustmentBehavior="never"
       contentContainerStyle={{ paddingTop: insets.top + space.md }}
-      onRefresh={() => Promise.all([clock.refetch(), shifts.refetch(), work.refetch(), chats.refetch()])}
+      onRefresh={() => Promise.all([clock.refetch(), shifts.refetch(), pickup.refetch(), myWeek.refetch(), work.refetch(), chats.refetch()])}
     >
       <VStack gap={space.lg}>
         <HStack style={{ justifyContent: "space-between" }}>
@@ -143,6 +148,8 @@ export default function Today() {
               value={hoursLabel(week.workedMinutes)}
               suffix={` / ${hoursLabel(week.plannedMinutes)}`}
               progress={week.plannedMinutes ? week.workedMinutes / week.plannedMinutes : 0}
+              hint={contract ? t("Rostered {r} of your {min}h minimum", { r: hoursLabel(contract.rosteredMinutes), min: contract.minWeeklyHours ?? 0 }) : undefined}
+              hintTone={contract && contract.rosteredMinutes < (contract.minWeeklyHours ?? 0) * 60 ? "warning" : "muted"}
               accessibilityLabel={`${t("This week")}: ${hoursLabel(week.workedMinutes)} ${t("worked of")} ${hoursLabel(week.plannedMinutes)} ${t("rostered")}`}
               onPress={() => router.navigate("/work/hours")}
             />
@@ -230,6 +237,27 @@ export default function Today() {
               </HStack>
             </Card>
           )}
+          {openShifts.length ? (
+            <Pressable accessibilityRole="button" onPress={() => router.push("/work/schedule/pickup")}>
+              {({ pressed }) => (
+                <Card style={pressed ? { opacity: 0.85 } : undefined}>
+                  <HStack gap={space.md}>
+                    <Hand size={20} color="#0A6BF0" />
+                    <VStack gap={2} style={{ flex: 1 }}>
+                      <Text variant="headline">{openShifts.length === 1 ? t("1 shift you can pick up") : t("{n} shifts you can pick up", { n: openShifts.length })}</Text>
+                      <Text variant="footnote" color="muted" numberOfLines={1}>
+                        {openShifts
+                          .slice(0, 3)
+                          .map((p) => `${new Date(p.startsAt).toLocaleDateString(locale(), { weekday: "short", day: "numeric", timeZone: p.timezone })} ${hm(p.startsAt, p.timezone)}`)
+                          .join(" · ")}
+                      </Text>
+                    </VStack>
+                    <ChevronRight size={18} color="#5F6E84" />
+                  </HStack>
+                </Card>
+              )}
+            </Pressable>
+          ) : null}
         </VStack>
       </VStack>
     </Screen>
@@ -337,6 +365,12 @@ function ShiftHero({ employment: e, shift, now }: { employment: ClockEmployment;
         </VStack>
       </HStack>
 
+      {shift && shift.status !== "proposed" ? (
+        <HStack gap={space.sm} wrap style={{ marginTop: space.md }}>
+          <HeroButton label={t("Shift details and team")} icon={<Users size={15} color="#FFFFFF" />} onPress={() => router.push(`/work/schedule/shift/${shift.assignmentId}`)} />
+        </HStack>
+      ) : null}
+
       {method !== "location" && !onBreak ? (
         <HStack gap={space.sm} wrap style={{ marginTop: space.md }}>
           <HeroButton label={t("Scan QR code")} icon={<QrCode size={15} color={method === "scan" ? "#073475" : "#FFFFFF"} />} solid={method === "scan"} onPress={openScanner} />
@@ -432,7 +466,7 @@ function ShiftRow({ shift: s, first }: { shift: MyShift; first: boolean }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${d.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", timeZone: s.timezone })}, ${hm(s.startsAt, s.timezone)} to ${hm(s.endsAt, s.timezone)}, ${s.workplaceLabel}${proposed ? `, ${t("needs accepting")}` : ""}`}
-      onPress={() => router.navigate("/work/schedule")}
+      onPress={() => (proposed ? router.navigate("/work/schedule") : router.push(`/work/schedule/shift/${s.assignmentId}`))}
     >
       {({ pressed }) => (
         <View style={[styles.shiftRow, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }, pressed && { backgroundColor: colors.surfaceSubtle }]}>

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, CalendarDays, CalendarPlus, CalendarX2, Check, Trash2, X } from "lucide-react-native";
+import { ArrowLeftRight, CalendarDays, CalendarPlus, CalendarX2, Check, Trash2, Users, X } from "lucide-react-native";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Alert, View } from "react-native";
@@ -88,6 +88,9 @@ export function ShiftList({ query }: { query: ReturnType<typeof useMyShifts> }) 
                     <Button label={t("Decline")} variant="destructive" icon={X} disabled={respond.isPending} onPress={() => respond.mutate({ id: s.assignmentId, accept: false })} />
                   </View>
                 </HStack>
+              ) : null}
+              {s.status !== "proposed" ? (
+                <Button label={t("Shift details and team")} variant="secondary" size="small" icon={Users} onPress={() => router.push(`/work/schedule/shift/${s.assignmentId}`)} />
               ) : null}
               {s.status !== "proposed" && new Date(s.startsAt).getTime() > now ? (
                 <Button label={t("Swap with a teammate")} variant="plain" size="small" icon={ArrowLeftRight} onPress={() => router.push(`/work/schedule/swap/${s.assignmentId}`)} />

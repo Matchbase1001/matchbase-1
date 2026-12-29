@@ -1,15 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plane, Send, Undo2 } from "lucide-react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { ClockAlert, Plane, Send, Undo2, Wrench } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { api, errorMessage } from "@/api/client";
 import { dateLabel, localDate, useUnavailable } from "@/api/roster";
 import { useMyWork, type MyWork } from "@/api/teams";
+import { useFixRequests, type FixRequest } from "@/api/staff";
 import { UnavailableList } from "@/components/work/shift-lists";
 import { Badge, Banner, Button, Card, Chip, ChipBar, ErrorState, HStack, Screen, SegmentedControl, Section, SkeletonList, Stepper, Text, TextField, useToast, VStack } from "@/components/ui";
 import { space } from "@/theme";
 import { t } from "@/lib/i18n";
 
-type Tab = "leave" | "unavailable";
+type Tab = "leave" | "unavailable" | "fix";
 const KINDS = [
   { value: "annual", label: "Annual leave" },
   { value: "sick", label: "Sick" },
@@ -24,11 +26,18 @@ const LEAVE_STATUS: Record<string, { label: string; tone: "warning" | "positive"
 };
 
 export default function WorkRequests() {
-  const [tab, setTab] = useState<Tab>("leave");
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const asked: Tab | null = params.tab === "fix" || params.tab === "unavailable" || params.tab === "leave" ? params.tab : null;
+  // A link (from Hours) picks the tab; tapping the control afterwards wins until the link changes.
+  const [picked, setPicked] = useState<{ tab: Tab; forLink: string | null }>({ tab: "leave", forLink: null });
+  const tab: Tab = asked && picked.forLink !== asked ? asked : picked.tab;
+  const setTab = (next: Tab) => setPicked({ tab: next, forLink: asked });
   const work = useMyWork();
   const unavailable = useUnavailable();
+  const fixes = useFixRequests();
+  const waitingFixes = fixes.data?.requests.filter((r) => r.status === "pending").length ?? 0;
   return (
-    <Screen onRefresh={() => Promise.all([work.refetch(), unavailable.refetch()])}>
+    <Screen onRefresh={() => Promise.all([work.refetch(), unavailable.refetch(), fixes.refetch()])}>
       <VStack gap={space.lg}>
         <SegmentedControl<Tab>
           accessibilityLabel="Time off or dates you can't work"
@@ -37,9 +46,12 @@ export default function WorkRequests() {
           segments={[
             { value: "leave", label: t("Time off") },
             { value: "unavailable", label: t("Can't work") },
+            { value: "fix", label: t("Fix hours"), count: waitingFixes || undefined },
           ]}
         />
-        {tab === "unavailable" ? (
+        {tab === "fix" ? (
+          <FixList query={fixes} />
+        ) : tab === "unavailable" ? (
           <UnavailableList query={unavailable} />
         ) : work.isPending ? (
           <SkeletonList rows={3} />
@@ -139,5 +151,54 @@ function LeaveSection({ employment, showName }: { employment: MyWork["employment
         )}
       </Section>
     </VStack>
+  );
+}
+
+const FIX_STATUS: Record<string, { label: string; tone: "warning" | "positive" | "danger" | "neutral" }> = {
+  pending: { label: "Waiting", tone: "warning" },
+  approved: { label: "Fixed", tone: "positive" },
+  rejected: { label: "Declined", tone: "danger" },
+};
+
+/** Requests to fix hours (forgot to clock out, wrong times) and what the manager said. */
+function FixList({ query }: { query: ReturnType<typeof useFixRequests> }) {
+  if (query.isPending) return <SkeletonList rows={2} />;
+  if (query.isError) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  const list = query.data.requests;
+  return (
+    <VStack gap={space.md}>
+      <Button label={t("Fix my hours")} icon={Wrench} variant="secondary" onPress={() => router.push("/work/hours/fix")} />
+      {!list.length ? (
+        <Banner icon={ClockAlert} title={t("Nothing to fix")} body={t("Forgot to clock out, or your times look wrong? Tap Times wrong on a timesheet in Hours, or Fix my hours above.")} />
+      ) : (
+        list.map((r) => <FixCard key={r.id} r={r} />)
+      )}
+    </VStack>
+  );
+}
+
+function FixCard({ r }: { r: FixRequest }) {
+  const st = FIX_STATUS[r.status] ?? { label: r.status, tone: "neutral" as const };
+  const fmt = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+  return (
+    <Card>
+      <VStack gap={space.xs}>
+        <HStack gap={space.sm} style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <Text variant="headline" style={{ flex: 1 }}>
+            {r.proposedStartsAt ? `${fmt(r.proposedStartsAt)} – ${r.proposedEndsAt ? new Date(r.proposedEndsAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }) : ""}` : r.orgName}
+          </Text>
+          <Badge label={t(st.label)} tone={st.tone} />
+        </HStack>
+        <Text variant="subhead" color="muted">
+          {r.reason}
+        </Text>
+        {r.reviewReason && r.status !== "pending" ? (
+          <Text variant="footnote" color={r.status === "rejected" ? "dangerFg" : "muted"}>
+            {t("Manager's note: {note}", { note: r.reviewReason })}
+          </Text>
+        ) : null}
+      </VStack>
+    </Card>
   );
 }

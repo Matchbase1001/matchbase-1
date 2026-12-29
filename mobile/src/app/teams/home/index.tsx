@@ -79,8 +79,8 @@ export default function TeamsHome() {
               <Tile
                 icon={CheckCheck}
                 label="Waiting for you"
-                value={String((d.approvals?.shifts ?? 0) + (d.approvals?.leave ?? 0) + (d.approvals?.timesheets ?? 0))}
-                hint={`${d.approvals?.timesheets ?? 0} timesheets · ${d.approvals?.leave ?? 0} leave · ${d.approvals?.shifts ?? 0} shifts`}
+                value={String((d.approvals?.shifts ?? 0) + (d.approvals?.leave ?? 0) + (d.approvals?.timesheets ?? 0) + (d.approvals?.fixes ?? 0))}
+                hint={`${d.approvals?.timesheets ?? 0} timesheets · ${d.approvals?.leave ?? 0} leave · ${d.approvals?.shifts ?? 0} shifts${d.approvals?.fixes ? ` · ${d.approvals.fixes} hour fixes` : ""}`}
                 tone="warning"
                 onPress={() => router.push("/teams/approvals")}
               />
@@ -177,7 +177,7 @@ function TodayHero({ d }: { d: TeamsOverview }) {
   const open = (d.todayShifts ?? []).reduce((t, s) => t + (s.open ?? 0), 0);
   const late = d.late?.length ?? 0;
   const paid = people.reduce((t, p) => t + p.paidMinutes, 0);
-  const approvals = (d.approvals?.shifts ?? 0) + (d.approvals?.leave ?? 0) + (d.approvals?.timesheets ?? 0);
+  const approvals = (d.approvals?.shifts ?? 0) + (d.approvals?.leave ?? 0) + (d.approvals?.timesheets ?? 0) + (d.approvals?.fixes ?? 0);
   return (
     <Hero>
       <HeroChip label={late ? `${late} late · check in with them` : rostered ? "Today · everyone accounted for" : "Today"} dot={late ? "#FBBF24" : rostered ? colors.mint : undefined} />

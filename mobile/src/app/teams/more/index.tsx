@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Briefcase, Building2, CalendarCog, Check, ExternalLink, MapPin, Plus, QrCode, Receipt, Sparkles, Wallet } from "lucide-react-native";
+import { Briefcase, Building2, CalendarCog, Check, ExternalLink, MapPin, Plus, QrCode, Receipt, Sparkles, Wallet, Eye } from "lucide-react-native";
 import { useTeamsOverview } from "@/api/teams";
 import { AccountRows } from "@/components/account-rows";
 import { ListRow, Screen, Section, VStack } from "@/components/ui";
@@ -36,6 +36,7 @@ export default function TeamsMore() {
             />
           ) : null}
           <ListRow title="How staff clock in" subtitle="GPS, QR code, or both · tap ? to compare" icon={QrCode} onPress={() => router.push("/teams/more/clock-method")} />
+          <ListRow title="What staff see" subtitle="Address, arrival notes and who's on with them" icon={Eye} onPress={() => router.push("/teams/more/staff-info")} />
           <ListRow title="New workspace" icon={Plus} onPress={() => router.push("/teams/more/workspace-new")} />
         </Section>
         <Section title="Rostering">

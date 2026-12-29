@@ -50,7 +50,22 @@ export function HeroButton({ label, onPress, icon, solid }: { label: string; onP
   );
 }
 
+/** A figure on the hero panel, e.g. "12h · rostered". */
+export function HeroStat({ value, label }: { value: string; label: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text variant="headline" weight="800" style={{ color: "#FFFFFF" }} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      <Text variant="caption" color="heroMuted" numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  stat: { flex: 1, backgroundColor: "rgba(255,255,255,0.1)", borderRadius: 16, paddingVertical: 10, paddingHorizontal: 10, gap: 2 },
   hero: { borderRadius: radius.xl, overflow: "hidden" },
   blob1: { position: "absolute", width: 230, height: 230, borderRadius: 115, right: -100, top: -110, opacity: 0.42 },
   blob2: { position: "absolute", width: 84, height: 84, borderRadius: 42, right: -18, top: 70, opacity: 0.22 },

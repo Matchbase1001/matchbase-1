@@ -23,13 +23,14 @@ export default function Approvals() {
     onError: (err) => toast.error(errorMessage(err)),
   });
   const d = query.data;
-  const total = d ? d.shifts.length + d.leave.length + d.timesheets.length + (d.swaps?.length ?? 0) : 0;
+  const fixes = d?.fixes ?? [];
+  const total = d ? d.shifts.length + d.leave.length + d.timesheets.length + (d.swaps?.length ?? 0) + fixes.length : 0;
   return (
     <Screen onRefresh={() => query.refetch()}>
       <VStack gap={space.lg}>
         {query.isPending ? <SkeletonList rows={4} /> : null}
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
-        {d && !total ? <Banner icon={CheckCheck} tone="positive" title="All caught up" body="Shifts, swaps, leave and timesheets waiting for you show up here." /> : null}
+        {d && !total ? <Banner icon={CheckCheck} tone="positive" title="All caught up" body="Shifts, swaps, leave, hour fixes and timesheets waiting for you show up here." /> : null}
 
         {d?.shifts.length ? (
           <Section title={`Shifts · ${d.shifts.length}`} footer={`Picked up or accepted by staff. Over ${d.approvalHours ?? 38} hours in a week always needs you.`}>
@@ -105,6 +106,60 @@ export default function Approvals() {
                       </View>
                       <View style={{ flex: 1 }}>
                         <Button label="Decline" size="small" variant="destructive" icon={X} disabled={act.isPending} onPress={() => act.mutate(() => api.post(`/employer/teams/leave/${l.leaveId}/decide`, { approve: false }))} />
+                      </View>
+                    </HStack>
+                  ) : null}
+                </VStack>
+              </Card>
+            ))}
+          </Section>
+        ) : null}
+
+        {fixes.length && d ? (
+          <Section title={`Fix hours · ${fixes.length}`} footer="Staff asking to correct their hours. Approving replaces the timesheet with these times, ready for you to approve.">
+            {fixes.map((f) => (
+              <Card key={f.correctionId}>
+                <VStack gap={space.xs}>
+                  <Text variant="headline">{f.name}</Text>
+                  {f.proposedStartsAt && f.proposedEndsAt ? (
+                    <Text variant="subhead">
+                      {dayIn(f.proposedStartsAt, f.timezone)} · {timeIn(f.proposedStartsAt, f.timezone)} – {timeIn(f.proposedEndsAt, f.timezone)}
+                    </Text>
+                  ) : null}
+                  {f.recordedStartsAt && f.recordedEndsAt ? (
+                    <Text color="muted" variant="footnote">
+                      Recorded: {timeIn(f.recordedStartsAt, f.timezone)} – {timeIn(f.recordedEndsAt, f.timezone)}
+                    </Text>
+                  ) : (
+                    <Text color="muted" variant="footnote">
+                      No clock-in recorded for this shift.
+                    </Text>
+                  )}
+                  <Text variant="footnote">“{f.reason}”</Text>
+                  {d.canApproveTime ? (
+                    <HStack gap={space.sm}>
+                      <View style={{ flex: 1 }}>
+                        <Button label="Approve" size="small" icon={Check} disabled={act.isPending} onPress={() => act.mutate(() => api.post(`/employer/teams/fix-requests/${f.correctionId}/decide`, { approve: true }))} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Button
+                          label="Decline"
+                          size="small"
+                          variant="destructive"
+                          icon={X}
+                          disabled={act.isPending}
+                          onPress={() => {
+                            const send = (reason: string) => act.mutate(() => api.post(`/employer/teams/fix-requests/${f.correctionId}/decide`, { approve: false, reason }));
+                            if (Platform.OS === "ios") {
+                              Alert.prompt("Why not?", "They'll see this with your answer.", (reason) => send((reason ?? "").trim() || "Doesn't match our records"));
+                            } else {
+                              Alert.alert("Decline this fix?", "They'll be told it doesn't match your records.", [
+                                { text: "Cancel", style: "cancel" },
+                                { text: "Decline", style: "destructive", onPress: () => send("Doesn't match our records") },
+                              ]);
+                            }
+                          }}
+                        />
                       </View>
                     </HStack>
                   ) : null}

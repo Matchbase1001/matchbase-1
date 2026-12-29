@@ -146,6 +146,10 @@ export async function teamsOverview(input: { workplaceId?: string }) {
 
     const team = [...employees.values()].filter((e) => atPlace(e, chosen.id));
     const pending = approvalsFor(state, ctx.org.id, chosen.id, employees);
+    const fixCount = (await getWorkforceRepo().listAttendanceCorrections(ctx.org.id, { status: "pending" }).catch(() => [])).filter((c) => {
+      const e = employees.get(c.employeeId);
+      return !!e && atPlace(e, chosen.id);
+    }).length;
     const expiring = expiringCredentials(team, today);
     await remindExpiring(ctx.org.id, expiring, ctx.user.id);
     lateCheckLater(ctx.org.id);
@@ -204,7 +208,7 @@ export async function teamsOverview(input: { workplaceId?: string }) {
         openShifts: thisWeek.filter((s) => s.status === "published" && shiftLine(s, byShift, employees).open > 0).length,
       },
       people: { active: team.filter((e) => e.status === "active").length, onboarding: team.filter((e) => e.status === "onboarding").length },
-      approvals: { shifts: pending.shifts.length, leave: pending.leave.length, timesheets: pending.timesheets.length },
+      approvals: { shifts: pending.shifts.length, leave: pending.leave.length, timesheets: pending.timesheets.length, fixes: fixCount },
       /** People 10+ minutes into today's shift without a clock-in. */
       late,
       /** Certificates and licences expired or expiring within 30 days. */
@@ -389,7 +393,7 @@ export async function teamsApprovals(input: { workplaceId?: string }) {
   return run(async () => {
     const ctx = await requireEmployer("roster:view");
     const { chosen } = pick(ctx.org, input.workplaceId);
-    if (!chosen) return { workspace: null, shifts: [], leave: [], timesheets: [], swaps: [], canEdit: false, canApproveTime: false };
+    if (!chosen) return { workspace: null, shifts: [], leave: [], timesheets: [], swaps: [], fixes: [], canEdit: false, canApproveTime: false };
     const state = wf();
     const { employees } = indexes(state, ctx.org.id);
     const { shiftRulesOf } = await import("@/lib/workforce/auto-roster");
@@ -398,7 +402,31 @@ export async function teamsApprovals(input: { workplaceId?: string }) {
     const swaps = (await getWorkforceRepo().listShiftSwapRequests(ctx.org.id, { status: "accepted" }))
       .filter((w) => shiftsById.get(w.shiftId)?.workplaceId === chosen.id)
       .map((w) => swapLine(w, shiftsById, employees));
+    // Staff asking to fix their hours (forgot to clock out, wrong time), with the times they had.
+    const timesheetsById = new Map((state.timesheets ?? []).filter((t) => t.orgId === ctx.org.id).map((t) => [t.id, t]));
+    const fixes = (await getWorkforceRepo().listAttendanceCorrections(ctx.org.id, { status: "pending" }).catch(() => []))
+      .filter((c) => {
+        const e = employees.get(c.employeeId);
+        return !!e && atPlace(e, chosen.id);
+      })
+      .map((c) => {
+        const t = c.relatedTimesheetId ? timesheetsById.get(c.relatedTimesheetId) : undefined;
+        return {
+          correctionId: c.id,
+          employeeId: c.employeeId,
+          name: employees.get(c.employeeId)?.fullName ?? "Team member",
+          reason: c.reason,
+          proposedStartsAt: c.proposedStartsAt ?? null,
+          proposedEndsAt: c.proposedEndsAt ?? null,
+          recordedStartsAt: t?.startsAt ?? null,
+          recordedEndsAt: t?.endsAt ?? null,
+          timezone: chosen.timezone ?? "Australia/Sydney",
+          createdAt: c.createdAt,
+        };
+      })
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return {
+      fixes,
       workspace: chosen,
       approvalHours: rules.weeklyApprovalHours,
       ...approvalsFor(state, ctx.org.id, chosen.id, employees),

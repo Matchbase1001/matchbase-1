@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/misc";
 import { requireEmployer } from "@/server/auth/session";
 import { brand } from "@/config/brand";
 import { ClockTabletSettings } from "@/components/workforce/clock-tablet-settings";
+import { StaffInfoSettings } from "@/components/workforce/staff-info-settings";
 import { loadKioskSettings } from "@/server/clock-kiosk";
 
 export const metadata: Metadata = { title: "Time & pay" };
@@ -89,6 +90,15 @@ export default async function TimeAttendancePage() {
         <p className="text-sm text-muted-foreground">Your access doesn&apos;t include time and attendance. Ask an owner to add it.</p>
       )}
       {places.length ? <ClockTabletSettings places={places} siteUrl={brand.siteUrl} /> : null}
+      {ctx.can("roster:view") && (ctx.org.workplaces ?? []).length ? (
+        <StaffInfoSettings
+          canEdit={ctx.can("roster:edit")}
+          places={(ctx.org.workplaces ?? []).map((w) => {
+            const i = ctx.org.settings.staffInfo?.[w.id] ?? {};
+            return { id: w.id, label: w.label, address: i.address ?? w.location ?? "", notes: i.notes ?? "", coworkers: i.coworkers ?? "everyone" };
+          })}
+        />
+      ) : null}
       <p className="text-sm">
         <Link className="text-primary hover:underline" href="/employer/requests?tab=workplace">
           Corrections and requests from staff

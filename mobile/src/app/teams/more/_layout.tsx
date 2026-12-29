@@ -11,6 +11,7 @@ export default function TeamsMoreStack() {
       <Stack.Screen name="staffing" options={{ ...detailOptions, title: "Staff needed" }} />
       <Stack.Screen name="clock-area" options={{ ...detailOptions, title: "Clock-in area" }} />
       <Stack.Screen name="clock-method" options={{ ...detailOptions, title: "How staff clock in" }} />
+      <Stack.Screen name="staff-info" options={{ ...detailOptions, title: "What staff see" }} />
     </Stack>
   );
 }

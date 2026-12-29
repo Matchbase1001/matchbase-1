@@ -9,7 +9,7 @@ export { ListRow } from "./list-row";
 export { HStack, Screen, useRefresh, VStack } from "./screen";
 export { SegmentedControl, type Segment } from "./segmented-control";
 export { Skeleton, SkeletonList, SkeletonScreen } from "./skeleton";
-export { Hero, HeroButton, HeroChip } from "./hero";
+export { Hero, HeroButton, HeroChip, HeroStat } from "./hero";
 export { HoldRing, ProgressRing } from "./hold-ring";
 export { Avatar, Tile, TileRow } from "./tile";
 export { Stepper } from "./stepper";

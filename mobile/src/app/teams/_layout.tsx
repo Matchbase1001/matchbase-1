@@ -10,7 +10,7 @@ export default function TeamsTabs() {
   const ws = useTeamsWorkspace();
   const overview = useTeamsOverview(ws);
   const a = overview.data?.approvals;
-  const waiting = a ? a.shifts + a.leave + a.timesheets : 0;
+  const waiting = a ? a.shifts + a.leave + a.timesheets + (a.fixes ?? 0) : 0;
   return (
     <Tabs screenOptions={options}>
       <Tabs.Screen name="home" options={{ title: "Home", tabBarIcon: tabIcon(House) }} />
