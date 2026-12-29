@@ -76,13 +76,15 @@ export function PickupShiftsList({ items, approvalHours }: { items: PickupShiftI
     );
   }
   return (
-    <ul className="divide-y divide-border rounded-md border border-border" data-testid="pickup-list">
+    <ul className="space-y-2" data-testid="pickup-list">
       {items.map((item) => (
-        <li key={item.shiftId} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">
-          <CalendarPlus className="size-4 text-muted-foreground" aria-hidden />
-          <div className="min-w-[14rem] flex-1">
-            <p className="font-medium tabular-nums">{when(item)}</p>
-            <p className="text-muted-foreground">
+        <li key={item.shiftId} className="flex flex-col gap-3 rounded-2xl border border-card-border bg-surface p-4 sm:flex-row sm:items-center">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+            <CalendarPlus className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-navy tabular-nums">{when(item)}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
               {item.roleTitle} · {item.workplaceLabel} · {hoursLabel(item.paidMinutes)} paid · {hoursLabel(item.weekPaidMinutesAfter)} this week if you take it
             </p>
           </div>

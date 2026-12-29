@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { breakTotals, formatBreakTotals, hoursLabel } from "@/lib/workforce/break-totals";
+import { breakTotals, hoursLabel } from "@/lib/workforce/break-totals";
 import { mondayOf, weeksOfHours } from "@/lib/workforce/my-hours";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -20,14 +20,16 @@ import { isBetaMode } from "@/server/beta/mode";
 import { db } from "@/server/demo/store";
 import { listEmploymentsForUser, loadOrganisationBrief, loadOrgWorkforce, type OrganisationBrief } from "@/server/queries/workplace";
 import { employeeTodayTasks } from "@/server/services/today";
-import { AssignmentRespondButtons, ExtraHoursButtons, LeaveEmployeeActions, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
+import { ExtraHoursButtons, LeaveEmployeeActions, LeaveForm, OfferRespondButtons, SignContractForm, TaskSubmitButton, TimesheetForm } from "@/components/workforce/actions";
 import { workplaceIndustryForOrg } from "@/lib/workforce/award-breaks";
-import { ScheduleRequestSwapButton, ScheduleSwapRespondButtons, ScheduleSwapWithdrawButton } from "@/components/workforce/schedule-request-swap-button";
+import { ScheduleSwapWithdrawButton } from "@/components/workforce/schedule-request-swap-button";
 import { RequestTrackerList } from "@/components/workforce/request-tracker-list";
 import { assembleRequestTracker, presentExtraHoursRequest, presentLeaveRequest, presentSwapRequest } from "@/lib/workforce/request-tracker";
 import { WorkplaceAvailabilitySetup } from "@/components/workforce/workplace-availability-setup";
 import { UnavailableDatesEditor } from "@/components/workforce/unavailable-dates-editor";
-import { CancelMyShiftButton, PickupShiftsList } from "@/components/workforce/shift-cancel-pickup";
+import { PickupShiftsList } from "@/components/workforce/shift-cancel-pickup";
+import { EmployeeEmployers } from "@/components/workforce/employee-employers";
+import { EmployeeSchedule, type EmployeeScheduleShift } from "@/components/workforce/employee-schedule";
 import { listPickupShifts } from "@/server/actions/workforce";
 import { shiftRulesOf } from "@/lib/workforce/auto-roster";
 import { WorkplaceChooser, WorkplaceSwitcher, type WorkplaceCard } from "@/components/workforce/workplace-chooser";
@@ -35,7 +37,7 @@ import { TeamSection } from "@/components/workforce/team-section";
 import { RecordEnquiryCard, RecordEnquiryUnavailable } from "@/components/workforce/record-enquiry-card";
 import { gapQueue, internalOptions, wf } from "@/server/services/workforce";
 import { schedulePeriodPreview } from "@/lib/payroll/settings-defaults";
-import { employmentStatusLabel, formatEmploymentPickerLabel, isFormerEmployment, isGettingStartedEmployment, isOnApprovedLeave, myJobLifecycleCopy } from "@/lib/workforce/employment-lifecycle";
+import { employmentStatusLabel, isFormerEmployment, isGettingStartedEmployment, isOnApprovedLeave, myJobLifecycleCopy } from "@/lib/workforce/employment-lifecycle";
 import { deriveAttendanceState, employeeRequiresClocking } from "@/lib/workforce/attendance";
 import { addDaysToDate, zonedParts } from "@/lib/workforce/intervals";
 import { activityDayKey, calendarDayLabel, openAttendanceAssignmentId, SHIFT_CLOCK_LEAD_MS } from "@/lib/workforce/shift-clock-window";
@@ -403,10 +405,31 @@ export default async function CandidateEmployeePage({
       } · ${item.roleTitle}`,
       availability: item.availability!,
     }));
+  const employerChoices = employments.map((e) => {
+    const name = orgNamesById.get(e.orgId) ?? "Employer";
+    const place =
+      orgBrief?.workplaces.find((workplace) => e.workplaceIds.includes(workplace.id))?.label ??
+      demoState?.organisations
+        .find((org) => org.id === e.orgId)
+        ?.workplaces?.find((workplace) => e.workplaceIds.includes(workplace.id))?.label;
+    const ended = isFormerEmployment(e.status) && e.endDate;
+    return {
+      id: e.id,
+      href: `/candidate/employee?employment=${e.id}&view=${view}`,
+      selected: employee?.id === e.id,
+      orgName: name,
+      place,
+      roleTitle: e.roleTitle,
+      status: e.status,
+      statusLabel: employmentStatusLabel(e.status),
+      startLabel: ended ? `${e.startDate.slice(0, 10)} to ${e.endDate!.slice(0, 10)}` : `From ${e.startDate.slice(0, 10)}`,
+    };
+  });
   if (mustSetup && employee) {
     return (
       <>
         <WorkplaceSwitcher currentId={employee.id} workplaces={liveCards} />
+        {employments.length > 1 ? <EmployeeEmployers needsChoice={false} items={employerChoices} /> : null}
         <WorkplaceAvailabilitySetup
           employmentId={employee.id}
           orgName={workplaceName}
@@ -445,40 +468,7 @@ export default async function CandidateEmployeePage({
           </p>
         </div>
       ) : null}
-      {employments.length > 1 ? (
-        <Card className="mb-4">
-          <CardHeader>
-            <CardTitle>Your employers</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-1 text-sm">
-              {employments.map((e) => {
-                const name = orgNamesById.get(e.orgId) ?? "Employer";
-                const place =
-                  orgBrief?.workplaces.find((workplace) => e.workplaceIds.includes(workplace.id))?.label ??
-                  demoState?.organisations
-                    .find((org) => org.id === e.orgId)
-                    ?.workplaces?.find((workplace) => e.workplaceIds.includes(workplace.id))?.label;
-                return (
-                  <li key={e.id}>
-                    <a className="underline" href={`/candidate/employee?employment=${e.id}&view=${view}`}>
-                      {formatEmploymentPickerLabel({
-                        roleTitle: e.roleTitle,
-                        orgName: place ? `${place} · ${name}` : name,
-                        status: e.status,
-                        startDate: e.startDate,
-                        endDate: e.endDate,
-                      })}
-                    </a>
-                    {employee?.id === e.id ? " (selected)" : ""}
-                  </li>
-                );
-              })}
-            </ul>
-            {!employee ? <p className="mt-2 text-sm text-muted-foreground">Choose which employment to view — shifts, time and pay are kept separate per employer.</p> : null}
-          </CardContent>
-        </Card>
-      ) : null}
+      {employments.length > 1 ? <EmployeeEmployers needsChoice={!employee} items={employerChoices} /> : null}
 
       {employmentEnded ? (
         <div className="mb-4 rounded-xl border border-border bg-surface-subtle px-4 py-3 text-sm">
@@ -871,112 +861,110 @@ export default async function CandidateEmployeePage({
       ) : null}
 
       {view === "schedule" && employee ? (
-        <Card className="mb-4">
-          <CardHeader>
-            <CardTitle>Schedule</CardTitle>
-            {employee.status === "active" ? (
-              <Link href={`/candidate/employee?${empQuery}view=pickup`} className="text-sm font-medium text-primary hover:underline">
-                Pick up shifts →
-              </Link>
-            ) : null}
-          </CardHeader>
-          <CardContent>
-            <p className="mb-2 text-xs text-muted-foreground">
-              Rostered shifts your employer has assigned or proposed — different from your general availability.
-              {employmentEnded
-                ? " This employment has ended; responding to new proposals is closed."
-                : gettingStarted
-                  ? " Your schedule opens after your employer makes you active."
-                  : " Cancelled or changed shifts are marked. Swap/cover requests are approved on Schedule, never in chat."}
-            </p>
-            {shiftSwapRequests.length ? (
-              <ul className="mb-3 space-y-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
-                {shiftSwapRequests.map((r) => {
-                  const d = demandById.get(r.shiftId);
-                  const highlighted = highlight === r.id;
-                  return (
-                    <li key={r.id} id={`swap-${r.id}`} className={cn("flex flex-wrap items-center gap-2", highlighted && "rounded-md bg-primary-soft px-1 py-1 ring-1 ring-primary")}>
-                      <Badge tone="warning">{r.status}</Badge>
-                      <span>
-                        {r.fromEmployeeId === employee.id ? "Your" : "Incoming"} swap/cover · {d?.roleTitle ?? "Shift"}
-                        {r.toEmployeeId === employee.id ? " (you were asked to cover)" : r.toEmployeeId ? "" : " (open cover)"}
-                      </span>
-                      {r.toEmployeeId === employee.id && r.status === "requested" && employmentLive ? <ScheduleSwapRespondButtons swapId={r.id} /> : null}
-                      {r.fromEmployeeId === employee.id && employmentLive ? <ScheduleSwapWithdrawButton swapId={r.id} /> : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-            {assignments.length ? (
-              <ul className="space-y-1.5 text-sm">
-                {[...assignments]
-                  .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-                  .map((a) => {
-                    const d = demandById.get(a.shiftId);
-                    const ownBreaks = a.plannedBreaks?.length ? a.plannedBreaks : [];
-                    // Planned from the workplace award: show the day's totals, even when the shift is too short for a break.
-                    const fromAward = Boolean(a.breakPlanNote?.startsWith("Workplace industry") || a.breakPlanNote?.startsWith("Confirmed MA000004"));
-                    const breakText = ownBreaks.length || fromAward
-                      ? formatBreakTotals(breakTotals(ownBreaks, a.startsAt, a.endsAt))
-                      : a.breakPlanNote
-                        ? a.breakPlanNote
-                        : "";
-                    const focused = (assignmentId && a.id === assignmentId) || (shiftId && a.shiftId === shiftId);
-                    const tz = d?.timezone ?? "Australia/Sydney";
-                    const canSwap =
-                      employmentLive &&
-                      mode === "demo" &&
-                      demoState &&
-                      (a.status === "confirmed" || a.status === "accepted" || a.status === "proposed") &&
-                      d &&
-                      d.status !== "cancelled" &&
-                      new Date(d.startsAt).getTime() > Date.now();
-                    const eligible =
-                      d && demoState
-                        ? internalOptions(demoState, d)
-                            .filter((o) => o.employeeId !== employee.id)
-                            .map((o) => ({ employeeId: o.employeeId, name: o.name, status: o.status }))
-                        : [];
-                    return (
-                      <li key={a.id} id={`assignment-${a.id}`} className={cn("flex flex-wrap items-center gap-2 rounded-md px-1 py-1", focused && "bg-primary-soft ring-1 ring-primary")}>
-                        <span className={d?.status === "cancelled" ? "line-through" : undefined}>
-                          {fmtShift(a.startsAt, tz)} – {fmtTime(a.endsAt, tz)} · {d?.roleTitle ?? employee.roleTitle} · {d?.workplaceLabel ?? ""}
-                          {d ? ` · ${tz.replace(/_/g, " ")}` : ""}
-                          {breakText ? ` · ${breakText}` : ""} ·{" "}
-                          <span className="font-medium">{a.status === "proposed" ? "Proposed" : a.status === "accepted" ? "Accepted" : a.status === "confirmed" ? "Confirmed" : a.status}</span>
-                          {d?.status === "cancelled" ? " · shift cancelled by employer" : ""}
-                        </span>
-                        {a.status === "proposed" && employmentLive ? <AssignmentRespondButtons assignmentId={a.id} /> : null}
-                        {a.status === "accepted" ? <span className="text-muted-foreground">accepted — waiting for employer confirmation</span> : null}
-                        {employmentLive && d?.status === "published" && (a.status === "accepted" || a.status === "confirmed") && new Date(a.startsAt).getTime() - nowMs >= shiftRulesOf(orgBrief?.settings.staffingPlans?.[d.workplaceId]).cancelCutoffHours * 3_600_000 ? (
-                          <CancelMyShiftButton assignmentId={a.id} label={`${fmtShift(a.startsAt, tz)} – ${fmtTime(a.endsAt, tz)}`} />
-                        ) : null}
-                        {canSwap ? <ScheduleRequestSwapButton assignmentId={a.id} eligible={eligible} /> : null}
-                      </li>
-                    );
-                  })}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">No shifts assigned yet.</p>
-            )}
-          </CardContent>
-        </Card>
+        <EmployeeSchedule
+          pickupHref={employee.status === "active" ? `/candidate/employee?${empQuery}view=pickup` : null}
+          description={
+            employmentEnded
+              ? "This employment has ended, so new shift responses are closed. Earlier rostered shifts stay here."
+              : gettingStarted
+                ? "Your schedule opens after your employer makes you active."
+                : "Shifts your employer has assigned or proposed. This is separate from your general availability. Swap and cover requests are approved here."
+          }
+          today={zonedParts(new Date(nowMs), employeeWorkplace?.timezone ?? orgBrief?.settings.timezone ?? "Australia/Sydney").date}
+          swaps={shiftSwapRequests.map((r) => {
+            const d = demandById.get(r.shiftId);
+            return {
+              id: r.id,
+              highlighted: highlight === r.id,
+              status: r.status,
+              text: `${r.fromEmployeeId === employee.id ? "Your" : "Incoming"} swap or cover · ${d?.roleTitle ?? "Shift"}${r.toEmployeeId === employee.id ? " · you were asked to cover" : r.toEmployeeId ? "" : " · open cover"}`,
+              canRespond: r.toEmployeeId === employee.id && r.status === "requested" && employmentLive,
+              canWithdraw: r.fromEmployeeId === employee.id && employmentLive,
+            };
+          })}
+          shifts={[...assignments]
+            .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+            .map((a): EmployeeScheduleShift => {
+              const d = demandById.get(a.shiftId);
+              const ownBreaks = a.plannedBreaks?.length ? a.plannedBreaks : [];
+              const fromAward = Boolean(a.breakPlanNote?.startsWith("Workplace industry") || a.breakPlanNote?.startsWith("Confirmed MA000004"));
+              const totals = ownBreaks.length || fromAward ? breakTotals(ownBreaks, a.startsAt, a.endsAt) : null;
+              const breakNotes = totals
+                ? [
+                    totals.unpaidBreakMinutes ? `${totals.unpaidBreakMinutes} min unpaid break` : "",
+                    totals.paidBreakMinutes ? `${totals.paidBreakMinutes} min paid break` : "",
+                    !totals.unpaidBreakMinutes && !totals.paidBreakMinutes ? "No break" : "",
+                  ].filter(Boolean)
+                : a.breakPlanNote
+                  ? [a.breakPlanNote]
+                  : [];
+              const tz = d?.timezone ?? "Australia/Sydney";
+              const canSwap =
+                employmentLive &&
+                mode === "demo" &&
+                demoState &&
+                (a.status === "confirmed" || a.status === "accepted" || a.status === "proposed") &&
+                d &&
+                d.status !== "cancelled" &&
+                new Date(d.startsAt).getTime() > nowMs;
+              const eligible =
+                d && demoState
+                  ? internalOptions(demoState, d)
+                      .filter((o) => o.employeeId !== employee.id)
+                      .map((o) => ({ employeeId: o.employeeId, name: o.name, status: o.status }))
+                  : [];
+              const canCancel =
+                employmentLive &&
+                d?.status === "published" &&
+                (a.status === "accepted" || a.status === "confirmed") &&
+                new Date(a.startsAt).getTime() - nowMs >= shiftRulesOf(orgBrief?.settings.staffingPlans?.[d.workplaceId]).cancelCutoffHours * 3_600_000;
+              return {
+                id: a.id,
+                startsAt: a.startsAt,
+                endsAt: a.endsAt,
+                timeZone: tz,
+                roleTitle: d?.roleTitle ?? employee.roleTitle,
+                workplaceLabel: d?.workplaceLabel ?? workplaceName,
+                status: a.status,
+                statusLabel:
+                  a.status === "proposed"
+                    ? "Proposed"
+                    : a.status === "accepted"
+                      ? "Accepted"
+                      : a.status === "confirmed"
+                        ? "Confirmed"
+                        : a.status === "withdrawn"
+                          ? "Withdrawn"
+                          : a.status === "declined"
+                            ? "Declined"
+                            : String(a.status).replaceAll("_", " "),
+                breakNotes,
+                paidHours: totals ? hoursLabel(totals.paidWorkMinutes) : "",
+                cancelled: d?.status === "cancelled",
+                focused: Boolean((assignmentId && a.id === assignmentId) || (shiftId && a.shiftId === shiftId)),
+                past: new Date(a.endsAt).getTime() <= nowMs,
+                canRespond: a.status === "proposed" && employmentLive && d?.status !== "cancelled",
+                waitingConfirm: a.status === "accepted",
+                cancelLabel: canCancel ? `${fmtShift(a.startsAt, tz)} – ${fmtTime(a.endsAt, tz)}` : null,
+                swapEligible: canSwap ? eligible : null,
+              };
+            })}
+        />
       ) : null}
 
       {view === "pickup" && employee && employee.status === "active" ? (
-        <Card className="mb-4">
-          <CardHeader>
-            <CardTitle>Pick up shifts</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="mb-3 text-xs text-muted-foreground">
-              Shifts a teammate can&apos;t work, that you&apos;re free for. First to pick one up gets it. Going over {pickup?.approvalHours ?? 38} hours in a week needs your manager&apos;s approval.
-              {" "}You can cancel your own shifts up to {shiftRulesOf(orgBrief?.settings.staffingPlans?.[employee.workplaceIds[0] ?? ""]).cancelCutoffHours} hours before they start.
-            </p>
-            <PickupShiftsList items={(pickup?.shifts ?? []).filter((x) => x.employmentId === employee.id)} approvalHours={pickup?.approvalHours ?? 38} />
-          </CardContent>
-        </Card>
+        <section className="mb-4 rounded-3xl border border-card-border bg-surface p-5 shadow-card sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold text-navy">Pick up shifts</h2>
+            <Button asChild size="sm" variant="secondary">
+              <Link href={`/candidate/employee?${empQuery}view=schedule`}>Back to schedule</Link>
+            </Button>
+          </div>
+          <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
+            Shifts a teammate can&apos;t work, that you&apos;re free for. First to pick one up gets it. Going over {pickup?.approvalHours ?? 38} hours in a week needs your manager&apos;s approval. You can cancel your own shifts up to {shiftRulesOf(orgBrief?.settings.staffingPlans?.[employee.workplaceIds[0] ?? ""]).cancelCutoffHours} hours before they start.
+          </p>
+          <PickupShiftsList items={(pickup?.shifts ?? []).filter((x) => x.employmentId === employee.id)} approvalHours={pickup?.approvalHours ?? 38} />
+        </section>
       ) : null}
       {view === "pickup" && employee && gettingStarted ? (
         <EmptyState title="Pick up shifts" description="Open shifts become available after your employer makes you active." />
