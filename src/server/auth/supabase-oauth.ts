@@ -196,8 +196,8 @@ export function homeAfterGoogle(input: {
   if (input.platformRole === "portal_admin") return input.portalHome ?? "/login";
   if (input.platformRole === "platform_admin") return "/admin";
   if (input.hasOrg) return "/app/teams";
-  if (input.hasCandidate) return "/candidate/dashboard";
   if (input.hasEmployment) return "/app/teams";
+  if (input.hasCandidate) return "/candidate/dashboard";
   return "/signup";
 }
 

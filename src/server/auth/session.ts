@@ -14,6 +14,7 @@ import { OAUTH_SIGNUP_COOKIE, PREVIEW_DEMO_COOKIE, SESSION_COOKIE, SUPABASE_OAUT
 import type { Permission } from "./permissions";
 import { previewHostsGoogle } from "@/server/auth/oidc";
 import { portalHome } from "@/server/auth/portal-admin";
+import { hasWorkPortalMembership } from "@/lib/products/routing";
 import { isSolePortalEmail } from "@/server/auth/supabase-oauth";
 import { loadSupabaseCandidate, loadSupabaseEmployerMemberships, loadSupabaseSessionUser, signOutSupabaseAuth, supabaseUserHasEmployment, supabaseUserHasOrgMembership } from "./supabase-context";
 import { perfLog, perfStart } from "@/server/perf-log";
@@ -341,10 +342,18 @@ export function homeFor(user: User): string {
   if (user.platformRole === "platform_admin") return "/admin";
   // Members enter Matchbase Teams first so the workspace is chosen before Hiring.
   if (db().members.some((m) => m.userId === user.id)) return "/app/teams";
-  // Candidates always open Matchbase Hiring, even when they already belong to a team.
+  // A job-seeker account that is also on a team opens Teams, not Hiring.
+  if (demoUserHasTeamsConnection(user)) return "/app/teams";
   if (user.candidateId) return "/candidate/dashboard";
-  if ((db().employees ?? []).some((e) => e.userId === user.id && e.status === "active")) return "/app/teams";
   return "/signup";
+}
+
+function demoUserHasTeamsConnection(user: User): boolean {
+  return hasWorkPortalMembership(
+    (db().employees ?? [])
+      .filter((employee) => employee.userId === user.id || (user.candidateId != null && employee.candidateId === user.candidateId))
+      .map((employee) => employee.status),
+  );
 }
 
 /** Async home routing that checks memberships/employment under Supabase RLS. */
@@ -353,7 +362,7 @@ export async function homeForAsync(user: User): Promise<string> {
   if (user.platformRole === "portal_admin") return portalHome(user) ?? "/login";
   if (user.platformRole === "platform_admin") return "/admin";
   if (await supabaseUserHasOrgMembership(user.id)) return "/app/teams";
-  if (user.candidateId) return "/candidate/dashboard";
   if (await supabaseUserHasEmployment(user.id)) return "/app/teams";
+  if (user.candidateId) return "/candidate/dashboard";
   return "/signup";
 }

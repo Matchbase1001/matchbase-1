@@ -161,4 +161,24 @@ describe("imported employee landing (defect 7)", () => {
     // Product entry for employed people is Teams; /app/teams then routes to My work.
     expect(homeFor(user as never)).toBe("/app/teams");
   });
+
+  it("a job seeker who is also on a team opens Teams instead of Hiring", () => {
+    const s = state();
+    const user = s.users.find((u) => u.id === "usr_sam");
+    expect(user?.candidateId).toBeTruthy();
+    s.employees ??= [];
+    s.employees = s.employees.filter((e) => e.userId !== "usr_sam" && e.candidateId !== user!.candidateId && e.id !== "e_sam_team");
+    expect(homeFor(user as never)).toBe("/candidate/dashboard");
+    s.employees.push(
+      emp({
+        id: "e_sam_team",
+        orgId: "org_hybe",
+        userId: "usr_sam",
+        candidateId: user!.candidateId,
+        email: "jonah.kim@example.demo",
+        status: "onboarding",
+      }),
+    );
+    expect(homeFor(user as never)).toBe("/app/teams");
+  });
 });

@@ -195,7 +195,8 @@ export async function logout() {
   const session = await getSessionUser();
   const home = session ? homeFor(session.user) : "";
   await endSession();
-  redirect(!session || home.startsWith("/candidate") || home.startsWith("/admin-portal") ? "/login" : "/employers/login");
+  const seekerAccount = Boolean(session?.user.candidateId) || home.startsWith("/candidate") || home.startsWith("/admin-portal");
+  redirect(!session || seekerAccount ? "/login" : "/employers/login");
 }
 
 export async function switchOrganisation(form: FormData) {
