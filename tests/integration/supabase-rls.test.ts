@@ -244,6 +244,8 @@ describe("role permissions and integrity", () => {
     await expect(as(U.sam, "update public.candidates set applicant_only = true where id = 'cand_sam'")).rejects.toThrow(/permission denied/);
     const ok = await as(U.sam, "update public.candidates set headline = 'Updated' where id = 'cand_sam' returning headline");
     expect(ok).toEqual([{ headline: "Updated" }]);
+    const languages = await as(U.sam, `update public.candidates set languages = '[{"name":"Korean","level":"fluent"}]'::jsonb where id = 'cand_sam' returning languages`);
+    expect(languages).toEqual([{ languages: [{ name: "Korean", level: "fluent" }] }]);
   });
 
   it("bumps the requirements version when requirements change", async () => {
