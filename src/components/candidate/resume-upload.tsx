@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { removeProfileResume, uploadProfileResume } from "@/server/actions/candidate";
 import { formatDate } from "@/lib/utils";
 import { DocumentOpenLink } from "@/components/applications/resume-button";
+import { profileCardClass, ProfileSectionHeader } from "@/components/candidate/profile-chrome";
 import { Button } from "@/components/ui/button";
 
 export interface SavedResume {
@@ -56,14 +57,15 @@ export function ResumeUpload({ current }: { current: SavedResume | null }) {
     });
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-5 sm:p-6">
-      <h3 className="text-sm font-semibold">Resume</h3>
-      <p className="mt-1 text-sm text-muted-foreground">A PDF or DOCX, up to 4 MB. It stays on your profile and is attached when you apply. Only you and employers you&apos;ve applied to can open it.</p>
+    <section className={profileCardClass}>
+      <ProfileSectionHeader icon={FileText} title="Resume" />
       <div className="mt-4 space-y-3">
         {current ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface-subtle px-4 py-3">
             <div className="flex min-w-0 items-start gap-3">
-              <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                <FileText className="size-4" aria-hidden />
+              </span>
               <div className="min-w-0">
                 <DocumentOpenLink
                   href="/candidate/profile/resume"
@@ -95,7 +97,7 @@ export function ResumeUpload({ current }: { current: SavedResume | null }) {
           />
           <label
             htmlFor="profile-resume"
-            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-medium hover:bg-neutral-bg"
+            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-border bg-surface px-3 text-sm font-medium hover:bg-neutral-bg"
           >
             <FileText className="size-4" aria-hidden /> {current ? "Choose a new file" : "Choose a file"}
           </label>

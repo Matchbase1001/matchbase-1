@@ -14,6 +14,9 @@ export default async function ProfilePage() {
   return (
     <>
       <MeSectionSubnav className="lg:hidden" />
+      <div className="mb-5">
+        <h1 className="text-2xl font-semibold tracking-tight text-navy">Profile</h1>
+      </div>
       <CandidateProfileView
         candidate={candidate}
         email={candidate.email}

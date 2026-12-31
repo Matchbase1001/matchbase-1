@@ -2,12 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, Search } from "lucide-react";
+import { Pencil, Plus, Search, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { searchSkillChoices, skillCategories, skillsInCategory, skillsRelated, type SkillChoice } from "@/lib/domain/skill-match";
 import { SKILL_CATALOG } from "@/lib/domain/skills";
 import { groupSkills } from "@/lib/profile/passport";
 import { updateProfileSkills } from "@/server/actions/candidate";
+import { profileCardClass, ProfileSectionHeader } from "@/components/candidate/profile-chrome";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form-controls";
@@ -64,26 +65,29 @@ export function SkillPicker({
     });
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-5 sm:p-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold">Skills</h3>
-        {editable && !editing ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setDraft(items);
-              setQuery("");
-              setCategory("All");
-              setEditing(true);
-            }}
-          >
-            <Pencil /> Edit
-          </Button>
-        ) : null}
-      </div>
-      <div className="mt-2">
+    <section className={profileCardClass}>
+      <ProfileSectionHeader
+        icon={Sparkles}
+        title="Skills"
+        action={
+          editable && !editing ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDraft(items);
+                setQuery("");
+                setCategory("All");
+                setEditing(true);
+              }}
+            >
+              <Pencil /> Edit
+            </Button>
+          ) : null
+        }
+      />
+      <div className="mt-4">
         {editing ? (
           <form
             className="space-y-3"
@@ -103,11 +107,8 @@ export function SkillPicker({
                   </Badge>
                 </li>
               ))}
-              {draft.length === 0 ? <li className="text-sm text-muted-foreground">No skills yet. Search or pick from the list.</li> : null}
+              {draft.length === 0 ? <li className="text-sm text-muted-foreground">No skills yet.</li> : null}
             </ul>
-            <p className="text-xs text-muted-foreground">
-              People use different words for the same skill. Search for yours and pick the closest option. For example, “stock inventory” selects Stock control and Inventory control.
-            </p>
             <div className="relative">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
@@ -158,7 +159,7 @@ export function SkillPicker({
                     </button>
                   ))}
                 </div>
-                <div className="max-h-72 space-y-3 overflow-auto rounded-lg border border-border p-3">
+                <div className="max-h-72 space-y-3 overflow-auto rounded-2xl border border-border bg-surface-subtle p-3">
                   {(category === "All" ? SKILL_CATALOG : browsing).map((group) => {
                     const skills = group.skills.filter((skill) => !draft.some((item) => item.toLowerCase() === skill.toLowerCase()));
                     if (skills.length === 0) return null;
@@ -192,17 +193,22 @@ export function SkillPicker({
           <div className="space-y-3">
             {groupSkills(items).map((group) => (
               <div key={group.category}>
-                <p className="text-xs font-medium text-muted-foreground">{group.category}</p>
-                <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{group.category}</p>
+                <ul className="mt-1.5 flex flex-wrap gap-2">
                   {group.skills.map((item) => {
                     const from = origins?.[item.toLowerCase()];
                     const confirmedSkill = confirmed?.some((name) => name.toLowerCase() === item.toLowerCase());
                     return (
-                      <li key={item}>
-                        <Badge tone={confirmedSkill ? "positive" : "neutral"} title={from ? `From ${from.join(", ")}` : undefined}>
-                          {item}
-                          {from ? <span className="font-normal text-muted-foreground"> · {from[0]}</span> : null}
-                        </Badge>
+                      <li
+                        key={item}
+                        title={from ? `From ${from.join(", ")}` : undefined}
+                        className={cn(
+                          "rounded-full px-3 py-1 text-sm font-medium",
+                          confirmedSkill ? "bg-positive-bg text-positive-fg" : "bg-primary-soft text-primary",
+                        )}
+                      >
+                        {item}
+                        {from ? <span className="font-normal opacity-80"> · {from[0]}</span> : null}
                       </li>
                     );
                   })}

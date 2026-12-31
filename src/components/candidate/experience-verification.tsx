@@ -172,8 +172,7 @@ export function ExperienceVerification({ entry }: { entry: ExperienceEntry }) {
       ) : null}
       {status !== "verified" && status !== "partial" ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>No reply from the employer? Upload a confirmation letter instead. It stays private and doesn&apos;t verify the role by itself.</span>
-          <label className="inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-surface px-2.5 text-[13px] font-medium text-foreground hover:bg-neutral-bg">
+          <label className="inline-flex h-8 cursor-pointer items-center rounded-xl border border-border bg-surface px-2.5 text-[13px] font-medium text-foreground hover:bg-neutral-bg">
             Upload letter
             <input
               className="sr-only"

@@ -14,8 +14,8 @@ export function WorkPassportSummary({
   const identityVerified = identityIsVerified(identity);
   const employment = counts.employment;
   return (
-    <section className="rounded-xl border border-border bg-surface p-4 text-sm">
-      <h2 className="font-medium">Verified work</h2>
+    <section className="rounded-3xl border border-card-border bg-surface p-5 text-sm shadow-card">
+      <h2 className="font-semibold text-navy">Verified work</h2>
       <p className="mt-1 text-muted-foreground">Confirmation applies to a specific record. It does not mean someone will perform well in a new job, and it is not required to apply.</p>
       <dl className="mt-3 grid gap-3 sm:grid-cols-2">
         <div>

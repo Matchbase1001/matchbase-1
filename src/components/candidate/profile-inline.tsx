@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Pencil } from "lucide-react";
+import { FileText, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { PROFILE_PHOTO_ACCEPT, preparePhotoForUpload, profilePhotoUploadError } from "@/lib/profile-photo";
 import { updateProfileField, uploadProfilePhoto } from "@/server/actions/candidate";
+import { profileCardClass, ProfileSectionHeader } from "@/components/candidate/profile-chrome";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/form-controls";
 import { Avatar } from "@/components/ui/misc";
@@ -42,7 +43,7 @@ export function ProfilePhotoButton({ name, photoUrl, size = "md" }: { name: stri
   const type = size === "lg" ? "text-2xl sm:text-3xl" : "text-xl";
   return (
     <label className={`group relative block ${box} shrink-0 cursor-pointer`}>
-      {photoUrl ? <img src={photoUrl} alt={`${name} profile photo`} className={`${box} rounded-full object-cover`} /> : <Avatar name={name} tone="primary" className={`${box} ${type}`} />}
+      {photoUrl ? <img src={photoUrl} alt={`${name} profile photo`} className={`${box} rounded-full object-cover ring-4 ring-primary-soft`} /> : <Avatar name={name} tone="primary" className={`${box} ${type} ring-4 ring-primary-soft`} />}
       <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-navy/70 px-1 text-center text-[11px] leading-tight font-medium text-white opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
         {pending ? "Uploading…" : "Choose photo"}
       </span>
@@ -101,20 +102,16 @@ export function InlineProfileField({ field, value, prominent }: { field: "fullNa
 
   if (field === "summary") {
     return (
-      <section className="mt-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold">Description</h3>
-          {editing ? null : editButton}
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Write about your years of experience, the industry you work in, or the skills you bring. You can also mention achievements or what you did in earlier jobs.
-        </p>
+      <section className={profileCardClass}>
+        <ProfileSectionHeader icon={FileText} title="Description" action={editing ? null : editButton} />
         {editing ? (
-          <FieldEditor multiline value={draft} pending={pending} onChange={setDraft} onSave={save} onCancel={cancel} label="Description" />
+          <div className="mt-4">
+            <FieldEditor multiline value={draft} pending={pending} onChange={setDraft} onSave={save} onCancel={cancel} label="Description" />
+          </div>
         ) : value ? (
-          <p className="mt-2 text-sm whitespace-pre-line">{value}</p>
+          <p className="mt-4 text-sm leading-6 whitespace-pre-line">{value}</p>
         ) : (
-          <p className="mt-2 text-sm text-muted-foreground">No description yet.</p>
+          <p className="mt-4 text-sm text-muted-foreground">No description yet.</p>
         )}
       </section>
     );
@@ -127,7 +124,7 @@ export function InlineProfileField({ field, value, prominent }: { field: "fullNa
           <FieldEditor value={draft} pending={pending} onChange={setDraft} onSave={save} onCancel={cancel} label="Name" />
         ) : (
           <>
-            <h2 className={prominent ? "text-3xl font-semibold tracking-tight text-balance sm:text-4xl" : "text-2xl font-semibold tracking-tight"}>{value}</h2>
+            <h2 className={prominent ? "text-3xl font-semibold tracking-tight text-balance text-navy sm:text-4xl" : "text-2xl font-semibold tracking-tight text-navy"}>{value}</h2>
             {editButton}
           </>
         )}
@@ -136,12 +133,12 @@ export function InlineProfileField({ field, value, prominent }: { field: "fullNa
   }
 
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-2">
+    <div className="mt-1 flex items-start gap-2">
       {editing ? (
         <FieldEditor value={draft} pending={pending} onChange={setDraft} onSave={save} onCancel={cancel} label="Headline" />
       ) : (
         <>
-          {value ? <p className="text-lg text-foreground/80">{value}</p> : <p className="text-sm text-muted-foreground">No headline yet.</p>}
+          {value ? <p className="min-w-0 flex-1 text-lg text-foreground/80">{value}</p> : <p className="min-w-0 flex-1 text-sm text-muted-foreground">No headline yet.</p>}
           {editButton}
         </>
       )}

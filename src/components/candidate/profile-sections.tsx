@@ -3,8 +3,9 @@
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Award, Briefcase, GraduationCap, Heart, Languages, Pencil, Plus, Sparkles, Trash2, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
+import { profileCardClass, profileInnerClass, ProfileSectionHeader } from "@/components/candidate/profile-chrome";
 import { SkillPicker } from "@/components/candidate/skill-picker";
 import { canonicalSkill } from "@/lib/domain/skills";
 import { credentialTiming, skillOrigins, VERIFICATION_LABEL, VERIFICATION_TONE, verificationStatus } from "@/lib/profile/passport";
@@ -87,18 +88,35 @@ export function ProfileSections({
   );
 }
 
-function SectionFrame({ title, editable, editing, onEdit, children }: { title: string; editable?: boolean; editing?: boolean; onEdit?: () => void; children: ReactNode }) {
+function SectionFrame({
+  title,
+  icon,
+  editable,
+  editing,
+  onEdit,
+  children,
+}: {
+  title: string;
+  icon: LucideIcon;
+  editable?: boolean;
+  editing?: boolean;
+  onEdit?: () => void;
+  children: ReactNode;
+}) {
   return (
-    <section className="rounded-xl border border-border bg-surface p-5 sm:p-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        {editable && !editing ? (
-          <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
-            <Pencil /> Edit
-          </Button>
-        ) : null}
-      </div>
-      <div className="mt-2">{children}</div>
+    <section className={profileCardClass}>
+      <ProfileSectionHeader
+        icon={icon}
+        title={title}
+        action={
+          editable && !editing ? (
+            <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
+              <Pencil /> Edit
+            </Button>
+          ) : null
+        }
+      />
+      <div className="mt-4">{children}</div>
     </section>
   );
 }
@@ -153,7 +171,7 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
     });
 
   return (
-    <SectionFrame title="Experience" editable={editable} editing={editing} onEdit={open}>
+    <SectionFrame title="Experience" icon={Briefcase} editable={editable} editing={editing} onEdit={open}>
       {editing ? (
         <form
           className="space-y-3"
@@ -163,7 +181,7 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
           }}
         >
           {draft.map((role, i) => (
-            <div key={role.id ?? `new-${i}`} className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-2">
+            <div key={role.id ?? `new-${i}`} className="grid gap-3 rounded-2xl border border-border bg-surface-subtle p-4 md:grid-cols-2">
               <div className="flex justify-end md:col-span-2">
                 <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${role.title || "role"}`} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
                   <Trash2 />
@@ -224,17 +242,16 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
           <SaveRow pending={pending} onCancel={() => setEditing(false)} />
         </form>
       ) : items.length ? (
-        <ul className="relative">
+        <ul className="space-y-3">
           {items.map((role) => {
             const status = verificationStatus(role);
             return (
-              <li key={role.id} className="relative border-l border-border pb-6 pl-5 last:pb-0">
-                <span className="absolute top-1.5 -left-[7px] size-3 rounded-full border-2 border-primary bg-surface" aria-hidden />
+              <li key={role.id} className={profileInnerClass}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium">{role.title}</p>
+                  <p className="text-sm font-semibold text-navy">{role.title}</p>
                   <Badge tone={VERIFICATION_TONE[status]}>{VERIFICATION_LABEL[status]}</Badge>
                 </div>
-                <p className="text-[13px] text-muted-foreground">
+                <p className="mt-1 text-[13px] text-muted-foreground">
                   {role.employer}
                   {role.industry ? ` · ${role.industry}` : ""}
                   {range(role.startDate, role.endDate) ? ` · ${range(role.startDate, role.endDate)}` : ""}
@@ -253,8 +270,8 @@ function ExperienceSection({ editable, items }: { editable?: boolean; items: Exp
                 {role.skills?.length ? (
                   <ul className="mt-2 flex flex-wrap gap-1.5">
                     {role.skills.map((skill) => (
-                      <li key={skill}>
-                        <Badge tone="neutral">{skill}</Badge>
+                      <li key={skill} className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary">
+                        {skill}
                       </li>
                     ))}
                   </ul>
@@ -296,7 +313,7 @@ function EducationSection({ editable, items }: { editable?: boolean; items: Educ
     });
 
   return (
-    <SectionFrame title="Education" editable={editable} editing={editing} onEdit={open}>
+    <SectionFrame title="Education" icon={GraduationCap} editable={editable} editing={editing} onEdit={open}>
       {editing ? (
         <form
           className="space-y-3"
@@ -306,7 +323,7 @@ function EducationSection({ editable, items }: { editable?: boolean; items: Educ
           }}
         >
           {draft.map((item, i) => (
-            <div key={item.id ?? `new-${i}`} className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-2">
+            <div key={item.id ?? `new-${i}`} className="grid gap-3 rounded-2xl border border-border bg-surface-subtle p-4 md:grid-cols-2">
               <div className="flex justify-end md:col-span-2">
                 <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${item.credential || "education"}`} onClick={() => setDraft(draft.filter((_, j) => j !== i))}>
                   <Trash2 />
@@ -343,9 +360,9 @@ function EducationSection({ editable, items }: { editable?: boolean; items: Educ
       ) : items.length ? (
         <ul className="space-y-3">
           {items.map((item) => (
-            <li key={item.id}>
-              <p className="text-sm font-medium">{item.credential}</p>
-              <p className="text-[13px] text-muted-foreground">
+            <li key={item.id} className={profileInnerClass}>
+              <p className="text-sm font-semibold text-navy">{item.credential}</p>
+              <p className="mt-1 text-[13px] text-muted-foreground">
                 {item.school}
                 {range(item.startDate, item.endDate) ? ` · ${range(item.startDate, item.endDate)}` : ""}
               </p>
@@ -449,6 +466,7 @@ function TagSection({
   return (
     <SectionFrame
       title={title}
+      icon={title === "Interests" ? Heart : Sparkles}
       editable={editable}
       editing={editing}
       onEdit={() => {
@@ -500,10 +518,10 @@ function TagSection({
           <SaveRow pending={pending} onCancel={() => setEditing(false)} />
         </form>
       ) : items.length ? (
-        <ul className="flex flex-wrap gap-1.5">
+        <ul className="flex flex-wrap gap-2">
           {items.map((item) => (
-            <li key={item}>
-              <Badge tone="neutral">{item}</Badge>
+            <li key={item} className="rounded-full bg-primary-soft px-3 py-1 text-sm font-medium text-primary">
+              {item}
             </li>
           ))}
         </ul>
@@ -512,7 +530,6 @@ function TagSection({
       )}
       {editable && remaining.length > 0 ? (
         <div className="mt-4 space-y-3">
-          <p className="text-xs font-medium text-muted-foreground">Suggested skills employers filter on</p>
           {remaining.map((group) => (
             <div key={group.group}>
               <p className="text-xs text-muted-foreground">{group.group}</p>
@@ -577,7 +594,7 @@ function QualificationsSection({ editable, showEvidence, items }: { editable?: b
   };
 
   return (
-    <SectionFrame title="Qualifications & licences" editable={editable} editing={editing} onEdit={open}>
+    <SectionFrame title="Qualifications & licences" icon={Award} editable={editable} editing={editing} onEdit={open}>
       {editing ? (
         <form
           className="space-y-3"
@@ -651,9 +668,9 @@ function QualificationsSection({ editable, showEvidence, items }: { editable?: b
             const timing = credentialTiming(q.expiresAt);
             const evidence = q.source === "evidence_uploaded" || q.source === "verified";
             return (
-              <li key={`${q.name}-${i}`} className="rounded-xl border border-border bg-surface-subtle p-4">
+              <li key={`${q.name}-${i}`} className={profileInnerClass}>
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold">{q.name}</p>
+                  <p className="text-sm font-semibold text-navy">{q.name}</p>
                   <Badge tone={evidence ? "primary" : "outline"}>{evidence ? "Evidence uploaded" : "Self-reported"}</Badge>
                 </div>
                 <p className="mt-1 text-[13px] text-muted-foreground">{[q.issuer ? `Issued by ${q.issuer}` : null, q.number ? `No. ${q.number}` : null].filter(Boolean).join(" · ") || "Issuer not added"}</p>
@@ -740,10 +757,9 @@ function SkillOfferList({ offers }: { offers: SkillOffer[] }) {
   const [pending, start] = useTransition();
   const open = offers.filter((offer) => !offer.acceptedAt && !offer.declinedAt);
   return (
-    <section className="rounded-xl border border-border bg-surface p-5">
-      <h3 className="text-sm font-semibold">Skills an employer confirmed</h3>
-      <p className="mt-1 text-sm text-muted-foreground">Nothing is added until you accept it.</p>
-      <ul className="mt-3 space-y-2">
+    <section className={profileCardClass}>
+      <ProfileSectionHeader icon={Sparkles} title="Skills an employer confirmed" />
+      <ul className="mt-4 space-y-2">
         {open.map((offer) => (
           <li key={offer.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-medium">{offer.name}</span>
@@ -800,23 +816,21 @@ function LanguagesSection({ items, editable }: { items: SpokenLanguage[]; editab
   const router = useRouter();
   if (!editable && !items.length) return null;
   return (
-    <SectionFrame title="Languages" editable={editable} editing={editing} onEdit={() => (setRows(items.length ? items : [{ name: "English", level: "fluent" }]), setEditing(true))}>
+    <SectionFrame title="Languages" icon={Languages} editable={editable} editing={editing} onEdit={() => (setRows(items.length ? items : [{ name: "English", level: "fluent" }]), setEditing(true))}>
       {!editing ? (
         items.length ? (
-          <ul className="mt-3 flex flex-wrap gap-2 text-sm">
+          <ul className="flex flex-wrap gap-2 text-sm">
             {items.map((l) => (
-              <li key={l.name}>
-                <Badge tone="outline">
-                  {l.name} · {LEVEL_LABEL[l.level]}
-                </Badge>
+              <li key={l.name} className="rounded-full bg-primary-soft px-3 py-1 text-sm font-medium text-primary">
+                {l.name} · {LEVEL_LABEL[l.level]}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-muted-foreground">No languages yet. Add them: some jobs (like serving Korean-speaking customers) look for a language.</p>
+          <p className="text-sm text-muted-foreground">No languages yet.</p>
         )
       ) : (
-        <div className="mt-3 space-y-2">
+        <div className="space-y-2">
           {rows.map((r, i) => (
             <div key={i} className="flex flex-wrap items-center gap-2">
               <Input aria-label="Language" className="w-44" value={r.name} placeholder="e.g. Korean" onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />

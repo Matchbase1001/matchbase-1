@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BadgeCheck, MessageCircle } from "lucide-react";
+import { BadgeCheck, CalendarClock, FileText, MessageCircle, SlidersHorizontal } from "lucide-react";
 import type { Candidate } from "@/lib/domain/types";
 import { ARRANGEMENT_LABELS, EMPLOYMENT_TYPE_LABELS, SEARCH_STATUS_LABELS } from "@/lib/domain/labels";
 import { summariseAvailability } from "@/lib/domain/time";
@@ -9,6 +9,7 @@ import { passportCounts } from "@/lib/profile/verification-centre";
 import { openEmployerChat } from "@/server/actions/chat";
 import { ContactInfo, ContactInfoButton, ContactInfoDetails } from "@/components/candidate/contact-info";
 import { InlineProfileField } from "@/components/candidate/profile-inline";
+import { ProfileCard, ProfileSectionHeader } from "@/components/candidate/profile-chrome";
 import { ProfileHero } from "@/components/candidate/profile-hero";
 import { ProfileSections } from "@/components/candidate/profile-sections";
 import { Button } from "@/components/ui/button";
@@ -142,26 +143,36 @@ export function CandidateProfileView({
     <div className="space-y-4">
       {hero}
       {counts && !hideVerify ? (
-        <Link href="/candidate/verify" className="block rounded-xl border border-border bg-surface p-4 text-sm hover:border-border-strong">
-          <p className="font-medium">Verification</p>
-          <p className="mt-1 text-muted-foreground">
-            {identityIsVerified(candidate.identityVerification) ? "Identity verified" : "Identity not verified"} · {counts.employment.employerVerified} employer-verified roles
-          </p>
+        <Link
+          href="/candidate/verify"
+          className="flex items-center gap-3 rounded-3xl border border-card-border bg-surface p-4 shadow-card transition-colors hover:border-border-strong"
+        >
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+            <BadgeCheck className="size-5" aria-hidden />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-semibold text-navy">Verification</span>
+            <span className="mt-0.5 block text-sm text-muted-foreground">
+              {identityIsVerified(candidate.identityVerification) ? "Identity verified" : "Identity not verified"} · {counts.employment.employerVerified} employer-verified roles
+            </span>
+          </span>
         </Link>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-4">
-          <section className="rounded-xl border border-border bg-surface p-5 sm:p-6">
-            <h3 className="text-sm font-semibold">About</h3>
-            {editable ? (
-              <InlineProfileField field="summary" value={candidate.summary} />
-            ) : candidate.summary ? (
-              <p className="mt-2 whitespace-pre-line text-sm">{candidate.summary}</p>
-            ) : (
-              <p className="mt-2 text-sm text-muted-foreground">No summary yet.</p>
-            )}
-            {audience !== "discoverable" ? <ContactInfoDetails /> : null}
-          </section>
+          {editable ? (
+            <InlineProfileField field="summary" value={candidate.summary} />
+          ) : (
+            <ProfileCard>
+              <ProfileSectionHeader icon={FileText} title="Description" />
+              {candidate.summary ? (
+                <p className="mt-4 whitespace-pre-line text-sm leading-6">{candidate.summary}</p>
+              ) : (
+                <p className="mt-4 text-sm text-muted-foreground">No description yet.</p>
+              )}
+            </ProfileCard>
+          )}
+          {audience !== "discoverable" ? <ContactInfoDetails /> : null}
           <ProfileSections
             editable={editable}
             showEvidence={audience === "owner"}
@@ -181,35 +192,29 @@ export function CandidateProfileView({
           {mainExtra}
         </div>
         <aside className="space-y-4">
-          <section className="rounded-xl bg-surface-subtle p-4">
-            <h3 className="text-sm font-semibold">Career preferences</h3>
+          <ProfileCard>
+            <ProfileSectionHeader icon={SlidersHorizontal} title="Career preferences" />
             <PreferenceSummary preferences={candidate.preferences} />
             {editable && hidePreferences ? (
-              <p className="mt-3 inline-flex cursor-not-allowed items-center gap-1.5 text-sm font-medium text-muted-foreground/45">
+              <p className="mt-4 inline-flex cursor-not-allowed items-center gap-1.5 text-sm font-medium text-muted-foreground/45">
                 Preferences
                 <span className="text-[10px] font-medium">Coming soon</span>
               </p>
             ) : editable && preferencesHref ? (
-              <Link href={preferencesHref} className="mt-3 inline-block text-sm text-primary hover:underline">
-                Edit preferences
-              </Link>
+              <Button asChild variant="secondary" size="sm" className="mt-4">
+                <Link href={preferencesHref}>Edit preferences</Link>
+              </Button>
             ) : null}
-          </section>
-          <section className="rounded-xl bg-surface-subtle p-4">
-            <h3 className="text-sm font-semibold">Availability</h3>
-            {audience === "discoverable" ? (
-              <p className="mt-2 text-sm text-muted-foreground">{summariseAvailability(candidate.availability)}</p>
-            ) : (
-              <p className="mt-2 text-sm text-muted-foreground">
-                {summariseAvailability(candidate.availability)} General hours are separate from each workplace roster.
-              </p>
-            )}
+          </ProfileCard>
+          <ProfileCard>
+            <ProfileSectionHeader icon={CalendarClock} title="Availability" />
+            <p className="mt-4 text-sm text-muted-foreground">{summariseAvailability(candidate.availability)}</p>
             {editable && availabilityHref ? (
-              <Link href={availabilityHref} className="mt-3 inline-block text-sm text-primary hover:underline">
-                Edit availability
-              </Link>
+              <Button asChild variant="secondary" size="sm" className="mt-4">
+                <Link href={availabilityHref}>Edit availability</Link>
+              </Button>
             ) : null}
-          </section>
+          </ProfileCard>
         </aside>
       </div>
     </div>
@@ -224,15 +229,23 @@ export function CandidateProfileView({
 }
 
 function PreferenceSummary({ preferences }: { preferences?: Candidate["preferences"] }) {
-  if (!preferences) return <p className="mt-2 text-sm text-muted-foreground">No preferences shared.</p>;
+  if (!preferences) return <p className="mt-4 text-sm text-muted-foreground">No preferences shared.</p>;
   const kinds = [...preferences.employmentTypes.map((type) => EMPLOYMENT_TYPE_LABELS[type]), ...preferences.arrangements.map((item) => ARRANGEMENT_LABELS[item])];
   return (
-    <div className="mt-2 space-y-1 text-sm text-muted-foreground">
-      {preferences.desiredTitles.length ? <p className="text-foreground">{preferences.desiredTitles.join(", ")}</p> : null}
-      {preferences.industries.length ? <p>{preferences.industries.join(", ")}</p> : null}
-      {kinds.length ? <p>{kinds.join(" · ")}</p> : null}
+    <div className="mt-4 space-y-2 text-sm">
+      {preferences.desiredTitles.length ? <p className="font-medium text-navy">{preferences.desiredTitles.join(", ")}</p> : null}
+      {preferences.industries.length ? <p className="text-muted-foreground">{preferences.industries.join(", ")}</p> : null}
+      {kinds.length ? (
+        <ul className="flex flex-wrap gap-1.5">
+          {kinds.map((kind) => (
+            <li key={kind} className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary">
+              {kind}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {preferences.weeklyHours ? (
-        <p>
+        <p className="text-muted-foreground">
           {preferences.weeklyHours.min}–{preferences.weeklyHours.max} hours a week
         </p>
       ) : null}
